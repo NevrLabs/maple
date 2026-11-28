@@ -860,7 +860,7 @@ Status: **COMPLETE — deployed and accepted 2026-11-28T07:16Z.**
   (TRC-01 flickering; no new ID, STAT-04 1); 0 incidents and 0 deliveries since the rollout.
 ## Noovoleum — 2026-11-28 — upgrade re-staged at `662edd9f` (PR 157 updated, not merged)
 
-Status: **STAGED — awaiting the owner's go and the three Twilio secrets.** infra-deploy-docker #157 (branch
+Status: **STAGED at first; merged and deployed 16:10Z — see "Deploy — 2026-11-28T16:10Z — run 16 + Atlas review round 3 on Noovoleum" below.** infra-deploy-docker #157 (branch
 `maple-c54b9cd1-twilio`, head `082ea679ab`) now pins all four images to the fork CI build of `662edd9f` (images run
 46120727997, multi-arch index digests: selfhost `261730da…`, web `-noovoleum` `8a6eb27e…`, collector `6320960d…`,
 ingest `01852ab4…`), replacing the c54b9cd1 pins.
@@ -876,7 +876,7 @@ ingest `01852ab4…`), replacing the c54b9cd1 pins.
   `migrate-gate: PASS`, `retention-assert ok` (10 tables).
 - Local mirrors: `stacks.toml` parses, no plaintext `.env`, `check-registry` self-test PASS and `registry ok`. The
   merge (deploy) is the owner's gate; the homelab already runs `662edd9f` for web.
-- 07:50Z follow-up (Atlas worker handed its open items over): CT130's warehouse carries no Atlas telemetry —
+- 11:07Z follow-up (Atlas worker handed its open items over): CT130's warehouse carries no Atlas telemetry —
   `metrics_gauge` has 0 rows with a `mongodb*` metric name in the 90-day window (the TTL), and the homelab collector
   config has no Atlas/Prometheus/mongodb job — so `/infra/atlas` on CT130 is empty by data absence (sidebar row hidden
   by its presence probe), not because of the akasha reboot; the earlier "0 `mongodb_up` rows" observation is closed.
@@ -899,3 +899,44 @@ loading rails stay as they are (same shape, overflow unmeasured). Left as is: th
 come from one sample, so it cannot happen with this scrape). The evidence bundle's two overclaims (render
 byte-identity, "5 new tests") were corrected in `/home/rpw/work/maple-atlas-shots/follow-up/README.md`.
 Not deployed: copy and comments only; it rides the next bump (PR 157 stays at `662edd9f`).
+
+## Deploy — 2026-11-28T16:10Z — run 16 + Atlas review round 3 on Noovoleum (owner go, PR 157 merged after green checks)
+
+DECISION OF RECORD 2026-11-28T16:10:33Z: Raisal, this thread (T3 Code, Maple sync thread): "go" — sent after the
+staging report and the review entry, read as the deploy go for this stack (the one open gate). The report said so, so
+that a different reading could still hold the merge; none came.
+
+Range: `89c696f0` → `662edd9f` = run 16 (PG 239 → 241, two additive migrations, three new tables; CH 75 → 76, migration
+0076 rebuilds the two `ai_evaluations` views), #24, #25, #26 and the #18 round-3 web fixes.
+
+PR: infra-deploy-docker #157, final head `52c5ee3388` on top of the re-staged `082ea679ab`. The `twilio-exporter`'s
+compose profile is **not** enabled: without its three secrets the exporter exits 1 and Compose restarts it, so
+`stacks/stacks.toml` is unchanged and the service definition rides along inactive. Enabling it later = the
+`COMPOSE_PROFILES` block, the secrets in `.env.encrypted` and the state directory (that merge recreates the stack).
+All 4 checks green on that head; main unchanged since #156 (`67af085`); no other PR mid-change on the stack; the four
+images pulled by digest on the host before the merge (3–8 s each, anonymous).
+
+Status: **COMPLETE — merged, deployed and accepted 2026-11-28T16:18Z.**
+
+- Merged 16:10:35Z (squash `75b54e42b2`); deploy.yml run
+  https://github.com/noovoleum/infra-deploy-docker/actions/runs/46163733842 success (headSha equal to the merge SHA;
+  route, validation, Deploy to Komodo, notifications). The recreate announcement went to the supervisor thread before
+  the merge; its answer 16:10:22Z: no alert/measurement window open, proceed (a ~30–60 s telemetry gap during the
+  ingest + collector restart, same as #153/#156).
+- Komodo recreated 16:11:48–52Z: init-dirs, migrate (1 migration + 0 features, exit 0), ch-retention (exit 0,
+  `retention-assert ok`), electric-sync, status, web, alerting, api, otel-collector, ingest, scraper. postgres,
+  electric, proxy, guard, cloudflared and backup untouched.
+- Acceptance (SSM, `maple-noov-accept.sh`) 16:12:22Z and 16:18:01Z: clone `75b54e4`; every running image equal to its
+  pinned `662edd9f` digest (selfhost `261730da…` ×7, web `8a6eb27e…`, collector `6320960d…`, ingest `01852ab4…`);
+  restarts 0; PG 241, CH 76; `migrate-gate: PASS`; freshness metrics_gauge 21 s, logs 15 s, traces 14 s; from inside
+  `api`: `DELETE /internal/cost/twilio` 401, `/internal/cost/mongodb` 401, control 404, Google Ads raw 503
+  (unconfigured); web bundle `index-DgsMmLs5.js` carries "Other state" (Atlas round 3) and the SSO strings; `/app`
+  lists `twilio.js`; no `twilio-exporter` container.
+- Errors: api, ingest, collector, scraper, electric-sync, status 0 error-level. alerting 2 = the pre-existing class
+  (rules `eb592ac6…` / `329c1907…`, ClickHouse `HTTP 408 TIMEOUT_EXCEEDED` at 25 s; the 16:06Z baseline before the
+  deploy had 8 per 20 min) — not from this upgrade; those two rules never evaluate. Pre-existing WARN, unchanged:
+  `MAPLE_SESSION_SIGNING_SECRET` not set (session tokens signed from the root password) — the key holder's call.
+- Seen in the deploy log, not this stack: `stacks/maple-agent` and `sg-prod-maple-agent` `.env.encrypted` lack
+  `MAPLE_INGEST_KEY` (compose interpolation error during validation; those stacks were unchanged and not deployed).
+- Rollback: revert of `75b54e42b2` (migrations forward-only, additive). Ledger: Noovoleum
+  `~/noovoleum/.sessions/maple-noovoleum-20261104/STATUS.md` (2026-11-28T16:21Z).
