@@ -12,12 +12,17 @@ import {
 	type CostPullWindow,
 } from "../../CostProvider"
 import { CostConnectionStore, loadFailureOf } from "../../CostConnectionStore"
-import { addDays, utcToday } from "../../sync-plan"
+import { addDays, minDay, utcToday } from "../../sync-plan"
 import * as Twilio from "./twilio-costs-api"
 import { toCostRows } from "./normalize"
 
-/** Pages of usage records one pull reads at most: a month of every category fits in one. */
+/** Pages of usage records one usage query reads at most: a month of every category fits in one. */
 export const MAX_PULL_PAGES = 20
+/**
+ * Days one usage query covers at most. A new source's first pull spans two months, and one query over those
+ * exceeded the page cap for an account with many categories, which left the source failing on every sync.
+ */
+export const MAX_QUERY_DAYS = 31
 /** The newest days Twilio may still be counting: a day's records close the day after. */
 const OPEN_DAYS = 1
 
@@ -102,21 +107,27 @@ export class TwilioCostProvider extends Context.Service<TwilioCostProvider, Cost
 					const accountId = credential.value.accountId
 					const now = yield* Clock.currentTimeMillis
 					const openDay = addDays(utcToday(now), -OPEN_DAYS)
-					const query: Twilio.UsageQuery = { startDate: window.startDay, endDate: window.endDay }
-
 					const held: Array<Twilio.UsageRecord> = []
-					let page = 0
-					for (; ; page++) {
-						if (page >= MAX_PULL_PAGES) {
-							return yield* failed(
-								"too_large",
-								`Twilio's usage records for this window take more than ${MAX_PULL_PAGES} pages.`,
-							)
+					let pages = 0
+					for (let from = window.startDay; from <= window.endDay; from = addDays(from, MAX_QUERY_DAYS)) {
+						const query: Twilio.UsageQuery = {
+							startDate: from,
+							endDate: minDay(addDays(from, MAX_QUERY_DAYS - 1), window.endDay),
 						}
-						const answer = yield* mapTwilio(Twilio.usagePage(httpClient, account, query, page))
-						held.push(...answer.usage_records)
-						// The last page has no next one; a full one is followed by the next.
-						if (answer.next_page_uri === null || answer.next_page_uri === undefined) break
+						// What the page cap is sized for: a month of every category.
+						const days = `${query.startDate} to ${query.endDate}`
+						for (let page = 0; ; page++, pages++) {
+							if (page >= MAX_PULL_PAGES) {
+								return yield* failed(
+									"too_large",
+									`Twilio's usage records for ${days} take more than ${MAX_PULL_PAGES} pages.`,
+								)
+							}
+							const answer = yield* mapTwilio(Twilio.usagePage(httpClient, account, query, page))
+							held.push(...answer.usage_records)
+							// The last page has no next one; a full one is followed by the next.
+							if (answer.next_page_uri === null || answer.next_page_uri === undefined) break
+						}
 					}
 
 					const normalized = toCostRows(held, accountId, window, openDay)
@@ -125,7 +136,7 @@ export class TwilioCostProvider extends Context.Service<TwilioCostProvider, Cost
 					}
 					const rows = normalized.success
 					yield* Effect.annotateCurrentSpan({
-						"maple.cost.twilio.pages": page + 1,
+						"maple.cost.twilio.pages": pages,
 						"maple.cost.twilio.records": held.length,
 						"maple.cost.rows": rows.length,
 					})

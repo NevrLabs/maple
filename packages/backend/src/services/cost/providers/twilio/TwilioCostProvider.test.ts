@@ -125,6 +125,40 @@ describe("TwilioCostProvider", () => {
 		)
 	})
 
+	it.effect("splits a window longer than a month into one usage query per month", () => {
+		const testDb = createTestDb(trackedDbs)
+		const world = makeFakeTwilio({
+			records: [
+				{ day: "2026-10-15", category: "sms", cents: 300 },
+				{ day: "2026-11-05", category: "calls", cents: 900 },
+				{ day: "2026-11-28", category: "sms", cents: 50 },
+			],
+		})
+		return run(
+			testDb,
+			world,
+			Effect.gen(function* () {
+				const connectionRef = yield* saveCredential(testDb, world)
+				// A new source's first pull: from the previous month's first day to yesterday.
+				const pulled = yield* pull(ORG, connectionRef, { startDay: "2026-10-01", endDay: "2026-11-27" })
+				assert.deepStrictEqual(
+					Arr.map(world.urls, (url) => Str.replace(`${usage}?`, "")(url)),
+					[
+						"StartDate=2026-10-01&EndDate=2026-10-31&PageSize=1000&Page=0",
+						"StartDate=2026-11-01&EndDate=2026-11-27&PageSize=1000&Page=0",
+					],
+				)
+				assert.deepStrictEqual(
+					Arr.map(pulled.rows, (row) => [row.day, row.cloudService, row.billedCost]),
+					[
+						["2026-10-15", "Total SMS", 3],
+						["2026-11-05", "Total Voice", 9],
+					],
+				)
+			}),
+		)
+	})
+
 	it.effect("reads on past a full page", () => {
 		const testDb = createTestDb(trackedDbs)
 		const world = makeFakeTwilio({ records: Arr.take(RECORDED, 5), pageSize: 2 })
