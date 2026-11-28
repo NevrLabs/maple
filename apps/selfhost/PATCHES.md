@@ -611,8 +611,10 @@ the provider union gains `"twilio"` and every exhaustive map gains one entry.
   row per usage day × top-level product category; Twilio's negative price → positive cost; zero/positive
   prices are not charges; an unreadable price fails the pull; a hyphenated subcategory is dropped when its
   parent category is reported beside it, the `total`/`totalprice` summaries always — kept they would count the
-  same money twice; newest day `estimated`), `TwilioCostProvider.ts` (pages by `Page` until no `next_page_uri`, capped at 20 pages, no
-  billed requests), `fake-twilio.ts` + tests.
+  same money twice; newest day `estimated`), `TwilioCostProvider.ts` (pages by `Page` until no `next_page_uri`, capped at 20 pages per query, no
+  billed requests; the window is split into queries of at most 31 days (`MAX_QUERY_DAYS`) because a new
+  source's first pull spans two months and one query over those exceeded the cap on 2026-11-28, leaving the
+  Noovoleum source `too_large` on every sync with no row), `fake-twilio.ts` + tests.
 - `TwilioCostConnectionService.ts` (new) — `set` validates the paste (`AC…` Account SID + token, printable,
   separated by whitespace), checks it with Twilio (the account resource proves the credential, one day of
   usage records proves the usage read), seals it in `cost_connections`, makes the `cost_sources` row; `remove`

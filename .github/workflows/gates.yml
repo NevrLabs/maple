@@ -62,6 +62,9 @@ jobs:
             - name: Suite — backend warehouse driver
               run: bun run --cwd packages/backend test src/services/warehouse
 
+            - name: Suite — backend cost providers and sync plan (PATCHES #22-#25)
+              run: bun run --cwd packages/backend test src/services/cost
+
             - name: Suite — status pages tiers (PATCHES #11)
               run: |
                   set -e
