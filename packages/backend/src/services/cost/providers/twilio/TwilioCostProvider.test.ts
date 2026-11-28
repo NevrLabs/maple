@@ -129,8 +129,8 @@ describe("TwilioCostProvider", () => {
 		const testDb = createTestDb(trackedDbs)
 		const world = makeFakeTwilio({
 			records: [
-				{ day: "2026-10-15", category: "sms", cents: 300 },
-				{ day: "2026-11-05", category: "calls", cents: 900 },
+				{ day: "2026-10-15", category: "sms", description: "Total SMS", cents: 300 },
+				{ day: "2026-11-05", category: "calls", description: "Total Voice", cents: 900 },
 				{ day: "2026-11-28", category: "sms", cents: 50 },
 			],
 		})
