@@ -940,3 +940,42 @@ Status: **COMPLETE — merged, deployed and accepted 2026-11-28T16:18Z.**
   `MAPLE_INGEST_KEY` (compose interpolation error during validation; those stacks were unchanged and not deployed).
 - Rollback: revert of `75b54e42b2` (migrations forward-only, additive). Ledger: Noovoleum
   `~/noovoleum/.sessions/maple-noovoleum-20261104/STATUS.md` (2026-11-28T16:21Z).
+
+## Fix — 2026-11-28 — Twilio cost source failed every sync with `too_large` (PATCHES #25): pulls split their window (`d4a507a44f`); Noovoleum PR 158 staged
+
+Found when the owner added Twilio as a cost source on Noovoleum (connection sealed 17:07:25Z, label "Noovoleum",
+credential accepted by Twilio). The first sync at 17:12:29Z failed and every later tick the same way:
+`cost_sources.last_error` "Twilio's usage records for this window take more than 20 pages.",
+`last_error_reason` `too_large`, no watermark, no backfill, no `cost_daily` row.
+
+Cause: a new source's first pull is a settle from the previous month's first day to yesterday (two months,
+`sync-plan.ts`), and `TwilioCostProvider` read any window with one usage-records query capped at 20 pages
+(`MAX_PULL_PAGES`, sized for "a month of every category"). The account has more daily records than that over two
+months. With the watermark never set, the plan repeated the same pull forever.
+
+Fix `d4a507a44f`: a pull splits its window into usage queries of at most 31 days (`MAX_QUERY_DAYS`); the page cap
+applies per query and `too_large` names the days. One new scene: a 58-day window yields two queries and the rows
+of both months.
+
+Gap closed `db6f9b5b02`: the fork gates ran no cost provider test (their backend suites are `services/org`,
+Cloudflare analytics, warehouse, alerts uptime, status pages), so PATCHES #22–#25 were only ever checked by hand.
+`gates.yml` now runs `bun run --cwd packages/backend test src/services/cost` (41 files, 471 tests).
+`1f382ec2b9` corrects the new scene's expectation (its records carried no description, so rows were named by the
+raw category); the two queries it asserts were right from the first run.
+
+- Gates: https://github.com/NevrLabs/maple/actions/runs/46189886291 green at `d4a507a44f` (the image source);
+  https://github.com/NevrLabs/maple/actions/runs/46190554777 red at `db6f9b5b02` only on that scene's expectation;
+  https://github.com/NevrLabs/maple/actions/runs/46190965058 green at `1f382ec2b9` (headSha equal to the branch
+  head; cost suite 41 files / 471 tests; web 131 files). Nothing above `d4a507a44f` is an image input.
+- Images: https://github.com/NevrLabs/maple/actions/runs/46189941480 from `d4a507a4`, multi-arch — selfhost
+  `60dcd5c3…`, web `-noovoleum` `aaa0da1c…`, collector `e418b7d5…`, ingest `13c0e5cc…`. `noovoleum-images`
+  `f31e7a6134` moves the workflow's default source to `d4a507a44f` (recipe unchanged; `build-images.sh` has no
+  drift since `662edd9f`).
+- Range `662edd9f..d4a507a44f`: this fix, its test and the Atlas review follow-up `747add1edd` (web copy and
+  tests). No migration (nothing under `packages/db`, the backend migrations or the selfhost ClickHouse
+  migrations), so PG stays 241 and CH 76; nothing to rehearse.
+- Noovoleum: infra-deploy-docker #158 (head `014e1688`, all 4 checks green, CLEAN) pins the ten image lines and
+  the three `COMMIT_SHA` values to `d4a507a4`; all four images pulled by digest on the host. **Staged, not
+  merged: the deploy go is the owner's.** The source needs no touch after the deploy: the next tick plans the
+  same first pull in two queries, then walks twelve months of history one month per tick.
+- CT130: not part of this bump (no Twilio source there); `d4a507a44f` rides its next bump.
