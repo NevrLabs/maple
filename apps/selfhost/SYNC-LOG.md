@@ -1060,3 +1060,35 @@ gated `1f382ec2b9` with two docs commits above it; second parent
   ("no changes"); no lock commit.
 - Deploy notes (owner gate): one additive PG migration and one that swaps two foreign keys and backfills a column
   on the cloud-security tables (only rows of an AWS security connection are rewritten); no CH migration.
+
+## Fix — 2026-11-29 — Twilio cost read every charge as a credit (PATCHES #25): positive prices (`ec2907e747`); review open
+
+The owner asked to force the fetch ("force a data fetch", this thread). The Noovoleum source's 24 h `too_large`
+hold was lifted with one guarded UPDATE (`cost_sources` id `11258880-…`: `next_attempt_at` 17:12:29Z → NULL at
+08:34:52Z, read back; Noovoleum ledger has the decision and the row). The 08:37:09Z `cost_sync` tick pulled and
+succeeded with the window split (watermark 2026-11-28, backfill 2026-08-01, no error) and stored 120 rows, every
+one a charge-less marker row (`CloudService` '', 0 cost), the shape Cloudflare's charge-less days carry: the write
+path was fine, the pull had found no charge.
+
+Cause: `normalize.ts` read a charge as a negative price (the Message/Call resource convention) and dropped
+`price >= 0`. Twilio's Usage Records API reports a charge as a positive price (its docs example: `calleridlookups`
+`"price": "2192.84855"`; Twilio's usage blog prints `$22.70`), so every real charge was discarded.
+
+Fix `ec2907e747` (on the line, above run 17's docs): a zero price stays "usage it does not bill"; any other price
+is stored with its sign (positive charge, negative credit, so a day nets what Twilio billed). The fake answers
+positive prices; the normalize scene covers a credit row. Downstream readers already take signed cost
+(`cost.ts` orders by `costSize = greatest(cost, -cost)` since #22; `toCostDailyRow` passes it through).
+PATCHES #25 text corrected. No migration, env, compose or route change; only the `alerting` image's bundle changes.
+
+- Gates: https://github.com/NevrLabs/maple/actions/runs/46244597812 green at `ec2907e747` (headSha == branch
+  head): cost 471; QE integrations 512; backend org/Cloudflare 608 passed / 1 skipped; warehouse 235 passed /
+  540 skipped; domain status 69; status-page 118; backend uptime/status 162; scraper 14; selfhost 77; packaged
+  status 2; web 1593 (131 files). bun.lock byte-identical; no lock commit.
+- Independent review: **OPEN** — four dispatches produced no review. `hermes` / `custom:9router:opus` failed
+  admission twice (`admitted_turn_failed`), `titles9router` / Claude Opus 5.5 is over its API quota until
+  2026-12-01 00:00Z, and `hermes` / `custom:9router:gpt` returned leaked reasoning and an OpenAI policy flag
+  instead of findings. Not deployed; the deploy go is the owner's, with this gap stated.
+- After a deploy: the row's `backfill_date` (2026-08-01) and `watermark_date` (2026-11-28) mark those months as
+  pulled, so the stored charge-less days need a re-pull (reset `backfill_date`, or remove and re-add the source);
+  the head's open days re-pull on their own. Proof = named Twilio rows with non-zero cost, then a comparison
+  with the Twilio console's usage page.
