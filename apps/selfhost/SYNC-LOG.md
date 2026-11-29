@@ -1051,7 +1051,7 @@ gated `1f382ec2b9` with two docs commits above it; second parent
   (method, path, id) rows as the committed table — only oxfmt wrapping differs; not committed.
 - Gates: fork Actions accepted the dispatch. Green run
   https://github.com/NevrLabs/maple/actions/runs/46214933351 at `a8a0a1ca3c`, dispatch headSha equal to the
-  branch head (queue time and the completed run). SDK, Docker-free bundles, 9 typechecks and all suites
+  branch head (queue time and the completed run). SDK, Docker-free bundles, eight typechecks and all suites
   green: QE integrations 512; backend org/Cloudflare 608 passed / 1 skipped; warehouse 235 passed / 540 skipped;
   cost 471; domain status 69; status-page 118; backend uptime/status 162; scraper 14; selfhost 77; packaged status
   2; web 1593 (131 files).
