@@ -55,25 +55,29 @@ describe("Twilio usage records as cost rows", () => {
 		expect(isProductCategory("sms-outbound", new Set(["sms-outbound"]))).toBe(true)
 	})
 
-	it("bills Twilio's negative price as cost, sums a day's records of one category, and skips what it does not charge", () => {
+	it("bills Twilio's positive price as cost, sums a day's records of one category, and skips what it does not charge", () => {
 		const made = okRows([
-			record("2026-10-21", "-0.72"),
+			record("2026-10-21", "0.72"),
 			// A second record of the same day and category is summed into the row.
-			record("2026-10-21", "-0.28", { count: "3" }),
+			record("2026-10-21", "0.28", { count: "3" }),
 			// A subcategory beside its parent, and a summary, repeat what the product category carries.
-			record("2026-10-21", "-1", { category: "sms-outbound" }),
-			record("2026-10-21", "-5", { category: "total" }),
+			record("2026-10-21", "1", { category: "sms-outbound" }),
+			record("2026-10-21", "5", { category: "total" }),
 			// A hyphenated product with no parent reported is its own row.
-			record("2026-10-21", "-0.3", {
+			record("2026-10-21", "0.3", {
 				category: "studio-engagements",
 				description: "Studio Engagements",
 				count: "2",
 			}),
-			// Usage Twilio does not bill, and a credit, are not charges.
+			// Usage Twilio does not bill is not a charge; a credit keeps its sign.
 			record("2026-10-20", "0"),
-			record("2026-10-20", "0.5"),
-			record("2026-11-10", "-0.035", { description: null }),
-			record("2026-11-12", "-0.5"),
+			record("2026-11-10", "0.035", { description: null }),
+			record("2026-11-12", "0.5"),
+			record("2026-11-10", "-0.2", {
+				category: "a2p-registration-fees",
+				description: "A2P Registration Fees",
+				count: "1",
+			}),
 		])
 		expect(
 			Arr.map(made, (row) => [
@@ -90,6 +94,7 @@ describe("Twilio usage records as cost rows", () => {
 			["2026-10-21", "Total SMS", "sms", 1, 75, "messages", "USD", false],
 			["2026-10-21", "Studio Engagements", "studio-engagements", 0.3, 2, "messages", "USD", false],
 			["2026-11-10", "sms", "sms", 0.035, 72, "messages", "USD", true],
+			["2026-11-10", "A2P Registration Fees", "a2p-registration-fees", -0.2, 1, "messages", "USD", true],
 		])
 	})
 

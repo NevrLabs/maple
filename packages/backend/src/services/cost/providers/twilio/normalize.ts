@@ -49,9 +49,11 @@ const sum = <A>(items: ReadonlyArray<A>, of: (item: A) => number): number =>
 	Arr.reduce(items, 0, (total, item) => total + of(item))
 
 /**
- * The window's charges. Twilio writes a charge as a negative price, so a zero or positive one (a
- * credit, or usage it does not bill) is not a charge. A price that is not a finite number fails: it
- * cannot be stored as cost. Days from `openDay` on are not final: a day's records close the day after.
+ * The window's charges. Twilio's usage records carry a charge as a positive price (its Message and Call
+ * resources are the negative ones), so a zero price (usage it does not bill) is not a charge and a
+ * negative one is a credit, kept with its sign so the day nets what Twilio billed. A price that is not a
+ * finite number fails: it cannot be stored as cost. Days from `openDay` on are not final: a day's records
+ * close the day after.
  */
 export const toCostRows = (
 	records: ReadonlyArray<UsageRecord>,
@@ -64,9 +66,10 @@ export const toCostRows = (
 		if (!isProductCategory(record.category, categories)) return []
 		if (record.price === null || record.price === undefined) return []
 		const price = typeof record.price === "number" ? record.price : Number(Str.trim(record.price))
-		// Twilio writes a charge as a negative price, so a zero or positive one (a credit, or usage it
-		// does not bill) is not a charge. An unreadable one is NaN, which the check below fails.
-		if (price >= 0) return []
+		// Twilio's usage records carry a charge as a positive price (its Message and Call resources are
+		// the negative ones): zero is usage it does not bill, a negative price a credit kept with its
+		// sign. An unreadable one is NaN, which the check below fails.
+		if (price === 0) return []
 		const day = Str.slice(0, 10)(record.start_date)
 		if (day < window.startDay || day > window.endDay) return []
 		const count = numberOf(record.count)
@@ -76,7 +79,7 @@ export const toCostRows = (
 				category: record.category,
 				description: record.description ?? "",
 				currency: record.price_unit ?? "USD",
-				micros: Math.round(-price * 1_000_000),
+				micros: Math.round(price * 1_000_000),
 				quantity: count ?? numberOf(record.usage) ?? 0,
 				unit: record.count_unit ?? record.usage_unit ?? "",
 			},

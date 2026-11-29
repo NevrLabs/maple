@@ -608,8 +608,10 @@ the provider union gains `"twilio"` and every exhaustive map gains one entry.
 - `packages/backend/src/services/cost/providers/twilio/` (new) — `twilio-costs-api.ts` (classic REST API with
   Basic `AccountSid:AuthToken`: `GET /2010-04-01/Accounts/{Sid}.json`, `GET …/Usage/Records/Daily.json?StartDate&EndDate&PageSize=1000&Page=n`;
   redirects never followed; every failure a `TwilioCostsError` with a `kind`), `normalize.ts` (one `cost_daily`
-  row per usage day × top-level product category; Twilio's negative price → positive cost; zero/positive
-  prices are not charges; an unreadable price fails the pull; a hyphenated subcategory is dropped when its
+  row per usage day × top-level product category; Twilio's usage records carry a charge as a **positive**
+  price (its Message/Call resources are the negative ones): a zero price is not a charge and a negative one is
+  a credit kept with its sign — the first real pull (2026-11-29, Noovoleum) read every charge as a credit under
+  the old negative-price rule and stored 120 charge-less days; an unreadable price fails the pull; a hyphenated subcategory is dropped when its
   parent category is reported beside it, the `total`/`totalprice` summaries always — kept they would count the
   same money twice; newest day `estimated`), `TwilioCostProvider.ts` (pages by `Page` until no `next_page_uri`, capped at 20 pages per query, no
   billed requests; the window is split into queries of at most 31 days (`MAX_QUERY_DAYS`) because a new
