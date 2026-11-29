@@ -158,7 +158,7 @@
     },
     "apps/cli": {
       "name": "@maple/cli",
-      "version": "0.6.0",
+      "version": "0.6.1",
       "bin": {
         "maple": "./src/bin.ts",
       },
@@ -245,6 +245,7 @@
         "@inlang/paraglide-js": "^3.2.2",
         "@vitest/browser-playwright": "catalog:",
         "playwright": "catalog:",
+        "sharp": "0.35.5",
         "typescript": "catalog:tooling",
         "vitest": "catalog:",
         "woff2-encoder": "^2.0.0",
@@ -623,7 +624,7 @@
     },
     "packages/alchemy-maple": {
       "name": "@maple-dev/alchemy",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "dependencies": {
         "@maple-dev/effect-sdk": "workspace:*",
       },
@@ -873,7 +874,7 @@
     },
     "packages/effect-sdk": {
       "name": "@maple-dev/effect-sdk",
-      "version": "0.16.0",
+      "version": "0.17.0",
       "devDependencies": {
         "@effect/vitest": "catalog:effect",
         "@maple/browser-session": "workspace:*",
@@ -1061,6 +1062,7 @@
     },
     "packages/sourcemaps": {
       "name": "@maple/sourcemaps",
+      "version": "0.0.0",
       "dependencies": {
         "@effect/platform-node": "catalog:effect",
         "effect": "catalog:effect",
@@ -1142,7 +1144,7 @@
     },
     "packages/vite": {
       "name": "@maple-dev/vite",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@effect/platform-node": "catalog:effect",
         "effect": "catalog:effect",
