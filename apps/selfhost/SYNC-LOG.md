@@ -1005,3 +1005,58 @@ Maple holds it until 17:12:29Z.**
   `next_attempt_at` 2026-11-29T17:12:29Z (the 24-hour hold a too-large pull sets). There is no retry-now control
   in the UI or API. Proof of the fix on the real account is the first pull after that time (or after the owner
   clears the hold): `watermark_date` set, `last_error` empty, `cost_daily` rows for provider `twilio`.
+
+## Run 17 — 2026-11-29 — upstream 01a97f25a7 → e3804dd874
+
+Status: **COMPLETE — merged, gated (GitHub Actions), pushed.** Branch `selfhost-homelab-up-20261129`;
+merge and gated head `a8a0a1ca3c76e22d1f374043c60bec968bae9364` (first parent
+`74539ace0951a544b72fca07ff2dba03d7d90954`, the selfhost tip = run 16 close + the #18 round-3 and #25 fixes, last
+gated `1f382ec2b9` with two docs commits above it; second parent
+`e3804dd8747cb0536e88867376d5df245017acdc`). Not deployed.
+
+- Incoming range: 9 commits, 150 files (+61.2k/−1.0k): Google Cloud Security Command Center findings in the
+  Security Center (#3096: `cloud_security_findings`/`cloud_security_service_states` gain `provider` and
+  `aws_connection_id`/`gcp_connector_id`, a `gcp_security` lane on the `2-59/5` cron, a public Pub/Sub push
+  receiver `GcpSecurityEventsRouter` as a raw route), `@maple-dev/vite` `mapleLocal()` and the source-map upload
+  plugin (#3097/#3043), alerting Worker source maps at prd deploy (#3098), WAL segment upload only when the export
+  is behind (#3093), the no-card trial's Autumn customer email (#3092), release versioning (#3044, #3099:
+  `@maple/sourcemaps` gets a version; cli, effect-sdk, alchemy-maple, vite and landing manifests), the landing
+  lightbox (#3094) and a Workers-tracing guide (#3101). `packages/auth` drops the unused `makeGetCustomerData`
+  export together with its `AuthService` use (nothing in `apps/selfhost` referenced it). Two new PG migrations:
+  `20261128125537_cloud_security_providers` (drops and re-adds two foreign keys, three columns on each of the two
+  tables, a backfill `UPDATE` of `aws_connection_id` from `connection_id` where null, one unique index) and
+  `20261128125547_gcp_connector_security` (`security_enabled boolean not null default false`: additive). No
+  ClickHouse migration.
+- Mirror: fork `main` fast-forwarded `01a97f25a7f91eb86d45bde9958a692aabbc149c` →
+  `e3804dd8747cb0536e88867376d5df245017acdc`; read back on origin.
+- Merge `a8a0a1ca3c` (separate worktree; the main checkout's uncommitted postgres-integration work untouched):
+  auto-merged, 0 conflicts, no markers. Overlap with the fork delta = 5 files, every fork-added line present after
+  the merge: `runtime/http-graph.ts` keeps `HttpMongodbCostLive`/`HttpTwilioCostLive` beside the new
+  `GcpSecurityEventsRouter`; `runtime/service-graph.ts` keeps #24's
+  `SourcesService.layer.pipe(Layer.provide(WarehouseQueryService.layer))` and the two cost connection layers
+  beside `GcpSecurityEventsService.layer`; `route/search.ts` keeps `oidc_error`, `dead` and the
+  `InfraProxmoxSearch`/`InfraAtlasSearch`/`InfraPostgresSearch` schemas beside upstream's new `provider` param on
+  `SecurityCloudSearch`; `packages/primitives/src/index.ts` keeps the four fork push platforms beside the new
+  `GcpLocation`; `bun.lock` = upstream's lock + the fork's `apps/selfhost` workspace block.
+- Survival sweep (`01a97f25a7` → `74539ace09`): 5 overlap files, zero MISSING lines, no missing files.
+- Wire surfaces: `packages/auth` only removes an unused export (session format untouched); nothing touches
+  `packages/backend/src/platform/{Env,bindings}.ts`, `apps/api/src/worker/bindings.ts`,
+  `apps/electric-sync/src/config.ts`, `apps/status` or `apps/selfhost`. The two new GCP security services take
+  `Database`, `Env`, `OrganizationFeatureFlagsService`, `CloudSecurityStore` and `GooglePushTokens`, all already in
+  the selfhost ports; the push receiver is a raw route like `AwsEventsRouter` (no port). The new `gcp_security`
+  lane rides the existing `2-59/5 * * * *` cron, which #19's matcher already fires (`cron.test.ts` green).
+  `packageManager`/`mise.toml` stay bun 1.4.5 and `build-images.sh` already bundles on `oven/bun:1.4.5-slim`.
+- Route table regenerated on the MacBook (`~/ci/maple-gates/regen-17/`, head asserted == the merge; a first
+  attempt exited 127 on an unexpanded `~` and ran nothing, kept in the ledger): 715 routes, the same ordered
+  (method, path, id) rows as the committed table — only oxfmt wrapping differs; not committed.
+- Gates: fork Actions accepted the dispatch. Green run
+  https://github.com/NevrLabs/maple/actions/runs/46214933351 at `a8a0a1ca3c`, dispatch headSha equal to the
+  branch head (queue time and the completed run). SDK, Docker-free bundles, 9 typechecks and all suites
+  green: QE integrations 512; backend org/Cloudflare 608 passed / 1 skipped; warehouse 235 passed / 540 skipped;
+  cost 471; domain status 69; status-page 118; backend uptime/status 162; scraper 14; selfhost 77; packaged status
+  2; web 1593 (131 files).
+- bun.lock: the run's regenerated lock (artifact `bun-lock`, bun 1.4.5) is byte-identical to the committed merged
+  lock (`eea1082aa32b2505cf8d8fbf07cdba84110664767effffb699991e8f0d4f36e8`), as the MacBook's install was
+  ("no changes"); no lock commit.
+- Deploy notes (owner gate): one additive PG migration and one that swaps two foreign keys and backfills a column
+  on the cloud-security tables (only rows of an AWS security connection are rewritten); no CH migration.
