@@ -944,14 +944,16 @@ Status: **COMPLETE — merged, deployed and accepted 2026-11-28T16:18Z.**
 ## Fix — 2026-11-28 — Twilio cost source failed every sync with `too_large` (PATCHES #25): pulls split their window (`d4a507a44f`); Noovoleum PR 158 staged
 
 Found when the owner added Twilio as a cost source on Noovoleum (connection sealed 17:07:25Z, label "Noovoleum",
-credential accepted by Twilio). The first sync at 17:12:29Z failed and every later tick the same way:
-`cost_sources.last_error` "Twilio's usage records for this window take more than 20 pages.",
-`last_error_reason` `too_large`, no watermark, no backfill, no `cost_daily` row.
+credential accepted by Twilio). The first sync at 17:12:29Z failed (`cost_sources.last_error` "Twilio's usage records for this window
+take more than 20 pages.", `last_error_reason` `too_large`) and the service then held the source for 24 hours
+(`TOO_LARGE_HOLD_MS`: a too-large pull would fail and bill again), so no later tick ran: `next_attempt_at`
+2026-11-29T17:12:29Z, `consecutive_failures` 1, no watermark, no backfill, no `cost_daily` row.
+(First written here as "failed every sync"; that was wrong — one failure, then the hold.)
 
 Cause: a new source's first pull is a settle from the previous month's first day to yesterday (two months,
 `sync-plan.ts`), and `TwilioCostProvider` read any window with one usage-records query capped at 20 pages
 (`MAX_PULL_PAGES`, sized for "a month of every category"). The account has more daily records than that over two
-months. With the watermark never set, the plan repeated the same pull forever.
+months. With the watermark never set, each retry would have planned the same pull again.
 
 Fix `d4a507a44f`: a pull splits its window into usage queries of at most 31 days (`MAX_QUERY_DAYS`); the page cap
 applies per query and `too_large` names the days. One new scene: a 58-day window yields two queries and the rows
@@ -976,6 +978,30 @@ raw category); the two queries it asserts were right from the first run.
   migrations), so PG stays 241 and CH 76; nothing to rehearse.
 - Noovoleum: infra-deploy-docker #158 (head `014e1688`, all 4 checks green, CLEAN) pins the ten image lines and
   the three `COMMIT_SHA` values to `d4a507a4`; all four images pulled by digest on the host. **Staged, not
-  merged: the deploy go is the owner's.** The source needs no touch after the deploy: the next tick plans the
-  same first pull in two queries, then walks twelve months of history one month per tick.
+  merged: the deploy go is the owner's.** The hold outlives the deploy: the row's `next_attempt_at` 17:12:29Z stands, so the first pull in two
+  queries runs then at the latest (earlier only if the hold is lifted), then twelve months of history one
+  month per tick.
 - CT130: not part of this bump (no Twilio source there); `d4a507a44f` rides its next bump.
+
+## Deploy — 2026-11-29T02:04Z — Twilio cost window split `d4a507a4` on Noovoleum (owner go, PR 158 merged after green checks)
+
+DECISION OF RECORD 2026-11-29T02:02:43Z: Raisal, this thread (T3 Code, Maple sync thread): "merge and deploy it",
+answering "Reply go to merge PR 158 and deploy Noovoleum". Pre-merge: main unchanged since #157 (`75b54e4`), PR head
+`014e1688` contains it, CLEAN, 4 checks green on that head, no other PR mid-change on the Maple stack (#149 idle
+since 11-26), no alert window in the Noovoleum ledger; recreate announcement answered by the supervisor thread
+02:03:27Z (no window open, proceed).
+
+Status: **COMPLETE — merged, deployed and accepted 2026-11-29T02:07Z; the Twilio source itself is not yet proven:
+Maple holds it until 17:12:29Z.**
+
+- Merged 02:03:59Z (squash `174f2e451d`); deploy.yml run
+  https://github.com/noovoleum/infra-deploy-docker/actions/runs/46214037703 success (headSha equal to the merge SHA).
+- Komodo recreated the stack 02:05:27–31Z (web, migrate = 0 migrations, electric-sync, status, ch-retention, api,
+  alerting, otel-collector, ingest, scraper); the first read at 02:05:25Z caught the recreate mid-flight (containers
+  `created`, one Komodo rename leftover), the second at 02:07:04Z shows all running, restarts 0, every image equal to
+  its `d4a507a4` pin, no leftover. postgres, electric, proxy, guard, cloudflared and backup untouched (up 10 days).
+- PG 241, CH 76, `migrate-gate: PASS`, error-level 0 on every service, freshness 7–17 s.
+- Twilio source row after the deploy: unchanged — `last_error_reason` `too_large`, `consecutive_failures` 1,
+  `next_attempt_at` 2026-11-29T17:12:29Z (the 24-hour hold a too-large pull sets). There is no retry-now control
+  in the UI or API. Proof of the fix on the real account is the first pull after that time (or after the owner
+  clears the hold): `watermark_date` set, `last_error` empty, `cost_daily` rows for provider `twilio`.
