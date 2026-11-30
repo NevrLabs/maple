@@ -1314,3 +1314,20 @@ Both stacks of the decision of record now run `selfhost-homelab-up-20261130` @ `
   leftover: a 2026-11-27 `compose run` one-off whose entrypoint + cmd concatenate to `sh /backup.sh sh
   /backup.sh --once`, so it runs the daily loop beside `maple-backup-1` (second S3 prefix per day; its
   2026-11-29 run FAILED). Removal command and verification are on the ticket.
+
+### Deploy — PATCHES #27 (alert state fence) — decision of record 2026-11-30T23:19Z
+
+- Owner, verbatim: "okay continue. reset it. make full use of swe-2.1" — scope read as: the independent
+  review on SWE-2.1 (`acpRegistry_devin` / `swe-2-1-medium`), then the deploy of the gated fix
+  (`361887e3ef`): CT130 `alerting` on a new selfhost image, Noovoleum through the image pin PR; and the
+  Twilio cost source reset below. Deploy still waits for the review verdict.
+- Twilio reset (Noovoleum prod, `cost_sources` id `11258880-e4dc-4e1d-867e-f0f5e9dab381`, org `default`):
+  guarded transaction 23:15:16Z — `UPDATE 1`: `watermark_date`, `backfill_date`, `last_synced_at`,
+  `last_settled_at` → NULL (the "new source" state; guards: id, provider, org, enabled, the exact old
+  frontiers 2026-11-29 / 2025-11-01, `requests_count` 0, no lease, no failures). CT130 has no Twilio source.
+  First pull 23:17:05Z (the new-source settle): 2026-10-01 → 2026-11-29, 66 `USD` rows, $241.75 effective
+  (11-29 $3.42, 11-28 $3.995, 11-27 $4.205 …); frontiers now watermark 2026-11-29, backfill 2026-10-01.
+  Backfill step 2025-11-01 → 2026-09-30 follows on the next claim (verified below when it lands).
+- Images: CT130 selfhost `up-361887e3` building on the MacBook (ledger `~/ci/maple-images/up-361887e3`);
+  Noovoleum images run https://github.com/NevrLabs/maple/actions/runs/46535570550 (`selfhost-images.yml`
+  dispatched with `source=361887e3ef…` on `noovoleum-images`; `build-images.sh` unchanged since `57032169d8`).
