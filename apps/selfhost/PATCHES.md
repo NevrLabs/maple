@@ -611,7 +611,7 @@ the provider union gains `"twilio"` and every exhaustive map gains one entry.
   row per usage day × top-level product category; Twilio's usage records carry a charge as a **positive**
   price (its Message/Call resources are the negative ones): a zero price is not a charge and a negative one is
   a credit kept with its sign — the first real pull (2026-11-29, Noovoleum) read every charge as a credit under
-  the old negative-price rule and stored 120 charge-less days; an unreadable price fails the pull; a hyphenated subcategory is dropped when its
+  the old negative-price rule and stored 120 charge-less days; an unreadable price fails the pull; the API's lowercase `price_unit` (`usd`) is stored uppercased like every other provider, since a cost read matches `Currency` exactly; a hyphenated subcategory is dropped when its
   parent category is reported beside it, the `total`/`totalprice` summaries always — kept they would count the
   same money twice; newest day `estimated`), `TwilioCostProvider.ts` (pages by `Page` until no `next_page_uri`, capped at 20 pages per query, no
   billed requests; the window is split into queries of at most 31 days (`MAX_QUERY_DAYS`) because a new

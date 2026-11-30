@@ -78,7 +78,8 @@ export const toCostRows = (
 				day,
 				category: record.category,
 				description: record.description ?? "",
-				currency: record.price_unit ?? "USD",
+				// The API answers `price_unit` in lowercase (`usd`); a cost read matches `Currency` exactly.
+				currency: Str.toUpperCase(record.price_unit ?? "USD"),
 				micros: Math.round(price * 1_000_000),
 				quantity: count ?? numberOf(record.usage) ?? 0,
 				unit: record.count_unit ?? record.usage_unit ?? "",

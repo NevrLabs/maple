@@ -28,7 +28,7 @@ const record = (day: string, price: string, extra: Record<string, unknown> = {})
 	count: "72",
 	count_unit: "messages",
 	price,
-	price_unit: "USD",
+	price_unit: "usd",
 	as_of: null,
 	...extra,
 })

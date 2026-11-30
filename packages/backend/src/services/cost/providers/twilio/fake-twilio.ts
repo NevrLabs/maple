@@ -63,7 +63,7 @@ const wireOf = (record: FakeRecord) => ({
 	count_unit: record.countUnit ?? "messages",
 	// Usage records carry a charge as a positive price (Message/Call resources are the negative ones).
 	price: (record.cents / 100).toFixed(4),
-	price_unit: record.priceUnit ?? "USD",
+	price_unit: record.priceUnit ?? "usd",
 	as_of: null,
 })
 
