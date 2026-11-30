@@ -1245,3 +1245,42 @@ the cutover as designed). Writers stopped 18:29:14–18:30:08Z.
   dir, then `docker compose up -d --no-deps --pull never --force-recreate api alerting scraper electric-sync
   migrate web`.
 - Not applied: `twilio-exporter` compose service, PATCHES #21 compose/retention files, ingest/collector images.
+
+## Deploy — run 18 on Noovoleum (owner go, decision above) — COMPLETE 2026-11-30T18:49Z
+
+Both stacks of the decision of record now run `selfhost-homelab-up-20261130` @ `57032169d8`.
+
+- Range `d4a507a4..57032169d8`: run 17 (upstream `01a97f25a7` → `e3804dd874`), run 18 (`e3804dd874` →
+  `b7c21d538d`), the Twilio charge-sign fix `ec2907e747` and the `price_unit` follow-up. Secrets: `SecretBox`,
+  `Crypto` and `secret-slots` unchanged (no reseal); no `MODIFY TTL` in the range; the fork's `compose.yaml`
+  unchanged (no new env or mount); no ClickHouse migration.
+- Images: fork CI run https://github.com/NevrLabs/maple/actions/runs/46482357573 (push on `noovoleum-images`
+  `0448a3bcc6`, which only moves the default source; `build-images.sh` has no drift since `d4a507a44f`), 13 jobs
+  green incl. the arm64 smoke. Index digests: selfhost `1cb5e8cd…`, web `-noovoleum` `a871d55a…`, collector
+  `d6233d6e…`, ingest `91b1b8d6…`. `/app` of the published selfhost equals the recipe's `--outfile` set
+  (`twilio.js` included); all four pulled by digest on the host anonymously (4–5 s each).
+- Rehearsal on the MacBook (`rehearse-57032169.sh`, the pinned selfhost digest, the fresh post-#158 dump
+  `maple-backups/20261130T184106Z` whose PG ledger read 241): PG 241 → 249 with `migrate_rc=0`, restore rc 0,
+  every ciphertext slot keeps its envelope counts (v2/v3 only, 0 legacy); CH 26.8.8 under the stack's `telemetry`
+  policy: ledger 76 → 76, `apply_rc=0`, `migrate-gate: PASS`, `retention-assert ok tiering.sql (10 tables)`,
+  0 tables off the policy.
+- Pre-merge: baseline acceptance 18:39Z (all images == `d4a507a4` pins, restarts 0, PG 241, CH 76; alerting's
+  pre-existing error class 8 per 20 min). PR infra-deploy-docker #159 (head `872502258c`): ten image pins, three
+  `COMMIT_SHA`, header comment; local validate mirror green; Validate Configuration and Fleet inventory green,
+  CodeRabbit neutral, main unchanged since #158, no other PR mid-change on the stack; the recreate announcement
+  was answered by the supervisor thread at 18:47:34Z ("no window is open; proceed on green checks"). Merged
+  18:48:02Z (squash `fd959efc567f501718dbcb423cc81774192f260d`); deploy.yml run
+  https://github.com/noovoleum/infra-deploy-docker/actions/runs/46488265991 (headSha == the merge; the three
+  ucollect-internal-prod legs success).
+- Komodo recreated 18:49:13–18:49:17Z (init-dirs, migrate, ch-retention, electric-sync, status, web, api,
+  alerting, otel-collector, ingest, scraper); postgres, electric, proxy, guard, cloudflared and backup untouched.
+- Acceptance (SSM) 18:49:49Z and 18:54:09Z: clone `fd959ef`; every running image == its `57032169` pin;
+  restarts 0; PG 249, CH 76; `migrate` exit 0 ("0 migrations and 0 features applied"), `migrate-gate: PASS`;
+  `ch-retention` readback ok; secret-related 0; error-level 0 except alerting 2 per 20 min = the pre-existing
+  class (`WarehouseQueryService.executeSql failed` + `Alert rule evaluation failed`, 8 per 20 min before);
+  freshness 16–70 s. `twilio-exporter` stays off. Rollback: revert of `fd959ef` (migrations forward-only).
+- Twilio source on Noovoleum: unchanged (`last_synced_at` 07:37Z, watermark 2026-11-29, backfill 2025-11-01), its
+  stored days charge-less under the old rule. Next: remove the source on the Cloud Cost page and re-add it (a new
+  source = a fresh 12-month backfill); proof = non-zero `twilio` rows with `Currency = 'USD'`.
+- Observed, not acted on: container `maple-backup-run-770eb2e2db5c` (a one-shot backup from the 2026-11-27
+  rehearsal) is still up since 2026-11-27T15:08Z — a deletion candidate for the owner (Kaneo ticket).
