@@ -1154,3 +1154,37 @@ the run-17 docs over the #25 sign fix `ec2907e747` gated green; second parent
 - Deploy notes (owner gate): one new PG table, four additive columns, one backfill of a new column only
   (`vcs_installations.status_changed_at` from `updated_at`) and one empty join migration; no CH migration. The
   `ec2907e747` independent-review gap recorded above still stands for this line.
+
+## Review — 2026-11-30 — Twilio sign fix `ec2907e747` (PATCHES #25): independent review SHIP, follow-up `57032169d8`
+
+The review gap recorded under the `ec2907e747` fix is closed. Dispatches: `hermes` / `custom:9router:fable`
+failed admission once (`admitted_turn_failed`); `titles9router` / Claude Sonnet 5.5 refused with the account's
+usage limit ("regain access on 2026-12-01 at 00:00 UTC", so that provider is out until then); `hermes` /
+`custom:9router:glm` (a child with no shared context) completed the review. **Verdict: SHIP**, findings:
+
+- should-fix — `normalize.ts` stored Twilio's `price_unit` verbatim, and the Usage Records API documents it in
+  lowercase ("such as `usd`, `eur`, and `jpy`"); `CostCurrency` is `/^[A-Z]{3}$/` and every read matches
+  `Currency` exactly, so the charges this fix lets through would have landed outside the USD totals. Fixed in
+  `57032169d8`: the currency is stored uppercased like every other provider; the fake and the normalize fixture
+  answer `usd`, the existing `USD` expectations prove the mapping. Live check (Noovoleum `cost_daily`, read-only):
+  394 `twilio` rows, all the charge-less day markers (`Currency` empty, 0) and no non-zero row, so nothing was
+  ever stored under `usd`; no cleanup.
+- should-fix (this log's re-pull note) — resetting `backfill_date` alone waits for the next head pull
+  (`loadDue` gates on `last_synced_at` 23 h old); `watermark_date` must not be reset alone (the first-pull
+  settle keeps `backfill_date` at the old floor, so Aug–Sep never re-pull). Proof tightened: non-zero `twilio`
+  rows with `Date <= 2026-10-31` re-ingested after the deploy, no remaining charge-less markers for `twilio`
+  over 2026-08-01..2026-11-25 at the newest `IngestedAt`, `Currency = 'USD'`, and
+  `maple.cost.twilio.records` > 0 for the re-pull. Simpler: remove the source on the Cloud Cost page and
+  re-add it after the deploy (a new source = a fresh 12-month backfill; the old source's rows leave the org's
+  reads with its `cost_sources` row).
+- nit — a `null` or blank `price` is dropped as unbilled rather than failing the pull; unreachable with
+  Twilio's documented shapes; left as is.
+- Objection kept: that the 08:37Z pull contained charges is inferred from the API docs, not observed (the
+  tick's `maple.cost.twilio.records` was not quoted); the proof above includes that count.
+
+Gates: https://github.com/NevrLabs/maple/actions/runs/46429128026 green at `57032169d8` (headSha == branch
+head): eight typechecks; QE integrations 512; backend org/Cloudflare 621 passed / 1 skipped; warehouse 238
+passed / 539 skipped; cost 478; domain status 71; status-page 118; backend uptime/status 170; scraper 14;
+selfhost 77; packaged status 2; web 1613 (132 files). bun.lock byte-identical (`eea1082aa…`), no lock commit.
+The deploy candidate for run 18 is now `57032169d8` (run 18 + this follow-up); the docs commits above it
+change no image input. Not deployed.
