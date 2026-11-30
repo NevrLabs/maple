@@ -1331,3 +1331,48 @@ Both stacks of the decision of record now run `selfhost-homelab-up-20261130` @ `
 - Images: CT130 selfhost `up-361887e3` building on the MacBook (ledger `~/ci/maple-images/up-361887e3`);
   Noovoleum images run https://github.com/NevrLabs/maple/actions/runs/46535570550 (`selfhost-images.yml`
   dispatched with `source=361887e3ef…` on `noovoleum-images`; `build-images.sh` unchanged since `57032169d8`).
+
+### Deploy — PATCHES #27 (alert state fence) on CT130 and Noovoleum — COMPLETE 2026-11-30T23:49Z
+
+- Review gate: SWE-2.1 (`acpRegistry_devin` / `swe-2-1-medium`) on `361887e3ef` — **SHIP**, three nits, no
+  objection. (1) the ±1 ms window also accepts the millisecond before the decoded one; the driver truncates
+  (`@effect/sql-pg` 4.1.7 binary decoding, `Date.parse`), so the exact form is the decoded millisecond —
+  applied as `date_trunc('milliseconds', <col>) = ${ms}::timestamptz` (the idiom `UptimeMonitorsService.ts:1388`
+  already uses) on the upstream candidate `pr/alert-claim-fence-precision` (`0c559925ee13`, 6 files / 128 tests
+  green on upstream/main `5020728877` incl. the uptime suites); the fork line keeps the gated window form (verdict
+  SHIP; identical for forward-moving edits) until upstream's version merges and the next sync takes it over.
+  (2) PATCHES #27 live-verification wording fixed (`dd2aefe73e90`). (3) Leftover, same class, narrow:
+  `AlertsService.ts:6317` query-limit slowdown fence compares `updatedAt` exactly — a microsecond-edited rule may
+  not get `slowedIntervalMinutes` applied after repeated query-limit failures; not fixed here (second upstream
+  candidate). Other exact-timestamp fences listed by the review are lease-style (conservative on mismatch).
+- CT130 (homelab): `maple-selfhost:up-361887e3` built on the MacBook (ledger `~/ci/maple-images/up-361887e3`,
+  image `sha256:f087f2f9e99b9f829957303d9797fd8a29e32776b06895469738dce190777770`), streamed MacBook → talos →
+  CT130 (archive sha256 `4d4f3a3272a9…` equal both ends), bundle grep `interval '1 millisecond'` ×4 in
+  `/app/alerting.js`. Alerting-only rollout 23:30:24–23:30:37Z (`ct130-alerting-cutover.sh`: one override line,
+  backup dir `/opt/maple/backups/run27-361887e3-20261130T232053Z`, every other container's StartedAt unchanged,
+  no migration, no writer stop). Proof: the "Anomaly detection" rule (`e7637b05-…`), silent since 2026-11-19, wrote
+  `alert_rule_states.last_evaluated_at` 2026-11-30 23:31:00Z — 23 s after the restart — and the new container logs
+  0 `claim lost mid-evaluation`. Rollback: `compose.override.pre-alerting.yaml` + recreate alerting.
+- Noovoleum (company stack): images run https://github.com/NevrLabs/maple/actions/runs/46535570550 green
+  (`selfhost-images.yml` dispatched with `source=361887e3ef…` on `noovoleum-images`); selfhost index digest
+  `e01e39262a913aafc38596b9c292684339d9326438ca4a4e115cac35e5e0303b` read on the host after the tag pull,
+  bundle grep ×4. PR infra-deploy-docker #160 (head `bcda52dd41be`): 7 selfhost pins + `x-app-env`/twilio-exporter
+  `COMMIT_SHA`; web, collector, ingest stay at `57032169`. CodeRabbit caught that bumping ingest's `COMMIT_SHA`
+  would have recreated ingest outside the guard protocol with a revision it does not run — reverted in
+  `bcda52dd41be` (ingest untouched). Checks green; supervisor thread 23:34:43Z "no window is open; merge on green
+  checks". Merged 23:44Z (squash `aa545245e9c3bf3f61046350cb4cfd3543e1951f`); deploy.yml run
+  https://github.com/noovoleum/infra-deploy-docker/actions/runs/46539212286 success (headSha == the merge).
+- Noovoleum acceptance (SSM 23:46–23:50Z): clone `aa54524`; init-dirs, migrate, ch-retention, electric-sync,
+  status, api, alerting, scraper recreated 23:45:09–13Z on `361887e3` (running image == pin, restarts 0);
+  ingest, otel-collector, web untouched (started 18:49Z); postgres, electric, proxy, guard, cloudflared, backup
+  untouched. `migrate` exit 0 ("0 migrations and 0 features applied"), `migrate-gate: PASS`, ch-retention
+  readback ok; PG 249, CH 76; secret-related 0; error-level 0 except alerting 2 per 20 min = the pre-existing
+  class (`WarehouseQueryService.executeSql failed` + `Alert rule evaluation failed`); freshness 9–21 s;
+  0 `claim lost mid-evaluation`. Blast radius there: 0 of 40 rules carry a microsecond `updated_at` (the fix is
+  preventive on this stack). Rollback: revert of `aa545245` (no migrations).
+- Twilio cost source (Noovoleum): the full re-pull finished by 23:19Z — 487 `USD` rows, $6,057.70 for
+  2025-11-01 → 2026-11-29 (Nov 2025 $1,538.03, Dec $868.25, Jan 2026 $1,380.53, …, Nov 2026 $110.14); frontiers
+  back to normal (watermark 2026-11-29, backfill 2025-11-01, no error).
+- Acceptance script lesson: `maple-noov-accept.sh` must run as a file (`bash /tmp/x.sh < /dev/null`), never via
+  `bash -s` from a heredoc — its `docker exec -i` consumes the rest of the script from stdin and the run ends after
+  the PG ledger line. Template `templates/ct130-alerting-cutover.sh` added (single-service rollout).
