@@ -1188,3 +1188,21 @@ passed / 539 skipped; cost 478; domain status 71; status-page 118; backend uptim
 selfhost 77; packaged status 2; web 1613 (132 files). bun.lock byte-identical (`eea1082aa…`), no lock commit.
 The deploy candidate for run 18 is now `57032169d8` (run 18 + this follow-up); the docs commits above it
 change no image input. Not deployed.
+
+## Deploy — run 18 — CT130 + Noovoleum (owner go)
+
+DECISION OF RECORD 2026-11-30T18:13:25Z: Raisal, this thread (T3 Code, Maple sync thread): "go", answering "Reply go = CT130 +
+Noovoleum" and "do you accept LOG-01 at 8?" (sent after the run-18 report, the `ec2907e747` review record and the
+`57032169d8` follow-up). Scope: NevrLabs/maple `selfhost-homelab-up-20261130` @ gated head `57032169d8fc1afad84f4ba1d17a2d2027fda28c` (run 18 merge
+`8bf3e99766` + route table `f9575e9600` + the Twilio `price_unit` follow-up; gates run 46429128026 green at that SHA;
+the docs commits above it change no image input). Covers, per stack: image build and transfer, live PG migrations
+241 -> 249 (eight files from runs 17 and 18: one empty join, four additive columns, one new table with its unique
+index, run 17's foreign-key swap and `aws_connection_id` backfill on the cloud-security tables, run 18's
+`vcs_installations.status_changed_at` backfill), CH 76 -> 76 (no migration), backups and rehearsal, bounded
+recreate. CT130: api, alerting, scraper, electric-sync, migrate and web -> `up-57032169`; preflight read 02:58Z
+Setup Health 36/10 with the accepted IDs and LOG-01 grown 6 -> 8 (traefik, ingest, crucix, documenso, grafana,
+kaneo-dev-api, stellarc-api, hermes-gateway: fleet senders, not the candidate), accepted by this go; post-cutover
+acceptance keeps LOG-01 <= 8. Noovoleum: infra-deploy-docker PR pinning the four images to the fork CI build of
+`57032169d8`, merged after green checks and the recreate announcement. Stays separate: destructive DB restore,
+CT130 status (`status-07818b05`), ingest and collector (`up-593f6100`), the `twilio-exporter` profile, PATCHES #21
+compose/retention files.
