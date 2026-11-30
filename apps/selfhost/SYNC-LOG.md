@@ -1092,3 +1092,65 @@ PATCHES #25 text corrected. No migration, env, compose or route change; only the
   pulled, so the stored charge-less days need a re-pull (reset `backfill_date`, or remove and re-add the source);
   the head's open days re-pull on their own. Proof = named Twilio rows with non-zero cost, then a comparison
   with the Twilio console's usage page.
+
+## Run 18 — 2026-11-30 — upstream e3804dd874 → b7c21d538d
+
+Status: **COMPLETE — merged, gated (GitHub Actions), pushed.** Branch `selfhost-homelab-up-20261130`;
+merge `8bf3e99766bb0fbbebb95448b03d8dc41f66d858` (first parent `e78f96e5e37bc838d3c61760243935bd845d48ee`,
+the run-17 docs over the #25 sign fix `ec2907e747` gated green; second parent
+`b7c21d538dabb37024239ee0ea39b1be6874014b`); gated head = branch head `f9575e96001f35b027769521de40158038780bb3`
+(the merge plus the regenerated route table, below). Not deployed.
+
+- Incoming range: 46 commits, 1113 files (+184.8k/−7.1k): cloud cost by telemetry service (#3117, the
+  `cost_service_links` table and three internal routes) and Cloudflare charge zones (#3120), one owner for the
+  investigation and error-issue state machines (#3147), query result caches keyed on the reader's data scope
+  (#3142), unused warehouse queries removed (#3141), pending-dialog write-answer guards across web
+  (#3116/#3133/#3136), `/mcp` and chat served on api's hostname by zone route (#3145), sandbox clone waits
+  keyed by ref (#3132), alert delivery claims and monotonic stamps (#3109/#3129), status-page incident
+  transition guards (#3114), WAL owner fencing (#3134), org-erasure claim (#3113), VCS installation event
+  ordering (#3115), design-system polish (#3137), landing docs and framework guides (#3102–#3107), the
+  onboarding agent-run poll (#3154). Manifest changes are scripts and export maps only (cli bench script,
+  domain and infra exports, local-server test list): no dependency change, `bun.lock` untouched upstream.
+  Six PG migrations: `20261129105258_org_erasure_claim` (column), `20261129105342_vcs_install_status_changed_at`
+  (column plus a backfill `UPDATE` of that new column from `updated_at`), `20261129112028_cost_service_links`
+  (new table, unique index), `20261129150345_merge_erasure_vcs_cost_links` (the empty join of the three
+  branches), `20261129161947_pull_request_provider_updated_at` (column), `20261129174922_sso_domain_owned`
+  (column). No ClickHouse migration.
+- Mirror: fork `main` fast-forwarded `e3804dd8747cb0536e88867376d5df245017acdc` →
+  `b7c21d538dabb37024239ee0ea39b1be6874014b`; read back on origin.
+- Merge `8bf3e99766` (separate worktree; the main checkout's uncommitted postgres-integration work untouched):
+  auto-merged, 0 conflicts, no markers; no fork-touched file deleted or renamed upstream. Survival sweep
+  (`e3804dd874` → `e78f96e5e`): 21 overlap files, zero MISSING lines. `http-graph.ts` keeps
+  `HttpMongodbCostLive`/`HttpTwilioCostLive`; `service-graph.ts` keeps #24's
+  `SourcesService.layer.pipe(Layer.provide(WarehouseQueryService.layer))` and the two cost connection layers;
+  `route/search.ts` keeps `oidc_error`, `dead` and the three `Infra*Search` schemas beside upstream's new
+  `service` cost param; `packages/primitives/src/index.ts` keeps the four fork push platforms beside the new
+  `CostServiceLinkId`; `packages/domain/src/cost.ts` keeps `"mongodb"`/`"twilio"` in `CostProvider` beside the
+  service-link types, and every `satisfies Record<CostProvider, …>` map (web `providers.ts`,
+  `view-add-source.ts`, `view.ts`; backend `CostSyncService.ts`, `sync-plan.ts`) still carries both fork
+  providers; `status-page.ts` keeps #11 beside upstream's new `incidentTransitionIssue`;
+  `WarehouseQueryService.ts` keeps #1's `selfhostWrite` beside upstream's `effectiveDataScope` refactor of the
+  read-scope helper (the write route is untouched); `queries/cost.ts` keeps #22's `costSize` ordering;
+  `view-sidebar.ts`/`view-menus.ts` keep `selfhostIdentity` beside upstream's avatar kit change.
+- Wire surfaces: nothing touches `packages/auth`, `packages/backend/src/platform/{Env,bindings}.ts`,
+  `apps/electric-sync/src/config.ts`, `apps/status` or `apps/selfhost`. `apps/api/src/worker/ai-forward.ts`
+  moves its path predicate to `@maple/infra/ai-routes` (the same five path shapes; the fork runs no
+  forwarder). No new env, binding, startup refusal, `packageManager`/`mise.toml` or compose change.
+- Route table regenerated on the MacBook (`~/ci/maple-gates/regen-18/`, ledger `head=` asserted == the merge,
+  `bun install` "no changes"): 719 routes against 715 — new `costServiceLinks.{put,list,remove}` and
+  `onboardingAgentRun.latest`; the other rows identical and in the same order. Landed oxfmt-formatted as
+  `f9575e9600`, a follow-up commit on the merge (5 insertions, 1 deletion).
+- Gates: fork Actions accepted both dispatches. Merge SHA green at
+  https://github.com/NevrLabs/maple/actions/runs/46338819649 (`8bf3e99766`); gated head green at
+  https://github.com/NevrLabs/maple/actions/runs/46339251827 (`f9575e9600`), headSha equal to the branch head
+  at dispatch time and on the completed run. SDK, Docker-free bundles, eight typechecks and all suites green:
+  QE integrations 512; backend org/Cloudflare 621 passed / 1 skipped; warehouse 238 passed / 539 skipped; cost
+  478; domain status 71; status-page 118; backend uptime/status 170; scraper 14; selfhost 77; packaged status
+  2; web 1613 (132 files). Against run 17 every difference is upstream's new tests (+13 org, +3 warehouse,
+  +7 cost, +2 domain status, +8 uptime/status, +20 web in one more file).
+- bun.lock: the gated run's artifact (bun 1.4.5) is byte-identical to the committed lock
+  (`eea1082aa32b2505cf8d8fbf07cdba84110664767effffb699991e8f0d4f36e8`), as the MacBook's install was; no lock
+  commit.
+- Deploy notes (owner gate): one new PG table, four additive columns, one backfill of a new column only
+  (`vcs_installations.status_changed_at` from `updated_at`) and one empty join migration; no CH migration. The
+  `ec2907e747` independent-review gap recorded above still stands for this line.
