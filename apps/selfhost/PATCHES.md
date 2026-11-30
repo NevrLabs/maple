@@ -660,3 +660,25 @@ do the rest.
 its stack (owner) and its compose service added in `infra-deploy-docker`.
 **Verify after rebase:** `bun test apps/selfhost/src`; with the profile on, Logs → service `twilio` shows one
 entry per message; send to an invalid number → an ERROR log with `twilio.error_code` 21211 and an error issue.
+
+## 27. Alert rule state fence reads timestamps at the driver's precision (upstream source touched)
+
+**Why:** `AlertsService.ts` flushes every rule's state rows in one claim-fenced statement
+(`upsertStatesUnderClaim`, upstream #1552). The claim holds `alert_rules.updated_at` and
+`alert_rule_claims.last_scheduled_at` as epoch milliseconds (what the driver gives), and the SQL fence compared
+the columns to the millisecond value with `=`. A rule edited through a raw-SQL path (`updated_at = now()` keeps
+microseconds) therefore never matched, so its state flush was fenced out on every tick with only a WARN
+("Alert rule claim lost mid-evaluation"), no error and no state row. The homelab's "Anomaly detection" rule sat in
+that state from 2026-11-19 to 2026-11-30 (found during the run-18 CT130 acceptance); three disabled uptime rules
+carry the same `updated_at` shape.
+
+**Change:** `packages/backend/src/services/alerts/AlertsService.ts` — the fence's two comparisons read "same
+value" as the same millisecond (`>= ms - 1 ms and < ms + 1 ms`, which holds whether the driver floors or rounds).
+The edit fence itself is unchanged: an edit moves `updated_at` by whole milliseconds and still drops the write
+(the scheduler suite's "edited before its flush" case). Test: `AlertsService.claim-fence.test.ts` (red on the
+old comparison: a microsecond `updated_at` and a microsecond claim touch both fence the flush out).
+
+**Verify after rebase:** `bun run --cwd packages/backend test src/services/alerts/AlertsService.claim-fence.test.ts`
+(runs in the gates beside the status-page tier suite); live: a rule with a microsecond `updated_at` writes
+`alert_rule_states.last_evaluated_at` every tick and alerting logs no `claim lost mid-evaluation` for it.
+Upstream fix candidate (`pr/` branch off upstream/main carrying only the fix and its test).

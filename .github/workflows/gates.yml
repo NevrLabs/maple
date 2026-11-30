@@ -65,12 +65,12 @@ jobs:
             - name: Suite — backend cost providers and sync plan (PATCHES #22-#25)
               run: bun run --cwd packages/backend test src/services/cost
 
-            - name: Suite — status pages tiers (PATCHES #11)
+            - name: Suite — status pages tiers and the alert state fence (PATCHES #11, #27)
               run: |
                   set -e
                   bun run --cwd packages/domain test src/status-page.test.ts
                   bun run --cwd packages/status-page test
-                  bun run --cwd packages/backend test src/services/alerts/AlertsService.uptime.test.ts src/services/status-pages
+                  bun run --cwd packages/backend test src/services/alerts/AlertsService.uptime.test.ts src/services/alerts/AlertsService.claim-fence.test.ts src/services/status-pages
 
             - name: Suite — scraper uptime spans (PATCHES #8)
               run: bun run --cwd apps/scraper test src/UptimeSpans.test.ts src/UptimeTargetSpans.test.ts

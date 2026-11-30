@@ -917,6 +917,10 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 			 * trips. FOR SHARE on the claim, then the rule (the edit path's lock order), makes
 			 * a re-claim or an edit wait for this write, and a write after one finds no fence
 			 * row and changes nothing. Non-finite `lastValue`s travel as null in the JSON.
+			 *
+			 * The claim holds both timestamps at the driver's millisecond precision, while a raw-SQL edit
+			 * (`updated_at = now()`) or claim reset keeps microseconds: "the same value" is the same
+			 * millisecond, not an equal timestamp, or such a rule is fenced out on every tick without an error.
 			 */
 			const upsertStatesUnderClaim = Effect.fnUntraced(function* (
 				claim: RuleClaim,
@@ -946,12 +950,14 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 						with claim as (
 							select 1 from alert_rule_claims
 							where rule_id = ${claim.ruleId}
-								and last_scheduled_at = ${msToSqlTimestamp(claim.claimedAt)}::timestamptz
+								and last_scheduled_at >= ${msToSqlTimestamp(claim.claimedAt)}::timestamptz - interval '1 millisecond'
+								and last_scheduled_at < ${msToSqlTimestamp(claim.claimedAt)}::timestamptz + interval '1 millisecond'
 							for share
-						), rule as (
+							), rule as (
 							select 1 from alert_rules
 							where id = ${claim.ruleId}
-								and updated_at = ${msToSqlTimestamp(claim.ruleUpdatedAt)}::timestamptz
+								and updated_at >= ${msToSqlTimestamp(claim.ruleUpdatedAt)}::timestamptz - interval '1 millisecond'
+								and updated_at < ${msToSqlTimestamp(claim.ruleUpdatedAt)}::timestamptz + interval '1 millisecond'
 								and exists (select 1 from claim)
 							for share
 						), written as (
