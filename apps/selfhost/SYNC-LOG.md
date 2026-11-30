@@ -1206,3 +1206,42 @@ acceptance keeps LOG-01 <= 8. Noovoleum: infra-deploy-docker PR pinning the four
 `57032169d8`, merged after green checks and the recreate announcement. Stays separate: destructive DB restore,
 CT130 status (`status-07818b05`), ingest and collector (`up-593f6100`), the `twilio-exporter` profile, PATCHES #21
 compose/retention files.
+
+## Deploy — run 18 on CT130 (owner go, decision above) — COMPLETE 2026-11-30T18:30Z; Noovoleum in progress
+
+CT130 api, alerting, scraper, electric-sync, migrate and web run `up-57032169` (selfhost
+sha256:033c0b67d58781c96ca35abf21fd58c23809b7747c01cd040925c124182f4f57, web
+sha256:ca367c711e582a317aaf754907b08dae17d0248af374fb8d39e1f491d5a9b5b1; MacBook `mi-up.sh` from a checkout at
+`57032169d8`, bun 1.4.5, colima linux/amd64, ledger `~/ci/maple-images/up-57032169`, webcheck green; the
+Mac's gate checkout and docker images had been wiped by a disk cleanup during the day, so the checkout was
+re-created and `bun install` ran again). Streamed MacBook → talos → CT130 in 69 s; compressed archive sha256
+`ea232bb3cf3f0de4a9d5cf3b8aca6b10f1f5477a9506d9e67009874cac4d606d` equal at both ends; loaded IDs equal the
+builder's. Replaces `up-d60089d8` (api set) and `up-662edd9f` (web); status `status-07818b05`, ingest and
+collector `up-593f6100`, postgres/electric/proxy/cloudflared keep their images and StartedAt (ingest restarted by
+the cutover as designed). Writers stopped 18:29:14–18:30:08Z.
+
+- Preflight: the 02:58Z read (36/10, LOG-01 grown 6 → 8) was accepted by the go; the pre-cutover reads
+  18:26:47Z and 18:27:48Z were 36/10 with the accepted IDs and LOG-01 back at 6 (traefik and ingest left the
+  list), STAT-04 2; pre-cutover manifest equal to the prep manifest; health 200.
+- Backups: PBS `ct/130/2026-11-30T18:22:08Z` (12.17 GB, vzdump_rc=0, incremental) + quiesced `pg_dump -Fc` in
+  `/opt/maple/backups/run18-57032169-20261130T181909Z/` (`compose.override.pre-run18.yaml`, `override.diff` = six
+  image pins, cutover/rehearse/verify scripts and ledgers beside it).
+- PG rehearsal on CT130 (scratch `postgres:17-alpine` from a hot dump sha256 `4411887b…`): 241 → 249, 158 public
+  tables, exactly the eight run-17/18 migrations. Live `migrate`: the same eight, "0 migrations and 0 features
+  applied" for ClickHouse; CH ledger 76/76.
+- Acceptance 18:31–18:34Z: recreated services on `up-57032169` with IDs equal to the builder's; restarts 0;
+  health 200; `GET /v2/onboarding/agent_run/latest`, `PUT`/`DELETE /internal/cost/service-links` and
+  `DELETE /internal/cost/twilio` answer 401 (control 404); web bundle 2 Zitadel / 0 Noovoleum SSO / 2 LAN-ingest /
+  3 `costServiceLinks` chunks; api 0 errors; Setup Health 18:32:53Z and 18:33:55Z 36/10 with the accepted IDs,
+  LOG-01 6, STAT-04 2; incidents since the cutover 0; deliveries 1 resolve ("Maple LAN", the stop window) and 1
+  renotify (the pre-open fxcluster memory incident); ingest 0 `Collector forwarding failed`.
+- Observed, not acted on: alerting logs `Alert rule claim lost mid-evaluation` every tick for the rule
+  "Anomaly detection" (`e7637b05…`). Pre-existing, not this deploy: its `alert_rule_states` rows were last written
+  2026-11-19T10:13:05Z. Mechanism: the rule's `updated_at` (10:13:49.431917) carries microsecond precision while
+  `upsertStatesUnderClaim` fences on `updated_at = <ms-truncated claim.ruleUpdatedAt>` (`AlertsService.ts:954`,
+  upstream #1552), so the state upsert is fenced out every tick since that edit. Every other rule evaluates
+  fresh. Upstream fix candidate (owner gate); the anomaly rule has effectively been frozen for 11 days.
+- Rollback (images only; migrations forward-only): restore `compose.override.pre-run18.yaml` from the backup
+  dir, then `docker compose up -d --no-deps --pull never --force-recreate api alerting scraper electric-sync
+  migrate web`.
+- Not applied: `twilio-exporter` compose service, PATCHES #21 compose/retention files, ingest/collector images.
