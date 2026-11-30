@@ -953,7 +953,7 @@ export class AlertsService extends Context.Service<AlertsService, AlertsServiceA
 								and last_scheduled_at >= ${msToSqlTimestamp(claim.claimedAt)}::timestamptz - interval '1 millisecond'
 								and last_scheduled_at < ${msToSqlTimestamp(claim.claimedAt)}::timestamptz + interval '1 millisecond'
 							for share
-							), rule as (
+						), rule as (
 							select 1 from alert_rules
 							where id = ${claim.ruleId}
 								and updated_at >= ${msToSqlTimestamp(claim.ruleUpdatedAt)}::timestamptz - interval '1 millisecond'
