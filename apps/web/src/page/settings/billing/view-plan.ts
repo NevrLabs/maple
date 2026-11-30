@@ -24,6 +24,7 @@ import { typography, typographyClass } from "@maple/views/ui/typography"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { Array as Arr, String as Str, Option } from "effect"
 import { textLink } from "@maple/views/ui/text-link"
+import { statusBadge } from "../../kit/status-badge"
 
 type H = HtmlBuilder<Message>
 
@@ -112,7 +113,7 @@ const planRow = (h: H, spend: SpendModel, plans: ReadonlyArray<CatalogPlan>, can
 	const activeIds = new Set(Arr.map(spend.addOns, (addOn) => addOn.id))
 	const available = Arr.filter(plans, (plan) => plan.addOn === true && !activeIds.has(plan.id))
 	const activeCharges = Arr.filter(spend.charges, (charge) => charge.kind === "addOn")
-	return panel(h, { className: "divide-y divide-border-subtle" }, [
+	return panel(h, { divided: true }, [
 		planLine(h, {
 			key: "plan",
 			name: sentenceCasePlanName(spend.planName),
@@ -127,7 +128,7 @@ const planRow = (h: H, spend: SpendModel, plans: ReadonlyArray<CatalogPlan>, can
 				key: charge.key,
 				name: hstack(h, { gap: "2", as: "span" }, [
 					sentenceCasePlanName(charge.name),
-					badge(h, { size: "sm", variant: "ok" }, ["Active"]),
+					statusBadge(h, "active", { size: "sm" }),
 				]),
 				caption: "Add-on, billed with your plan",
 				price: perInterval(charge.dollars, charge.interval),
@@ -176,11 +177,11 @@ const currentBadge = (h: H, text: string): Html =>
 	badge(
 		h,
 		{
-			variant: "muted",
+			variant: "live",
 			pill: true,
 			size: "xs",
 			mono: true,
-			className: "px-2 bg-primary-a2 text-primary",
+			className: "px-2",
 		},
 		[text],
 	)
@@ -212,8 +213,9 @@ const customPlanPlate = (h: H, spend: SpendModel): Html => {
 		h,
 		{
 			padded: true,
-			className:
-				"gap-6 border-primary-a4 bg-primary/[0.03] lg:flex-row lg:items-start lg:justify-between",
+			tone: "live",
+			edge: "live",
+			className: "gap-6 lg:flex-row lg:items-start lg:justify-between",
 		},
 		[
 			h.div(
@@ -283,10 +285,9 @@ const offerPanel = (
 		h,
 		{
 			padded: true,
-			className: cn(
-				"gap-6 lg:flex-row lg:items-start lg:justify-between",
-				isActive && "border-primary-a4 bg-primary/[0.03]",
-			),
+			tone: isActive ? "live" : undefined,
+			edge: isActive ? "live" : undefined,
+			className: "gap-6 lg:flex-row lg:items-start lg:justify-between",
 		},
 		[
 			h.div(
@@ -501,7 +502,6 @@ export const planSection = (
 					{
 						variant: "link",
 						size: "sm",
-						className: "text-primary",
 						attributes: [h.OnClick(Message.ClickedCompare())],
 					},
 					[
@@ -537,9 +537,9 @@ export const planSection = (
 						h,
 						{
 							href: ENTERPRISE_CALL_URL,
-							tone: "inherit",
-							className:
-								"inline font-medium whitespace-nowrap text-foreground underline underline-offset-4",
+							tone: "foreground",
+							weight: "medium",
+							className: "inline whitespace-nowrap underline underline-offset-4",
 							attributes: [h.Rel("noopener noreferrer"), h.Target("_blank")],
 						},
 						["Talk to the founder"],

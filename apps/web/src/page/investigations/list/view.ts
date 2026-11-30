@@ -37,7 +37,7 @@ import { docsLink } from "../../kit/signal-empty-state"
 import { filteredEmpty } from "@maple/views/ui/signal-empty-state"
 import { presenceOf } from "@maple/views/data/signal-presence"
 import { severityBadge } from "../../kit/issue-severity"
-import { confidenceMeter, investigateBar, kindMarker, statusBadge } from "../kit"
+import { confidenceMeter, investigateBar, kindMarker, investigationStatusBadge } from "../kit"
 import { ROW_ATTRIBUTE } from "../clicks"
 import { MountInvestigationRows } from "./command"
 import {
@@ -271,8 +271,10 @@ const row = (
 					h,
 					{
 						href: hrefOf(AppRoute.Investigation({ id: investigation.id, search: {} })),
-						tone: "inherit",
-						className: "block min-w-0 truncate font-medium text-sm text-foreground",
+						tone: "foreground",
+						weight: "medium",
+						size: "sm",
+						className: "block min-w-0 truncate",
 						attributes: [h.Title(headline)],
 					},
 					[headline],
@@ -296,7 +298,10 @@ const row = (
 					[h.Class("w-18 shrink-0 max-sm:hidden")],
 					[severityBadge(h, investigationSeverity(investigation))],
 				),
-				h.span([h.Class("w-24 shrink-0 max-lg:hidden")], [statusBadge(h, investigation.status)]),
+				h.span(
+					[h.Class("w-24 shrink-0 max-lg:hidden")],
+					[investigationStatusBadge(h, investigation.status)],
+				),
 				listRelativeTime(h, {
 					value: investigation.updated_at,
 					nowMs,
@@ -374,11 +379,11 @@ const hubHero = (h: H, model: Model, aiCardGate: AiCardGate | undefined): Html =
 		h,
 		{ gap: "5", justify: "center", className: "mx-auto min-h-full w-full max-w-2xl py-16" },
 		[
-			eyebrow(h, { className: "text-primary" }, ["Investigations"]),
+			eyebrow(h, { tone: "primary" }, ["Investigations"]),
 			hstack(h, { align: "start", wrap: true, as: "header", className: "gap-x-6 gap-y-3" }, [
 				spaced(h, { space: "1", fill: true }, [
 					hstack(h, { gap: "3", align: "baseline", wrap: true }, [
-						pageTitle(h, { className: "min-w-0 whitespace-normal text-foreground" }, [HUB_TITLE]),
+						pageTitle(h, { className: "min-w-0 whitespace-normal" }, [HUB_TITLE]),
 					]),
 					h.p(
 						[h.Class("max-w-2xl text-sm text-muted-foreground")],

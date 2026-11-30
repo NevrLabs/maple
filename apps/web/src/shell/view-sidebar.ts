@@ -320,8 +320,11 @@ export const userAvatar = (
 	avatarFallback(
 		h,
 		{
-			className: cn("bg-muted", className ?? "size-6 rounded-md text-3xs"),
-			fallbackClassName: cn("rounded-[inherit] font-medium", warmAvatarTone(image?.label ?? initials)),
+			corners: "square",
+			fill: "muted",
+			size: className === undefined ? "sm" : "default",
+			className: className ?? "size-6",
+			fallbackClassName: cn("font-medium", warmAvatarTone(image?.label ?? initials)),
 			imageUrl: image?.url,
 			imageLabel: image?.label,
 		},
@@ -462,7 +465,7 @@ export const navBadge = (h: HtmlBuilder<Message>, label: string, className?: str
 			badge(
 				h,
 				{
-					className: "border border-border bg-transparent font-medium text-muted-foreground",
+					className: "border border-border bg-transparent text-muted-foreground",
 					variant: "tag",
 				},
 				[label],

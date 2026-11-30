@@ -24,6 +24,7 @@ import { GithubCostApiGroup } from "./github-cost"
 import { IntegrationsApiGroup } from "./integrations"
 import { OpenRouterCostApiGroup } from "./openrouter-cost"
 import { CostBudgetsApiGroup } from "./cost-budgets"
+import { CostServiceLinksApiGroup } from "./cost-service-links"
 import { OpenRouterKeyApiGroup } from "./openrouter-key"
 import { EnterpriseSsoApiGroup } from "./enterprise-sso"
 import { PlanetScaleCostApiGroup } from "./planetscale-cost"
@@ -98,6 +99,7 @@ export class MapleInternalApi extends HttpApi.make("MapleInternalApi")
 	.add(VercelCostApiGroup)
 	.add(GcpCostApiGroup)
 	.add(CostBudgetsApiGroup)
+	.add(CostServiceLinksApiGroup)
 	.add(OrgClickHouseSettingsApiGroup)
 	.add(OrganizationsApiGroup)
 	.add(OrganizationCreationApiGroup)

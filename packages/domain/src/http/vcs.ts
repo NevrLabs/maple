@@ -453,6 +453,8 @@ export const InstallationSyncJob = Schema.Struct({
 	/** Only this connect's job may acknowledge its repository discovery. */
 	requestId: Schema.optionalKey(Schema.String),
 	deliveryId: Schema.optionalKey(Schema.String),
+	/** When the event happened (epoch ms), so a retried or reordered status event can't undo a newer one. */
+	eventAt: Schema.optionalKey(Schema.Number),
 })
 export type InstallationSyncJob = Schema.Schema.Type<typeof InstallationSyncJob>
 
@@ -559,6 +561,10 @@ export const PullRequestEventJob = Schema.Struct({
 	merged: Schema.Boolean,
 	mergeCommitSha: Schema.NullOr(Schema.String),
 	mergedAtMs: Schema.NullOr(Schema.Number),
+	/** GitHub's `updated_at`, which orders events that arrive out of order. Absent on older jobs. */
+	updatedAtMs: Schema.optionalKey(Schema.Number),
+	/** GitHub's `state` for the PR, so an `edited` close keeps it closed. Absent on older jobs. */
+	prState: Schema.optionalKey(Schema.Literals(["open", "closed"])),
 	deliveryId: Schema.optionalKey(Schema.String),
 	// The commits the review runs against. `optionalKey` so a job queued before
 	// these fields existed still decodes; the review trigger skips a job without a head.
