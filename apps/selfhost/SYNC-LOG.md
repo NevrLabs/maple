@@ -1284,3 +1284,33 @@ Both stacks of the decision of record now run `selfhost-homelab-up-20261130` @ `
   source = a fresh 12-month backfill); proof = non-zero `twilio` rows with `Currency = 'USD'`.
 - Observed, not acted on: container `maple-backup-run-770eb2e2db5c` (a one-shot backup from the 2026-11-27
   rehearsal) is still up since 2026-11-27T15:08Z — a deletion candidate for the owner (Kaneo ticket).
+
+### Out-of-band patch — PATCHES #27, the alert state fence at the driver's timestamp precision — 2026-11-30 — GATED, REVIEW PENDING, NOT DEPLOYED
+
+- Trigger: the run-18 CT130 acceptance finding (the `Anomaly detection` rule `e7637b05-1f16-495b-82f5-1cf3bbddae9a`
+  writing no state since 2026-11-19); owner's "go" on the fork fix.
+- Diagnosis (CT130, read-only psql): the rule's `updated_at` is `2026-11-19 10:13:49.431917+00` (microseconds, from a
+  raw-SQL edit); `updated_at = to_timestamp(1795083229.431)` is false, `date_trunc('milliseconds', updated_at) =
+  to_timestamp(...)` true. 4 of N rules carry a microsecond `updated_at` (3 disabled uptime rules + this one);
+  `alert_rule_claims` rows with microsecond `last_scheduled_at`: 0. `upsertStatesUnderClaim` (upstream #1552)
+  compares both columns to the claim's millisecond value with `=`, so the flush is fenced out every tick
+  ("claim lost mid-evaluation", reason "edited after this tick loaded it").
+- Fix: `packages/backend/src/services/alerts/AlertsService.ts` — both fence comparisons read the same value as
+  the same millisecond (`>= ms - 1 ms AND < ms + 1 ms`; holds whether the driver floors or rounds). Test
+  `AlertsService.claim-fence.test.ts` (microsecond `updated_at`; claim touched mid-evaluation), added to the
+  gates' status-page-tier step. PATCHES #27.
+- Commits on `selfhost-homelab-up-20261130`: `22eb9550c1` (fix) + `361887e3ef` (one indentation line).
+- Proof: RED on the unfixed tree (2 failed: `expected null to not equal null`, `expected false to be true`),
+  GREEN with the fix — MacBook checkout, four alert suites 69/69; backend typecheck (tsrs) clean. Fork gates
+  https://github.com/NevrLabs/maple/actions/runs/46492607066 green at `361887e3ef` (headSha verified);
+  bun-lock artifact identical (`eea1082aa32b2505…`).
+- Upstream candidate: `pr/alert-claim-fence-precision` = upstream/main `5020728877` + the two generic files
+  (`bae0cd47648be5dc8ca2d73c434fa23de7ec882b`), frozen-lockfile install + the same four suites 69/69 on the
+  MacBook. NOT filed (owner gate). upstream/main is 21 commits past the run-18 freeze `b7c21d538d` (alerts
+  #3166 touched `AlertsService.ts`; the patch applied cleanly) — the next sync run takes that range.
+- Review gate: BLOCKED — the T3 orchestration transport is down in this session (`delegate_task` failed four
+  times with `_StdioChildExited`, no ACP fallback configured). No deploy before an independent review.
+- Housekeeping: Kaneo IT-78 (to-do, medium, related IT-65) — `maple-backup-run-770eb2e2db5c` is not an idle
+  leftover: a 2026-11-27 `compose run` one-off whose entrypoint + cmd concatenate to `sh /backup.sh sh
+  /backup.sh --once`, so it runs the daily loop beside `maple-backup-1` (second S3 prefix per day; its
+  2026-11-29 run FAILED). Removal command and verification are on the ticket.
