@@ -679,6 +679,7 @@ The edit fence itself is unchanged: an edit moves `updated_at` by whole millisec
 old comparison: a microsecond `updated_at` and a microsecond claim touch both fence the flush out).
 
 **Verify after rebase:** `bun run --cwd packages/backend test src/services/alerts/AlertsService.claim-fence.test.ts`
-(runs in the gates beside the status-page tier suite); live: a rule with a microsecond `updated_at` writes
-`alert_rule_states.last_evaluated_at` every tick and alerting logs no `claim lost mid-evaluation` for it.
+(runs in the gates beside the status-page tier suite); live: a rule with a microsecond `updated_at` writes its
+state on its next tick after the deploy, then on every state change or the state heartbeat (4.5 minutes), and
+alerting logs no `claim lost mid-evaluation` for it.
 Upstream fix candidate (`pr/` branch off upstream/main carrying only the fix and its test).
