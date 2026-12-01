@@ -180,7 +180,10 @@ export const assembleStorage = (rows: ReadonlyArray<Row>, meta: ReadonlyMap<stri
 	const shared = new Map<string, ProxmoxStorage>()
 	const local: Array<ProxmoxStorage> = []
 	stores.forEach((store) => {
-		if (!store.shared) return local.push(store)
+		if (!store.shared) {
+			local.push(store)
+			return
+		}
 		const seen = shared.get(store.name)
 		shared.set(
 			store.name,
