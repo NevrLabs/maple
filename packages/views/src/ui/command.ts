@@ -64,11 +64,11 @@ export const commandInput = <M>(
 	options: Readonly<{
 		placeholder: string
 		/** The input's accessible name ("Search commands and pages"); the placeholder without it. */
-		ariaLabel?: string
+		ariaLabel?: string | undefined
 		groups: ReadonlyArray<CommandGroup>
-		hasDismissButton?: boolean
+		hasDismissButton?: boolean | undefined
 		/** `filter={null}`: the groups are already what the query matched. */
-		isUnfiltered?: boolean
+		isUnfiltered?: boolean | undefined
 	}>,
 	toMessage: (message: Message) => M,
 ): Html =>
@@ -94,7 +94,7 @@ export const commandInput = <M>(
 		],
 	)
 
-const commandItem = <M>(
+export const commandItem = <M>(
 	h: HtmlBuilder<M>,
 	model: Model,
 	item: CommandItem,
@@ -148,7 +148,7 @@ export type ListOptions<M> = Readonly<{
 	/** Classes on the list. */
 	listClassName?: string
 	/** Shown in the list when no group has items. */
-	empty?: Html
+	empty?: Html | undefined
 	/** On the ScrollArea viewport, e.g. a Mount that measures its overflow. */
 	viewportAttributes?: ReadonlyArray<Attribute<M>>
 	/** The scrollbar, sized and shown by that Mount (`trackScrollbar`). */

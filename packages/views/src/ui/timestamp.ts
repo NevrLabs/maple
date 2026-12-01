@@ -33,15 +33,15 @@ export type TimestampOptions = TimestampClock &
 		/** The page's selected zone: absolute text and the card's first row read in it. */
 		timeZone: string
 		/** Text that replaces the formatted one (a page's own date style); the card still shows. */
-		label?: string
+		label?: string | undefined
 		/** Text before the time: `last seen 3m ago`. */
-		prefix?: string
-		withYear?: boolean
-		withMilliseconds?: boolean
-		mono?: boolean
+		prefix?: string | undefined
+		withYear?: boolean | undefined
+		withMilliseconds?: boolean | undefined
+		mono?: boolean | undefined
 		/** A page's own tooltip trigger, which replaces the timezone card. */
-		trigger?: ReadonlyArray<ChildAttribute>
-		className?: string
+		trigger?: ReadonlyArray<ChildAttribute> | undefined
+		className?: string | undefined
 	}>
 
 const UTC = "UTC"
@@ -141,7 +141,7 @@ export const timestampCard = <M>(
  */
 export const timestampTrigger = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ epochMs: number; timeZone: string; nowMs?: number }>,
+	options: Readonly<{ epochMs: number; timeZone: string; nowMs?: number | undefined }>,
 ): ReadonlyArray<Attribute<M>> => [
 	h.DataAttribute(
 		"tooltip",
@@ -152,12 +152,15 @@ export const timestampTrigger = <M>(
 	...(options.nowMs === undefined ? [] : [h.DataAttribute("tooltip-now", String(options.nowMs))]),
 ]
 
-const formatText = (epochMs: number, options: TimestampOptions): string => {
+/** The instant's text in `options.format`, before any `label` or `prefix`. */
+export const timestampText = (epochMs: number, options: TimestampOptions): string => {
 	if (options.format === undefined || options.format === "absolute")
 		return formatTimestampInTimezone(epochMs, {
 			timeZone: options.timeZone,
-			withYear: options.withYear,
-			withMilliseconds: options.withMilliseconds,
+			...(options.withYear === undefined ? undefined : { withYear: options.withYear }),
+			...(options.withMilliseconds === undefined
+				? undefined
+				: { withMilliseconds: options.withMilliseconds }),
 		})
 	switch (options.format) {
 		case "relative":
@@ -174,7 +177,7 @@ export const timestamp = <M>(h: HtmlBuilder<M>, options: TimestampOptions): Html
 	const epochMs = toEpochMs(options.value)
 	if (!Number.isFinite(epochMs))
 		return h.span([h.Class(cn("text-muted-foreground", options.className))], [EMPTY_VALUE])
-	const text = options.label ?? formatText(epochMs, options)
+	const text = options.label ?? timestampText(epochMs, options)
 	const label = options.prefix === undefined ? text : `${options.prefix} ${text}`
 	return h.time(
 		[

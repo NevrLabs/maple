@@ -7,23 +7,24 @@ import type { Attribute, ChildAttribute, Html, HtmlBuilder } from "foldkit/html"
 // `aria-pressed`; `className` owns the look. Use `button`, `iconButton`, `textLink`, `cardButton`
 // or a clickable `listRow` first: this is for what none of them draws.
 
-const BASE =
+/** The click target's own classes: pointer, focus ring and disabled look. */
+export const PRESSABLE_BASE =
 	"cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-64"
 
 export type PressableOptions<M> = Readonly<{
-	onClick?: M
-	type?: "button" | "submit"
+	onClick?: M | undefined
+	type?: "button" | "submit" | undefined
 	/** Sets `aria-pressed`, for a target that toggles. */
-	isSelected?: boolean
-	isDisabled?: boolean
+	isSelected?: boolean | undefined
+	isDisabled?: boolean | undefined
 	/** A bespoke row's selection lane (left bar and tint, as `listRow`); `false` keeps the lane clear. */
-	selectedLane?: boolean
+	selectedLane?: boolean | undefined
 	/** Stretched over its `relative` parent (a row whose columns sit above it), with an inset focus ring. */
-	stretched?: boolean
+	stretched?: boolean | undefined
 	/** `aria-label`, for a target without readable text. */
-	label?: string
-	className?: string
-	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute>
+	label?: string | undefined
+	className?: string | undefined
+	attributes?: ReadonlyArray<Attribute<M> | ChildAttribute> | undefined
 }>
 
 export const pressable = <M>(
@@ -36,7 +37,7 @@ export const pressable = <M>(
 			h.Type(options.type ?? "button"),
 			h.Class(
 				cn(
-					BASE,
+					PRESSABLE_BASE,
 					options.selectedLane !== undefined && rowSelectedClass(options.selectedLane),
 					(options.stretched ?? false) &&
 						"absolute inset-0 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",

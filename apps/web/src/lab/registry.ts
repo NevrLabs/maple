@@ -141,6 +141,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/retention",
+		title: "Retention",
+		description:
+			"Settings > Retention: periods as stored, a shorter or longer period picked with what saving does, a member who cannot edit, no source overrides, an org on its own ClickHouse, loading and a failed read (`?state=stored|shorter|longer|member|no-sources|own-warehouse|loading|error`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/domains",
 		title: "Verified domains",
 		description:
@@ -417,6 +425,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Onboarding checklist",
 		description:
 			"The top bar's credits pill and its checklist panel in progress, claimable and claimed, over fixtures.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/recommendation",
+		title: "Recommendation",
+		description:
+			"The recommendation page, the first Effect UI page, inside the real shell, one state at a time (`?item=`) over demo or worst-case fixtures (`?data=worst`).",
 		kind: "lab",
 		session: "none",
 	},

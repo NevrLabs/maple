@@ -75,8 +75,8 @@ const resolveCommand = (model: Model, context: PageContext, mode: RequestMode) =
 /** The pin overrides the URL's namespace filters. */
 const withPin = <
 	A extends {
-		readonly namespaces?: ReadonlyArray<string>
-		readonly excludedNamespaces?: ReadonlyArray<string>
+		readonly namespaces?: ReadonlyArray<string> | undefined
+		readonly excludedNamespaces?: ReadonlyArray<string> | undefined
 	},
 >(
 	input: A,
@@ -225,7 +225,7 @@ const followData =
 				...(result.commands ?? []),
 				...Option.match(commits, { onNone: () => [], onSome: ({ command }) => [command] }),
 			],
-			outMessage: result.outMessage,
+			...(result.outMessage !== undefined && { outMessage: result.outMessage }),
 		}
 	}
 

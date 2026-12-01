@@ -36,7 +36,7 @@ export type SheetSide = "right" | "left" | "top" | "bottom"
 /** A sheet's dim: `dialog` blurs and darkens the page, `panel` only dims it lightly. */
 export type SheetScrim = "dialog" | "panel"
 
-type Parts = Readonly<{
+export type Parts = Readonly<{
 	backdrop: string
 	viewport: string
 	popup: string
@@ -51,7 +51,7 @@ const proseControls =
 	"[&_[data-slot=button]]:font-prose [&_[data-slot$='-close']]:font-prose [&_[data-slot$='-cancel']]:font-prose [&_[data-slot=label]]:font-prose [&_[data-slot=field-label]]:font-prose"
 
 // The popup, backdrop and viewport classes of each dialog kind.
-const partsOf = (
+export const partsOf = (
 	kind: Kind,
 	side: SheetSide,
 	className: string | undefined,
@@ -143,33 +143,33 @@ export type ViewInputs = Readonly<{
 	toView: (render: RenderInfo) => Html
 	/** The popup's content; spread `close` on the content's Close buttons. */
 	toContent: (close: ReadonlyArray<ChildAttribute>) => ReadonlyArray<Html>
-	className?: string
-	side?: SheetSide
+	className?: string | undefined
+	side?: SheetSide | undefined
 	/** A left or right sheet's width (`SheetSize`): pick by content, never a `max-w-*` class. */
-	size?: SheetStyles.SheetSize
-	hasTrigger?: boolean
+	size?: SheetStyles.SheetSize | undefined
+	hasTrigger?: boolean | undefined
 	/** A sheet's dim (`dialog` by default); see `SheetScrim`. */
-	scrim?: SheetScrim
+	scrim?: SheetScrim | undefined
 	/** `false`: the content renders its own close. */
-	showCloseButton?: boolean
+	showCloseButton?: boolean | undefined
 	/** `closeProps={{ className }}`: classes merged onto the close button's own. */
-	closeClassName?: string
+	closeClassName?: string | undefined
 	/** Base UI points `aria-describedby` at a description only when one renders. */
-	hasDescription?: boolean
+	hasDescription?: boolean | undefined
 	/** Likewise `aria-labelledby` at a title: a popup with its own chrome renders none. */
-	hasTitle?: boolean
+	hasTitle?: boolean | undefined
 	/** `bottomStickOnMobile={false}`: the dialog stays centred on narrow screens. */
-	isBottomStickOnMobile?: boolean
+	isBottomStickOnMobile?: boolean | undefined
 	/** Open dialogs nested in this one: Base UI fades and scales the parent popup behind them. */
-	nestedDialogs?: number
+	nestedDialogs?: number | undefined
 	/** Opened from inside another dialog: no backdrop of its own, `data-nested` on its parts. */
-	isNested?: boolean
+	isNested?: boolean | undefined
 	/** `initialFocus={popupRef}`: focus lands on the popup itself, not its first control. */
-	isPopupFocused?: boolean
+	isPopupFocused?: boolean | undefined
 	/** `false`: closing does not hand focus back (focus ends on the body). */
-	isReturningFocus?: boolean
+	isReturningFocus?: boolean | undefined
 	/** The popup's name when it renders no title (the command palette: "Command palette"). */
-	ariaLabel?: string
+	ariaLabel?: string | undefined
 }>
 
 const slotPrefix = (kind: Kind) => kind
@@ -303,13 +303,13 @@ export const view = Submodel.defineView<Model, Message, ViewInputs>((model, inpu
 
 // CONTENT: `DialogHeader`, `DialogTitle`, ... for the kinds with a title (rendered by the parent).
 
-type TitledKind = "dialog" | "alert-dialog" | "sheet"
+export type TitledKind = "dialog" | "alert-dialog" | "sheet"
 
 // Titles and descriptions are prose: the page header's sans faces, not the mono UI face.
 const titleFace = "font-display tracking-tight"
 const descriptionFace = "font-prose"
 
-const contentStyles = {
+export const contentStyles = {
 	dialog: {
 		header: DialogStyles.dialogHeaderStyles,
 		title: cn(DialogStyles.dialogTitleStyles, titleFace),

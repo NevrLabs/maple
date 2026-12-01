@@ -23,7 +23,7 @@ export const emptyValue = <M>(h: HtmlBuilder<M>, className?: string): Html =>
 	h.span([h.Class(cn(NIL_VALUE, className))], [EMPTY_VALUE])
 
 /** A unit straight after a digit (any letter, so the Greek mu of `397μs` too): the `ms` of `29ms`, the ` KB` of `9.2 KB`, the `h` and `m` of `1h 5m`. */
-const UNIT_AFTER_DIGIT = /(?<=\d)(\s?[\p{L}%]+)/u
+export const UNIT_AFTER_DIGIT = /(?<=\d)(\s?[\p{L}%]+)/u
 
 /** A formatted value whose units sit a grey step under the number, so a column scans by magnitude.
  *  `unitClassName` names that step; toned values pass `null` to keep the unit in the tone. */
@@ -40,7 +40,7 @@ export const measure = <M>(
 			})
 
 // A unit under a neutral latency drops one grey step; under a warn or error tone it keeps the tone.
-const LATENCY_UNIT = {
+export const LATENCY_UNIT = {
 	quiet: "text-foreground-subtle",
 	nominal: "text-muted-foreground",
 	elevated: "text-muted-foreground",
@@ -51,7 +51,7 @@ const LATENCY_UNIT = {
 /** Formatted and toned by magnitude against a percentile budget. */
 export const latencyValue = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ ms: number; scale?: LatencyScale; className?: string }>,
+	options: Readonly<{ ms: number; scale?: LatencyScale | undefined; className?: string | undefined }>,
 ): Html => {
 	const level = latencyLevel(options.ms, options.scale ?? "p95")
 	return h.span(
@@ -79,7 +79,7 @@ export const errorRateValue = <M>(
 
 export type ServiceDotSize = "sm" | "default" | "md" | "lg"
 
-const DOT_SIZE = {
+export const SERVICE_DOT_SIZE = {
 	sm: "size-1.5",
 	default: "size-2",
 	md: "size-2.5",
@@ -89,7 +89,11 @@ const DOT_SIZE = {
 /** The service's deterministic colour blob; `serviceLabel` pairs it with the name. */
 export const serviceDot = <M>(
 	h: HtmlBuilder<M>,
-	options: Readonly<{ serviceName: string; size?: ServiceDotSize; className?: string }>,
+	options: Readonly<{
+		serviceName: string
+		size?: ServiceDotSize | undefined
+		className?: string | undefined
+	}>,
 ): Html =>
 	h.span(
 		[
@@ -97,7 +101,7 @@ export const serviceDot = <M>(
 			h.Class(
 				cn(
 					"shrink-0 rounded-dot [corner-shape:squircle]",
-					DOT_SIZE[options.size ?? "default"],
+					SERVICE_DOT_SIZE[options.size ?? "default"],
 					options.className,
 				),
 			),
