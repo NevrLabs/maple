@@ -1436,3 +1436,72 @@ second parent `0e6a625a720e1f50d043c32448698b3ef39385ed`); gated head = branch h
   (`37da8bc1599756a7d55d8432be7daf5ad85a731d4cc938323c74493c778d18a6`), as the MacBook's install was; no lock
   commit.
 - Deploy notes (owner gate): no migration, no env change; one new dev dependency (build-time only).
+
+## Run 20 — 2026-12-02 — upstream 0e6a625a72 → ab65c72088
+
+Status: **COMPLETE — merged, gated (GitHub Actions), pushed.** Branch `selfhost-homelab-up-20261202`;
+merge `df98496a221a59ee7a181b7f59f2c00e721556e4` (first parent `4b2effd90ed880e4dc6b4d671d7e6f65629fc3b3`
+= the run-19 branch tip: gated head `608ccb8a70` + docs; second parent
+`ab65c72088fa8df51a0f86251cb9ceaa64c4b5b5`); gated head = branch head
+`5bd66adf0509b0c125daa896b56eac3378688d2f` (the merge + the regenerated route table `e049c4ca76` + two
+mechanical typecheck fixes). Not deployed.
+
+- Incoming range: 33 commits, 1725 paths (+104.5k/−19.8k): Effect UI phase 0/1 (#3223, #3226: native
+  page islands, kit, HTML parity, codemod, lint rules), `exactOptionalPropertyTypes` on in every
+  workspace (#3215 and the per-package fixes #3193–#3210), `noImplicitReturns`/`noImplicitOverride`
+  (#3192), per-signal and per-source retention (#3058: CH migration 0077, PG `storage_billing`, the
+  new `/v2/retention` routes), RetentionDays and cloudSecurity rollouts ended (#3185, #3216), alert
+  delivery and ingest keep pages through partial failures (#3184, #3186), local-server, sandbox,
+  clickhouse-cli, chat-bot and ai run on Effect (#3200–#3213), lib/landing/ops scripts under a CI
+  typecheck (#3196), collector exporterhelper bump (#3183). Manifests: version bumps in cli, browser,
+  browser-session, effect-sdk, sdk-core, views, `@effect/tsgo` in `lib/oxlint-config`; `packageManager`
+  and `mise.toml` unchanged (bun 1.4.5), so `build-images.sh`'s `oven/bun` pin stands.
+- Mirror: fork `main` fast-forwarded `0e6a625a720e1f50d043c32448698b3ef39385ed` →
+  `ab65c72088fa8df51a0f86251cb9ceaa64c4b5b5`; read back on origin.
+- Merge `df98496a22` (separate worktree; the main checkout's uncommitted work untouched): 1 conflict,
+  resolved hunk by hunk (no whole-file side picks): `packages/query-engine/src/ch/queries/cost.ts` —
+  #22's "either sign (a credit is a negative cost)" doc comment kept beside upstream's `| undefined`
+  on the two optional `CostBreakdownOpts` properties (`costSize` ordering untouched).
+- Survival sweep (`0e6a625a72` → `4b2effd90e`): 29 overlap files, zero MISSING lines, no
+  MISSING-FILE; no fork-touched file deleted or renamed upstream.
+- Wire surfaces: `packages/auth/src/index.ts` (Clerk option objects spread only when defined),
+  `packages/backend/src/platform/bindings.ts` (`QueueProducer.sendBatch` message type),
+  `apps/status/src/worker.ts` (`domain` prop) and `apps/scraper/src/TimedHttpClient.ts` are
+  `exactOptionalPropertyTypes` rewrites with no claim, key, port or route change;
+  `apps/status/src/{ports,handler,storage}.ts`, `Env.ts`, `apps/electric-sync/src/config.ts`,
+  `apps/api/src/worker/bindings.ts` and `apps/selfhost` are untouched. No new env, binding, startup
+  refusal or compose change.
+- Typecheck fallout, caught on the MacBook before the first dispatch (upstream's new flags apply to
+  fork-only files too; typechecks are the gate step that covers them). Two, both mechanical, in
+  `5bd66adf05`: `page/infra-integrations/proxmox/data.ts` `assembleStorage` returned `local.push()`'s
+  number on one path and nothing on the other (TS7030) — the local-store branch now pushes and
+  returns; `native/island.test.ts` (upstream's new Effect UI suite) built an `Integrations` literal
+  without the fork's `proxmox`/`atlas`/`postgres` flags (TS2739) — listed as `null` in the input and
+  the expectation. The gate's web merge surfaces now also run `src/native` and
+  `src/page/infra-integrations` (the proxmox scene beside atlas). The other seven typechecks were
+  clean at the merge SHA.
+- Route table regenerated on the MacBook (`~/ci/maple-gates/regen-20/`, the standing checkout `src`,
+  ledger `head=` asserted == the merge; `bun install` added nothing): 723 routes against 720 — new
+  `GET /v2/retention` (`retention.retrieve`), `PATCH /v2/retention` (`retention.update`),
+  `PATCH /v2/retention/sources/:id` (`retention.updateSource`); the other 720 rows identical and in
+  the same order (`scripts/route-table-rows.py`). Landed oxfmt-formatted as `e049c4ca76`.
+- Gates: fork Actions accepted the dispatch, green at https://github.com/NevrLabs/maple/actions/runs/46767311028
+  (`5bd66adf05`, headSha == the branch head at dispatch and on the completed run; 2026-12-01T23:11Z →
+  23:19Z). SDK build, Docker-free bundles, eight typechecks and all suites green: QE integrations
+  512; backend org/Cloudflare 621 passed / 1 skipped; warehouse 238 passed / 545 skipped; cost 478;
+  domain status 71; status-page 118; backend uptime/status 172; scraper 14; selfhost 77; packaged
+  status 2; web 2360 (200 files — up from run 19's 1616/133 only because of the widened list). Every
+  other count equals run 19.
+- bun.lock: the gated run's artifact (bun 1.4.5) is byte-identical to the committed merged lock
+  (`2eca3273cd176fff7d84185910f5b27c8a91e1e11e602c68d6eec34c2909032a`), as the MacBook's install was; no
+  lock commit.
+- Deploy notes (owner gate): PG migration `20261201122032_storage_billing` is additive (two tables,
+  two indexes, a GRANT to the `maple_ingest` role that `20261119122005_ingest_gateway_role` already
+  created on both deployments). CH migration 0077 (`requiredForIngest: false`) adds `RetentionDays` /
+  `EventsRetentionDays` columns to the span projections and `product_events`, recreates 11 views (a
+  span inserted while one is dropped never reaches that target) and needs the `SYSTEM MERGES` grant
+  for the `trace_index` / `trace_facets_hourly` sorting-key change; its only TTL statement is
+  `trace_facets_hourly` (`least(RetentionDays, 30)`), which PATCHES #21 does not cover — none of
+  #21's raw or 13 rollup tables is recreated or re-TTL'd, so no `ch-retention` rerun. Self-managed
+  inserts never stamp the new columns (`SELF_MANAGED_INSERT_OMITTED_COLUMNS`), so every row keeps one
+  period. No env change.
