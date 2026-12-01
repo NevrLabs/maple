@@ -200,7 +200,8 @@ identity from the token), `platform/auth-api.ts` (`readSessionTokenSync`), `plat
 tab session -> /sign-in), `shell/view-sidebar.ts` + `shell/view-menus.ts` (chip/menu show the OIDC name + role),
 `page/dashboards/list/view.ts` + `page/alerts/hub/view.ts` (viewer: Create/Import/New rule hidden; since run 9
 the hub's `headerActions` returns early for a viewer on every tab, since upstream now shows non-managers disabled
-controls instead of hiding them),
+controls instead of hiding them), `data/session-tenant.ts` (since run 19 inside upstream's `sessionGrantsOf`:
+a viewer holds no grants, so every `readSessionGrants`/`readGrants` caller gets it),
 `lib/services/common/auth-mode.ts` + `page/sign-in/view.ts` (button label = `VITE_MAPLE_OIDC`).
 
 **Verify after rebase:** `bun test apps/selfhost/src/{oidc,gate}.test.ts`; `vitest run src/page/settings src/page/sign-in`;

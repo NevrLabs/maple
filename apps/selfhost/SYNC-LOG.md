@@ -1376,3 +1376,63 @@ Both stacks of the decision of record now run `selfhost-homelab-up-20261130` @ `
 - Acceptance script lesson: `maple-noov-accept.sh` must run as a file (`bash /tmp/x.sh < /dev/null`), never via
   `bash -s` from a heredoc — its `docker exec -i` consumes the rest of the script from stdin and the run ends after
   the PG ledger line. Template `templates/ct130-alerting-cutover.sh` added (single-service rollout).
+
+## Run 19 — 2026-12-01 — upstream b7c21d538d → 0e6a625a72
+
+Status: **COMPLETE — merged, gated (GitHub Actions), pushed.** Branch `selfhost-homelab-up-20261201`;
+merge `4c5fe9b0c318c744248cfdb411d40d9caac3bd40` (first parent `03f5a778a00eb5d84239191ef7e572eaa9570d82`
+= the run-18 branch tip: run 18 + the #25 follow-up `57032169d8` + #27 `22eb9550c1`/`361887e3ef` + docs;
+second parent `0e6a625a720e1f50d043c32448698b3ef39385ed`); gated head = branch head
+`608ccb8a7011e4a4223cbca6dd0dead7278f13a0` (the merge plus the regenerated route table). Not deployed.
+
+- Incoming range: 27 commits, 914 files (+15.6k/−9.8k): alert delivery claims (#3166 double sends and
+  stranded pages; #3176 a send stops when its claim lapses, TLA+ model check in CI), stricter Effect lint
+  rules (#3175: `typeof X.Type`, TaggedError, orDie, yield in loops), hub-page header/frame/design-system
+  polish (#3160, #3162–#3165, #3167), one `LogSource` for the logs page (#3171), span-name search in the
+  traces toolbar (#3168), org members read through the API for every role (#3152), session grants as `null` =
+  unknown with a transport retry (#3146), MCP fixes (#3153–#3157), span-metrics rollup edges and deterministic
+  env fingerprints (#3143), service-map overlay skipped without a Cloudflare connection (#3151), ingest
+  billing-decision TTL (#3170), cli-login and ios region follow-ups (#3150/#3169), package versions (#3119),
+  Bun 1.4.5 base images and Docker layer cache (#3181/#3182), Airflow doc (#3178), unused tool folders
+  removed (#3174). Manifest changes: root `package.json` gains dev dependency `everystate 0.4.4` and a
+  `tla:check` script; `@effect/tsgo >=0.74.0` in `lib/oxlint-config`; version bumps only (cli 0.6.2,
+  alchemy-maple 0.8.2, browser, browser-session, effect-sdk, sdk-core, vite). `packageManager`/`mise.toml`
+  unchanged (bun 1.4.5), so `build-images.sh`'s `oven/bun` pin stands. No PG or ClickHouse migration.
+- Mirror: fork `main` fast-forwarded `b7c21d538dabb37024239ee0ea39b1be6874014b` →
+  `0e6a625a720e1f50d043c32448698b3ef39385ed`; read back on origin.
+- Merge `4c5fe9b0c3` (separate worktree; the main checkout's uncommitted work untouched): 2 conflicts, both
+  PATCHES #5 beside an upstream restructure, resolved hunk by hunk (no whole-file side picks):
+  - `apps/web/src/data/session-tenant.ts` — upstream split `readGrants` into `sessionGrantsOf(read)` →
+    `readSessionGrants` (`null` = not yet known) → `readGrants`. The viewer rule moved INTO `sessionGrantsOf`
+    (`isViewerSession() ? [] : session.permissions`), so every caller gets it, including upstream's three new
+    `readSessionGrants` consumers (`page/kit/session-grants.ts`, `page/cost/command.ts`,
+    `alerts/destination/linear-fields.ts`); a viewer reads as "no grants, known", never `null`.
+  - `apps/web/src/page/dashboards/list/view.ts` — upstream's `title`/`description` header and the
+    `hasRows`-gated Create button kept; the viewer gate stays around `actions(h, model, reason, hasRows)`.
+- Survival sweep (`b7c21d538d` → `03f5a778a0e`): 25 overlap files; the only MISSING lines are the two #5 lines
+  above, re-expressed in the new shapes. Every other fork-added line on the overlap is present post-merge,
+  #27's four `interval '1 millisecond'` state fences in `AlertsService.ts` included (upstream's #3166/#3176
+  touch only the delivery-claim path; the fork keeps the gated window form, upstream has no fence fix). No
+  fork-touched file deleted or renamed upstream.
+- Wire surfaces: `packages/auth/src/index.ts` is a type-alias style change only (`typeof X.Type`), no claim or
+  key change; `apps/status/src/handler.ts` rewrites `resolveTarget` from a loop to a recursion with the same
+  lookup order, `ports.ts`/`storage.ts` untouched; `apps/status/src/worker.ts` and
+  `apps/electric-sync/src/worker.ts` carry lint comments only; `packages/backend/src/platform/chat-sessions.ts`
+  belongs to `apps/ai` (the fork runs no forwarder). Nothing touches `Env.ts`, `bindings.ts`,
+  `apps/electric-sync/src/config.ts`, `apps/api/src/worker` or `apps/selfhost`. No new env, binding, startup
+  refusal or compose change.
+- Route table regenerated on the MacBook (`~/ci/maple-gates/regen-19/`, the standing checkout `src` as the
+  persistent regen checkout was wiped in the 2026-11-30 disk cleanup; ledger `head=` asserted == the merge,
+  `bun install` +1 package `everystate`): 720 routes against 719 — new `GET /internal/roles/members`
+  (`roles.directory`); the other rows identical and in the same order (`scripts/route-table-rows.py`). Landed
+  oxfmt-formatted as `608ccb8a70`, a follow-up commit on the merge (2 insertions, 1 deletion).
+- Gates: fork Actions accepted the dispatch, green at https://github.com/NevrLabs/maple/actions/runs/46558902087
+  (`608ccb8a70`, headSha == the branch head at dispatch and on the completed run). SDK build, Docker-free
+  bundles, eight typechecks and all suites green: QE integrations 512; backend org/Cloudflare 621 passed /
+  1 skipped; warehouse 238 passed / 545 skipped; cost 478; domain status 71; status-page 118; backend
+  uptime/status 172; scraper 14; selfhost 77; packaged status 2; web 1616 (133 files). Against run 18 every
+  difference is upstream's new tests (+6 skipped warehouse e2e, +2 uptime/status, +3 web in one more file).
+- bun.lock: the gated run's artifact (bun 1.4.5) is byte-identical to the committed merged lock
+  (`37da8bc1599756a7d55d8432be7daf5ad85a731d4cc938323c74493c778d18a6`), as the MacBook's install was; no lock
+  commit.
+- Deploy notes (owner gate): no migration, no env change; one new dev dependency (build-time only).
