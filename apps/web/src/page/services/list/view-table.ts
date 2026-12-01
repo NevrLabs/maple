@@ -743,7 +743,6 @@ const mobileList = (
 																	gap: "3",
 																	align: "center",
 																	className: typographyClass({
-																		mono: true,
 																		size: "xs",
 																		numeric: true,
 																	}),

@@ -28,6 +28,7 @@
         "@types/node": "catalog:tooling",
         "alchemy": "catalog:alchemy",
         "effect": "catalog:effect",
+        "everystate": "0.4.4",
         "knip": "^6.49.0",
         "oxfmt": "^0.80.0",
         "oxlint": "1.95.0",
@@ -158,7 +159,7 @@
     },
     "apps/cli": {
       "name": "@maple/cli",
-      "version": "0.6.1",
+      "version": "0.6.2",
       "bin": {
         "maple": "./src/bin.ts",
       },
@@ -552,7 +553,7 @@
         "@oxlint/plugins": "1.95.0",
       },
       "peerDependencies": {
-        "@effect/tsgo": ">=0.64.1",
+        "@effect/tsgo": ">=0.74.0",
         "@oxlint/plugins": ">=1.90.0",
         "oxlint": ">=1.90.0",
         "oxlint-tsgolint": ">=7.0.0",
@@ -624,7 +625,7 @@
     },
     "packages/alchemy-maple": {
       "name": "@maple-dev/alchemy",
-      "version": "0.8.1",
+      "version": "0.8.2",
       "dependencies": {
         "@maple-dev/effect-sdk": "workspace:*",
       },
@@ -743,7 +744,7 @@
     },
     "packages/browser": {
       "name": "@maple-dev/browser",
-      "version": "0.17.0",
+      "version": "0.17.1",
       "dependencies": {
         "@opentelemetry/api": "^1.10.0",
         "rrweb": "^2.2.2",
@@ -773,7 +774,7 @@
     },
     "packages/browser-session": {
       "name": "@maple/browser-session",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "dependencies": {
         "rrweb": "^2.2.2",
       },
@@ -874,7 +875,7 @@
     },
     "packages/effect-sdk": {
       "name": "@maple-dev/effect-sdk",
-      "version": "0.17.0",
+      "version": "0.17.1",
       "devDependencies": {
         "@effect/vitest": "catalog:effect",
         "@maple/browser-session": "workspace:*",
@@ -1035,7 +1036,7 @@
     },
     "packages/sdk-core": {
       "name": "@maple/sdk-core",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "dependencies": {
         "@maple/browser-session": "workspace:*",
         "web-vitals": "^6.2.3",
@@ -1144,7 +1145,7 @@
     },
     "packages/vite": {
       "name": "@maple-dev/vite",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
         "@effect/platform-node": "catalog:effect",
         "effect": "catalog:effect",
@@ -2466,6 +2467,8 @@
     "esprima": ["esprima@4.0.1", "", { "bin": { "esparse": "./bin/esparse.js", "esvalidate": "./bin/esvalidate.js" } }, "sha512-eGuFFw7Upda+g4p+QHvnW0RyTX/SVeJBDM/gCtMARO0cLuT2HcEKnTPvhjV6aGeqrCB/sbNop0Kszm0jsaWU4A=="],
 
     "estree-walker": ["estree-walker@3.0.3", "", { "dependencies": { "@types/estree": "^1.0.0" } }, "sha512-7RUKfXgSMMkzt6ZuXmqapOurLGPPfgj6l9uRZ7lRGolvk0y2yocc35LdcxKC5PQZdn2DMqioAQ2NoWcrTKmm6g=="],
+
+    "everystate": ["everystate@0.4.4", "", { "bin": { "everystate": "bin/everystate.mjs" } }, "sha512-SQoCtcgismZ26FOBLsbsQk5GYk/dJ9X+DQJY0iOKCxq3ypfOMQcISXciWyGY0HNsE+rFrac9g8nzda4OWiVdjg=="],
 
     "expect-type": ["expect-type@1.4.0", "", {}, "sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA=="],
 

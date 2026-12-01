@@ -85,10 +85,11 @@ const identityBar = (h: H, model: IdentityView, session: ReplayDetail, timeZone:
 				],
 				[initialsFrom(label)],
 			),
+			// The studio fills the canvas, so its identity bar is the page header and this its h1.
 			heading(
 				h,
 				{
-					level: 2,
+					level: 1,
 					variant: "subsection",
 					className: "min-w-0 truncate leading-tight",
 					attributes: [h.Title(label)],
@@ -151,7 +152,7 @@ const identityBar = (h: H, model: IdentityView, session: ReplayDetail, timeZone:
 		]),
 		hstack(h, { gap: "3", align: "center", className: "shrink-0" }, [
 			hstack(h, { gap: "1.5", align: "baseline", as: "span" }, [
-				typography(h, { size: "sm", weight: "semibold", mono: true, numeric: true }, [
+				typography(h, { size: "sm", weight: "semibold", numeric: true }, [
 					formatSessionDuration(durationOf(session)),
 				]),
 				eyebrow(h, {}, ["Duration"]),

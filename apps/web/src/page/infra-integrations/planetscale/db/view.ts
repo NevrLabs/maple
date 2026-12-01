@@ -328,6 +328,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 					),
 				]
 	const hero = pageHeroParts(h, {
+		kind: "Database",
 		title: model.dbName,
 		description: "Branch-level health, live from PlanetScale.",
 		meta:
@@ -361,7 +362,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 						dashboardPage(
 							h,
 							{
-								gap: "lg",
+								gap: "md",
 								filters: planetscaleSidebar(
 									h,
 									model,

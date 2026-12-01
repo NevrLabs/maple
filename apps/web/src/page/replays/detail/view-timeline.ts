@@ -72,7 +72,7 @@ const timeRuler = (h: H, totalMs: number): Html => {
 					[
 						h.Class(
 							cn(
-								"absolute top-0 -translate-x-1/2 px-1 font-mono text-3xs tabular-nums text-muted-foreground",
+								"absolute top-0 -translate-x-1/2 px-1 text-3xs tabular-nums text-muted-foreground",
 								i === 0 && "translate-x-0",
 								i === ticks.length - 1 && "-translate-x-full",
 								i !== 0 && i !== 3 && i !== ticks.length - 1 && "max-sm:hidden",
@@ -268,7 +268,7 @@ const spanLane = (h: H, view: TracesView, traceId: string): Html => {
 		onData: (spans) =>
 			spans.length === 0
 				? emptyMessage(h, { fill: "faint", size: "2xs", className: "py-2" }, [
-						"No spans found for this trace",
+						"No spans in this trace",
 					])
 				: h.div(
 						[h.Class("max-h-56 space-y-px overflow-y-auto bg-surface-faint py-1")],
