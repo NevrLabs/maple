@@ -1562,3 +1562,39 @@ for `70b4bda48f` (`noovoleum-images`), rehearsed on a fresh dump, infra-deploy-d
 after green checks and the recreate announcement. Stays separate: destructive DB restore, CT130 status
 (`status-07818b05`), ingest and collector (`up-593f6100`), the `twilio-exporter` profile, PATCHES #21
 compose/retention files.
+
+## Deploy — 2026-12-02T05:34Z — run 20 on Noovoleum (owner go, decision above) — COMPLETE
+
+- Fork CI images (`selfhost-images.yml`, `noovoleum-images` default source → `70b4bda48f`, `77e28b40e8`; no recipe
+  drift in `build-images.sh` since `57032169d8`): index digests `maple-selfhost:70b4bda4`
+  `sha256:e4bd8b26803f1c5d83260cbca52f3f8107ea9f1918f75bb9cf10c2128eb37ead`, `maple-web:70b4bda4-noovoleum`
+  `sha256:d9b0277caebdde3c3606f80ae4af9746f28a41944a8e026eca22964878d088e9`, `maple-ingest:70b4bda4`
+  `sha256:c851317bc91bc72c9dfbe9e30282ba818a599ad340a6f822788dcff246f9a938` (amd64 + arm64 each; `/app` carries
+  api/alerting/electric-sync/twilio/scraper/status.js, db/scripts/migrate.js, ch/cli.js).
+- **Leftover — collector image build broken on the fork CI (and in `build-images.sh collector`):** upstream #3183
+  bumped `go.opentelemetry.io/collector/exporter/exporterhelper` past the fork's v0.151.0 builder modules
+  (`otel/builder-config.yaml`, PATCHES #7/#10): `undefined: queue.PersistRequestContextOnRead` in
+  `xexporterhelper@v0.151.0` and the ottl `pprofile.FromAttributeIndices` arity. Both stacks keep their current
+  collector images (`up-593f6100` on CT130, `57032169` on Noovoleum, inputs unchanged). Fix = align the builder and
+  its processor modules with the new exporterhelper before any collector bump. The failed build also skipped every
+  `merge` job, so nothing was published; `b1b3426dce` makes the merge matrix run unless cancelled (an image with too
+  few digests still fails its own job; the arm64 smoke still needs the full set and was skipped this run).
+- Rehearsal on the fresh dump `20261202T025802Z` (14.9 MB, SHA256SUMS OK on talos and the MacBook) with the exact
+  digests (`~/ci/maple-noov/rehearse-70b4bda4.sh`, stack files `stk3`, unchanged since #160): PG restore 0, ledger
+  249 → 250, `migrate_rc=0`, every secret slot v2/v3; CH 26.8.8.8 ledger seeded 76 → 77, `apply_rc=0`,
+  `migrate-gate: PASS`, `retention-assert ok tiering.sql (10 tables)`, 0 tables off the telemetry policy.
+  `trace_facets_hourly` is 30 days there today (0077 keeps 30); `maple_admin` holds `SYSTEM MERGES`.
+- PR https://github.com/noovoleum/infra-deploy-docker/pull/162 (head `168831f8f3c`): selfhost ×7, web and ingest
+  → `70b4bda4` (ingest inputs changed: Dockerfile + `storage_ledger.rs`; its own `COMMIT_SHA` moves, CodeRabbit
+  "no actionable comments"); collector stays `57032169`. Checks green on that head; supervisor thread 05:28:42Z
+  "no window is open; merge on green checks". Squash-merged 05:34:38Z as `94a9f180747e8938430b300665635907f8d42546`;
+  `deploy.yml` run https://github.com/noovoleum/infra-deploy-docker/actions/runs/46818121338 success at that SHA.
+- Acceptance (`scripts/maple-noov-accept.sh` over SSM): 05:36:35Z — clone `94a9f18`, api/alerting/scraper/
+  electric-sync/status/web/ingest recreated 05:35:46–56Z on the pinned images, restarts 0, migrate exit 0
+  ("1 migrations and 0 features applied", `migrate-gate: PASS`), ch-retention applied with the 10-table assert,
+  PG 250, CH 77, error classes 0/0, freshness ≤ 37 s; 05:40:10Z — same, alerting error-level 2 of the pre-existing
+  `executeSql` / `Alert rule evaluation failed` TIMEOUT class (baseline 8/20 min), freshness ≤ 63 s. New routes
+  `GET|PATCH /v2/retention` answer 401 (control 404). `ingest_storage_ledger` stays empty by design: the gateway
+  records it only with the Autumn tracker configured (`storage_ledger_enabled = autumn_tracker.is_some()`).
+- Untouched: postgres, electric, proxy, cloudflared, guard, backup, collector; the `twilio-exporter` profile stays
+  off. Rollback = revert #162 (migrations forward-only, additive). Worktree `~/work/idd-maple-run20` removed.
