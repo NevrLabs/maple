@@ -1605,3 +1605,46 @@ STAT-04 ≤ 2, CFG-ATTR-01 ≤ 8, LOG-02 ≤ 1, TRC-01 flickers (the 11-11 basel
 37/9: RES-02 44, RES-04 52, RES-05 52 (the +1 service left the audit window, as the recipe predicts for senders that enter and
 leave it), CFG-ATTR-01 8, ING-01 2, LOG-01 8, LOG-02 1, TRC-01 1, STAT-04 2. Containers unchanged since the 02:31Z prep; the
 override still pins the old images; staged `cutover20.sh`/`verify20.sh` byte-identical. Cutover next.
+
+## Deploy — 2026-12-02T10:24Z — run 20 on CT130 (owner go, decisions above) — COMPLETE
+
+Both stacks now run `selfhost-homelab-up-20261202` @ `70b4bda48f5928b547cbd7d77e44c57fcb1ad518`.
+
+- Images: MacBook `mi-up.sh` from `~/ci/maple-gates/src` at that SHA (bun 1.4.5, colima linux/amd64, ledger
+  `~/ci/maple-images/up-70b4bda4`, `DONE`, webcheck: Zitadel label + LAN ingest URL, no Noovoleum SSO, Atlas strings):
+  `maple-selfhost:up-70b4bda4` `sha256:5db33ba5a3c51498baf519d9524f785ee2e57f7b53118dc54a2a1bf305c1d26b`,
+  `maple-web:up-70b4bda4` `sha256:f5fbcdcf96c8afd6bb07d2260250bbd48667a564c4514c7276e0a05ba818ab67`. Streamed with the
+  send/receive templates (attempt 1 read an empty stream because the receive-side ssh carried `-n`; kept as
+  `archive.attempt1-empty.sha256`); archive sha256 `a35a94bee1726e4e27351ad826f5fff63ce130ede7f8b74473781e9bb2e6f570`
+  equal at both ends; loaded IDs == builder.
+- Restore points: PBS `ct/130/2026-12-02T02:36:46Z` (12.5 GB, `vzdump_rc=0`, before the cutover) + quiesced
+  `pg_dump` in `/opt/maple/backups/run20-70b4bda4-20261202T023105Z/` (`quiesced-pre-run20.dump` + sha256;
+  `compose.override.pre-run20.yaml`, prep/rehearse/ch-rehearse/cutover/verify scripts and ledgers beside it).
+- Rehearsals: PG 249 → 250 on a scratch PG17 from the hot dump (`6cc5bbd6…`; "Applied
+  20261201122032_storage_billing", 160 tables). CH 0077 in the scratch database `maple_rehearsal_0077_run20`
+  (ledger `~/.local/share/terminus/maple-ch-rehearse/run20/rehearse.ledger` on talos; empty-structure clone of the
+  12 tables, 45 statements with the two conditional kinds resolved by the runner's probes — on the live shape both
+  `drop-unkeyed-column` steps plan nothing —, a copied real trace row populated `trace_index`/`service_map_*` with
+  `RetentionDays = 30`, `trace_facets_hourly` TTL `least(RetentionDays, 30)`, 11 views, scratch dropped, live ledger
+  unchanged at 76). Attempts 1–2 stopped in the harness (a `SELECT *` copy after `ADD COLUMN`, a readback query),
+  not in the migration.
+- Preflight: reads 01:26Z 37/9, 02:42/02:44Z 38/8 (RES-02/04/05 +1 → hold, accepted by the owner 10:24Z), 10:23Z
+  37/9 with RES-02 44 / RES-04 52 / RES-05 52 and every other ID at its accepted count.
+- Cutover (`cutover20.sh`, detached; `T0 = 10:24:31Z`): images asserted, 6 pins rewritten (`up-57032169` ×4,
+  `up-361887e3` alerting, web), writers stopped 10:24:31Z, quiesced dump 10:24:43Z, `migrate` 10:24:45–10:25:06Z
+  ("Applied 20261201122032_storage_billing"; CH `apply 77`; "1 migrations and 0 features applied"), recreate
+  10:25:06–10:25:20Z, ingest started 10:25:20Z (≈49 s of writer downtime), `DONE 10:25:42Z`.
+- Verify (10:26:17Z): api/alerting/scraper/electric-sync/web on `up-70b4bda4` with the builder's IDs; status,
+  ingest, collector, postgres, electric, proxy, cloudflared keep image, ID and StartedAt (ingest restarted as
+  designed); restarts 0 everywhere except status' pre-existing 2; PG 250 (+1 row); live CH ledger 77, both sorting
+  keys carry `RetentionDays`, 11/11 views, no scratch database left. Route probes `GET /v2/retention`,
+  `PATCH /v2/retention`, `PATCH /v2/retention/sources/x`, `GET /internal/roles/members` and the earlier ones 401
+  (control 404). Web bundle: Zitadel ×2, no Noovoleum SSO, LAN ingest ×2. api and alerting: 0 ERROR/WARN in the
+  first 6 min, 17 alerting ticks completed, ingest 0 forwarding failures. Since `T0`: 0 error incidents, 0 error
+  deliveries, 1 successful `alert_delivery_events` row (10:26:01Z, post-restart notification).
+- Setup Health post: 10:27:00Z and 10:29:53Z 37/9, IDs and counts identical to the 10:23Z read (within the accepted
+  ceilings, no new ID).
+- Rollback: `cp /opt/maple/backups/run20-70b4bda4-20261202T023105Z/compose.override.pre-run20.yaml /opt/maple/compose.override.yaml`
+  then `docker compose up -d --no-deps --pull never --force-recreate api alerting scraper electric-sync migrate web`;
+  migrations forward-only (both additive). Not applied, by standing decision: status (`status-07818b05`), ingest and
+  collector (`up-593f6100`), the `twilio-exporter` profile, PATCHES #21 compose/retention files.
