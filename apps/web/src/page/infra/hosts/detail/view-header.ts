@@ -1,4 +1,4 @@
-import { severityLevel } from "../../kit/format"
+import { formatBusyCores, formatMemoryOfTotal, severityLevel } from "../../kit/format"
 import { formatLoad, formatPercent } from "@maple/ui/lib/format"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -77,12 +77,13 @@ export const hostDetailHeader = (h: H, inputs: HeaderInputs): HostHeaderParts =>
 			className: typographyClass({ size: "2xs", tone: "subtle" }),
 		}),
 	]
-	const percentItem = (eyebrow: string, value: number) =>
+	// A tile with a figure says of what ("19.2 GB / 35.4 GB"); without one it explains its tone.
+	const percentItem = (eyebrow: string, value: number, detail: string | undefined) =>
 		statRailItem(h, {
 			eyebrow,
 			value: formatPercent(value),
 			tone: severityLevel(value),
-			subline: "warn ≥ 80%",
+			subline: detail ?? "warn ≥ 80%",
 			compact: true,
 		})
 	const hero = pageHeroParts(h, {
@@ -100,9 +101,13 @@ export const hostDetailHeader = (h: H, inputs: HeaderInputs): HostHeaderParts =>
 			[
 				hero.body,
 				statRail(h, {}, [
-					percentItem("CPU", summary.cpuPct),
-					percentItem("Memory", summary.memoryPct),
-					percentItem("Disk", summary.diskPct),
+					percentItem("CPU", summary.cpuPct, formatBusyCores(summary.cpuPct, summary.cpuCores)),
+					percentItem(
+						"Memory",
+						summary.memoryPct,
+						formatMemoryOfTotal(summary.memoryUsedBytes, summary.memoryTotalBytes),
+					),
+					percentItem("Disk", summary.diskPct, undefined),
 					statRailItem(h, {
 						eyebrow: "Load 15m",
 						value: formatLoad(summary.load15),

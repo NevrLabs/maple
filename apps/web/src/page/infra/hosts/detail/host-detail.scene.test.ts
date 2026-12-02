@@ -16,6 +16,7 @@ const context: PageContext = { orgId, pinnedNamespace: null, timeZone: "UTC" }
 const window = { startTime: "2026-10-01 11:00:00", endTime: "2026-10-01 12:00:00" }
 const later = { startTime: "2026-10-01 11:05:00", endTime: "2026-10-01 12:05:00" }
 const NOW = Date.parse("2026-10-01T12:00:00Z")
+const GIB = 1024 ** 3
 
 const pageUpdate = (model: Model, message: Message) => update(model, message, context)
 const view = withViewInputs(pageView, { context })()
@@ -33,6 +34,10 @@ const summary: NonNullable<HostSummary> = {
 	memoryPct: 0.47,
 	diskPct: 0.31,
 	load15: 0.69,
+	// 4 cores, 8 GiB: the rail says of what the percents are.
+	cpuCores: 4,
+	memoryUsedBytes: 0.47 * 8 * GIB,
+	memoryTotalBytes: 8 * GIB,
 }
 
 /** The page root reads theme colours and the metrics panel wires the linked cursor. */
@@ -76,7 +81,7 @@ describe("host detail", () => {
 		expect(late.model.series.cpu).toEqual(second.series.cpu)
 	})
 
-	test("the loaded summary renders the hero and the rail", () => {
+	test("the loaded summary renders the hero and the rail, with the figures the percents are of", () => {
 		const windowed = resolved(init(route, context).model).model
 		const loaded = pageUpdate(
 			windowed,
@@ -89,8 +94,29 @@ describe("host detail", () => {
 			{ update: pageUpdate, view },
 			given(loaded),
 			...mounted(),
+			// 26% of 4 cores; 47% of 8 GiB. The disk tile, with no figure, still explains its tone.
+			expectView(text("1.04 / 4 cores")).toExist(),
+			expectView(text("3.8 GB / 8.0 GB")).toExist(),
 			expectView(text("warn ≥ 80%")).toExist(),
 			expectView(text("Resource attributes")).toExist(),
+		)
+	})
+
+	test("a host that sent no core count or memory bytes keeps the tone hint instead of a figure", () => {
+		const windowed = resolved(init(route, context).model).model
+		const loaded = pageUpdate(
+			windowed,
+			Message.CompletedFetchSummary({
+				key: windowed.summary.key ?? "",
+				result: Result.succeed({ ...summary, cpuCores: 0, memoryUsedBytes: 0, memoryTotalBytes: 0 }),
+			}),
+		).model
+		scene(
+			{ update: pageUpdate, view },
+			given(loaded),
+			...mounted(),
+			expectView(text("cores")).not.toExist(),
+			expectView(text("GB")).not.toExist(),
 		)
 	})
 

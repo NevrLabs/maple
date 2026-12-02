@@ -12,6 +12,7 @@ import {
 	skeletonRows,
 } from "../../../kit/data-table"
 import { meterRows } from "../../kit/meter-rows"
+import { formatBusyCores, formatMemoryOfTotal } from "../../kit/format"
 import { platformLabel } from "../../../kit/platform-label"
 import { metaLine } from "../../kit/meta-line"
 import { listRelativeTime } from "../../../kit/relative-time"
@@ -36,7 +37,9 @@ const columns = <M>(h: HtmlBuilder<M>, sort: SortState | null, onSort?: OnSort<M
 	const sortOf = (key: HostSortKey) => (onSort === undefined ? INERT_SORT : headSort(sort, key, onSort))
 	return [
 		columnHead(h, { label: "Host", sort: sortOf("hostName"), width: columnClass({ min: "64" }) }),
-		columnHead(h, { label: "Usage", width: "w-52" }),
+		// From `md` up the usage has its own lane, the figures beside the percents; below it that lane would
+		// sit past the table's scroll edge, so the meters read under the name instead.
+		columnHead(h, { label: "Usage", width: "w-72", hidden: "hidden md:flex" }),
 		columnHead(h, {
 			label: "Load 15m",
 			sort: sortOf("load15"),
@@ -44,7 +47,14 @@ const columns = <M>(h: HtmlBuilder<M>, sort: SortState | null, onSort?: OnSort<M
 			width: "w-20",
 			hidden: "hidden lg:flex",
 		}),
-		columnHead(h, { label: "Last seen", sort: sortOf("lastSeen"), align: "right", width: "w-24" }),
+		// A phone shows the status badge, not the age; the column would push the meters past the edge.
+		columnHead(h, {
+			label: "Last seen",
+			sort: sortOf("lastSeen"),
+			align: "right",
+			width: "w-24",
+			hidden: "hidden sm:flex",
+		}),
 	]
 }
 
@@ -57,10 +67,11 @@ export const hostTableLoading = <M>(h: HtmlBuilder<M>): Html =>
 			column(h, { min: "64" }, [
 				skeleton(h, "h-4 w-40"),
 				skeletonLine(h, { width: "32", className: "mt-1.5" }),
+				skeleton(h, "mt-2 h-9 w-48 md:hidden"),
 			]),
-			skeleton(h, "h-9 w-52"),
+			skeleton(h, "hidden h-9 w-72 md:block"),
 			skeleton(h, "ml-auto hidden h-3 w-20 lg:block"),
-			skeleton(h, "h-3 w-24"),
+			skeleton(h, "hidden h-3 w-24 sm:block"),
 		]),
 	)
 
@@ -75,6 +86,18 @@ export type HostTableInputs<M> = Readonly<{
 }>
 
 type RowInputs = Readonly<{ nowMs: number; timeZone: string }>
+
+/** The three meters with their figures; one markup, placed by width (see `hostRow`). */
+const usageMeters = <M>(h: HtmlBuilder<M>, host: HostRow): Html =>
+	meterRows(h, [
+		{ label: "CPU", fraction: host.cpuPct, detail: formatBusyCores(host.cpuPct, host.cpuCores) },
+		{
+			label: "MEM",
+			fraction: host.memoryPct,
+			detail: formatMemoryOfTotal(host.memoryUsedBytes, host.memoryTotalBytes),
+		},
+		{ label: "DSK", fraction: host.diskPct },
+	])
 
 const hostRow = <M>(h: HtmlBuilder<M>, host: HostRow, inputs: RowInputs): Html =>
 	h.a(
@@ -108,23 +131,16 @@ const hostRow = <M>(h: HtmlBuilder<M>, host: HostRow, inputs: RowInputs): Html =
 					host.hostArch && platformLabel(h, "arch", host.hostArch),
 					host.cloudProvider && platformLabel(h, "cloud", host.cloudProvider),
 				]),
+				// The phone's copy: the same meters under the name, where the lane cannot reach.
+				h.div([h.Class("mt-2 md:hidden")], [usageMeters(h, host)]),
 			]),
-			h.div(
-				[h.Class("w-52")],
-				[
-					meterRows(h, [
-						{ label: "CPU", fraction: host.cpuPct },
-						{ label: "MEM", fraction: host.memoryPct },
-						{ label: "DSK", fraction: host.diskPct },
-					]),
-				],
-			),
+			h.div([h.Class("hidden w-72 md:block")], [usageMeters(h, host)]),
 			h.div(
 				[h.Class("hidden w-20 text-right text-xs tabular-nums text-foreground-soft lg:block")],
 				[formatLoad(host.load15)],
 			),
 			h.div(
-				[h.Class("w-24 text-right")],
+				[h.Class("hidden w-24 text-right sm:block")],
 				[
 					listRelativeTime(h, {
 						value: host.lastSeen,

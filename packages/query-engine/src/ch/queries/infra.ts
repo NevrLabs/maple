@@ -13,6 +13,10 @@
 //   - system.cpu.load_average.1m|5m|15m  gauge, absolute, no attributes
 //   - system.network.io                cumulative sum, bytes, attributes: device, direction
 //                                      (semconv renamed direction to network.io.direction)
+//   - system.cpu.logical.count         cores; a sum on some senders, a gauge on others
+//   - system.memory.usage              bytes by state (used/free/cached/buffered/slab_*); no `total`
+//                                      state, and the states do not sum to it (cached includes
+//                                      slab_reclaimable), so the total is used bytes ÷ used share
 //
 // Host identity is carried on the ResourceAttributes map under `host.name`.
 
@@ -214,6 +218,48 @@ function hostDiskPctQuery(hosts: HostFilter) {
 		.groupBy("hostName")
 }
 
+const HOST_ABSOLUTE_METRIC_NAMES = ["system.cpu.logical.count", "system.memory.usage"] as const
+
+/**
+ * Per host, as window averages: the logical CPU count and `used` memory bytes, 0 where the host
+ * sent neither. The sender's datapoint type decides the table (the hostmetrics receiver's sums land
+ * in metrics_sum; a Prometheus-shaped shipper's gauges in metrics_gauge), so both are read and a
+ * host present in both is averaged. Every host in the org is grouped, not the page's: the metric
+ * names decide the rows read, and a host filter would only re-embed the page subquery per branch.
+ */
+function hostAbsoluteQuery() {
+	const columns = ($: SumColumns | GaugeColumns) => ({
+		hostName: $.ResourceAttributes.get("host.name"),
+		cpuCores: avgIfOrZero($.Value, $.MetricName.eq("system.cpu.logical.count")),
+		memoryUsedBytes: avgIfOrZero(
+			$.Value,
+			$.MetricName.eq("system.memory.usage").and($.Attributes.get("state").eq("used")),
+		),
+	})
+	const filters = ($: SumColumns | GaugeColumns) => [
+		$.OrgId.eq(orgIdParam),
+		$.TimeUnix.gte(param.dateTime("startTime")),
+		$.TimeUnix.lte(param.dateTime("endTime")),
+		$.ResourceAttributes.get("host.name").neq(""),
+		$.MetricName.in_(...HOST_ABSOLUTE_METRIC_NAMES),
+	]
+	const fromSum = from(Datasources.metricsSum).select(columns).where(filters).groupBy("hostName")
+	const fromGauge = from(Datasources.metricsGauge).select(columns).where(filters).groupBy("hostName")
+	return fromUnion(unionAll(fromSum, fromGauge), "host_absolute")
+		.select(($) => ({
+			hostName: $.hostName,
+			cpuCores: avgIfOrZero($.cpuCores, $.cpuCores.gt(0)),
+			memoryUsedBytes: avgIfOrZero($.memoryUsedBytes, $.memoryUsedBytes.gt(0)),
+		}))
+		.groupBy("hostName")
+}
+
+/** `memoryTotalBytes`: used bytes ÷ the window's used share (the `memoryPct` the row already shows). */
+const memoryTotalBytesExpr = (memoryUsedBytes: CH.Expr<number>, memoryPct: CH.Expr<number>) =>
+	finiteOrZero(
+		CH.if_(memoryUsedBytes.gt(0).and(memoryPct.gt(0)), memoryUsedBytes.div(memoryPct), CH.lit(0)),
+	)
+
 export interface ListHostsOpts {
 	search?: string | undefined
 	limit?: number | undefined
@@ -230,6 +276,12 @@ export interface ListHostsOutput {
 	readonly memoryPct: number
 	readonly diskPct: number
 	readonly load15: number
+	/** Logical CPUs, window average; 0 when the host sent no `system.cpu.logical.count`. */
+	readonly cpuCores: number
+	/** `system.memory.usage` state=used, window average; 0 when the host sent none. */
+	readonly memoryUsedBytes: number
+	/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 when either input is absent. */
+	readonly memoryTotalBytes: number
 }
 
 export function listHostsQuery(opts: ListHostsOpts = {}) {
@@ -265,20 +317,28 @@ export function listHostsQuery(opts: ListHostsOpts = {}) {
 	// Disk reads only the page's hosts.
 	const pageHosts = fromQuery(hosts, "page").select(($) => ({ hostName: $.hostName }))
 	const disk = hostDiskPctQuery((hostName) => inSubquery(hostName, pageHosts))
+	const absolute = hostAbsoluteQuery()
 
 	return fromQuery(hosts, "hosts")
 		.leftJoinQuery(disk, "disk", (host, disk) => host.hostName.eq(disk.hostName))
-		.select(($) => ({
-			hostName: $.hostName,
-			osType: $.osType,
-			hostArch: $.hostArch,
-			cloudProvider: $.cloudProvider,
-			lastSeen: $.lastSeen,
-			cpuPct: $.cpuPct,
-			memoryPct: $.memoryPct,
-			diskPct: finiteOrZero($.disk.diskPct),
-			load15: $.load15,
-		}))
+		.leftJoinQuery(absolute, "absolute", (host, absolute) => host.hostName.eq(absolute.hostName))
+		.select(($) => {
+			const memoryUsedBytes = finiteOrZero($.absolute.memoryUsedBytes)
+			return {
+				hostName: $.hostName,
+				osType: $.osType,
+				hostArch: $.hostArch,
+				cloudProvider: $.cloudProvider,
+				lastSeen: $.lastSeen,
+				cpuPct: $.cpuPct,
+				memoryPct: $.memoryPct,
+				diskPct: finiteOrZero($.disk.diskPct),
+				load15: $.load15,
+				cpuCores: finiteOrZero($.absolute.cpuCores),
+				memoryUsedBytes,
+				memoryTotalBytes: memoryTotalBytesExpr(memoryUsedBytes, $.memoryPct),
+			}
+		})
 		.orderBy(["lastSeen", "desc"], ["hostName", "asc"])
 		.format("JSON")
 }
@@ -301,6 +361,9 @@ export interface HostDetailSummaryOutput {
 	readonly memoryPct: number
 	readonly diskPct: number
 	readonly load15: number
+	readonly cpuCores: number
+	readonly memoryUsedBytes: number
+	readonly memoryTotalBytes: number
 }
 
 export function hostDetailSummaryQuery(opts: HostDetailSummaryOpts) {
@@ -336,20 +399,27 @@ export function hostDetailSummaryQuery(opts: HostDetailSummaryOpts) {
 			"disk",
 			(h, disk) => h.hostName.eq(disk.hostName),
 		)
-		.select(($) => ({
-			hostName: $.hostName,
-			osType: $.osType,
-			hostArch: $.hostArch,
-			cloudProvider: $.cloudProvider,
-			cloudRegion: $.cloudRegion,
-			sourceId: $.sourceId,
-			firstSeen: $.firstSeen,
-			lastSeen: $.lastSeen,
-			cpuPct: $.cpuPct,
-			memoryPct: $.memoryPct,
-			diskPct: finiteOrZero($.disk.diskPct),
-			load15: $.load15,
-		}))
+		.leftJoinQuery(hostAbsoluteQuery(), "absolute", (h, absolute) => h.hostName.eq(absolute.hostName))
+		.select(($) => {
+			const memoryUsedBytes = finiteOrZero($.absolute.memoryUsedBytes)
+			return {
+				hostName: $.hostName,
+				osType: $.osType,
+				hostArch: $.hostArch,
+				cloudProvider: $.cloudProvider,
+				cloudRegion: $.cloudRegion,
+				sourceId: $.sourceId,
+				firstSeen: $.firstSeen,
+				lastSeen: $.lastSeen,
+				cpuPct: $.cpuPct,
+				memoryPct: $.memoryPct,
+				diskPct: finiteOrZero($.disk.diskPct),
+				load15: $.load15,
+				cpuCores: finiteOrZero($.absolute.cpuCores),
+				memoryUsedBytes,
+				memoryTotalBytes: memoryTotalBytesExpr(memoryUsedBytes, $.memoryPct),
+			}
+		})
 		.format("JSON")
 }
 

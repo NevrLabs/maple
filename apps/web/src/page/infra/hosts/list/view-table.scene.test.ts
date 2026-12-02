@@ -21,8 +21,13 @@ const host = (hostName: string, cpuPct: number): HostRow => ({
 	memoryPct: 0.2,
 	diskPct: 0.2,
 	load15: 0.5,
+	// No `system.cpu.logical.count` and no memory bytes: the row shows percents only.
+	cpuCores: 0,
+	memoryUsedBytes: 0,
+	memoryTotalBytes: 0,
 })
 
+const GIB = 1024 ** 3
 const steady = host("steady", 0.11)
 const first: Model = [host("busy", 0.42), steady]
 // A refetch: `busy` is a new row with new values, `steady` the same row.
@@ -53,6 +58,24 @@ describe("hostTable", () => {
 			expectView(within(role("link", { name: /busy/ }), text(formatPercent(0.87)))).toExist(),
 			expectView(within(role("link", { name: /busy/ }), text(formatPercent(0.42)))).not.toExist(),
 			expectView(within(role("link", { name: /steady/ }), text(formatPercent(0.11)))).toExist(),
+		)
+	})
+
+	test("a host that reported cores and memory shows the figures beside the percents; one that did not shows none", () => {
+		// 8 cores, 16 GiB: 42% busy is 3.36 cores; 20% used is 3.2 of 16.0 GB.
+		const sized: HostRow = {
+			...host("sized", 0.42),
+			cpuCores: 8,
+			memoryUsedBytes: 0.2 * 16 * GIB,
+			memoryTotalBytes: 16 * GIB,
+		}
+		scene(
+			{ update: (_model: Model, _message: Message) => ({ model: refetched, commands: [] }), view },
+			given([sized, steady]),
+			expectView(within(role("link", { name: /sized/ }), text("3.36 / 8 cores"))).toExist(),
+			expectView(within(role("link", { name: /sized/ }), text("3.2 GB / 16.0 GB"))).toExist(),
+			expectView(within(role("link", { name: /steady/ }), text("cores"))).not.toExist(),
+			expectView(within(role("link", { name: /steady/ }), text("GB"))).not.toExist(),
 		)
 	})
 })

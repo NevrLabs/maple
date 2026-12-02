@@ -805,6 +805,10 @@ export const infraFixtureRules = (): FixtureRule[] => [
 					memoryPct: avgOf(h.memory),
 					diskPct: Math.max(...Arr.map(h.filesystems, (fs) => fs.used)),
 					load15: avgOf(h.load15),
+					// Every world host has 8 cores and 16 GiB.
+					cpuCores: 8,
+					memoryUsedBytes: avgOf(h.memory) * 16 * GIB,
+					memoryTotalBytes: 16 * GIB,
 					cloudProvider: "aws",
 					cloudRegion: "eu-central-1",
 					sourceId: "src_infra_world",

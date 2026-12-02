@@ -32,6 +32,9 @@ const host = (hostName: string, cpuPct: number, lastSeen = END): HostRow => ({
 	memoryPct: 0.2,
 	diskPct: 0.1,
 	load15: 1,
+	cpuCores: 0,
+	memoryUsedBytes: 0,
+	memoryTotalBytes: 0,
 })
 
 const zone = (zoneName: string, requests: number, errorRate: number): CloudflareZoneRow => ({
@@ -89,6 +92,26 @@ describe("summarizeHosts", () => {
 		expect(findings).toEqual([
 			expect.objectContaining({ tone: "stale", title: "1 host stopped reporting" }),
 		])
+	})
+
+	it("a finding names the figures the percents are of, where the host reported them", () => {
+		const GIB = 1024 ** 3
+		const { findings } = summarizeHosts(
+			[
+				{
+					...host("sized", 0.95),
+					cpuCores: 8,
+					memoryUsedBytes: 0.2 * 16 * GIB,
+					memoryTotalBytes: 16 * GIB,
+				},
+			],
+			END,
+		)
+		expect(findings[0]?.detail).toBe("CPU 95% (7.6 / 8 cores), memory 20% (3.2 GB / 16.0 GB), disk 10%")
+		// Nothing reported, nothing invented: the detail reads as before.
+		expect(summarizeHosts([host("bare", 0.95)], END).findings[0]?.detail).toBe(
+			"CPU 95%, memory 20%, disk 10%",
+		)
 	})
 })
 

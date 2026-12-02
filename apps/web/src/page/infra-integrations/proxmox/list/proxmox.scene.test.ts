@@ -1,6 +1,6 @@
 import { OrgId } from "@maple/domain"
 import { Result, Schema } from "effect"
-import { expect as expectView, given, role, scene, text, withViewInputs } from "foldkit/scene"
+import { expect as expectView, given, role, scene, text, within, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
 import { PageOutMessage, type PageContext } from "../../../contract"
 import { assembleSnapshot } from "../data"
@@ -126,6 +126,15 @@ describe("proxmox route", () => {
 			expectView(text("DeepVault")).toExist(),
 			expectView(role("radiogroup", { name: "Lab state" })).not.toExist(),
 			expectView(text("Proxmox lab")).not.toExist(),
+		)
+	})
+
+	test("a node card shows busy cores and used / total memory beside the percents, ARC left out", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(loaded(snapshot())),
+			expectView(within(role("button", { name: /akasha/ }), text("2 / 8 cores"))).toExist(),
+			expectView(within(role("button", { name: /akasha/ }), text("26.1 GB / 44.7 GB"))).toExist(),
 		)
 	})
 

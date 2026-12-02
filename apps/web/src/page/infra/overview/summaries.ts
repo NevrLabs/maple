@@ -26,6 +26,7 @@ import {
 	type GcpFleetService,
 } from "../../infra-integrations/gcp/tabs"
 import type { ContainerScopeCounts } from "../kit/container-scopes"
+import { formatBusyCores, formatMemoryOfTotal } from "../kit/format"
 import { HOST_LIST_LIMIT, countHostScopes, hostPeak } from "../kit/host-scopes"
 import type { ListHostsResponse } from "@maple/domain/http"
 import { lagTone, utilizationTone } from "../../infra-integrations/planetscale/metrics"
@@ -104,6 +105,10 @@ const worstTone = (findings: ReadonlyArray<Finding>): SourceSummary["headlineTon
 
 const METRIC_NAMES = ["CPU", "memory", "disk"] as const
 
+/** "62%" or "62% (9.9 GB / 16.0 GB)": the figure beside the percent where the host reported one. */
+const withFigure = (percent: number, figure: string | undefined) =>
+	figure === undefined ? formatPercent(percent) : `${formatPercent(percent)} (${figure})`
+
 export function summarizeHosts(hosts: ReadonlyArray<HostRow>, referenceTime: string): SourceSummary {
 	const { total, saturated, elevated, stale } = countHostScopes(hosts, referenceTime)
 	const byPeak = [...hosts].sort((a, b) => hostPeak(b) - hostPeak(a))
@@ -118,7 +123,7 @@ export function summarizeHosts(hosts: ReadonlyArray<HostRow>, referenceTime: str
 			tone: "crit",
 			subject: host.hostName,
 			title: `${host.hostName} at ${formatPercent(values[worst] ?? 0)} ${METRIC_NAMES[worst]}`,
-			detail: `CPU ${formatPercent(host.cpuPct)}, memory ${formatPercent(host.memoryPct)}, disk ${formatPercent(host.diskPct)}`,
+			detail: `CPU ${withFigure(host.cpuPct, formatBusyCores(host.cpuPct, host.cpuCores))}, memory ${withFigure(host.memoryPct, formatMemoryOfTotal(host.memoryUsedBytes, host.memoryTotalBytes))}, disk ${formatPercent(host.diskPct)}`,
 			target: { kind: "host", hostName: host.hostName },
 		}
 	})
