@@ -1505,3 +1505,39 @@ mechanical typecheck fixes). Not deployed.
   #21's raw or 13 rollup tables is recreated or re-TTL'd, so no `ch-retention` rerun. Self-managed
   inserts never stamp the new columns (`SELF_MANAGED_INSERT_OMITTED_COLUMNS`), so every row keeps one
   period. No env change.
+
+## Review — 2026-12-02 — run 19/20 fork-side delta (`5bd66adf05`): independent review SHIP, follow-up `70b4bda48f`
+
+Owner go to deploy arrived 2026-12-02 in the Maple sync thread ("go deploy it then"), naming no target;
+read-only prep first, review dispatched before any cutover. Model `acpRegistry_devin` / `swe-2-1-medium`
+(read-only, detached worktree at the SHA; brief = the fork-side commits only: run-19 merge `4c5fe9b0c3`
+resolutions, route tables, run-20 merge `df98496a22` resolution, `5bd66adf05`). **Verdict: SHIP**, two findings,
+both fixed in `70b4bda48f`:
+
+- should-fix — `apps/web/src/native/context.ts`: upstream's new native recommendation page (Effect UI, run 20)
+  took `requiresSession` from `isClerkAuthEnabled` alone, so a selfhost viewer (no Clerk) held every permission
+  and saw Apply/Dismiss/Reopen enabled (the gate still answered 403; the route table classifies none of the
+  three writes as viewer reads). Now `isClerkAuthEnabled || isViewerSession()`: a viewer's context requires the
+  session and the grants query reads it as no grants; operators and admins keep the no-session path.
+- nit — `apps/web/src/data/session-tenant.ts`: the run-19 viewer rule sat inside the successful-read map, so a
+  viewer whose session read failed after its retries read as `null` (unknown). The rule now short-circuits
+  before the read (`Effect.suspend`, the token read per run): a viewer is `[]`, known, with no session request.
+- Leftover (pre-existing at the deployed SHA, unchanged, not a regression of these runs): upstream's wider
+  `isClerkAuthEnabled ? sessionGrants : Policy.allPermissions` pattern outside the native page — e.g. the cost
+  page never dispatches its grants command off Clerk, so a selfhost viewer keeps `Policy.allPermissions` there
+  (writes still 403). Candidate for a later fork patch, alongside the recorded viewer -> analyst mapping.
+- Checked without finding: the three new `readSessionGrants` consumers (kit, Linear, cost) read a viewer as a
+  known `[]`; the dashboards-list resolution (viewer: header actions replaced, row controls permission-gated);
+  the `5bd66adf05` fixups; the route table (723 unique rows, +`GET /internal/roles/members` and the three
+  `/v2/retention` rows since the deployed `57032169d8`, every viewer-allowlisted id present); `costSize`.
+- Tests, each the only case exercising its rule (both red on the unfixed sources, green with the fix; MacBook
+  ledger `~/ci/maple-gates/fix20` at `5bd66adf05` + the patch): `native/context.test.ts` (viewer ->
+  `requiresSession`, operator and `org:admin` -> not), `session-tenant.test.ts` (a viewer is `[]` with zero
+  session reads). Web typecheck clean; `src/native src/data src/page/alerts/hub src/page/cost
+  src/page/dashboards/list src/page/settings src/shell` green.
+- Gates: `selfhost gates` green at https://github.com/NevrLabs/maple/actions/runs/46792247345
+  (`70b4bda48f`, headSha == the branch head at dispatch and on the completed run). Same counts as run 20
+  everywhere; web 2363 (201 files: +`context.test.ts`). bun.lock artifact byte-identical to the committed lock
+  (`2eca3273…`); no lock commit.
+- Deploy candidate is therefore `selfhost-homelab-up-20261202` @ `70b4bda48f5928b547cbd7d77e44c57fcb1ad518`
+  (`up-70b4bda4`): the fix changes the web bundle, so `5bd66adf05` is evidence only.
