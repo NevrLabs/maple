@@ -726,14 +726,16 @@ Nothing is invented for a host that sent no figure.
   none was sent. Overview findings: "CPU 94% (7.52 / 8 cores), memory 62% (9.9 GB / 16.0 GB), disk 41%".
 - `apps/web/src/page/infra-integrations/proxmox/view-parts.ts` (#3's page) — node cards show "2.37 / 8 cores"
   and "35.0 GB / 45.0 GB" (ZFS ARC left out, as the bar); the footer drops its memory total. A node whose
-  core count or memory bytes were not collected shows the percent alone, never "0 cores" or "0 B".
+  core count or memory bytes were not collected shows the percent alone, never "0 cores" or "0 B" (used
+  memory that is all ZFS ARC is collected, and reads "0 B / <total>").
 - Formatters stay the kit's: `formatCores` ("7.52", "0.4") and `formatBytes` (1024-based, labelled "GB"/"MB"
   — the kit writes no GiB), so a host table and a nodes table read on one base.
 - Fixtures follow the schema: `lab/infra-fixture.ts` (one host sends no figures), `lab/worst-case-fixture.ts`.
 - Tests, each red when the figure is removed: `hosts/list/view-table.scene.test.ts`,
   `hosts/detail/host-detail.scene.test.ts`, `overview/summaries.test.ts`,
-  `infra-integrations/proxmox/list/proxmox.scene.test.ts` (figures, and none for a node without capacity
-  metrics), `page/infra/kit/format.test.ts` (absent fields give no figure),
+  `infra-integrations/proxmox/list/proxmox.scene.test.ts` (figures; none for a node without capacity
+  metrics; a real "0 B / <total>" when the used memory is all ARC), `page/infra/kit/format.test.ts`
+  (absent fields give no figure),
   `query-engine/src/ch/queries/infra.test.ts` (both tables, the total, the decode). The hosts list test also
   decodes a response that lacks the three keys, as an older API image sends. The gate runs `src/page/infra`
   and the query-engine infra suite.

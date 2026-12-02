@@ -138,15 +138,24 @@ describe("proxmox route", () => {
 		)
 	})
 
-	test("a node whose core count and memory bytes were not collected shows the percents alone", () => {
+	test("a node without capacity metrics shows the percents alone; one whose used memory is all ARC shows a real zero", () => {
 		scene(
 			{ update: pageUpdate, view },
 			given(
-				loaded(snapshot({ nodes: [{ ...nodeRow("akasha"), cpus: 0, memUsed: 0, arc: 0, memTotal: 0 }] })),
+				loaded(
+					snapshot({
+						nodes: [
+							{ ...nodeRow("akasha"), cpus: 0, memUsed: 0, arc: 0, memTotal: 0 },
+							// Used memory that is all ZFS ARC: collected, and the figure is a real zero.
+							{ ...nodeRow("thinkcentre-01"), memUsed: 2e9, arc: 2e9 },
+						],
+					}),
+				),
 			),
 			expectView(within(role("button", { name: /akasha/ }), text("25%"))).toExist(),
 			expectView(within(role("button", { name: /akasha/ }), title("0 cores"))).not.toExist(),
 			expectView(within(role("button", { name: /akasha/ }), title("0 B"))).not.toExist(),
+			expectView(within(role("button", { name: /thinkcentre-01/ }), title("0 B / 44.7 GB"))).toExist(),
 		)
 	})
 

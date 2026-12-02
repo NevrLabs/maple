@@ -2441,7 +2441,7 @@ const HostRow = Schema.Struct({
 	cpuCores: Schema.optionalKey(Schema.Number),
 	/** `system.memory.usage` state=used, window average; 0 or absent when the host sent none. */
 	memoryUsedBytes: Schema.optionalKey(Schema.Number),
-	/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 or absent when either input is. */
+	/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 or absent when either input is absent. */
 	memoryTotalBytes: Schema.optionalKey(Schema.Number),
 })
 
@@ -2503,7 +2503,7 @@ export class HostDetailSummaryResponse extends Schema.Class<HostDetailSummaryRes
 			cpuCores: Schema.optionalKey(Schema.Number),
 			/** `system.memory.usage` state=used, window average; 0 or absent when the host sent none. */
 			memoryUsedBytes: Schema.optionalKey(Schema.Number),
-			/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 or absent when either input is. */
+			/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 or absent when either input is absent. */
 			memoryTotalBytes: Schema.optionalKey(Schema.Number),
 		}),
 	),
