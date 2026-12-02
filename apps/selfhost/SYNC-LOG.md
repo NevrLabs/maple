@@ -1598,3 +1598,10 @@ compose/retention files.
   records it only with the Autumn tracker configured (`storage_ledger_enabled = autumn_tracker.is_some()`).
 - Untouched: postgres, electric, proxy, cloudflared, guard, backup, collector; the `twilio-exporter` profile stays
   off. Rollback = revert #162 (migrations forward-only, additive). Worktree `~/work/idd-maple-run20` removed.
+
+DECISION OF RECORD 2026-12-02T10:24:25Z: Raisal, this thread: "yes, go for it", answering the 02:44Z hold question ("Accept RES-02 44→45,
+RES-04/05 52→53 for this rollout?"). Accepted ceilings for this rollout: RES-02 ≤ 45, RES-04 ≤ 53, RES-05 ≤ 53, LOG-01 ≤ 8, ING-01 ≤ 2,
+STAT-04 ≤ 2, CFG-ATTR-01 ≤ 8, LOG-02 ≤ 1, TRC-01 flickers (the 11-11 baseline ID set; no new ID). Pre-cutover read 10:23:09Z
+37/9: RES-02 44, RES-04 52, RES-05 52 (the +1 service left the audit window, as the recipe predicts for senders that enter and
+leave it), CFG-ATTR-01 8, ING-01 2, LOG-01 8, LOG-02 1, TRC-01 1, STAT-04 2. Containers unchanged since the 02:31Z prep; the
+override still pins the old images; staged `cutover20.sh`/`verify20.sh` byte-identical. Cutover next.
