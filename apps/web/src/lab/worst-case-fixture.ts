@@ -116,7 +116,7 @@ const host = (hostName: string, cpuPct: number, memoryPct: number, diskPct: numb
 	memoryPct,
 	diskPct,
 	load15: cpuPct * 8,
-	// 8 cores and 16 GiB: the widest figures the lane has to hold ("11.36 / 8 cores", "17.0 GB / 17.2 GB").
+	// 8 cores and 16 GiB: the widest figures the lane has to hold ("11.36 / 8 cores", "15.8 GB / 16.0 GB").
 	cpuCores: 8,
 	memoryUsedBytes: Math.round(memoryPct * 16 * 1024 ** 3),
 	memoryTotalBytes: 16 * 1024 ** 3,

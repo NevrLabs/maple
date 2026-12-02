@@ -73,13 +73,16 @@ export const formatBytesOfAllocatable = (usage: number, allocatable: number) =>
 
 /**
  * "7.52 / 8 cores" beside a CPU percent: the busy share of the host's logical CPUs. Undefined when the
- * host sent no `system.cpu.logical.count`, since the share alone says nothing about cores.
+ * host sent no `system.cpu.logical.count` (0, or absent from an older API image's response), since the
+ * share alone says nothing about cores.
  */
-export const formatBusyCores = (busyFraction: number, cores: number): string | undefined =>
+export const formatBusyCores = (busyFraction: number, cores = 0): string | undefined =>
 	cores > 0 && Number.isFinite(busyFraction)
 		? formatCoresOfAllocatable(busyFraction * cores, cores)
 		: undefined
 
-/** "12.9 GB / 35.4 GB" beside a memory percent; undefined when the host sent no memory bytes. */
-export const formatMemoryOfTotal = (usedBytes: number, totalBytes: number): string | undefined =>
+/**
+ * "12.9 GB / 35.4 GB" beside a memory percent; undefined when the host sent no memory bytes (0 or absent).
+ */
+export const formatMemoryOfTotal = (usedBytes = 0, totalBytes = 0): string | undefined =>
 	usedBytes > 0 ? formatBytesOfAllocatable(usedBytes, totalBytes) : undefined

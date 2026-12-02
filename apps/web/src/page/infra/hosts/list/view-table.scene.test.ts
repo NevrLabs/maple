@@ -1,6 +1,8 @@
+import { ListHostsResponse } from "@maple/domain/http"
 import { formatPercent } from "@maple/ui/lib/format"
 import type { HtmlBuilder } from "foldkit/html"
 import { click, expect as expectView, given, role, scene, text, within } from "foldkit/scene"
+import { Schema } from "effect"
 import { describe, test } from "vitest"
 import type { HostRow } from "./model"
 import { hostTable } from "./view-table"
@@ -76,6 +78,22 @@ describe("hostTable", () => {
 			expectView(within(role("link", { name: /sized/ }), text("3.2 GB / 16.0 GB"))).toExist(),
 			expectView(within(role("link", { name: /steady/ }), text("cores"))).not.toExist(),
 			expectView(within(role("link", { name: /steady/ }), text("GB"))).not.toExist(),
+		)
+	})
+
+	test("a response from an API image built without the figure fields still shows the percents", () => {
+		// The three fields are optional keys: the web and API images are tagged separately. This is the JSON an
+		// API image built before them sends.
+		const olderApiJson =
+			'{"data":[{"hostName":"older","osType":"linux","hostArch":"amd64","cloudProvider":"aws",' +
+			'"lastSeen":"2026-10-01 12:00:00","cpuPct":0.42,"memoryPct":0.2,"diskPct":0.2,"load15":0.5}]}'
+		const decoded = Schema.decodeSync(Schema.fromJsonString(ListHostsResponse))(olderApiJson)
+		scene(
+			{ update: (_model: Model, _message: Message) => ({ model: refetched, commands: [] }), view },
+			given(decoded.data),
+			expectView(within(role("link", { name: /older/ }), text(formatPercent(0.42)))).toExist(),
+			expectView(within(role("link", { name: /older/ }), text("cores"))).not.toExist(),
+			expectView(within(role("link", { name: /older/ }), text("GB"))).not.toExist(),
 		)
 	})
 })

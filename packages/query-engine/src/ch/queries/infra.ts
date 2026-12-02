@@ -223,9 +223,11 @@ const HOST_ABSOLUTE_METRIC_NAMES = ["system.cpu.logical.count", "system.memory.u
 /**
  * Per host, as window averages: the logical CPU count and `used` memory bytes, 0 where the host
  * sent neither. The sender's datapoint type decides the table (the hostmetrics receiver's sums land
- * in metrics_sum; a Prometheus-shaped shipper's gauges in metrics_gauge), so both are read and a
- * host present in both is averaged. Every host in the org is grouped, not the page's: the metric
- * names decide the rows read, and a host filter would only re-embed the page subquery per branch.
+ * in metrics_sum; a Prometheus-shaped shipper's gauges in metrics_gauge), so both are read. Each table
+ * is averaged first; a host that wrote one metric to both tables (no known sender does) would read
+ * the mean of those two averages, not a sample-weighted one. Every host in the org is grouped, not
+ * the page's: the metric names decide the rows read, and a host filter would only re-embed the page
+ * subquery per branch.
  */
 function hostAbsoluteQuery() {
 	const columns = ($: SumColumns | GaugeColumns) => ({

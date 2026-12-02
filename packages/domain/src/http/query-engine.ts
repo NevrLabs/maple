@@ -2425,6 +2425,8 @@ export class ListHostsRequest extends Schema.Class<ListHostsRequest>("ListHostsR
 	offset: Schema.optional(RowOffset),
 }) {}
 
+/* PATCHES #28: the three figure fields are optional keys, so a web image built with them still decodes a
+ * response from an API image built without them (the two images are tagged separately). */
 const HostRow = Schema.Struct({
 	hostName: Schema.String,
 	osType: Schema.String,
@@ -2435,12 +2437,12 @@ const HostRow = Schema.Struct({
 	memoryPct: Schema.Number,
 	diskPct: Schema.Number,
 	load15: Schema.Number,
-	/** Logical CPUs; 0 when the host sent no `system.cpu.logical.count` (the figures are not shown). */
-	cpuCores: Schema.Number,
-	/** `system.memory.usage` state=used, window average; 0 when the host sent none. */
-	memoryUsedBytes: Schema.Number,
-	/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 when either input is absent. */
-	memoryTotalBytes: Schema.Number,
+	/** Logical CPUs; 0 or absent when the host sent no `system.cpu.logical.count` (no core figure). */
+	cpuCores: Schema.optionalKey(Schema.Number),
+	/** `system.memory.usage` state=used, window average; 0 or absent when the host sent none. */
+	memoryUsedBytes: Schema.optionalKey(Schema.Number),
+	/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 or absent when either input is. */
+	memoryTotalBytes: Schema.optionalKey(Schema.Number),
 })
 
 export class ListHostsResponse extends Schema.Class<ListHostsResponse>("ListHostsResponse")({
@@ -2497,12 +2499,12 @@ export class HostDetailSummaryResponse extends Schema.Class<HostDetailSummaryRes
 			memoryPct: Schema.Number,
 			diskPct: Schema.Number,
 			load15: Schema.Number,
-			/** Logical CPUs; 0 when the host sent no `system.cpu.logical.count` (the figures are not shown). */
-			cpuCores: Schema.Number,
-			/** `system.memory.usage` state=used, window average; 0 when the host sent none. */
-			memoryUsedBytes: Schema.Number,
-			/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 when either input is absent. */
-			memoryTotalBytes: Schema.Number,
+			/** Logical CPUs; 0 or absent when the host sent no `system.cpu.logical.count` (no core figure). */
+			cpuCores: Schema.optionalKey(Schema.Number),
+			/** `system.memory.usage` state=used, window average; 0 or absent when the host sent none. */
+			memoryUsedBytes: Schema.optionalKey(Schema.Number),
+			/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 or absent when either input is. */
+			memoryTotalBytes: Schema.optionalKey(Schema.Number),
 		}),
 	),
 }) {}

@@ -15,7 +15,7 @@ import { statusDot } from "@maple/views/ui/status-dot"
 import { columnHead, dataTable, dataTableEmpty, skeletonRows } from "../../kit/data-table"
 import { FLEET_BAND_BOXED, fleetBand, fleetBandLoading } from "../../infra/kit/fleet-band"
 import { meterRows } from "../../infra/kit/meter-rows"
-import { formatBytesOfAllocatable, formatCoresOfAllocatable } from "../../infra/kit/format"
+import { formatBusyCores, formatMemoryOfTotal } from "../../infra/kit/format"
 import { metaLine } from "../../infra/kit/meta-line"
 import { searchToolbar } from "../../infra/kit/page-parts"
 import { severityDot } from "../../infra/kit/status"
@@ -147,13 +147,14 @@ const nodeCard = <M>({ h, actions }: Ctx<M>, node: ProxmoxNode, state: ProxmoxVi
 						{
 							label: "CPU",
 							fraction: node.cpu,
-							detail: formatCoresOfAllocatable(node.cpu * node.cpus, node.cpus),
+							// No core count or memory bytes collected: the bar and percent stand alone, no "0".
+							detail: formatBusyCores(node.cpu, node.cpus),
 						},
 						{
 							label: "MEM",
 							fraction: memFraction(node),
 							// ZFS ARC is reclaimable cache: the bar and the figure both leave it out.
-							detail: formatBytesOfAllocatable(Math.max(node.memUsed - node.arc, 0), node.memTotal),
+							detail: formatMemoryOfTotal(Math.max(node.memUsed - node.arc, 0), node.memTotal),
 						},
 						{ label: "DSK", fraction: ratio(node.rootUsed, node.rootTotal) },
 						{ label: "SWP", fraction: ratio(node.swapUsed, node.swapTotal) },

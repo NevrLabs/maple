@@ -700,8 +700,9 @@ all (the Usage lane sat past the table's scroll edge).
 state). It sends no memory total, and its states do not sum to one (`cached` includes `slab_reclaimable`), so
 the total is used bytes ÷ the used share of the same window. On the homelab both metrics land in
 `metrics_sum` (its agent emits them as sums); a Prometheus-shaped shipper's gauges land in `metrics_gauge`,
-so both tables are read. Hosts that send neither (the homelab's `fxk3s-*`, `adguard` send no core count)
-keep percents only; nothing is invented for them.
+so both tables are read. A host that sends neither keeps percents only; one that sends only memory bytes
+shows the memory figure and no core figure (the homelab's `fxk3s-*`, `adguard` send no core count).
+Nothing is invented for a host that sent no figure.
 
 **Change:**
 - `packages/query-engine/src/ch/queries/infra.ts` (upstream file) — `listHostsQuery` and
@@ -712,8 +713,10 @@ keep percents only; nothing is invented for them.
   warehouse (18 hosts, 1 h, 3 runs each): rows_read 5.03 M → 6.83 M, elapsed 0.33–0.51 s → 0.37–0.39 s;
   `talos` total 16,769,507,328 B = its `MemTotal` from `/proc/meminfo`.
 - `packages/domain/src/http/query-engine.ts` — `HostRow` and `HostDetailSummaryResponse.data` gain
-  `cpuCores`, `memoryUsedBytes`, `memoryTotalBytes` (0 = not sent). The API decodes query rows straight into
-  these (`serve.rows` / `serve.first`), so no route changes; `apps/ai`'s eval world fills them.
+  `cpuCores`, `memoryUsedBytes`, `memoryTotalBytes` as optional keys (0 or absent = not sent): a web image
+  built with them decodes a response from an API image built without them and shows percents only. The API
+  decodes query rows straight into these (`serve.rows` / `serve.first`), so no route changes; `apps/ai`'s
+  eval world fills them.
 - `apps/web` — `meterRows` (`page/infra/kit/meter-rows.ts`) takes an optional `detail` per row: the figure
   right of the percent, 112 px from `md`; below `md` a group with figures drops its bars and the figure takes
   the bar's room. Hosts list: the Usage lane widens to 288 px and reads "CPU 94% 7.52 / 8 cores",
@@ -722,14 +725,18 @@ keep percents only; nothing is invented for them.
   row past the edge). Host detail: the CPU and Memory tiles' subline is the figure; "warn ≥ 80%" stays where
   none was sent. Overview findings: "CPU 94% (7.52 / 8 cores), memory 62% (9.9 GB / 16.0 GB), disk 41%".
 - `apps/web/src/page/infra-integrations/proxmox/view-parts.ts` (#3's page) — node cards show "2.37 / 8 cores"
-  and "35.0 GB / 45.0 GB" (ZFS ARC left out, as the bar); the footer drops its memory total.
+  and "35.0 GB / 45.0 GB" (ZFS ARC left out, as the bar); the footer drops its memory total. A node whose
+  core count or memory bytes were not collected shows the percent alone, never "0 cores" or "0 B".
 - Formatters stay the kit's: `formatCores` ("7.52", "0.4") and `formatBytes` (1024-based, labelled "GB"/"MB"
   — the kit writes no GiB), so a host table and a nodes table read on one base.
 - Fixtures follow the schema: `lab/infra-fixture.ts` (one host sends no figures), `lab/worst-case-fixture.ts`.
 - Tests, each red when the figure is removed: `hosts/list/view-table.scene.test.ts`,
   `hosts/detail/host-detail.scene.test.ts`, `overview/summaries.test.ts`,
-  `infra-integrations/proxmox/list/proxmox.scene.test.ts`, `query-engine/src/ch/queries/infra.test.ts`
-  (both tables, the total, the decode). The gate runs `src/page/infra` and the query-engine infra suite.
+  `infra-integrations/proxmox/list/proxmox.scene.test.ts` (figures, and none for a node without capacity
+  metrics), `page/infra/kit/format.test.ts` (absent fields give no figure),
+  `query-engine/src/ch/queries/infra.test.ts` (both tables, the total, the decode). The hosts list test also
+  decodes a response that lacks the three keys, as an older API image sends. The gate runs `src/page/infra`
+  and the query-engine infra suite.
 
 **Not shown:** disk bytes on host rows (the ask was CPU and memory); pods, containers and the nodes table on
 phones are percent-only and need their own row-schema change (inventory in SYNC-LOG); Proxmox guest rows keep
@@ -739,4 +746,4 @@ as before (the fork's baseline is upstream's, as for #12/#22).
 **Verify after rebase:** `bun run --cwd packages/query-engine test src/ch/queries/infra.test.ts`;
 `bun run --cwd apps/web test src/page/infra src/page/infra-integrations/proxmox src/lab`; `/lab/infra` at
 1440, 1024, 768 and 390 px (no table scroll at any of them); live: a host row reads "N / M cores" and
-"X GB / Y GB" where the agent sends both metrics, percents only where it does not.
+"X GB / Y GB" where the agent sends both metrics; a host that sends neither of them stays percent-only.

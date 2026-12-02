@@ -1,6 +1,6 @@
 import { OrgId } from "@maple/domain"
 import { Result, Schema } from "effect"
-import { expect as expectView, given, role, scene, text, within, withViewInputs } from "foldkit/scene"
+import { expect as expectView, given, role, scene, text, title, within, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
 import { PageOutMessage, type PageContext } from "../../../contract"
 import { assembleSnapshot } from "../data"
@@ -135,6 +135,18 @@ describe("proxmox route", () => {
 			given(loaded(snapshot())),
 			expectView(within(role("button", { name: /akasha/ }), text("2 / 8 cores"))).toExist(),
 			expectView(within(role("button", { name: /akasha/ }), text("26.1 GB / 44.7 GB"))).toExist(),
+		)
+	})
+
+	test("a node whose core count and memory bytes were not collected shows the percents alone", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(
+				loaded(snapshot({ nodes: [{ ...nodeRow("akasha"), cpus: 0, memUsed: 0, arc: 0, memTotal: 0 }] })),
+			),
+			expectView(within(role("button", { name: /akasha/ }), text("25%"))).toExist(),
+			expectView(within(role("button", { name: /akasha/ }), title("0 cores"))).not.toExist(),
+			expectView(within(role("button", { name: /akasha/ }), title("0 B"))).not.toExist(),
 		)
 	})
 
