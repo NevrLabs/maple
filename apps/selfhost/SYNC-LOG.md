@@ -1541,3 +1541,24 @@ both fixed in `70b4bda48f`:
   (`2eca3273…`); no lock commit.
 - Deploy candidate is therefore `selfhost-homelab-up-20261202` @ `70b4bda48f5928b547cbd7d77e44c57fcb1ad518`
   (`up-70b4bda4`): the fix changes the web bundle, so `5bd66adf05` is evidence only.
+
+## Deploy — run 20 — CT130 + Noovoleum (owner go)
+
+DECISION OF RECORD 2026-12-02T02:22:14Z: Raisal, this thread (T3 Code, Maple sync thread): "just go for both", answering
+"Reply go = CT130 + Noovoleum, or go CT130 = homelab only" (sent after the run-20 report and again after the
+review follow-up). Scope: NevrLabs/maple `selfhost-homelab-up-20261202` @ gated head
+`70b4bda48f5928b547cbd7d77e44c57fcb1ad518` (run 20 merge `df98496a22` + route table `e049c4ca76` + typecheck fixes
+`5bd66adf05` + review follow-up `70b4bda48f`; gates runs 46767311028 and 46792247345 green at those SHAs; the docs
+commits above change no image input). It contains run 19 and run 20 (upstream `b7c21d538d` → `ab65c72088`, 60
+commits) on top of the deployed `57032169d8` (+ alerting-only `361887e3ef`, contained in the line). Covers, per
+stack: image build and transfer, live PG migrations 249 → 250 (`storage_billing`: two tables, two indexes, a GRANT
+to the existing `maple_ingest` role), CH 76 → 77 (0077: `RetentionDays`/`EventsRetentionDays` columns on the span
+projections and `product_events`, 11 views recreated, `SYSTEM MERGES` on `trace_index`/`trace_facets_hourly`; no raw
+or rollup table recreated and no PATCHES #21 table touched), backups and rehearsal, bounded recreate. CT130: api,
+alerting, scraper, electric-sync, migrate and web → `up-70b4bda4`; preflight read 01:26Z Setup Health 37/9 with the
+accepted IDs and no count growth (CFG-ATTR-01 8, ING-01 2, LOG-01 8 = ceiling, LOG-02 1, RES-02 44, RES-04 52,
+RES-05 52, TRC-01 1, STAT-04 2); post-cutover acceptance keeps those ceilings, no new ID. Noovoleum: fork CI images
+for `70b4bda48f` (`noovoleum-images`), rehearsed on a fresh dump, infra-deploy-docker PR pinning the images, merged
+after green checks and the recreate announcement. Stays separate: destructive DB restore, CT130 status
+(`status-07818b05`), ingest and collector (`up-593f6100`), the `twilio-exporter` profile, PATCHES #21
+compose/retention files.
