@@ -85,13 +85,16 @@ const SESSION_RETRY = {
 export const sessionGrantsOf = <E, R>(
 	read: Effect.Effect<Tenant, E, R>,
 ): Effect.Effect<ReadonlyArray<Policy.Permission> | null, never, R> =>
-	read.pipe(
-		Effect.retry(SESSION_RETRY),
-		// NevrLabs selfhost: a viewer holds no grants (known, none), whatever the token carries.
-		Effect.map((session): ReadonlyArray<Policy.Permission> | null =>
-			isViewerSession() ? [] : session.permissions,
-		),
-		Effect.orElseSucceed(() => null),
+	// NevrLabs selfhost: a viewer holds no grants (known, none), whatever the token carries, and the session is
+	// not read for it, so a failed read cannot turn a known viewer back into unknown.
+	Effect.suspend(() =>
+		isViewerSession()
+			? Effect.succeed<ReadonlyArray<Policy.Permission>>([])
+			: read.pipe(
+					Effect.retry(SESSION_RETRY),
+					Effect.map((session) => session.permissions),
+					Effect.orElseSucceed(() => null),
+				),
 	)
 
 /** {@link sessionGrantsOf} the shared session read. */

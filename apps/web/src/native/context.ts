@@ -10,6 +10,8 @@ import { InfraSurfaceLiteral } from "@maple/domain/http"
 import { Schema } from "effect"
 import { INTEGRATION_IDS } from "../data/infra-surfaces"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
+// NevrLabs selfhost (PATCHES #5): a viewer's permissions come from the session, which holds none for it.
+import { isViewerSession } from "../platform/selfhost-session"
 import type { PageContext, PageViewInputs } from "../page/contract"
 import { NavAudience, NavSurface } from "../shell/nav"
 
@@ -32,7 +34,10 @@ export const NativePageContext = Schema.Struct({
 	hasProfiling: Schema.Boolean,
 	hasLlmEvals: Schema.Boolean,
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
-	/** Permissions come from the session (Clerk); self-hosted mode has none and holds every permission. */
+	/**
+	 * Permissions come from the session (Clerk; NevrLabs selfhost: a viewer too, which holds none). A self-hosted
+	 * operator has no session and holds every permission.
+	 */
 	requiresSession: Schema.Boolean,
 })
 export type NativePageContext = typeof NativePageContext.Type
@@ -78,7 +83,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	hasProfiling: context.hasProfiling ?? false,
 	hasLlmEvals: context.hasLlmEvals ?? false,
 	aiCardGate: context.aiCardGate ?? null,
-	requiresSession: isClerkAuthEnabled,
+	requiresSession: isClerkAuthEnabled || isViewerSession(),
 })
 
 export const mediaFlagsOf = (inputs: PageViewInputs): MediaFlags => ({

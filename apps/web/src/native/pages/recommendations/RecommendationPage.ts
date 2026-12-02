@@ -50,7 +50,7 @@ const RecommendationDef = Html.component({
 	message: RecommendationMessage,
 	queries: {
 		list: { query: ListRecommendations, args: ({ props }) => ({ orgId: props.context.orgId }) },
-		// Self-hosted mode has no session and holds every permission.
+		// A self-hosted operator has no session to wait for and holds every permission; a selfhost viewer reads its grants.
 		grants: {
 			query: ReadSessionGrants,
 			args: ({ props }) => (props.context.requiresSession ? { orgId: props.context.orgId } : undefined),

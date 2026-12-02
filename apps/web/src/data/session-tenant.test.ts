@@ -4,7 +4,7 @@ import { Effect, Fiber, Ref, Schema } from "effect"
 import { it } from "@effect/vitest"
 import { TestClock } from "effect/testing"
 import { HttpClientError, HttpClientRequest } from "effect/http"
-import { describe, expect, test } from "vitest"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import { makeSessionTenantCache, sessionGrantsOf } from "./session-tenant"
 
 const tenant = Schema.decodeSync(CurrentTenant.TenantSchema)({
@@ -53,6 +53,8 @@ describe("session read", () => {
 })
 
 describe("session grants", () => {
+	afterEach(() => vi.unstubAllGlobals())
+
 	const sessionRequest = HttpClientRequest.get("https://api.maple.dev/api/auth/session")
 	const dropped = new HttpClientError.HttpClientError({
 		reason: new HttpClientError.TransportError({ request: sessionRequest }),
@@ -100,6 +102,23 @@ describe("session grants", () => {
 			yield* TestClock.adjust("10 seconds")
 			expect(yield* Fiber.join(fiber)).toBeNull()
 			expect(yield* Ref.get(reads)).toBe(3)
+		}),
+	)
+
+	// NevrLabs selfhost (PATCHES #5): a viewer's grants are known without the session, so a failed read cannot
+	// turn a signed-in viewer back into "unknown". Only the stored token's payload is read (`identityOfToken`).
+	it.effect("a selfhost viewer holds no grants, known, and the session is never read for it", () =>
+		Effect.gen(function* () {
+			const payload = btoa(JSON.stringify({ sub: "oidc:ada", roles: ["org:member"] }))
+				.replaceAll("+", "-")
+				.replaceAll("/", "_")
+				.replaceAll("=", "")
+			vi.stubGlobal("window", { sessionStorage: { getItem: () => `header.${payload}.signature` } })
+			const { reads, read } = yield* flaky(10)
+			const fiber = yield* Effect.forkChild(sessionGrantsOf(read))
+			yield* TestClock.adjust("10 seconds")
+			expect(yield* Fiber.join(fiber)).toEqual([])
+			expect(yield* Ref.get(reads)).toBe(0)
 		}),
 	)
 })
