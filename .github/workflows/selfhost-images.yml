@@ -238,6 +238,10 @@ jobs:
     merge:
         name: manifest ${{ matrix.image }}
         needs: build
+        # Publish every image whose two architecture builds succeeded: one image's failed build must not hold
+        # back the others (2026-12-02: the collector's dependency mismatch kept selfhost/web/ingest unpublished).
+        # A failed build leaves too few digests, and that image's own job stops at the count below.
+        if: ${{ !cancelled() }}
         runs-on: ubuntu-24.04
         timeout-minutes: 10
         permissions:
