@@ -35,6 +35,8 @@ const host = (hostName: string, cpuPct: number, lastSeen = END): HostRow => ({
 	cpuCores: 0,
 	memoryUsedBytes: 0,
 	memoryTotalBytes: 0,
+	diskUsedBytes: 0,
+	diskTotalBytes: 0,
 })
 
 const zone = (zoneName: string, requests: number, errorRate: number): CloudflareZoneRow => ({
@@ -103,11 +105,15 @@ describe("summarizeHosts", () => {
 					cpuCores: 8,
 					memoryUsedBytes: 0.2 * 16 * GIB,
 					memoryTotalBytes: 16 * GIB,
+					diskUsedBytes: 0.1 * 100 * GIB,
+					diskTotalBytes: 100 * GIB,
 				},
 			],
 			END,
 		)
-		expect(findings[0]?.detail).toBe("CPU 95% (7.6 / 8 cores), memory 20% (3.2 GB / 16.0 GB), disk 10%")
+		expect(findings[0]?.detail).toBe(
+			"CPU 95% (7.6 / 8 cores), memory 20% (3.2 GB / 16.0 GB), disk 10% (10.0 GB / 100 GB)",
+		)
 		// Nothing reported, nothing invented: the detail reads as before.
 		expect(summarizeHosts([host("bare", 0.95)], END).findings[0]?.detail).toBe(
 			"CPU 95%, memory 20%, disk 10%",

@@ -26,7 +26,7 @@ import {
 	type GcpFleetService,
 } from "../../infra-integrations/gcp/tabs"
 import type { ContainerScopeCounts } from "../kit/container-scopes"
-import { formatBusyCores, formatMemoryOfTotal } from "../kit/format"
+import { formatBusyCores, formatBytesUsedOfTotal } from "../kit/format"
 import { HOST_LIST_LIMIT, countHostScopes, hostPeak } from "../kit/host-scopes"
 import type { ListHostsResponse } from "@maple/domain/http"
 import { lagTone, utilizationTone } from "../../infra-integrations/planetscale/metrics"
@@ -123,7 +123,7 @@ export function summarizeHosts(hosts: ReadonlyArray<HostRow>, referenceTime: str
 			tone: "crit",
 			subject: host.hostName,
 			title: `${host.hostName} at ${formatPercent(values[worst] ?? 0)} ${METRIC_NAMES[worst]}`,
-			detail: `CPU ${withFigure(host.cpuPct, formatBusyCores(host.cpuPct, host.cpuCores))}, memory ${withFigure(host.memoryPct, formatMemoryOfTotal(host.memoryUsedBytes, host.memoryTotalBytes))}, disk ${formatPercent(host.diskPct)}`,
+			detail: `CPU ${withFigure(host.cpuPct, formatBusyCores(host.cpuPct, host.cpuCores))}, memory ${withFigure(host.memoryPct, formatBytesUsedOfTotal(host.memoryUsedBytes, host.memoryTotalBytes))}, disk ${withFigure(host.diskPct, formatBytesUsedOfTotal(host.diskUsedBytes, host.diskTotalBytes))}`,
 			target: { kind: "host", hostName: host.hostName },
 		}
 	})

@@ -42,6 +42,8 @@ const host = (hostName: string, cpuPct: number): HostRow => ({
 	cpuCores: 0,
 	memoryUsedBytes: 0,
 	memoryTotalBytes: 0,
+	diskUsedBytes: 0,
+	diskTotalBytes: 0,
 })
 
 const resolved = (model: Model, at = window) =>

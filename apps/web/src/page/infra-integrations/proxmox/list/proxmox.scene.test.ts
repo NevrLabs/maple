@@ -135,6 +135,9 @@ describe("proxmox route", () => {
 			given(loaded(snapshot())),
 			expectView(within(role("button", { name: /akasha/ }), text("2 / 8 cores"))).toExist(),
 			expectView(within(role("button", { name: /akasha/ }), text("26.1 GB / 44.7 GB"))).toExist(),
+			// Root disk and swap carry their sizes too.
+			expectView(within(role("button", { name: /akasha/ }), text("18.6 GB / 279 GB"))).toExist(),
+			expectView(within(role("button", { name: /akasha/ }), text("954 MB / 7.5 GB"))).toExist(),
 		)
 	})
 
@@ -145,7 +148,17 @@ describe("proxmox route", () => {
 				loaded(
 					snapshot({
 						nodes: [
-							{ ...nodeRow("akasha"), cpus: 0, memUsed: 0, arc: 0, memTotal: 0 },
+							{
+								...nodeRow("akasha"),
+								cpus: 0,
+								memUsed: 0,
+								arc: 0,
+								memTotal: 0,
+								rootUsed: 0,
+								rootTotal: 0,
+								swapUsed: 0,
+								swapTotal: 0,
+							},
 							// Used memory that is all ZFS ARC: collected, and the figure is a real zero.
 							{ ...nodeRow("thinkcentre-01"), memUsed: 2e9, arc: 2e9 },
 						],

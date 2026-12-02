@@ -38,6 +38,8 @@ const summary: NonNullable<HostSummary> = {
 	cpuCores: 4,
 	memoryUsedBytes: 0.47 * 8 * GIB,
 	memoryTotalBytes: 8 * GIB,
+	diskUsedBytes: 0.31 * 50 * GIB,
+	diskTotalBytes: 50 * GIB,
 }
 
 /** The page root reads theme colours and the metrics panel wires the linked cursor. */
@@ -94,21 +96,30 @@ describe("host detail", () => {
 			{ update: pageUpdate, view },
 			given(loaded),
 			...mounted(),
-			// 26% of 4 cores; 47% of 8 GiB. The disk tile, with no figure, still explains its tone.
+			// 26% of 4 cores; 47% of 8 GiB; 31% of a 50 GiB disk. Every tile has a figure, so none
+			// falls back to the tone hint.
 			expectView(text("1.04 / 4 cores")).toExist(),
 			expectView(text("3.8 GB / 8.0 GB")).toExist(),
-			expectView(text("warn ≥ 80%")).toExist(),
+			expectView(text("15.5 GB / 50.0 GB")).toExist(),
+			expectView(text("warn ≥ 80%")).not.toExist(),
 			expectView(text("Resource attributes")).toExist(),
 		)
 	})
 
-	test("a host that sent no core count or memory bytes keeps the tone hint instead of a figure", () => {
+	test("a host that sent no core count, memory or disk bytes keeps the tone hint instead of a figure", () => {
 		const windowed = resolved(init(route, context).model).model
 		const loaded = pageUpdate(
 			windowed,
 			Message.CompletedFetchSummary({
 				key: windowed.summary.key ?? "",
-				result: Result.succeed({ ...summary, cpuCores: 0, memoryUsedBytes: 0, memoryTotalBytes: 0 }),
+				result: Result.succeed({
+					...summary,
+					cpuCores: 0,
+					memoryUsedBytes: 0,
+					memoryTotalBytes: 0,
+					diskUsedBytes: 0,
+					diskTotalBytes: 0,
+				}),
 			}),
 		).model
 		scene(
@@ -117,6 +128,7 @@ describe("host detail", () => {
 			...mounted(),
 			expectView(text("cores")).not.toExist(),
 			expectView(text("GB")).not.toExist(),
+			expectView(text("warn ≥ 80%")).toExist(),
 		)
 	})
 

@@ -1,4 +1,4 @@
-import { formatBusyCores, formatMemoryOfTotal, severityLevel } from "../../kit/format"
+import { formatBusyCores, formatBytesUsedOfTotal, severityLevel } from "../../kit/format"
 import { formatLoad, formatPercent } from "@maple/ui/lib/format"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../../route"
@@ -105,9 +105,13 @@ export const hostDetailHeader = (h: H, inputs: HeaderInputs): HostHeaderParts =>
 					percentItem(
 						"Memory",
 						summary.memoryPct,
-						formatMemoryOfTotal(summary.memoryUsedBytes, summary.memoryTotalBytes),
+						formatBytesUsedOfTotal(summary.memoryUsedBytes, summary.memoryTotalBytes),
 					),
-					percentItem("Disk", summary.diskPct, undefined),
+					percentItem(
+						"Disk",
+						summary.diskPct,
+						formatBytesUsedOfTotal(summary.diskUsedBytes, summary.diskTotalBytes),
+					),
 					statRailItem(h, {
 						eyebrow: "Load 15m",
 						value: formatLoad(summary.load15),

@@ -684,6 +684,8 @@ describe("infra rows decode timestamps to DateTime.Utc", () => {
 					cpuCores: 8,
 					memoryUsedBytes: 4 * 1024 ** 3,
 					memoryTotalBytes: 8 * 1024 ** 3,
+					diskUsedBytes: 50 * 1024 ** 3,
+					diskTotalBytes: 100 * 1024 ** 3,
 				},
 			])
 			assert.isDefined(row)
@@ -691,6 +693,8 @@ describe("infra rows decode timestamps to DateTime.Utc", () => {
 			// The figures ride through the derived row schema beside the percents.
 			expect(row.cpuCores).toBe(8)
 			expect(row.memoryTotalBytes).toBe(8 * 1024 ** 3)
+			expect(row.diskUsedBytes).toBe(50 * 1024 ** 3)
+			expect(row.diskTotalBytes).toBe(100 * 1024 ** 3)
 		}),
 	)
 

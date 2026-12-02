@@ -688,7 +688,7 @@ state on its next tick after the deploy, then on every state change or the state
 alerting logs no `claim lost mid-evaluation` for it.
 Upstream fix candidate (`pr/` branch off upstream/main carrying only the fix and its test).
 
-## #28 — Host figures beside the percents: busy cores and used / total memory (web + query)
+## #28 — Host figures beside the percents: busy cores, used / total memory and disk (web + query)
 
 **Why:** the owner's ask (2026-12-02): "A lot of infra/host metrics doesn't show actual CPU and memory use
 and instead only show memory/cpu %. We want direct numbers to show too." The hosts list and the host detail
@@ -702,7 +702,9 @@ the total is used bytes ÷ the used share of the same window. On the homelab bot
 `metrics_sum` (its agent emits them as sums); a Prometheus-shaped shipper's gauges land in `metrics_gauge`,
 so both tables are read. A host that sends neither keeps percents only; one that sends only memory bytes
 shows the memory figure and no core figure (the homelab's `fxk3s-*`, `adguard` send no core count).
-Nothing is invented for a host that sent no figure.
+Nothing is invented for a host that sent no figure. Disk bytes are the fullest mount's (the one `diskPct`
+already reads): used and used + free from `system.filesystem.usage`, the percent's own base (reserved root
+blocks left out, as `df` Use%); a host that sends only `system.filesystem.utilization` (a share) has none.
 
 **Change:**
 - `packages/query-engine/src/ch/queries/infra.ts` (upstream file) — `listHostsQuery` and
@@ -711,23 +713,33 @@ Nothing is invented for a host that sent no figure.
   filter would only re-embed the page subquery per branch). `memoryTotalBytes` is used bytes ÷ the row's
   `memoryPct`, 0 when either is absent, so used / total agrees with the percent. Cost on the homelab
   warehouse (18 hosts, 1 h, 3 runs each): rows_read 5.03 M → 6.83 M, elapsed 0.33–0.51 s → 0.37–0.39 s;
-  `talos` total 16,769,507,328 B = its `MemTotal` from `/proc/meminfo`.
+  `talos` total 16,769,507,328 B = its `MemTotal` from `/proc/meminfo`. `hostDiskPctQuery` carries the
+  fullest mount's `diskUsedBytes` / `diskTotalBytes` (`argMaxIf` on the same mount and freshness rule as
+  `diskPct`) at no extra scan: homelab 19 hosts, 1 h, rows_read 3,769,981 before and after; used / total =
+  `diskPct` on every host.
 - `packages/domain/src/http/query-engine.ts` — `HostRow` and `HostDetailSummaryResponse.data` gain
-  `cpuCores`, `memoryUsedBytes`, `memoryTotalBytes` as optional keys (0 or absent = not sent): a web image
+  `cpuCores`, `memoryUsedBytes`, `memoryTotalBytes`, `diskUsedBytes`, `diskTotalBytes` as optional keys (0 or
+  absent = not sent): a web image
   built with them decodes a response from an API image built without them and shows percents only. The API
   decodes query rows straight into these (`serve.rows` / `serve.first`), so no route changes; `apps/ai`'s
   eval world fills them.
-- `apps/web` — `meterRows` (`page/infra/kit/meter-rows.ts`) takes an optional `detail` per row: the figure
-  right of the percent, 112 px from `md`; below `md` a group with figures drops its bars and the figure takes
-  the bar's room. Hosts list: the Usage lane widens to 288 px and reads "CPU 94% 7.52 / 8 cores",
-  "MEM 62% 9.9 GB / 16.0 GB"; below `md` the same meters render under the host name (so a phone shows them
-  without scrolling) and "Last seen" shows from `sm` (the badge already says Ended; the column pushed the
-  row past the edge). Host detail: the CPU and Memory tiles' subline is the figure; "warn ≥ 80%" stays where
-  none was sent. Overview findings: "CPU 94% (7.52 / 8 cores), memory 62% (9.9 GB / 16.0 GB), disk 41%".
+- `apps/web` — `meterRows` (`page/infra/kit/meter-rows.ts`) takes an optional `detail` per row: a fixed
+  112 px figure lane right of the percent. Every row of a group with any figure keeps that lane (empty where
+  it has none), and `figureLane: true` keeps it for a group with no figure at all, so a table or card grid
+  draws every bar at one length and every percent in one column (the hosts table and node cards set it).
+  Hosts list: the Usage lane is 328 px and reads "CPU 94% 7.52 / 8 cores", "MEM 62% 9.9 GB / 16.0 GB",
+  "DSK 41% 41.0 GB / 100 GB". Its lanes key on the page column (`@min-[N]/page`, which the sidebar narrows),
+  not the viewport: Usage from 800 px, Load from 896, Last seen from 456 (each the lanes' sum plus 56 of
+  slack); without the Usage lane the same meters render under the host name. The two lab frames that
+  render the table declare `@container/page` as `dashboardPage` does. Host detail: the CPU, Memory and Disk
+  tiles' subline is the figure; "warn ≥ 80%" stays where none was sent. Overview findings: "CPU 94%
+  (7.52 / 8 cores), memory 62% (9.9 GB / 16.0 GB), disk 41% (41.0 GB / 100 GB)". `formatMemoryOfTotal` is
+  `formatBytesUsedOfTotal` (memory and disk).
 - `apps/web/src/page/infra-integrations/proxmox/view-parts.ts` (#3's page) — node cards show "2.37 / 8 cores"
   and "35.0 GB / 45.0 GB" (ZFS ARC left out, as the bar); the footer drops its memory total. A node whose
   core count or memory bytes were not collected shows the percent alone, never "0 cores" or "0 B" (used
-  memory that is all ZFS ARC is collected, and reads "0 B / <total>").
+  memory that is all ZFS ARC is collected, and reads "0 B / <total>"). Root disk and swap carry their
+  sizes too ("23.9 GB / 297 GB", "2.6 GB / 11.2 GB"), wherever a size was collected.
 - Formatters stay the kit's: `formatCores` ("7.52", "0.4") and `formatBytes` (1024-based, labelled "GB"/"MB"
   — the kit writes no GiB), so a host table and a nodes table read on one base.
 - Fixtures follow the schema: `lab/infra-fixture.ts` (one host sends no figures), `lab/worst-case-fixture.ts`.
@@ -736,16 +748,17 @@ Nothing is invented for a host that sent no figure.
   `infra-integrations/proxmox/list/proxmox.scene.test.ts` (figures; none for a node without capacity
   metrics; a real "0 B / <total>" when the used memory is all ARC), `page/infra/kit/format.test.ts`
   (absent fields give no figure),
-  `query-engine/src/ch/queries/infra.test.ts` (both tables, the total, the decode). The hosts list test also
-  decodes a response that lacks the three keys, as an older API image sends. The gate runs `src/page/infra`
-  and the query-engine infra suite.
+  `query-engine/src/ch/queries/infra.test.ts` (both tables, the total, the decode incl. disk bytes). The hosts
+  list test also decodes a response that lacks the figure keys, as an older API image sends, and asserts
+  that a host without figures keeps the figure lane (its bars match its neighbours'). The gate runs
+  `src/page/infra` and the query-engine infra suite.
 
-**Not shown:** disk bytes on host rows (the ask was CPU and memory); pods, containers and the nodes table on
-phones are percent-only and need their own row-schema change (inventory in SYNC-LOG); Proxmox guest rows keep
+**Not shown:** pods, containers and the nodes table on phones are percent-only and need their own row-schema change (inventory in SYNC-LOG); Proxmox guest rows keep
 their bytes in the hover title (an 80 px lane); the MCP host readout and the SQL baseline `catalog.sql` stay
 as before (the fork's baseline is upstream's, as for #12/#22).
 
 **Verify after rebase:** `bun run --cwd packages/query-engine test src/ch/queries/infra.test.ts`;
 `bun run --cwd apps/web test src/page/infra src/page/infra-integrations/proxmox src/lab`; `/lab/infra` at
-1440, 1024, 768 and 390 px (no table scroll at any of them); live: a host row reads "N / M cores" and
-"X GB / Y GB" where the agent sends both metrics; a host that sends neither of them stays percent-only.
+1440, 1142, 1024, 860, 768, 640 and 390 px (no table scroll, one bar width and one percent edge at each);
+live: a host row reads "N / M cores" and "X GB / Y GB" for memory and disk where the agent sends the
+metrics; a host that sends none of them stays percent-only, on the same bar length.

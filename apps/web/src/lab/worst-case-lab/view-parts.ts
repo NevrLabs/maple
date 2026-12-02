@@ -114,13 +114,19 @@ export const infraSection = (h: H, model: Model): Html =>
 			timeZone: model.timeZone,
 			restarts: Option.none(),
 		}),
-		hostTable(h, sortRowsBy(hosts(model.mode), model.hostSort, HOST_SORT_ACCESSORS), {
-			nowMs: model.nowMs,
-			timeZone: model.timeZone,
-			isWaiting: false,
-			sort: model.hostSort,
-			onSort: (key) => Message.ClickedHostSort({ key }),
-		}),
+		// The page column, as `dashboardPage` declares it: the host table's lanes key on its width.
+		h.div(
+			[h.Class("@container/page")],
+			[
+				hostTable(h, sortRowsBy(hosts(model.mode), model.hostSort, HOST_SORT_ACCESSORS), {
+					nowMs: model.nowMs,
+					timeZone: model.timeZone,
+					isWaiting: false,
+					sort: model.hostSort,
+					onSort: (key) => Message.ClickedHostSort({ key }),
+				}),
+			],
+		),
 		h.div([h.Class(FINDINGS_LIST_CLASS)], [findingRow(h, finding(model.mode), {})]),
 		narrow(h, [
 			h.div(

@@ -160,9 +160,19 @@ const nodeCard = <M>({ h, actions }: Ctx<M>, node: ProxmoxNode, state: ProxmoxVi
 									? formatBytesOfAllocatable(Math.max(node.memUsed - node.arc, 0), node.memTotal)
 									: undefined,
 						},
-						{ label: "DSK", fraction: ratio(node.rootUsed, node.rootTotal) },
-						{ label: "SWP", fraction: ratio(node.swapUsed, node.swapTotal) },
-					]),
+						// A size was collected: an empty swap is a real "0 B / 8.0 GB".
+						{
+							label: "DSK",
+							fraction: ratio(node.rootUsed, node.rootTotal),
+							detail: node.rootTotal > 0 ? formatBytesOfAllocatable(node.rootUsed, node.rootTotal) : undefined,
+						},
+						{
+							label: "SWP",
+							fraction: ratio(node.swapUsed, node.swapTotal),
+							detail: node.swapTotal > 0 ? formatBytesOfAllocatable(node.swapUsed, node.swapTotal) : undefined,
+						},
+						// A node without capacity metrics keeps the lane: its bars match the other cards'.
+					], { figureLane: true }),
 				],
 			),
 			h.div(

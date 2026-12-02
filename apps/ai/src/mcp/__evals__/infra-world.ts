@@ -809,6 +809,9 @@ export const infraFixtureRules = (): FixtureRule[] => [
 					cpuCores: 8,
 					memoryUsedBytes: avgOf(h.memory) * 16 * GIB,
 					memoryTotalBytes: 16 * GIB,
+					// and a 100 GiB root disk.
+					diskUsedBytes: Math.max(...Arr.map(h.filesystems, (fs) => fs.used)) * 100 * GIB,
+					diskTotalBytes: 100 * GIB,
 					cloudProvider: "aws",
 					cloudRegion: "eu-central-1",
 					sourceId: "src_infra_world",

@@ -2425,7 +2425,7 @@ export class ListHostsRequest extends Schema.Class<ListHostsRequest>("ListHostsR
 	offset: Schema.optional(RowOffset),
 }) {}
 
-/* PATCHES #28: the three figure fields are optional keys, so a web image built with them still decodes a
+/* PATCHES #28: the figure fields are optional keys, so a web image built with them still decodes a
  * response from an API image built without them (the two images are tagged separately). */
 const HostRow = Schema.Struct({
 	hostName: Schema.String,
@@ -2443,6 +2443,9 @@ const HostRow = Schema.Struct({
 	memoryUsedBytes: Schema.optionalKey(Schema.Number),
 	/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 or absent when either input is absent. */
 	memoryTotalBytes: Schema.optionalKey(Schema.Number),
+	/** The fullest mount's (the one `diskPct` reads) used bytes and used + free; 0 or absent when not sent. */
+	diskUsedBytes: Schema.optionalKey(Schema.Number),
+	diskTotalBytes: Schema.optionalKey(Schema.Number),
 })
 
 export class ListHostsResponse extends Schema.Class<ListHostsResponse>("ListHostsResponse")({
@@ -2505,6 +2508,9 @@ export class HostDetailSummaryResponse extends Schema.Class<HostDetailSummaryRes
 			memoryUsedBytes: Schema.optionalKey(Schema.Number),
 			/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 or absent when either input is absent. */
 			memoryTotalBytes: Schema.optionalKey(Schema.Number),
+			/** The fullest mount's (the one `diskPct` reads) used bytes and used + free; 0 or absent when not sent. */
+			diskUsedBytes: Schema.optionalKey(Schema.Number),
+			diskTotalBytes: Schema.optionalKey(Schema.Number),
 		}),
 	),
 }) {}

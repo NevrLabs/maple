@@ -82,7 +82,7 @@ export const formatBusyCores = (busyFraction: number, cores = 0): string | undef
 		: undefined
 
 /**
- * "12.9 GB / 35.4 GB" beside a memory percent; undefined when the host sent no memory bytes (0 or absent).
+ * "12.9 GB / 35.4 GB" beside a memory or disk percent; undefined when no used bytes were sent (0 or absent).
  */
-export const formatMemoryOfTotal = (usedBytes = 0, totalBytes = 0): string | undefined =>
+export const formatBytesUsedOfTotal = (usedBytes = 0, totalBytes = 0): string | undefined =>
 	usedBytes > 0 ? formatBytesOfAllocatable(usedBytes, totalBytes) : undefined

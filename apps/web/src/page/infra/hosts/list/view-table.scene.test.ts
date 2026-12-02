@@ -1,7 +1,7 @@
 import { ListHostsResponse } from "@maple/domain/http"
 import { formatPercent } from "@maple/ui/lib/format"
 import type { HtmlBuilder } from "foldkit/html"
-import { click, expect as expectView, given, role, scene, text, within } from "foldkit/scene"
+import { click, expect as expectView, given, role, scene, selector, text, within } from "foldkit/scene"
 import { Schema } from "effect"
 import { describe, test } from "vitest"
 import type { HostRow } from "./model"
@@ -27,6 +27,8 @@ const host = (hostName: string, cpuPct: number): HostRow => ({
 	cpuCores: 0,
 	memoryUsedBytes: 0,
 	memoryTotalBytes: 0,
+	diskUsedBytes: 0,
+	diskTotalBytes: 0,
 })
 
 const GIB = 1024 ** 3
@@ -64,20 +66,25 @@ describe("hostTable", () => {
 	})
 
 	test("a host that reported cores and memory shows the figures beside the percents; one that did not shows none", () => {
-		// 8 cores, 16 GiB: 42% busy is 3.36 cores; 20% used is 3.2 of 16.0 GB.
+		// 8 cores, 16 GiB, a 100 GiB disk: 42% busy is 3.36 cores; 20% used is 3.2 of 16.0 GB and 20 of 100.
 		const sized: HostRow = {
 			...host("sized", 0.42),
 			cpuCores: 8,
 			memoryUsedBytes: 0.2 * 16 * GIB,
 			memoryTotalBytes: 16 * GIB,
+			diskUsedBytes: 0.2 * 100 * GIB,
+			diskTotalBytes: 100 * GIB,
 		}
 		scene(
 			{ update: (_model: Model, _message: Message) => ({ model: refetched, commands: [] }), view },
 			given([sized, steady]),
 			expectView(within(role("link", { name: /sized/ }), text("3.36 / 8 cores"))).toExist(),
 			expectView(within(role("link", { name: /sized/ }), text("3.2 GB / 16.0 GB"))).toExist(),
+			expectView(within(role("link", { name: /sized/ }), text("20.0 GB / 100 GB"))).toExist(),
 			expectView(within(role("link", { name: /steady/ }), text("cores"))).not.toExist(),
 			expectView(within(role("link", { name: /steady/ }), text("GB"))).not.toExist(),
+			// It still keeps the (empty) figure lane, so its bars are as long as its neighbours'.
+			expectView(within(role("link", { name: /steady/ }), selector('[data-slot="meter-figure"]'))).toExist(),
 		)
 	})
 

@@ -156,10 +156,17 @@ function filesystemUsedFractionPoints(hosts: HostFilter) {
 // host's newest by more than this stopped reporting (detached, unmounted, a second shipper).
 const STALE_MOUNT_SECONDS = 60
 
+/** `argMaxIf(value, orderBy, cond)`: the `value` on the row with the largest `orderBy` matching `cond`. */
+const argMaxIf = <T>(value: CH.Expr<T>, orderBy: CH.Expr<unknown>, cond: CH.Condition): CH.Expr<T> =>
+	CH.compileTypedFnCall("argMaxIf", CH.schemaOf<T>(value), value, orderBy, cond)
+
 /**
  * Headline disk %: the fullest real mount per host, at its latest reading. Each mount keeps
  * only its newest reading across both metrics, so the cost stays at hosts × mounts however
  * wide the window, and mounts that stopped reporting before the host's last scrape drop out.
+ * That mount's used and total bytes ride along (PATCHES #28): total is used + free, the base of
+ * the percent (reserved root blocks left out, as `df` Use%), and both are 0 for a host that sends
+ * only `system.filesystem.utilization`, which carries no bytes.
  */
 function hostDiskPctQuery(hosts: HostFilter) {
 	const latestUsage = from(Datasources.metricsSum)
@@ -179,6 +186,8 @@ function hostDiskPctQuery(hosts: HostFilter) {
 			device: $.device,
 			sampleTime: CH.max_($.sampleTime),
 			usedFraction: finiteOrZero(CH.sumIf($.bytes, $.state.eq("used")).div(CH.sum($.bytes))),
+			usedBytes: finiteOrZero(CH.sumIf($.bytes, $.state.eq("used"))),
+			totalBytes: finiteOrZero(CH.sum($.bytes)),
 		}))
 		.groupBy("hostName", "mountpoint", "device")
 
@@ -187,6 +196,9 @@ function hostDiskPctQuery(hosts: HostFilter) {
 			...mountKey($),
 			sampleTime: CH.max_($.TimeUnix),
 			usedFraction: CH.argMax($.Value, $.TimeUnix),
+			// `system.filesystem.utilization` is a share: no bytes.
+			usedBytes: CH.lit(0),
+			totalBytes: CH.lit(0),
 		}))
 		.where(($) => utilizationFilters($, hosts))
 		.groupBy("hostName", "mountpoint", "device")
@@ -198,23 +210,31 @@ function hostDiskPctQuery(hosts: HostFilter) {
 			device: $.device,
 			sampleTime: CH.max_($.sampleTime),
 			usedFraction: CH.argMax($.usedFraction, $.sampleTime),
+			// A mount sent by both metrics: the bytes come from the usage branch (utilization's are 0).
+			usedBytes: CH.max_($.usedBytes),
+			totalBytes: CH.max_($.totalBytes),
 		}))
 		.groupBy("hostName", "mountpoint", "device")
 
 	const withHostLatest = fromQuery(latestMounts, "latest_mounts").select(($) => ({
 		hostName: $.hostName,
 		usedFraction: $.usedFraction,
+		usedBytes: $.usedBytes,
+		totalBytes: $.totalBytes,
 		sampleTime: $.sampleTime,
 		hostLatest: CH.over(CH.max_($.sampleTime), CH.windowSpec({ partitionBy: [$.hostName] })),
 	}))
 
 	return fromQuery(withHostLatest, "current_mounts")
-		.select(($) => ({
-			hostName: $.hostName,
-			diskPct: finiteOrZero(
-				CH.maxIf($.usedFraction, $.sampleTime.gte(CH.intervalSub($.hostLatest, STALE_MOUNT_SECONDS))),
-			),
-		}))
+		.select(($) => {
+			const current = $.sampleTime.gte(CH.intervalSub($.hostLatest, STALE_MOUNT_SECONDS))
+			return {
+				hostName: $.hostName,
+				diskPct: finiteOrZero(CH.maxIf($.usedFraction, current)),
+				diskUsedBytes: finiteOrZero(argMaxIf($.usedBytes, $.usedFraction, current)),
+				diskTotalBytes: finiteOrZero(argMaxIf($.totalBytes, $.usedFraction, current)),
+			}
+		})
 		.groupBy("hostName")
 }
 
@@ -284,6 +304,9 @@ export interface ListHostsOutput {
 	readonly memoryUsedBytes: number
 	/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 when either input is absent. */
 	readonly memoryTotalBytes: number
+	/** The `diskPct` mount's used bytes and used + free; 0 when the host sent no filesystem bytes. */
+	readonly diskUsedBytes: number
+	readonly diskTotalBytes: number
 }
 
 export function listHostsQuery(opts: ListHostsOpts = {}) {
@@ -339,6 +362,8 @@ export function listHostsQuery(opts: ListHostsOpts = {}) {
 				cpuCores: finiteOrZero($.absolute.cpuCores),
 				memoryUsedBytes,
 				memoryTotalBytes: memoryTotalBytesExpr(memoryUsedBytes, $.memoryPct),
+				diskUsedBytes: finiteOrZero($.disk.diskUsedBytes),
+				diskTotalBytes: finiteOrZero($.disk.diskTotalBytes),
 			}
 		})
 		.orderBy(["lastSeen", "desc"], ["hostName", "asc"])
@@ -366,6 +391,8 @@ export interface HostDetailSummaryOutput {
 	readonly cpuCores: number
 	readonly memoryUsedBytes: number
 	readonly memoryTotalBytes: number
+	readonly diskUsedBytes: number
+	readonly diskTotalBytes: number
 }
 
 export function hostDetailSummaryQuery(opts: HostDetailSummaryOpts) {
@@ -420,6 +447,8 @@ export function hostDetailSummaryQuery(opts: HostDetailSummaryOpts) {
 				cpuCores: finiteOrZero($.absolute.cpuCores),
 				memoryUsedBytes,
 				memoryTotalBytes: memoryTotalBytesExpr(memoryUsedBytes, $.memoryPct),
+				diskUsedBytes: finiteOrZero($.disk.diskUsedBytes),
+				diskTotalBytes: finiteOrZero($.disk.diskTotalBytes),
 			}
 		})
 		.format("JSON")

@@ -12,7 +12,7 @@ import {
 	skeletonRows,
 } from "../../../kit/data-table"
 import { meterRows } from "../../kit/meter-rows"
-import { formatBusyCores, formatMemoryOfTotal } from "../../kit/format"
+import { formatBusyCores, formatBytesUsedOfTotal } from "../../kit/format"
 import { platformLabel } from "../../../kit/platform-label"
 import { metaLine } from "../../kit/meta-line"
 import { listRelativeTime } from "../../../kit/relative-time"
@@ -37,23 +37,25 @@ const columns = <M>(h: HtmlBuilder<M>, sort: SortState | null, onSort?: OnSort<M
 	const sortOf = (key: HostSortKey) => (onSort === undefined ? INERT_SORT : headSort(sort, key, onSort))
 	return [
 		columnHead(h, { label: "Host", sort: sortOf("hostName"), width: columnClass({ min: "64" }) }),
-		// From `md` up the usage has its own lane, the figures beside the percents; below it that lane would
-		// sit past the table's scroll edge, so the meters read under the name instead.
-		columnHead(h, { label: "Usage", width: "w-72", hidden: "hidden md:flex" }),
+		// Lanes key on the page column, which the sidebar narrows: each shows once the table holds it
+		// (row padding 32 + host 256 + 16 per gap + the lanes before it) plus 56 of slack for the page
+		// gutter and a classic scrollbar. Usage needs 744, Load 840. Without the Usage lane the meters
+		// read under the name.
+		columnHead(h, { label: "Usage", width: "w-82", hidden: "hidden @min-[800px]/page:flex" }),
 		columnHead(h, {
 			label: "Load 15m",
 			sort: sortOf("load15"),
 			align: "right",
 			width: "w-20",
-			hidden: "hidden lg:flex",
+			hidden: "hidden @min-[896px]/page:flex",
 		}),
-		// A phone shows the status badge, not the age; the column would push the meters past the edge.
+		// A phone shows the status badge, not the age (needs 400).
 		columnHead(h, {
 			label: "Last seen",
 			sort: sortOf("lastSeen"),
 			align: "right",
 			width: "w-24",
-			hidden: "hidden sm:flex",
+			hidden: "hidden @min-[456px]/page:flex",
 		}),
 	]
 }
@@ -67,11 +69,11 @@ export const hostTableLoading = <M>(h: HtmlBuilder<M>): Html =>
 			column(h, { min: "64" }, [
 				skeleton(h, "h-4 w-40"),
 				skeletonLine(h, { width: "32", className: "mt-1.5" }),
-				skeleton(h, "mt-2 h-9 w-48 md:hidden"),
+				skeleton(h, "mt-2 h-9 w-48 @min-[800px]/page:hidden"),
 			]),
-			skeleton(h, "hidden h-9 w-72 md:block"),
-			skeleton(h, "ml-auto hidden h-3 w-20 lg:block"),
-			skeleton(h, "hidden h-3 w-24 sm:block"),
+			skeleton(h, "hidden h-9 w-82 @min-[800px]/page:block"),
+			skeleton(h, "ml-auto hidden h-3 w-20 @min-[896px]/page:block"),
+			skeleton(h, "hidden h-3 w-24 @min-[456px]/page:block"),
 		]),
 	)
 
@@ -89,15 +91,24 @@ type RowInputs = Readonly<{ nowMs: number; timeZone: string }>
 
 /** The three meters with their figures; one markup, placed by width (see `hostRow`). */
 const usageMeters = <M>(h: HtmlBuilder<M>, host: HostRow): Html =>
-	meterRows(h, [
-		{ label: "CPU", fraction: host.cpuPct, detail: formatBusyCores(host.cpuPct, host.cpuCores) },
-		{
-			label: "MEM",
-			fraction: host.memoryPct,
-			detail: formatMemoryOfTotal(host.memoryUsedBytes, host.memoryTotalBytes),
-		},
-		{ label: "DSK", fraction: host.diskPct },
-	])
+	meterRows(
+		h,
+		[
+			{ label: "CPU", fraction: host.cpuPct, detail: formatBusyCores(host.cpuPct, host.cpuCores) },
+			{
+				label: "MEM",
+				fraction: host.memoryPct,
+				detail: formatBytesUsedOfTotal(host.memoryUsedBytes, host.memoryTotalBytes),
+			},
+			{
+				label: "DSK",
+				fraction: host.diskPct,
+				detail: formatBytesUsedOfTotal(host.diskUsedBytes, host.diskTotalBytes),
+			},
+		],
+		// A host that sent no figures keeps the lane, so its bars line up with its neighbours'.
+		{ figureLane: true },
+	)
 
 const hostRow = <M>(h: HtmlBuilder<M>, host: HostRow, inputs: RowInputs): Html =>
 	h.a(
@@ -132,15 +143,19 @@ const hostRow = <M>(h: HtmlBuilder<M>, host: HostRow, inputs: RowInputs): Html =
 					host.cloudProvider && platformLabel(h, "cloud", host.cloudProvider),
 				]),
 				// The phone's copy: the same meters under the name, where the lane cannot reach.
-				h.div([h.Class("mt-2 md:hidden")], [usageMeters(h, host)]),
+				h.div([h.Class("mt-2 @min-[800px]/page:hidden")], [usageMeters(h, host)]),
 			]),
-			h.div([h.Class("hidden w-72 md:block")], [usageMeters(h, host)]),
+			h.div([h.Class("hidden w-82 @min-[800px]/page:block")], [usageMeters(h, host)]),
 			h.div(
-				[h.Class("hidden w-20 text-right text-xs tabular-nums text-foreground-soft lg:block")],
+				[
+					h.Class(
+						"hidden w-20 text-right text-xs tabular-nums text-foreground-soft @min-[896px]/page:block",
+					),
+				],
 				[formatLoad(host.load15)],
 			),
 			h.div(
-				[h.Class("hidden w-24 text-right sm:block")],
+				[h.Class("hidden w-24 text-right @min-[456px]/page:block")],
 				[
 					listRelativeTime(h, {
 						value: host.lastSeen,

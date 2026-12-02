@@ -107,8 +107,9 @@ const hosts = (h: H, model: Model, fixture: InfraLabFixture): Html => {
 			title: "Hosts",
 			description: "Every machine sending CPU, memory, disk and network metrics, busiest first.",
 		}),
+		// The page column, as `dashboardPage` declares it: the table's lanes key on its width.
 		h.div(
-			[h.Class("space-y-4")],
+			[h.Class("@container/page space-y-4")],
 			[
 				hostSummaryBand(h, {
 					hosts: fixture.hosts,

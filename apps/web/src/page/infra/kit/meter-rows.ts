@@ -20,10 +20,10 @@ export type MeterRow = Readonly<{
 const hasDetail = (row: MeterRow) => row.detail !== undefined && row.detail !== ""
 
 /**
- * `hideBarBelowMd`: a group with figures drops every bar below `md`, so its rows stay alike; the percent
- * and the figure are what the reader needs there, and the bar's room is what they lack.
+ * `figureSlot`: every row gets the same figure lane, empty where a row has none, so the bars keep one
+ * length and the percents one column.
  */
-const meterRow = <M>(h: HtmlBuilder<M>, row: MeterRow, hideLabel: boolean, hideBarBelowMd: boolean): Html => {
+const meterRow = <M>(h: HtmlBuilder<M>, row: MeterRow, hideLabel: boolean, figureSlot: boolean): Html => {
 	const finite = Number.isFinite(row.fraction)
 	const clamped = finite ? Math.max(0, Math.min(1, row.fraction)) : 0
 	const level = severityLevel(clamped)
@@ -50,27 +50,27 @@ const meterRow = <M>(h: HtmlBuilder<M>, row: MeterRow, hideLabel: boolean, hideB
 			meter(h, {
 				value: clamped,
 				corners: "hairline",
-				className: cn("h-[3px] flex-1", hideBarBelowMd && "hidden md:block"),
+				className: "h-[3px] flex-1",
 				fillClassName: BAR_FILL[level],
 			}),
 			h.span(
 				[h.Class(cn("w-9", "shrink-0 text-right text-2xs tabular-nums", BAR_VALUE_TONE[level]))],
 				[finite ? formatPercent(row.fraction) : EMPTY_VALUE],
 			),
-			...(detail === undefined
-				? []
-				: [
+			...(figureSlot
+				? [
 						h.span(
 							[
-								// Fixed from `md` up; below it the bar is gone and the figure takes its room.
 								h.Class(
-									"min-w-0 flex-1 truncate text-right text-2xs tabular-nums text-muted-foreground md:w-28 md:flex-none",
+									"w-28 shrink-0 truncate text-right text-2xs tabular-nums text-muted-foreground",
 								),
-								h.Title(detail),
+								h.DataAttribute("slot", "meter-figure"),
+								...(detail === undefined ? [] : [h.Title(detail)]),
 							],
-							[detail],
+							detail === undefined ? [] : [detail],
 						),
-					]),
+					]
+				: []),
 		],
 	)
 }
@@ -78,11 +78,19 @@ const meterRow = <M>(h: HtmlBuilder<M>, row: MeterRow, hideLabel: boolean, hideB
 export const meterRows = <M>(
 	h: HtmlBuilder<M>,
 	meters: ReadonlyArray<MeterRow>,
-	options: Readonly<{ hideLabels?: boolean; className?: string }> = {},
+	options: Readonly<{
+		hideLabels?: boolean
+		className?: string
+		/**
+		 * Keep the figure lane even when no row has a figure: a list whose other entries carry figures (a
+		 * host table, a node grid) then draws every entry's bars on one length.
+		 */
+		figureLane?: boolean
+	}> = {},
 ): Html => {
-	const hideBarBelowMd = Arr.some(meters, hasDetail)
+	const figureSlot = options.figureLane === true || Arr.some(meters, hasDetail)
 	return h.div(
 		[h.Class(cn(vstackClass({ gap: "1" }), options.className))],
-		Arr.map(meters, (row) => meterRow(h, row, options.hideLabels === true, hideBarBelowMd)),
+		Arr.map(meters, (row) => meterRow(h, row, options.hideLabels === true, figureSlot)),
 	)
 }
