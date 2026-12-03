@@ -116,21 +116,35 @@ export interface ListContainersOutput {
 	readonly saturation: number
 	/**
 	 * `container.memory.usage.total` peak and `.limit` (the host's memory when none is set), the pair
-	 * `container.memory.percent` divides; both 0 when the counters were not sent.
+	 * `container.memory.percent` divides; both 0 when the counters were not sent, the limit 0 when it
+	 * changed within the window.
 	 */
 	readonly memoryBytesPeak: number
 	readonly memoryLimitBytes: number
 }
 
-/** The memory byte counters, per (name, host); docker_stats sends them as sums. */
+/**
+ * The memory byte counters, per (name, host); docker_stats sends them as sums. The limit is given only
+ * while it held still, so the peak usage over it is the peak percent beside it; a container whose limit
+ * changed within the window gets 0, no figure, rather than a limit paired with another sample's usage.
+ */
 const containerMemoryBytesQuery = () =>
 	from(Datasources.metricsSum)
-		.select(($) => ({
-			containerName: $.ResourceAttributes.get("container.name"),
-			hostName: $.ResourceAttributes.get("host.name"),
-			memoryBytesPeak: maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.total")),
-			memoryLimitBytes: maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.limit")),
-		}))
+		.select(($) => {
+			const isLimit = $.MetricName.eq("container.memory.usage.limit")
+			const limitMax = maxIfOrZero($.Value, isLimit)
+			return {
+				containerName: $.ResourceAttributes.get("container.name"),
+				hostName: $.ResourceAttributes.get("host.name"),
+				memoryBytesPeak: maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.total")),
+				// 1% absorbs counter jitter.
+				memoryLimitBytes: CH.if_(
+					limitMax.lte(CH.ifNotFinite(CH.minIf($.Value, isLimit), 0).mul(1.01)),
+					limitMax,
+					CH.lit(0),
+				),
+			}
+		})
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
 			$.TimeUnix.gte(param.dateTime("startTime")),

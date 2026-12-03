@@ -766,6 +766,14 @@ blocks left out, as `df` Use%); a host that sends only `system.filesystem.utiliz
   `cpuLimitCores`) as optional keys. Both tables' lanes key on the page column like the hosts table (Peak
   saturation 328 px from 800, CPU from 944, Mem from 1088; below 800 the meters read under the name), so a
   phone now sees them. Cost (homelab, 1 h): pods 1.07 M rows / 0.17 s, containers 1.51 M rows / 0.30 s.
+- Upstream review (MapleTechLabs/maple#3239), ported as filed: host detail reads the absolute figures for
+  its one host (`hostAbsoluteQuery(hosts?)`; homelab 3.60 M → 3.44 M rows); disk bytes keep their own reading
+  time (`bytesTime`) and are dropped when older than the percent; a pod or container limit is given only
+  while it held still (pods: peak-sample ratio == window-average ratio within 1%; containers: max limit ≤
+  min × 1.01), so peak ÷ limit is the peak percent and a resized limit shows usage alone (homelab: all 63
+  pod and 17 container limits unchanged); `listPodsSummaryQuery` reads the list's metric set
+  (`POD_LIST_METRIC_NAMES`); the meter figure is `typography`; the eval world's pod and container limits
+  match its curves and detail counters. Query tests in `infra.test.ts` / `containers.test.ts` pin each.
 - Formatters stay the kit's: `formatCores` ("7.52", "0.4") and `formatBytes` (1024-based, labelled "GB"/"MB"
   — the kit writes no GiB), so a host table and a nodes table read on one base.
 - Fixtures follow the schema: `lab/infra-fixture.ts` (one host sends no figures), `lab/worst-case-fixture.ts`.
