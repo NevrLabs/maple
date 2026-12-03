@@ -1,11 +1,11 @@
-# NevrLabs selfhost fork gates for the candidate branch. Branch-scoped push trigger
-# (the fork registers no workflows from its default branch — see noovoleum-images).
-# Re-run by amending this file or via workflow_dispatch once registered.
+# NevrLabs selfhost fork gates for the `selfhost` line. Branch-scoped push trigger
+# (the fork registers no workflows from its default branch, which mirrors upstream).
+# Re-run by amending this file or via workflow_dispatch on any branch.
 name: selfhost gates
 on:
     push:
         branches:
-            - selfhost-homelab-up-20261111
+            - selfhost
         paths:
             - .github/workflows/gates.yml
     workflow_dispatch:

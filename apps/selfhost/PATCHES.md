@@ -833,3 +833,20 @@ as before (the fork's baseline is upstream's, as for #12/#22).
 1440, 1142, 1024, 860, 768, 640 and 390 px (no table scroll, one bar width and one percent edge at each);
 live: a host row reads "N / M cores" and "X GB / Y GB" for memory and disk where the agent sends the
 metrics; a host that sends none of them stays percent-only, on the same bar length.
+
+## Noovoleum images
+
+**Why:** the Noovoleum host `clickhouse-monitoring-prod-1` is arm64; `apps/selfhost/dev/build-images.sh` builds
+amd64 only, on fxcompute. **Change:** `.github/workflows/selfhost-images.yml` (on `selfhost` since 2026-12-03; was branch `noovoleum-images`)
+(no upstream file touched). `workflow_dispatch` inputs `source` (full SHA) and `flavor` (`noovoleum`). It
+reproduces build-images.sh's bundles, flags and Dockerfiles per image x arch on native hosted runners
+(`ubuntu-24.04` / `ubuntu-24.04-arm`), pushes by digest, then joins each pair into a manifest list:
+`ghcr.io/nevrlabs/maple-selfhost:<sha8>`, `maple-ingest:<sha8>`, `maple-otel-collector-selfhost:<sha8>`,
+`maple-web:<sha8>-<flavor>`. Flavor `noovoleum` = OIDC "Noovoleum SSO", lab/replay/capture off, ingest
+`http://10.100.1.68:3474`; the web job fails if the bundle lacks the OIDC label/`oidc-start`/ingest URL or contains a
+`192.168.` URL. Electric: the `electric` job copies upstream's pinned `ghcr.io/mapletechlabs/maple/electric:1.7.12`
+digest (built by `publish-electric-image.yml`, arm64) to `ghcr.io/nevrlabs/maple/electric:1.7.12`; that
+dispatch-only workflow cannot run on the fork, which registers no workflow on its default branch. The
+`smoke` job pulls every image on `ubuntu-24.04-arm` and runs a trivial command.
+A push to `selfhost` touching the workflow also runs it with the default source.
+**Verify:** `docker buildx imagetools inspect <image>:<tag>` lists linux/amd64 + linux/arm64.
