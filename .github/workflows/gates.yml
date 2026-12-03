@@ -54,7 +54,10 @@ jobs:
                   done
 
             - name: Suite — query-engine host figures and infra queries (PATCHES #28)
-              run: bun run --cwd packages/query-engine test src/ch/queries/infra.test.ts
+              run: bun run --cwd packages/query-engine test src/ch/queries/infra.test.ts src/ch/queries/containers.test.ts
+
+            - name: Suite — chart legend figures (PATCHES #28)
+              run: bun run --cwd packages/views test --project node src/lib/infra-chart-units.test.ts
 
             - name: Suite — query-engine-integrations (SQL catalog incl. baseline)
               run: bun run --cwd packages/query-engine-integrations test
