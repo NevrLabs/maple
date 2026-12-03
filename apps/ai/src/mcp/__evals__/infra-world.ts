@@ -280,9 +280,9 @@ const podListRow = (sql: string, p: Pod) => {
 		...stats,
 		cpuRequestPct: stats.cpuLimitPct * 2,
 		memoryRequestPct: stats.memoryLimitPct * 1.5,
-		// PATCHES #28: a 512 MiB memory limit; the bytes are its share.
-		memoryBytesPeak: stats.memoryLimitPctPeak * 512 * 1024 ** 2,
-		memoryLimitBytes: p.unbounded ? 0 : 512 * 1024 ** 2,
+		// PATCHES #28: the same limit the working-set curves use; the bytes are its share.
+		memoryBytesPeak: stats.memoryLimitPctPeak * memoryLimitOf(p),
+		memoryLimitBytes: p.unbounded ? 0 : memoryLimitOf(p),
 		cpuLimitCores: p.cpuLimitCores,
 	}
 }
@@ -554,10 +554,11 @@ const MEMORY_LIMIT_BYTES = new Map([
 	["postgres", 4 * 2 ** 30],
 	["api-gateway", 2 ** 30],
 ])
+const memoryLimitOf = (p: Pod) => MEMORY_LIMIT_BYTES.get(p.owner[1]) ?? 2 ** 30
 const workingSet =
 	(p: Pod): Curve =>
 	(t) =>
-		p.unbounded ? 150 * 2 ** 20 : p.memory(t) * (MEMORY_LIMIT_BYTES.get(p.owner[1]) ?? 2 ** 30)
+		p.unbounded ? 150 * 2 ** 20 : p.memory(t) * memoryLimitOf(p)
 
 /** Container restarts: the OOM-killed checkout pod restarted once in the window. */
 const RESTARTS = new Map<string, number>([[INFRA_WORLD.oomPod, 1]])
@@ -604,6 +605,9 @@ const workloadRows = (sql: string) => {
 	})
 }
 
+/** Every container runs under a 2 GiB limit; list and detail derive their bytes from it. */
+const CONTAINER_MEMORY_LIMIT_BYTES = 2 * 1024 ** 3
+
 const containerRow = (sql: string, c: (typeof CONTAINERS)[number]) => ({
 	containerName: c.containerName,
 	hostName: c.hostName,
@@ -623,9 +627,9 @@ const containerRow = (sql: string, c: (typeof CONTAINERS)[number]) => ({
 	cpuLimitCores: c.cpuLimitCores,
 	uptimeSeconds: 5_400,
 	saturation: Math.max(peakOf(c.cpu), peakOf(c.memory)),
-	// PATCHES #28: a 1 GiB memory limit; the bytes are its share.
-	memoryBytesPeak: peakOf(c.memory) * 1024 ** 3,
-	memoryLimitBytes: 1024 ** 3,
+	// PATCHES #28: the limit the detail counters report; the bytes are its share.
+	memoryBytesPeak: peakOf(c.memory) * CONTAINER_MEMORY_LIMIT_BYTES,
+	memoryLimitBytes: CONTAINER_MEMORY_LIMIT_BYTES,
 })
 
 export const infraFixtureRules = (): FixtureRule[] => [
@@ -762,8 +766,8 @@ export const infraFixtureRules = (): FixtureRule[] => [
 			Arr.map(
 				Arr.filter(CONTAINERS, (c) => matches(sql, "container.name", c.containerName)),
 				(c) => ({
-					memoryBytesAvg: 1_200_000_000,
-					memoryLimitBytes: 2_147_483_648,
+					memoryBytesAvg: avgOf(c.memory) * CONTAINER_MEMORY_LIMIT_BYTES,
+					memoryLimitBytes: CONTAINER_MEMORY_LIMIT_BYTES,
 					restartsDelta: c.restarts,
 					pidsAvg: 48,
 				}),

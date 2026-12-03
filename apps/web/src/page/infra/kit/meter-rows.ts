@@ -5,6 +5,7 @@ import { cn } from "@maple/ui/lib/utils"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { meter } from "@maple/views/ui/meter"
 import { hstack, vstackClass } from "@maple/views/ui/stack"
+import { typography } from "@maple/views/ui/typography"
 import { Array as Arr } from "effect"
 
 export type MeterRow = Readonly<{
@@ -59,14 +60,20 @@ const meterRow = <M>(h: HtmlBuilder<M>, row: MeterRow, hideLabel: boolean, figur
 			),
 			...(figureSlot
 				? [
-						h.span(
-							[
-								h.Class(
-									"w-28 shrink-0 truncate text-right text-2xs tabular-nums text-muted-foreground",
-								),
-								h.DataAttribute("slot", "meter-figure"),
-								...(detail === undefined ? [] : [h.Title(detail)]),
-							],
+						typography(
+							h,
+							{
+								size: "2xs",
+								tone: "muted",
+								numeric: true,
+								truncate: true,
+								align: "right",
+								className: "w-28 shrink-0",
+								attributes: [
+									h.DataAttribute("slot", "meter-figure"),
+									...(detail === undefined ? [] : [h.Title(detail)]),
+								],
+							},
 							detail === undefined ? [] : [detail],
 						),
 					]

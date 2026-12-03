@@ -210,9 +210,11 @@ function hostDiskPctQuery(hosts: HostFilter) {
 			device: $.device,
 			sampleTime: CH.max_($.sampleTime),
 			usedFraction: CH.argMax($.usedFraction, $.sampleTime),
-			// A mount sent by both metrics: the bytes come from the usage branch (utilization's are 0).
+			// A mount sent by both metrics: the bytes come from the usage branch (utilization's are 0),
+			// stamped with that branch's time so a newer utilization reading cannot make them look current.
 			usedBytes: CH.max_($.usedBytes),
 			totalBytes: CH.max_($.totalBytes),
+			bytesTime: argMaxIf($.sampleTime, $.sampleTime, $.totalBytes.gt(0)),
 		}))
 		.groupBy("hostName", "mountpoint", "device")
 
@@ -222,17 +224,23 @@ function hostDiskPctQuery(hosts: HostFilter) {
 		usedBytes: $.usedBytes,
 		totalBytes: $.totalBytes,
 		sampleTime: $.sampleTime,
+		bytesTime: $.bytesTime,
 		hostLatest: CH.over(CH.max_($.sampleTime), CH.windowSpec({ partitionBy: [$.hostName] })),
 	}))
 
 	return fromQuery(withHostLatest, "current_mounts")
 		.select(($) => {
-			const current = $.sampleTime.gte(CH.intervalSub($.hostLatest, STALE_MOUNT_SECONDS))
+			const fresh = (time: CH.Expr<DateTime.Utc>) =>
+				time.gte(CH.intervalSub($.hostLatest, STALE_MOUNT_SECONDS))
+			const current = fresh($.sampleTime)
+			// Bytes older than the percent beside them are dropped, not shown as current.
+			const bytes = (value: CH.Expr<number>) =>
+				finiteOrZero(argMaxIf(CH.if_(fresh($.bytesTime), value, CH.lit(0)), $.usedFraction, current))
 			return {
 				hostName: $.hostName,
 				diskPct: finiteOrZero(CH.maxIf($.usedFraction, current)),
-				diskUsedBytes: finiteOrZero(argMaxIf($.usedBytes, $.usedFraction, current)),
-				diskTotalBytes: finiteOrZero(argMaxIf($.totalBytes, $.usedFraction, current)),
+				diskUsedBytes: bytes($.usedBytes),
+				diskTotalBytes: bytes($.totalBytes),
 			}
 		})
 		.groupBy("hostName")
@@ -245,11 +253,11 @@ const HOST_ABSOLUTE_METRIC_NAMES = ["system.cpu.logical.count", "system.memory.u
  * sent neither. The sender's datapoint type decides the table (the hostmetrics receiver's sums land
  * in metrics_sum; a Prometheus-shaped shipper's gauges in metrics_gauge), so both are read. Each table
  * is averaged first; a host that wrote one metric to both tables (no known sender does) would read
- * the mean of those two averages, not a sample-weighted one. Every host in the org is grouped, not
+ * the mean of those two averages, not a sample-weighted one. The list groups every host in the org, not
  * the page's: the metric names decide the rows read, and a host filter would only re-embed the page
- * subquery per branch.
+ * subquery per branch. One host's page passes `hosts` and reads that host alone.
  */
-function hostAbsoluteQuery() {
+function hostAbsoluteQuery(hosts?: HostFilter) {
 	const columns = ($: SumColumns | GaugeColumns) => ({
 		hostName: $.ResourceAttributes.get("host.name"),
 		cpuCores: avgIfOrZero($.Value, $.MetricName.eq("system.cpu.logical.count")),
@@ -264,6 +272,7 @@ function hostAbsoluteQuery() {
 		$.TimeUnix.lte(param.dateTime("endTime")),
 		$.ResourceAttributes.get("host.name").neq(""),
 		$.MetricName.in_(...HOST_ABSOLUTE_METRIC_NAMES),
+		hosts?.($.ResourceAttributes.get("host.name")),
 	]
 	const fromSum = from(Datasources.metricsSum).select(columns).where(filters).groupBy("hostName")
 	const fromGauge = from(Datasources.metricsGauge).select(columns).where(filters).groupBy("hostName")
@@ -428,7 +437,11 @@ export function hostDetailSummaryQuery(opts: HostDetailSummaryOpts) {
 			"disk",
 			(h, disk) => h.hostName.eq(disk.hostName),
 		)
-		.leftJoinQuery(hostAbsoluteQuery(), "absolute", (h, absolute) => h.hostName.eq(absolute.hostName))
+		.leftJoinQuery(
+			hostAbsoluteQuery((hostName) => hostName.eq(opts.hostName)),
+			"absolute",
+			(h, absolute) => h.hostName.eq(absolute.hostName),
+		)
 		.select(($) => {
 			const memoryUsedBytes = finiteOrZero($.absolute.memoryUsedBytes)
 			return {
@@ -783,7 +796,7 @@ export interface ListPodsOutput {
 	readonly memoryBytesPeak: number
 	/**
 	 * The limits, as usage ÷ its limit share (the kubelet sends the share, not the limit); 0 when no
-	 * limit is set. Live they equal the summed `k8s.container.*_limit` byte for byte.
+	 * limit is set or it changed within the window. Live they equal the summed `k8s.container.*_limit`.
 	 */
 	readonly memoryLimitBytes: number
 	readonly cpuLimitCores: number
@@ -791,6 +804,31 @@ export interface ListPodsOutput {
 
 /** Pod memory bytes: the numerator of `k8s.pod.memory_limit_utilization`. */
 const POD_MEMORY_USAGE_METRIC = "k8s.pod.memory.usage" as const
+
+/** What the pod list and its summary band read: the band counts the pods the table shows. */
+const POD_LIST_METRIC_NAMES = [...POD_METRIC_NAMES, POD_MEMORY_USAGE_METRIC]
+
+/**
+ * A pod's limit from usage ÷ its limit share, given only while the limit held still. Then the
+ * peak-sample and window-average ratios agree, and the peak usage over this limit is exactly the
+ * peak share beside it. A limit resized within the window (a StatefulSet respec, an in-place resize)
+ * gives 0, no figure, rather than a limit no sample had.
+ */
+const steadyLimitExpr = (
+	$: ColumnAccessor<typeof Datasources.metricsGauge.columns>,
+	usageMetric: string,
+	shareMetric: string,
+) => {
+	const ratio = (agg: (value: CH.Expr<number>, cond: CH.Condition) => CH.Expr<number>) =>
+		finiteOrZero(
+			agg($.Value, $.MetricName.eq(usageMetric)).div(agg($.Value, $.MetricName.eq(shareMetric))),
+		)
+	const peak = ratio(maxIfOrZero)
+	const average = ratio(avgIfOrZero)
+	// 1% absorbs a scrape where one of the pair is missing.
+	const steady = CH.greatest_(peak, average).lte(CH.least_(peak, average).mul(1.01))
+	return CH.if_(peak.gt(0).and(steady), peak, CH.lit(0))
+}
 
 const WORKLOAD_ATTR_KEY = {
 	deployment: "k8s.deployment.name",
@@ -931,21 +969,10 @@ export function listPodsQuery(opts: ListPodsOpts = {}) {
 				maxIfOrZero($.Value, $.MetricName.eq("k8s.pod.memory_limit_utilization")),
 			),
 			memoryBytesPeak: maxIfOrZero($.Value, $.MetricName.eq(POD_MEMORY_USAGE_METRIC)),
-			memoryLimitBytes: finiteOrZero(
-				avgIfOrZero($.Value, $.MetricName.eq(POD_MEMORY_USAGE_METRIC)).div(
-					avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.memory_limit_utilization")),
-				),
-			),
-			cpuLimitCores: finiteOrZero(
-				avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.cpu.usage")).div(
-					avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.cpu_limit_utilization")),
-				),
-			),
+			memoryLimitBytes: steadyLimitExpr($, POD_MEMORY_USAGE_METRIC, "k8s.pod.memory_limit_utilization"),
+			cpuLimitCores: steadyLimitExpr($, "k8s.pod.cpu.usage", "k8s.pod.cpu_limit_utilization"),
 		}))
-		.where(($) => [
-			...podBaseConditions($, [...POD_METRIC_NAMES, POD_MEMORY_USAGE_METRIC]),
-			...podFilterConditions($, opts),
-		])
+		.where(($) => [...podBaseConditions($, POD_LIST_METRIC_NAMES), ...podFilterConditions($, opts)])
 		.groupBy("podName")
 
 	// Always wrapped, scope or not: sorting and scoping both operate on aggregates,
@@ -1056,7 +1083,7 @@ export function listPodsSummaryQuery(opts: ListPodsOpts = {}) {
 				$.MetricName.in_("k8s.pod.cpu_limit_utilization", "k8s.pod.memory_limit_utilization"),
 			),
 		}))
-		.where(($) => [...podBaseConditions($), ...podFilterConditions($, opts)])
+		.where(($) => [...podBaseConditions($, POD_LIST_METRIC_NAMES), ...podFilterConditions($, opts)])
 		.groupBy("podName")
 
 	// Live/ended are absolute so the band can always offer "and N more that

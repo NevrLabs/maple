@@ -26,6 +26,24 @@ describe("listContainersQuery", () => {
 		expect(sql).toContain("GROUP BY containerName, hostName")
 	})
 
+	// docker_stats sends the memory bytes as sums; they join per (name, host) like the row, and the
+	// limit is given only while it held still so the peak bytes over it are the peak percent beside it.
+	it("joins the memory byte sums per (name, host) and keeps only a steady limit", () => {
+		const { sql } = compileUnsafe(listContainersQuery({}), baseParams)
+		expect(sql).toContain(
+			"metrics_sum.MetricName IN ('container.memory.usage.total', 'container.memory.usage.limit')",
+		)
+		expect(sql).toContain(
+			"ON (containers.containerName = bytes.containerName AND containers.hostName = bytes.hostName)",
+		)
+		expect(sql).toContain(
+			"ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.total'), 0) AS memoryBytesPeak",
+		)
+		expect(sql).toContain(
+			"if(ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0) <= ifNotFinite(minIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0) * 1.01, ifNotFinite(maxIf(metrics_sum.Value, metrics_sum.MetricName = 'container.memory.usage.limit'), 0), 0) AS memoryLimitBytes",
+		)
+	})
+
 	it("normalizes docker's 0..100 percents to the 0..1 scale the pod pages use", () => {
 		const { sql } = compileUnsafe(listContainersQuery({}), baseParams)
 		expect(sql).toContain(
