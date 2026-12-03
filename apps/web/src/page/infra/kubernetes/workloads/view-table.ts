@@ -15,6 +15,14 @@ import {
 	skeletonRows,
 } from "../../../kit/data-table"
 import { meterRows } from "../../kit/meter-rows"
+import { formatBytesUsedOfTotal, formatCoresUsedOfLimit } from "../../kit/format"
+
+/** The worst pod's peak as cores or bytes of the limit every pod shares; none without one limit. */
+const peakOfLimit = (
+	peakShare: number,
+	limit: number | undefined,
+	format: (used: number, limit: number) => string | undefined,
+): string | undefined => (limit !== undefined && limit > 0 ? format(peakShare * limit, limit) : undefined)
 import { metaLine } from "../../kit/meta-line"
 import { listRelativeTime } from "../../../kit/relative-time"
 import type { SortState } from "../../../kit/table-sort"
@@ -39,14 +47,14 @@ const columns = (h: H, sort: SortState | null, kind: WorkloadKind | undefined): 
 			label: "CPU peak",
 			sort: head("peakCpuLimitPct"),
 			align: "right",
-			width: "w-36",
+			width: "w-64",
 			hidden: "hidden md:flex",
 		}),
 		columnHead(h, {
 			label: "Memory peak",
 			sort: head("peakMemoryLimitPct"),
 			align: "right",
-			width: "w-36",
+			width: "w-64",
 			hidden: "hidden lg:flex",
 		}),
 		columnHead(h, { label: "Last seen", sort: head("lastSeen"), align: "right", width: "w-24" }),
@@ -66,8 +74,8 @@ export const workloadTableLoading = (h: H): Html =>
 			skeleton(h, "h-3 w-28"),
 			skeleton(h, "h-3 w-[60px]"),
 			skeleton(h, "h-3 w-36"),
-			skeleton(h, "hidden h-3 w-36 md:block"),
-			skeleton(h, "hidden h-3 w-36 lg:block"),
+			skeleton(h, "hidden h-3 w-64 md:block"),
+			skeleton(h, "hidden h-3 w-64 lg:block"),
 			skeleton(h, "h-3 w-24"),
 		]),
 	)
@@ -165,12 +173,44 @@ const workloadRow = (h: H, wl: WorkloadRow, inputs: WorkloadTableInputs): Html =
 				],
 			),
 			h.div(
-				[h.Class("hidden w-36 md:block")],
-				[meterRows(h, [{ label: "CPU", fraction: wl.peakCpuLimitPct }], { hideLabels: true })],
+				[h.Class("hidden w-64 md:block")],
+				[
+					meterRows(
+						h,
+						[
+							{
+								label: "CPU",
+								fraction: wl.peakCpuLimitPct,
+								detail: peakOfLimit(
+									wl.peakCpuLimitPct,
+									wl.cpuLimitCores,
+									formatCoresUsedOfLimit,
+								),
+							},
+						],
+						{ hideLabels: true, figureLane: true },
+					),
+				],
 			),
 			h.div(
-				[h.Class("hidden w-36 lg:block")],
-				[meterRows(h, [{ label: "MEM", fraction: wl.peakMemoryLimitPct }], { hideLabels: true })],
+				[h.Class("hidden w-64 lg:block")],
+				[
+					meterRows(
+						h,
+						[
+							{
+								label: "MEM",
+								fraction: wl.peakMemoryLimitPct,
+								detail: peakOfLimit(
+									wl.peakMemoryLimitPct,
+									wl.memoryLimitBytes,
+									formatBytesUsedOfTotal,
+								),
+							},
+						],
+						{ hideLabels: true, figureLane: true },
+					),
+				],
 			),
 			h.div(
 				[h.Class("w-24 text-right")],

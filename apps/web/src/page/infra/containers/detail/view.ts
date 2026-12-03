@@ -1,6 +1,7 @@
 import { canWidenTimeRange } from "../../../kit/time-controls"
 import { formatSeconds } from "@maple/views/lib/infra-chart-units"
-import { severityLevel } from "../../kit/format"
+import { formatBytesUsedOfTotal, severityLevel } from "../../kit/format"
+import { ANY_SERIES } from "@maple/views/lib/infra-chart-units"
 import { formatBytes, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -78,6 +79,7 @@ const stats = (h: H, summary: Summary): Html =>
 			eyebrow: "Memory vs limit",
 			value: formatPercent(summary.memoryPct),
 			tone: severityLevel(summary.memoryPct),
+			subline: formatBytesUsedOfTotal(summary.memoryBytesAvg, summary.memoryLimitBytes),
 			compact: true,
 		}),
 		statRailItem(h, { eyebrow: "Memory", value: formatBytes(summary.memoryBytesAvg), compact: true }),
@@ -187,6 +189,16 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 								toChart: (message) => Message.GotChartMessage({ metric, message }),
 								chartId: `container-${metric}`,
 								seriesLabel: METRIC_LABELS.get(metric) ?? metric,
+								// Memory only: docker's CPU percent is not a share of a core count on every runtime.
+								absolute:
+									metric === "memory_percent" &&
+									summary !== null &&
+									summary.memoryLimitBytes > 0
+										? {
+												unit: "bytes",
+												totals: { [ANY_SERIES]: summary.memoryLimitBytes },
+											}
+										: undefined,
 								showThreshold: metric === "cpu" || metric === "memory_percent",
 								theme: model.themeColors,
 								runtime: model.chartRuntime,

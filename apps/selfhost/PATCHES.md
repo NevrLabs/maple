@@ -700,7 +700,7 @@ state on its next tick after the deploy, then on every state change or the state
 alerting logs no `claim lost mid-evaluation` for it.
 Upstream fix candidate (`pr/` branch off upstream/main carrying only the fix and its test).
 
-## #28 — Figures beside the percents: hosts, Proxmox nodes, pods and containers (web + query)
+## #28 — Figures beside the percents: every infra percent — tables, cards and charts (web + query)
 
 **Why:** the owner's ask (2026-12-02): "A lot of infra/host metrics doesn't show actual CPU and memory use
 and instead only show memory/cpu %. We want direct numbers to show too." The hosts list and the host detail
@@ -774,6 +774,38 @@ blocks left out, as `df` Use%); a host that sends only `system.filesystem.utiliz
   pod and 17 container limits unchanged); `listPodsSummaryQuery` reads the list's metric set
   (`POD_LIST_METRIC_NAMES`); the meter figure is `typography`; the eval world's pod and container limits
   match its curves and detail counters. Query tests in `infra.test.ts` / `containers.test.ts` pin each.
+- Whole surface (owner 2026-12-03: "a lot of places are still missing the absolute value. graphs, number
+  card, etc. go through the whole surface and ensure it's all shown"), ported as filed upstream
+  (MapleTechLabs/maple#3239 round 2), with CodeRabbit's second review folded in:
+  - Charts: `InfraMetric` specs take an optional `absolute` (`{ unit: cores|bytes, totals }` by series, `*` for
+    all); `formatSeriesValue` (`views/lib/infra-chart-units.ts`) adds "· 7.2 GB" to a share in legends and
+    tooltips; the axis stays percent. Host detail: CPU states as cores of `cpuCores`, memory states as bytes of
+    `memoryTotalBytes`, each mount as bytes of its size (`hostFilesystemTotalsQuery`: used + free per mount from
+    one value per state per scrape, both states present, only while it held still — the homelab's
+    `eternus:/home/rpw` btrfs moves and gets none; `hostInfraTimeseries` returns it as optional `totals` for the
+    filesystem metric). Pods, peek, workloads: limit/request charts as cores/bytes of the divisor; nodes:
+    utilization charts as cores/bytes of allocatable; containers: the memory-percent chart as bytes of the limit.
+  - Cards: pod detail and peek carry "used / limit" and "used / request" under all four share cards;
+    workload detail under its two average cards; container detail under "Memory vs limit". Workloads list:
+    each peak meter carries cores/bytes of the one limit every pod shares (none when they differ).
+  - Divisors (CodeRabbit: pair usage and share per sample): `podDivisorsQuery` groups by (key, pod, sample
+    time), takes usage ÷ share within each sample and gives it only when every sample agrees within 1e-9
+    (the kubelet divides one float by another). Replaces the 1% peak-vs-average rule, which CodeRabbit showed
+    accepts (90,100), (100,1000), (10,12.5) as a limit of 111. Pod list, pod detail (limit and request,
+    cores and bytes), workload detail and workload list (keyed name/namespace/cluster) share it. Containers:
+    exact steady limit (max == min). Live (78 pods / 69 deployments, 1 h): 43 memory and 21 CPU limits, 44/43
+    requests; every peak and average ÷ divisor equals its percent within 0.005; inline-values check of the
+    compiled SQL: the three-sample case gives no limit, a mixed-limit workload gives none.
+  - Disk bytes (CodeRabbit): from the very reading the percent comes from (`bytesTime == sampleTime`), and a
+    used/free pair from two scrapes gives none (`min(sampleTime) == max(sampleTime)` per mount). Live: 20/20
+    hosts keep bytes, used / total == diskPct.
+  - Container bytes (CodeRabbit): the byte subquery takes the list's own filters (an image filter keeps a
+    reused name's old image out).
+  - Eval world: an unbounded pod's `memoryBytesPeak` is its working-set peak, not 0.
+  - Supabase: memory and disk cells, the degraded reason and the overview finding carry bytes of the size.
+  - Still percent only, by the data: container CPU (docker's percent is not of a core count), Supabase CPU (an
+    idle share; no core count), AWS CloudWatch utilization (percent only), GCP shares, the Kubernetes lens
+    rail and service strip (their source rows carry shares only).
 - Formatters stay the kit's: `formatCores` ("7.52", "0.4") and `formatBytes` (1024-based, labelled "GB"/"MB"
   — the kit writes no GiB), so a host table and a nodes table read on one base.
 - Fixtures follow the schema: `lab/infra-fixture.ts` (one host sends no figures), `lab/worst-case-fixture.ts`.
@@ -789,8 +821,7 @@ blocks left out, as `df` Use%); a host that sends only `system.filesystem.utiliz
   no-limit usage, no figure where none was sent, and an older API's response. The gate runs
   `src/page/infra` and the query-engine infra suite.
 
-**Not shown:** workload rows (a peak share across pods has no single limit) and the k8s nodes table on
-phones (its capacity captions sit in `lg` lanes); Proxmox guest rows keep
+**Not shown:** the k8s nodes table on phones (its capacity captions sit in `lg` lanes); Proxmox guest rows keep
 their bytes in the hover title (an 80 px lane); the MCP host readout and the SQL baseline `catalog.sql` stay
 as before (the fork's baseline is upstream's, as for #12/#22).
 

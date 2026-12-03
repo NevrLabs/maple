@@ -2537,6 +2537,8 @@ export class HostInfraTimeseriesResponse extends Schema.Class<HostInfraTimeserie
 	),
 	groupByAttributeKey: Schema.optional(Schema.String),
 	unit: Schema.Literals(["percent", "load", "bytes_per_second"]),
+	/** Filesystem only: each mount's used + free bytes, the base of its percent, while it held still. */
+	totals: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
 }) {}
 
 const WorkloadKindLiteral = Schema.Literals(["deployment", "statefulset", "daemonset", "job"])
@@ -3851,6 +3853,16 @@ export class PodDetailSummaryResponse extends Schema.Class<PodDetailSummaryRespo
 			memoryLimitPct: Schema.Number,
 			cpuRequestPct: Schema.Number,
 			memoryRequestPct: Schema.Number,
+			/** `k8s.pod.memory.usage`, window average; 0 or absent when not sent. */
+			memoryUsage: Schema.optionalKey(Schema.Number),
+			/**
+			 * What each share divides by, as usage ÷ share per sample: 0 or absent when unset or it changed
+			 * within the window (no figure then, rather than a limit no sample had).
+			 */
+			cpuLimitCores: Schema.optionalKey(Schema.Number),
+			memoryLimitBytes: Schema.optionalKey(Schema.Number),
+			cpuRequestCores: Schema.optionalKey(Schema.Number),
+			memoryRequestBytes: Schema.optionalKey(Schema.Number),
 		}),
 	),
 }) {}
@@ -4049,6 +4061,9 @@ const WorkloadRow = Schema.Struct({
 	peakMemoryLimitPct: Schema.Number,
 	/** Cores in use at the window's end, summed over the pods still reporting. */
 	cpuUsage: Schema.Number,
+	/** The one limit every pod ran under, so a peak reads as cores or bytes of it; 0 or absent when unset or the pods disagree. */
+	cpuLimitCores: Schema.optionalKey(Schema.Number),
+	memoryLimitBytes: Schema.optionalKey(Schema.Number),
 })
 
 export class ListWorkloadsResponse extends Schema.Class<ListWorkloadsResponse>("ListWorkloadsResponse")({
@@ -4103,6 +4118,11 @@ export class WorkloadDetailSummaryResponse extends Schema.Class<WorkloadDetailSu
 			avgCpuLimitPct: Schema.Number,
 			avgMemoryLimitPct: Schema.Number,
 			avgCpuUsage: Schema.Number,
+			/** `k8s.pod.memory.usage`, per-pod window average; 0 or absent when not sent. */
+			avgMemoryUsage: Schema.optionalKey(Schema.Number),
+			/** The one limit every pod ran under; 0 or absent when unset or the pods disagree. */
+			cpuLimitCores: Schema.optionalKey(Schema.Number),
+			memoryLimitBytes: Schema.optionalKey(Schema.Number),
 		}),
 	),
 }) {}

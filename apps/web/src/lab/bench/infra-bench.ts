@@ -8,6 +8,7 @@ import { LINKED_CURSOR_STYLE, MountLinkedCursor } from "@maple/views/charts/link
 import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
 import { hostSeriesSummary } from "../../page/infra/hosts/detail/view-panels"
 import { k8sChart } from "../../page/kit/k8s-chart"
+import { ANY_SERIES, type ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import type { SeriesSlot } from "../../page/kit/series"
 import { chartLoading } from "@maple/views/ui/chart-state"
 import { panel } from "@maple/views/ui/panel"
@@ -41,6 +42,9 @@ const slotOf = (rows: ReturnType<typeof makeRows>, unit: string): SeriesSlot => 
 })
 const POD_CPU = slotOf(makeRows(["api", "worker", "ingest"], 1, 2.2), "cores")
 const POD_LIMIT = slotOf(makeRows(["value"], 1, 3.3), "percent")
+/** An 8-core host and a 2-core pod limit, so the share charts read cores beside their percents. */
+const HOST_CORES: ChartAbsolute = { unit: "cores", totals: { [ANY_SERIES]: 8 } }
+const POD_LIMIT_CORES: ChartAbsolute = { unit: "cores", totals: { [ANY_SERIES]: 2 } }
 
 type H = HtmlBuilder<Message>
 
@@ -61,6 +65,7 @@ const hostChart = (h: H, model: Model, metric: "cpu" | "load15", label: string, 
 				rows: metric === "cpu" ? HOST_CPU_ROWS : HOST_LOAD_ROWS,
 				unit: metric === "cpu" ? "percent" : "load",
 				seriesLabel: label,
+				...(metric === "cpu" ? { absolute: HOST_CORES } : undefined),
 				stacked: isStacked,
 				showThreshold: isStacked,
 				linkedChartId: `host-${metric}`,
@@ -80,6 +85,7 @@ const podChart = (
 	label: string,
 	title: string,
 	isStacked: boolean,
+	absolute?: ChartAbsolute,
 ): Html =>
 	k8sChart(h, {
 		slot,
@@ -87,6 +93,7 @@ const podChart = (
 		toChart: toChart(chartId),
 		chartId,
 		seriesLabel: label,
+		absolute,
 		title,
 		stacked: isStacked,
 		showThreshold: !isStacked,
@@ -114,7 +121,16 @@ export const view = (model: Model, h: H): Html =>
 					hostChart(h, model, "cpu", "CPU", "CPU"),
 					hostChart(h, model, "load15", "Load (15m)", "Load"),
 					podChart(h, model, "pod-cpu_usage", POD_CPU, "CPU usage", "CPU by container", true),
-					podChart(h, model, "pod-cpu_limit", POD_LIMIT, "CPU / limit", "CPU vs limit", false),
+					podChart(
+						h,
+						model,
+						"pod-cpu_limit",
+						POD_LIMIT,
+						"CPU / limit",
+						"CPU vs limit",
+						false,
+						POD_LIMIT_CORES,
+					),
 				],
 			),
 		],

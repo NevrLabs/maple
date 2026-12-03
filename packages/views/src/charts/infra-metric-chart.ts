@@ -12,6 +12,7 @@ import type { ChartSpec } from "./chart-spec"
 import { asChartUnit, infraPoints, labelFor } from "./definitions/infra-metric"
 import type { ChartEventMarker } from "./event-marker-spec"
 import { type ChartUnit, hasPlottableValue, type LongRow, seriesColorTokens } from "./infra-metric-series"
+import type { ChartAbsolute } from "../lib/infra-chart-units"
 import { linkedCursorOverlay } from "./linked-cursor"
 import { plotFrame } from "./plot-frame"
 import { resolveColor, type ThemeColors } from "./theme-colors"
@@ -43,6 +44,8 @@ export type InfraMetricOptions = Readonly<{
 	rows: ReadonlyArray<LongRow>
 	unit: ChartUnit
 	seriesLabel?: string | undefined
+	/** What a percent chart's shares are of; tooltips and legends then add the figure. */
+	absolute?: ChartAbsolute | undefined
 	stacked?: boolean | undefined
 	showThreshold?: boolean | undefined
 	xDomain?: ReadonlyArray<string> | undefined
@@ -62,6 +65,7 @@ export type InfraSeriesInfo = Readonly<{
 	lastValues: Readonly<Record<string, number>>
 	labelFor: (name: string) => string
 	unit: ChartUnit
+	absolute: ChartAbsolute | undefined
 }>
 
 /** The spec the Mount builds the definition from, and the header's series info. */
@@ -90,6 +94,7 @@ export const infraMetricModel = (options: InfraMetricOptions) => {
 		rows: options.rows,
 		unit: options.unit,
 		seriesLabel: options.seriesLabel ?? null,
+		...(options.absolute === undefined ? undefined : { absolute: options.absolute }),
 		stacked: options.stacked ?? false,
 		showThreshold: options.showThreshold ?? false,
 		xDomain: options.xDomain ?? null,
@@ -116,6 +121,7 @@ export const infraMetricModel = (options: InfraMetricOptions) => {
 		lastValues,
 		labelFor: labelFor(options.seriesLabel ?? null),
 		unit: options.unit,
+		absolute: options.absolute,
 	}
 	return { spec, info }
 }

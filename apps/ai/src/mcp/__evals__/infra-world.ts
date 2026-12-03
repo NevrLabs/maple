@@ -251,6 +251,7 @@ const podStats = (p: Pod) => {
 	const memoryLimitPct = p.unbounded ? 0 : avgOf(p.memory)
 	const memoryLimitPctPeak = p.unbounded ? 0 : peakOf(p.memory)
 	return {
+		memoryUsage: avgOf(workingSet(p)),
 		cpuUsage,
 		cpuUsagePeak,
 		cpuLimitPct: ofLimit(cpuUsage),
@@ -280,10 +281,14 @@ const podListRow = (sql: string, p: Pod) => {
 		...stats,
 		cpuRequestPct: stats.cpuLimitPct * 2,
 		memoryRequestPct: stats.memoryLimitPct * 1.5,
-		// PATCHES #28: the same limit the working-set curves use; the bytes are its share.
-		memoryBytesPeak: stats.memoryLimitPctPeak * memoryLimitOf(p),
+		// PATCHES #28: the working-set curve's peak, limited or not, over the limit that curve uses.
+		memoryBytesPeak: peakOf(workingSet(p)),
 		memoryLimitBytes: p.unbounded ? 0 : memoryLimitOf(p),
 		cpuLimitCores: p.cpuLimitCores,
+		memoryUsage: avgOf(workingSet(p)),
+		// The request shares above are 2× and 1.5× the limit shares: requests of ½ and ⅔ the limit.
+		cpuRequestCores: p.cpuLimitCores / 2,
+		memoryRequestBytes: p.unbounded ? 0 : (memoryLimitOf(p) * 2) / 3,
 	}
 }
 
@@ -590,10 +595,20 @@ const workloadRows = (sql: string) => {
 			avgCpuLimitPct: mean((s) => s.cpuLimitPct),
 			avgMemoryLimitPct: mean((s) => s.memoryLimitPct),
 			avgCpuUsage: mean((s) => s.cpuUsage),
+			avgMemoryUsage: mean((s) => s.memoryUsage),
 			peakCpuLimitPct: Math.max(...Arr.map(stats, (s) => s.cpuLimitPctPeak)),
 			peakMemoryLimitPct: Math.max(...Arr.map(stats, (s) => s.memoryLimitPctPeak)),
 			saturation: Math.max(...Arr.map(stats, (s) => Math.max(s.cpuLimitPctPeak, s.memoryLimitPctPeak))),
 			cpuUsage: Arr.reduce(stats, 0, (sum, s) => sum + s.cpuUsage),
+			// One limit across the pods, else none (`steadyDivisor`).
+			cpuLimitCores:
+				new Set(Arr.map(pods, (p) => p.cpuLimitCores)).size === 1 ? (pods[0]?.cpuLimitCores ?? 0) : 0,
+			memoryLimitBytes:
+				new Set(Arr.map(pods, (p) => (p.unbounded ? 0 : memoryLimitOf(p)))).size === 1 &&
+				pods[0] !== undefined &&
+				!pods[0].unbounded
+					? memoryLimitOf(pods[0])
+					: 0,
 			desiredReplicas: pods.length,
 			readyReplicas: pods.length,
 			replicaSamples: 1,

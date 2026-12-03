@@ -9,6 +9,8 @@ import {
 } from "@maple/web-data/warehouse/infra"
 import { Effect, Schema } from "effect"
 import { settled } from "@maple/views/data/load-failure"
+import { ANY_SERIES, type ChartAbsolute } from "@maple/views/lib/infra-chart-units"
+import { formatBytesUsedOfTotal, formatCoresUsedOfLimit } from "../kit/format"
 
 // The pod list and its restarts as every Kubernetes page reads them. Pages wrap these Effects in
 // their own Commands.
@@ -133,3 +135,37 @@ export const POD_METRIC_LABELS = new Map<PodMetric, string>([
 
 /** `PAGE_RESTARTS_LIMIT`: a page of 50 pods with a few containers each. */
 export const PAGE_RESTARTS_LIMIT = 500
+
+type Divisors = Pick<
+	NonNullable<PodSummary>,
+	"cpuLimitCores" | "memoryLimitBytes" | "cpuRequestCores" | "memoryRequestBytes"
+>
+
+/** What a pod chart's share is of: its limit or request, in cores or bytes; none for usage or an unknown divisor. */
+export const podAbsolute = (
+	metric: PodMetric,
+	summary: Divisors | null | undefined,
+): ChartAbsolute | undefined => {
+	const of = (unit: ChartAbsolute["unit"], total = 0) =>
+		total > 0 ? { unit, totals: { [ANY_SERIES]: total } } : undefined
+	switch (metric) {
+		case "cpu_usage":
+			return undefined
+		case "cpu_limit":
+			return of("cores", summary?.cpuLimitCores)
+		case "cpu_request":
+			return of("cores", summary?.cpuRequestCores)
+		case "memory_limit":
+			return of("bytes", summary?.memoryLimitBytes)
+		case "memory_request":
+			return of("bytes", summary?.memoryRequestBytes)
+	}
+}
+
+/** "0.39 / 2 cores" and "1.2 GB / 2 GB" under a pod's share cards: the usage over what the share divides by. */
+export const podShareFigures = (summary: NonNullable<PodSummary>) => ({
+	cpuLimit: formatCoresUsedOfLimit(summary.cpuUsage, summary.cpuLimitCores),
+	cpuRequest: formatCoresUsedOfLimit(summary.cpuUsage, summary.cpuRequestCores),
+	memoryLimit: formatBytesUsedOfTotal(summary.memoryUsage, summary.memoryLimitBytes),
+	memoryRequest: formatBytesUsedOfTotal(summary.memoryUsage, summary.memoryRequestBytes),
+})

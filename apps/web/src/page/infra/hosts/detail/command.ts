@@ -35,7 +35,11 @@ export const FetchSeries = Command.define("FetchInfraHostSeries", {
 	messages: [Message.CompletedFetchSeries],
 	execute: ({ key, input }) =>
 		hostInfraTimeseries({ data: input }).pipe(
-			Effect.map((response) => ({ rows: response.data, unit: response.unit })),
+			Effect.map((response) => ({
+				rows: response.data,
+				unit: response.unit,
+				...(response.totals === undefined ? undefined : { totals: response.totals }),
+			})),
 			settleTo((result) => Message.CompletedFetchSeries({ metric: input.metric, key, result })),
 		),
 })

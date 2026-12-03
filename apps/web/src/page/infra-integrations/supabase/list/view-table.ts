@@ -6,6 +6,7 @@ import { meter } from "@maple/views/ui/meter"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { columnHead, dataTable, NUMERIC_CELL, ROW_LINK_CLASS, skeletonRows } from "../../../kit/data-table"
 import { collectingLabel, healthPill, SATURATION } from "../health"
+import { formatBytesOfAllocatable } from "../../../infra/kit/format"
 import type { ProjectView } from "./derive"
 import type { Message } from "./message"
 import { typography, typographyClass } from "@maple/views/ui/typography"
@@ -18,8 +19,8 @@ const COLUMNS: ReadonlyArray<{ label: string; width: string; align?: "right"; hi
 	{ label: "Project", width: "w-0 flex-1 min-w-40" },
 	{ label: "Status", width: "w-20" },
 	{ label: "CPU", width: "w-24", hidden: "hidden lg:flex" },
-	{ label: "Memory", width: "w-24", hidden: "hidden lg:flex" },
-	{ label: "Disk", width: "w-24", hidden: "hidden lg:flex" },
+	{ label: "Memory", width: "w-44", hidden: "hidden lg:flex" },
+	{ label: "Disk", width: "w-44", hidden: "hidden lg:flex" },
 	{ label: "Connections", width: "w-20", align: "right" },
 	{ label: "Req / min", width: "w-16", align: "right", hidden: "hidden md:flex" },
 	{ label: "Issues", width: "w-14", align: "right", hidden: "hidden md:flex" },
@@ -60,10 +61,10 @@ export const supabaseTableLoading = (h: H): Html =>
 const MUTED = typographyClass({ size: "2xs", tone: "muted", mono: true })
 const NUMBER = cn(NUMERIC_CELL, typographyClass({ tone: "soft" }))
 
-/** A utilisation bar and its percent; a project without metrics shows an empty track. */
-const usageCell = (h: H, label: string, fraction: number | null): Html =>
+/** A utilisation bar, its percent and, given a size, the bytes; a project without metrics shows an empty track. */
+const usageCell = (h: H, label: string, fraction: number | null, total = 0): Html =>
 	h.div(
-		[h.Class("hidden w-24 items-center gap-2 lg:flex")],
+		[h.Class(cn("hidden items-center gap-2 lg:flex", label === "CPU" ? "w-24" : "w-44"))],
 		[
 			meter(h, {
 				value: fraction ?? 0,
@@ -82,6 +83,13 @@ const usageCell = (h: H, label: string, fraction: number | null): Html =>
 				],
 				[fraction === null ? EMPTY_VALUE : formatPercent(fraction)],
 			),
+			...(fraction !== null && total > 0
+				? [
+						typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true }, [
+							formatBytesOfAllocatable(fraction * total, total),
+						]),
+					]
+				: []),
 		],
 	)
 
@@ -154,8 +162,8 @@ const row = (h: H, view: ProjectView): Html => {
 			]),
 			h.div([h.Class("w-20")], [healthPill(h, view.health)]),
 			usageCell(h, "CPU", metrics?.cpuAvg ?? null),
-			usageCell(h, "Memory", metrics?.memoryAvg ?? null),
-			usageCell(h, "Disk", metrics?.diskUsedMax ?? null),
+			usageCell(h, "Memory", metrics?.memoryAvg ?? null, metrics?.memoryTotal),
+			usageCell(h, "Disk", metrics?.diskUsedMax ?? null, metrics?.diskSize),
 			hstack(h, { align: "stretch", justify: "end", className: "w-20" }, [connectionsCell(h, view)]),
 			numberCell(h, logs(metrics?.requestsPerMinute ?? 0), "hidden w-16 md:flex"),
 			numberCell(h, logs(metrics?.issueCount ?? 0), "hidden w-14 md:flex"),

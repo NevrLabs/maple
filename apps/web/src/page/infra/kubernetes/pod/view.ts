@@ -18,7 +18,7 @@ import {
 	resourceAttributesCardSkeleton,
 } from "../../kit/resource-attributes"
 import { statRail, statRailItem, statRailLoading } from "../../../kit/stat-rail"
-import { POD_METRIC_LABELS, type PodMetric, type PodSummary } from "../pod-data"
+import { POD_METRIC_LABELS, podAbsolute, type PodMetric, podShareFigures, type PodSummary } from "../pod-data"
 import { podContainerRestarts, podRestartsStat } from "../pod-restarts-view"
 import { Message } from "./message"
 import type { Model } from "./model"
@@ -57,32 +57,38 @@ const rightPanel = (h: H, model: Model): Html | undefined => {
 		: undefined
 }
 
-const stats = (h: H, model: Model, summary: Summary): Html =>
-	statRail(h, { columns: 5 }, [
+const stats = (h: H, model: Model, summary: Summary): Html => {
+	const figures = podShareFigures(summary)
+	return statRail(h, { columns: 5 }, [
 		statRailItem(h, {
 			eyebrow: "CPU vs limit",
 			value: formatPercent(summary.cpuLimitPct),
 			tone: severityLevel(summary.cpuLimitPct),
+			subline: figures.cpuLimit,
 			compact: true,
 		}),
 		statRailItem(h, {
 			eyebrow: "CPU vs request",
 			value: formatPercent(summary.cpuRequestPct),
+			subline: figures.cpuRequest,
 			compact: true,
 		}),
 		statRailItem(h, {
 			eyebrow: "Memory vs limit",
 			value: formatPercent(summary.memoryLimitPct),
 			tone: severityLevel(summary.memoryLimitPct),
+			subline: figures.memoryLimit,
 			compact: true,
 		}),
 		statRailItem(h, {
 			eyebrow: "Memory vs request",
 			value: formatPercent(summary.memoryRequestPct),
+			subline: figures.memoryRequest,
 			compact: true,
 		}),
 		podRestartsStat(h, model.restarts.data),
 	])
+}
 
 const summaryArea = (h: H, model: Model): Html =>
 	AsyncData.matchData(model.summary.data, {
@@ -150,6 +156,10 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 										toChart: (message) => Message.GotChartMessage({ metric, message }),
 										chartId: `pod-${metric}`,
 										seriesLabel: POD_METRIC_LABELS.get(metric) ?? metric,
+										absolute: podAbsolute(
+											metric,
+											AsyncData.getOrElse(model.summary.data, () => null),
+										),
 										showThreshold:
 											Str.startsWith("cpu_")(metric) ||
 											Str.startsWith("memory_")(metric),

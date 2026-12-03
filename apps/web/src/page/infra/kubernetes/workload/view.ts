@@ -1,4 +1,5 @@
-import { severityLevel } from "../../kit/format"
+import { formatBytesUsedOfTotal, formatCoresUsedOfLimit, severityLevel } from "../../kit/format"
+import { ANY_SERIES, type ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import { countLabel, EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import { Option } from "effect"
 import { AsyncData, Submodel } from "foldkit"
@@ -73,12 +74,14 @@ const stats = (h: H, summary: Summary): Html =>
 			eyebrow: "Avg CPU vs limit",
 			value: formatPercent(summary.avgCpuLimitPct),
 			tone: severityLevel(summary.avgCpuLimitPct),
+			subline: formatCoresUsedOfLimit(summary.avgCpuUsage, summary.cpuLimitCores),
 			compact: true,
 		}),
 		statRailItem(h, {
 			eyebrow: "Avg memory vs limit",
 			value: formatPercent(summary.avgMemoryLimitPct),
 			tone: severityLevel(summary.avgMemoryLimitPct),
+			subline: formatBytesUsedOfTotal(summary.avgMemoryUsage, summary.memoryLimitBytes),
 			compact: true,
 		}),
 		statRailItem(h, {
@@ -128,6 +131,20 @@ const podsArea = (h: H, model: Model, inputs: PageViewInputs): Html =>
 
 const toFrame = (message: Frame.Message) => Message.GotFrameMessage({ message })
 
+/** The pods' one limit behind a share chart, in cores or bytes; none when they disagree or for usage. */
+const workloadAbsolute = (metric: WorkloadMetric, summary: Summary | null): ChartAbsolute | undefined => {
+	const of = (unit: ChartAbsolute["unit"], total = 0) =>
+		total > 0 ? { unit, totals: { [ANY_SERIES]: total } } : undefined
+	switch (metric) {
+		case "cpu_limit":
+			return of("cores", summary?.cpuLimitCores)
+		case "memory_limit":
+			return of("bytes", summary?.memoryLimitBytes)
+		case "cpu_usage":
+			return undefined
+	}
+}
+
 const chartArea = (h: H, model: Model, inputs: PageViewInputs): Html => {
 	const metric = model.metric
 	return h.div(
@@ -166,6 +183,10 @@ const chartArea = (h: H, model: Model, inputs: PageViewInputs): Html => {
 				toChart: (message) => Message.GotChartMessage({ metric, message }),
 				chartId: `workload-${metric}`,
 				seriesLabel: METRIC_LABELS.get(metric) ?? metric,
+				absolute: workloadAbsolute(
+					metric,
+					AsyncData.getOrElse(model.summary.data, () => null),
+				),
 				showThreshold: metric === "cpu_limit" || metric === "memory_limit",
 				theme: model.themeColors,
 				runtime: model.chartRuntime,

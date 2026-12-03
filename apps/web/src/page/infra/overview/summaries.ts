@@ -32,6 +32,7 @@ import type { ListHostsResponse } from "@maple/domain/http"
 import { lagTone, utilizationTone } from "../../infra-integrations/planetscale/metrics"
 import { formatLag, formatStoragePercent } from "@maple/views/charts/planetscale-metric-series"
 import { railwayInScope } from "../../infra-integrations/railway/railway-scope"
+import { ofSize } from "../../infra-integrations/supabase/health"
 import type { Tone } from "../../kit/severity-tokens"
 import { replaceWith } from "@maple/strings"
 
@@ -391,7 +392,7 @@ export function summarizeSupabase(
 				tone: peakOf(row) >= 0.9 ? "crit" : "warn",
 				subject: name,
 				title: `${name} at ${formatPercent(values[worst] ?? 0)} ${METRIC_NAMES[worst]}`,
-				detail: `CPU ${formatPercent(row.cpuMax)}, memory ${formatPercent(row.memoryMax)}, disk ${formatPercent(row.diskUsedMax)} at peak`,
+				detail: `CPU ${formatPercent(row.cpuMax)}, memory ${formatPercent(row.memoryMax)}${ofSize(row.memoryMax, row.memoryTotal)}, disk ${formatPercent(row.diskUsedMax)}${ofSize(row.diskUsedMax, row.diskSize)} at peak`,
 				target: { kind: "supabase", projectRef: row.projectRef },
 			}
 		},

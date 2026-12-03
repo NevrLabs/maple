@@ -6,7 +6,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import * as Chart from "@maple/views/charts/chart"
 import { panel, panelHeader } from "@maple/views/ui/panel"
 import { middleTruncate } from "@maple/views/ui/middle-truncate"
-import { formatValueWithUnit } from "@maple/views/lib/infra-chart-units"
+import { ANY_SERIES, type ChartAbsolute, formatSeriesValue } from "@maple/views/lib/infra-chart-units"
 import { LINKED_CURSOR_STYLE, LINKED_ZOOM_CLASS, MountLinkedZoom } from "@maple/views/charts/linked-cursor"
 import {
 	INFRA_METRIC_CHART_HEIGHT,
@@ -19,7 +19,7 @@ import { seriesLegend } from "../../../kit/series-legend"
 import { type HostMetric, Message } from "./message"
 import type { HostSummary, Model } from "./model"
 import { typography } from "@maple/views/ui/typography"
-import { Array as Arr } from "effect"
+import { Array as Arr, Record as Rec } from "effect"
 
 type H = HtmlBuilder<Message>
 
@@ -87,8 +87,35 @@ const SERIES_LABELS = new Map<HostMetric, string>([
 	["load15", "Load (15m)"],
 ])
 
+/**
+ * What a strip's shares are of: the host's cores, its memory, each mount's size. None when the host
+ * did not send it, so the strip reads percents alone rather than a guessed figure.
+ */
+export const stripAbsolute = (
+	metric: HostMetric,
+	summary: HostSummary,
+	totals: Readonly<Record<string, number>> | undefined,
+): ChartAbsolute | undefined => {
+	const any = (total: number | undefined): Record<string, number> | undefined =>
+		total !== undefined && total > 0 ? { [ANY_SERIES]: total } : undefined
+	const of = (unit: ChartAbsolute["unit"], byName: Record<string, number> | undefined) =>
+		byName === undefined || Rec.isEmptyRecord(byName) ? undefined : { unit, totals: byName }
+	switch (metric) {
+		case "cpu":
+			return of("cores", any(summary?.cpuCores))
+		case "memory":
+			return of("bytes", any(summary?.memoryTotalBytes))
+		case "filesystem":
+			return of("bytes", totals)
+		case "network":
+		case "load15":
+			return undefined
+	}
+}
+
 const stripChart = (h: H, model: Model, metric: HostMetric, timeZone: string): Html => {
 	const slot = model.series[metric]
+	const summary = AsyncData.getOrElse(model.summary.data, () => null)
 	const data = slot === undefined ? AsyncData.Idle() : slot.data
 	const theme = model.themeColors
 	return AsyncData.matchData(data, {
@@ -108,6 +135,7 @@ const stripChart = (h: H, model: Model, metric: HostMetric, timeZone: string): H
 							rows: series.rows,
 							unit: series.unit,
 							seriesLabel: SERIES_LABELS.get(metric),
+							absolute: stripAbsolute(metric, summary, series.totals),
 							stacked: metric === "cpu" || metric === "memory",
 							showThreshold: metric === "cpu" || metric === "memory",
 							linkedChartId: `host-${metric}`,
@@ -176,7 +204,10 @@ export const hostSeriesSummary = (h: HtmlBuilder<Chart.Message>, info: InfraSeri
 				label: middleTruncate(h, { text: label, tail: 10 }),
 				title: label,
 				color: info.colors.get(name),
-				value: value === undefined ? undefined : formatValueWithUnit(value, info.unit),
+				value:
+					value === undefined
+						? undefined
+						: formatSeriesValue(value, info.unit, name, info.absolute),
 			}
 		}),
 	})

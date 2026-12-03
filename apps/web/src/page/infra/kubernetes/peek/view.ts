@@ -18,7 +18,7 @@ import { k8sChart } from "../../../kit/k8s-chart"
 import { INFRA_CHART_TOKENS } from "@maple/views/charts/infra-metric-series"
 import { statRail, statRailItem } from "../../../kit/stat-rail"
 import type { TimeSearch } from "../../../kit/view-tabs"
-import { POD_METRIC_LABELS, type PodRow } from "../pod-data"
+import { POD_METRIC_LABELS, podAbsolute, type PodRow, podShareFigures, type PodSummary } from "../pod-data"
 import { MountPeekKeys } from "./keys"
 import { Message } from "./message"
 import { type Model, PEEK_CHART_HEIGHT, PEEK_METRICS, seriesId } from "./model"
@@ -40,15 +40,26 @@ export type ViewInputs = Readonly<{
 	locale: string
 }>
 
-const compactItem = (h: H, eyebrow: string, value: number, isToned: boolean): Html =>
+const compactItem = (h: H, eyebrow: string, value: number, isToned: boolean, figure?: string): Html =>
 	statRailItem(h, {
 		eyebrow,
 		value: formatPercent(value),
 		tone: isToned ? severityLevel(value) : undefined,
+		subline: figure,
 		compact: true,
 		className: "px-4 py-3",
 		valueClassName: "text-xl",
 	})
+
+const peekRail = (h: H, summary: NonNullable<PodSummary>, isRefreshing: boolean): Html => {
+	const figures = podShareFigures(summary)
+	return statRail(h, { className: refreshingClass(isRefreshing) }, [
+		compactItem(h, "CPU vs limit", summary.cpuLimitPct, true, figures.cpuLimit),
+		compactItem(h, "CPU vs request", summary.cpuRequestPct, false, figures.cpuRequest),
+		compactItem(h, "Mem vs limit", summary.memoryLimitPct, true, figures.memoryLimit),
+		compactItem(h, "Mem vs request", summary.memoryRequestPct, false, figures.memoryRequest),
+	])
+}
 
 /** The four limit ratios the pod page leads with, over the list's window. */
 const peekSummary = (h: H, model: Model, pod: PodRow): Html => {
@@ -64,12 +75,7 @@ const peekSummary = (h: H, model: Model, pod: PodRow): Html => {
 		onData: (summary) =>
 			summary === null || summary === undefined
 				? emptyMessage(h, { dashed: true }, ["No metrics arrived for this pod in this window"])
-				: statRail(h, { className: refreshingClass(AsyncData.isRefreshing(data)) }, [
-						compactItem(h, "CPU vs limit", summary.cpuLimitPct, true),
-						compactItem(h, "CPU vs request", summary.cpuRequestPct, false),
-						compactItem(h, "Mem vs limit", summary.memoryLimitPct, true),
-						compactItem(h, "Mem vs request", summary.memoryRequestPct, false),
-					]),
+				: peekRail(h, summary, AsyncData.isRefreshing(data)),
 	})
 }
 
@@ -83,6 +89,10 @@ const peekCharts = (h: H, model: Model, pod: PodRow, timeZone: string): Html =>
 				toChart: (message) => Message.GotChartMessage({ id: metric, message }),
 				chartId: `pod-${metric}`,
 				seriesLabel: POD_METRIC_LABELS.get(metric) ?? metric,
+				absolute: podAbsolute(
+					metric,
+					AsyncData.getOrElse(model.summaries[podKey(pod)]?.data ?? AsyncData.Idle(), () => null),
+				),
 				showThreshold: Str.startsWith("cpu_")(metric) || Str.startsWith("memory_")(metric),
 				height: PEEK_CHART_HEIGHT,
 				theme: model.themeColors,

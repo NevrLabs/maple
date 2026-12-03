@@ -6,6 +6,7 @@ import {
 } from "../../kit/format"
 import { EMPTY_VALUE, formatPercent, formatUptime } from "@maple/ui/lib/format"
 import { Option } from "effect"
+import { ANY_SERIES, type ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { ResolveThemeColors } from "@maple/views/charts/theme-colors"
@@ -64,6 +65,22 @@ const rightPanel = (h: H, model: Model): Html | undefined => {
 	return AsyncData.isLoading(model.summary.data) || AsyncData.isIdle(model.summary.data)
 		? resourceAttributesCardSkeleton(h)
 		: undefined
+}
+
+/** The allocatable a utilization chart divides by; none for usage charts or without allocatable. */
+const nodeAbsolute = (metric: NodeMetric, summary: Summary | null): ChartAbsolute | undefined => {
+	const of = (unit: ChartAbsolute["unit"], total = 0) =>
+		total > 0 ? { unit, totals: { [ANY_SERIES]: total } } : undefined
+	switch (metric) {
+		case "cpu_utilization":
+			return of("cores", summary?.cpuAllocatable)
+		case "memory_utilization":
+			return of("bytes", summary?.memoryAllocatable)
+		case "cpu_usage":
+		case "memory_usage":
+		case "uptime":
+			return undefined
+	}
 }
 
 const capacityStat = (h: H, eyebrow: string, fraction: number, subline: string): Html =>
@@ -173,6 +190,7 @@ export const view = Submodel.defineView<Model, Message, PageViewInputs>((model, 
 										toChart: (message) => Message.GotChartMessage({ metric, message }),
 										chartId: `node-${metric}`,
 										seriesLabel: METRIC_LABELS.get(metric) ?? metric,
+										absolute: nodeAbsolute(metric, summary),
 										theme: model.themeColors,
 										runtime: model.chartRuntime,
 										timeZone: inputs.context.timeZone,

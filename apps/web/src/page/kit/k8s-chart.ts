@@ -1,5 +1,5 @@
 import { cn } from "@maple/ui/lib/utils"
-import { formatValueWithUnit } from "@maple/views/lib/infra-chart-units"
+import { type ChartAbsolute, formatSeriesValue } from "@maple/views/lib/infra-chart-units"
 import { AsyncData } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import * as Chart from "@maple/views/charts/chart"
@@ -31,7 +31,10 @@ const k8sSeriesSummary = (h: HtmlBuilder<Chart.Message>, info: InfraSeriesInfo, 
 				key: name,
 				label: info.labelFor(name),
 				color: info.colors.get(name),
-				value: value === undefined ? undefined : formatValueWithUnit(value, info.unit),
+				value:
+					value === undefined
+						? undefined
+						: formatSeriesValue(value, info.unit, name, info.absolute),
 			}
 		}),
 	})
@@ -42,6 +45,8 @@ export type K8sChartOptions<M> = Readonly<{
 	toChart: (message: Chart.Message) => M
 	chartId: string
 	seriesLabel: string
+	/** What the chart's shares are of: values then read "45% · 7.2 GB". */
+	absolute?: ChartAbsolute | undefined
 	/** An eyebrow title beside the legend, for charts not already titled by their section. */
 	title?: string | undefined
 	showThreshold?: boolean | undefined
@@ -75,6 +80,7 @@ export const k8sChart = <M>(h: HtmlBuilder<M>, options: K8sChartOptions<M>): Htm
 								rows: series.rows,
 								unit: series.unit,
 								seriesLabel: options.seriesLabel,
+								absolute: options.absolute,
 								stacked: options.stacked,
 								showThreshold: options.showThreshold,
 								linkedChartId: options.linkedChartId,

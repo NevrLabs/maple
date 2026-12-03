@@ -180,15 +180,20 @@ function hostDiskPctQuery(hosts: HostFilter) {
 		.groupBy("hostName", "mountpoint", "device", "state")
 
 	const fromUsage = fromQuery(latestUsage, "latest_usage")
-		.select(($) => ({
-			hostName: $.hostName,
-			mountpoint: $.mountpoint,
-			device: $.device,
-			sampleTime: CH.max_($.sampleTime),
-			usedFraction: finiteOrZero(CH.sumIf($.bytes, $.state.eq("used")).div(CH.sum($.bytes))),
-			usedBytes: finiteOrZero(CH.sumIf($.bytes, $.state.eq("used"))),
-			totalBytes: finiteOrZero(CH.sum($.bytes)),
-		}))
+		.select(($) => {
+			// Used and free from one scrape; a state that stopped reporting leaves a pair of two readings.
+			const paired = CH.min_($.sampleTime).eq(CH.max_($.sampleTime))
+			const pairedBytes = (value: CH.Expr<number>) => CH.if_(paired, finiteOrZero(value), CH.lit(0))
+			return {
+				hostName: $.hostName,
+				mountpoint: $.mountpoint,
+				device: $.device,
+				sampleTime: CH.max_($.sampleTime),
+				usedFraction: finiteOrZero(CH.sumIf($.bytes, $.state.eq("used")).div(CH.sum($.bytes))),
+				usedBytes: pairedBytes(CH.sumIf($.bytes, $.state.eq("used"))),
+				totalBytes: pairedBytes(CH.sum($.bytes)),
+			}
+		})
 		.groupBy("hostName", "mountpoint", "device")
 
 	const fromUtilization = from(Datasources.metricsGauge)
@@ -211,7 +216,7 @@ function hostDiskPctQuery(hosts: HostFilter) {
 			sampleTime: CH.max_($.sampleTime),
 			usedFraction: CH.argMax($.usedFraction, $.sampleTime),
 			// A mount sent by both metrics: the bytes come from the usage branch (utilization's are 0),
-			// stamped with that branch's time so a newer utilization reading cannot make them look current.
+			// stamped with that branch's time, so they can be matched to the reading the percent comes from.
 			usedBytes: CH.max_($.usedBytes),
 			totalBytes: CH.max_($.totalBytes),
 			bytesTime: argMaxIf($.sampleTime, $.sampleTime, $.totalBytes.gt(0)),
@@ -230,12 +235,13 @@ function hostDiskPctQuery(hosts: HostFilter) {
 
 	return fromQuery(withHostLatest, "current_mounts")
 		.select(($) => {
-			const fresh = (time: CH.Expr<DateTime.Utc>) =>
-				time.gte(CH.intervalSub($.hostLatest, STALE_MOUNT_SECONDS))
-			const current = fresh($.sampleTime)
-			// Bytes older than the percent beside them are dropped, not shown as current.
+			const current = $.sampleTime.gte(CH.intervalSub($.hostLatest, STALE_MOUNT_SECONDS))
+			// The bytes of the reading the percent comes from, else none: a usage reading older than
+			// the mount's newest (a newer utilization one) does not stand beside its percent.
 			const bytes = (value: CH.Expr<number>) =>
-				finiteOrZero(argMaxIf(CH.if_(fresh($.bytesTime), value, CH.lit(0)), $.usedFraction, current))
+				finiteOrZero(
+					argMaxIf(CH.if_($.bytesTime.eq($.sampleTime), value, CH.lit(0)), $.usedFraction, current),
+				)
 			return {
 				hostName: $.hostName,
 				diskPct: finiteOrZero(CH.maxIf($.usedFraction, current)),
@@ -519,6 +525,52 @@ export function hostFilesystemTimeseriesQuery(opts: HostFilesystemTimeseriesOpts
 		}))
 		.groupBy("bucket", "attributeValue")
 		.orderBy(["bucket", "asc"])
+		.format("JSON")
+}
+
+export interface HostFilesystemTotalsOutput {
+	readonly mountpoint: string
+	readonly totalBytes: number
+}
+
+/**
+ * Each mount's used + free bytes, the base of the chart's percent, given only while it held still:
+ * a resized volume (or a filesystem whose size moves, as btrfs's does) gets 0, no figure. A scrape
+ * stored twice reads once, and a scrape missing a state is not a total.
+ */
+export function hostFilesystemTotalsQuery(opts: HostFilesystemTimeseriesOpts) {
+	const states = from(Datasources.metricsSum)
+		.select(($) => ({
+			...mountKey($),
+			state: filesystemAttr($.Attributes, "state"),
+			sampleTime: $.TimeUnix,
+			bytes: CH.max_($.Value),
+		}))
+		.where(($) => usageFilters($, (hostName) => hostName.eq(opts.hostName)))
+		.groupBy("hostName", "mountpoint", "device", "state", "sampleTime")
+	const scrapes = fromQuery(states, "states")
+		.select(($) => ({
+			mountpoint: $.mountpoint,
+			device: $.device,
+			sampleTime: $.sampleTime,
+			totalBytes: CH.sum($.bytes),
+			stateCount: CH.count(),
+		}))
+		.groupBy("mountpoint", "device", "sampleTime")
+	return fromQuery(scrapes, "scrapes")
+		.select(($) => {
+			const whole = $.stateCount.eq(FILESYSTEM_USAGE_STATES.length)
+			const highest = CH.ifNotFinite(CH.maxIf($.totalBytes, whole), 0)
+			return {
+				mountpoint: $.mountpoint,
+				totalBytes: CH.if_(
+					highest.eq(CH.ifNotFinite(CH.minIf($.totalBytes, whole), 0)),
+					highest,
+					CH.lit(0),
+				),
+			}
+		})
+		.groupBy("mountpoint")
 		.format("JSON")
 }
 
@@ -808,27 +860,68 @@ const POD_MEMORY_USAGE_METRIC = "k8s.pod.memory.usage" as const
 /** What the pod list and its summary band read: the band counts the pods the table shows. */
 const POD_LIST_METRIC_NAMES = [...POD_METRIC_NAMES, POD_MEMORY_USAGE_METRIC]
 
-/**
- * A pod's limit from usage ÷ its limit share, given only while the limit held still. Then the
- * peak-sample and window-average ratios agree, and the peak usage over this limit is exactly the
- * peak share beside it. A limit resized within the window (a StatefulSet respec, an in-place resize)
- * gives 0, no figure, rather than a limit no sample had.
- */
-const steadyLimitExpr = (
-	$: ColumnAccessor<typeof Datasources.metricsGauge.columns>,
-	usageMetric: string,
-	shareMetric: string,
-) => {
-	const ratio = (agg: (value: CH.Expr<number>, cond: CH.Condition) => CH.Expr<number>) =>
-		finiteOrZero(
-			agg($.Value, $.MetricName.eq(usageMetric)).div(agg($.Value, $.MetricName.eq(shareMetric))),
-		)
-	const peak = ratio(maxIfOrZero)
-	const average = ratio(avgIfOrZero)
-	// 1% absorbs a scrape where one of the pair is missing.
-	const steady = CH.greatest_(peak, average).lte(CH.least_(peak, average).mul(1.01))
-	return CH.if_(peak.gt(0).and(steady), peak, CH.lit(0))
+type GaugeAccessor = ColumnAccessor<typeof Datasources.metricsGauge.columns>
+
+/** One scrape's usage beside the shares the kubelet computed from it, per pod and sample time. */
+const podSampleColumns = ($: GaugeAccessor) => {
+	const value = (metric: string) => maxIfOrZero($.Value, $.MetricName.eq(metric))
+	return {
+		cpuUsage: value("k8s.pod.cpu.usage"),
+		memoryUsage: value(POD_MEMORY_USAGE_METRIC),
+		cpuLimitShare: value("k8s.pod.cpu_limit_utilization"),
+		memoryLimitShare: value("k8s.pod.memory_limit_utilization"),
+		cpuRequestShare: value("k8s.pod.cpu_request_utilization"),
+		memoryRequestShare: value("k8s.pod.memory_request_utilization"),
+	}
 }
+
+type PodSample = { readonly [K in keyof ReturnType<typeof podSampleColumns>]: CH.Expr<number> }
+
+/**
+ * The limit or request a share divides by, as usage ÷ share within each sample (the kubelet sends the
+ * share, not the limit), given only when every sample agrees: then usage over it is exactly the share
+ * beside it, peak or average. A limit resized within the window, or pods on different limits rolled
+ * into one row, give 0, no figure, rather than a limit no sample had.
+ */
+const steadyDivisor = (usage: CH.Expr<number>, share: CH.Expr<number>) => {
+	const paired = usage.gt(0).and(share.gt(0))
+	const highest = CH.ifNotFinite(CH.maxIf(usage.div(share), paired), 0)
+	const lowest = CH.ifNotFinite(CH.minIf(usage.div(share), paired), 0)
+	// The kubelet divides one float by another: the same limit reads back within an ulp or two.
+	return CH.if_(highest.gt(0).and(highest.lte(lowest.mul(1 + 1e-9))), highest, CH.lit(0))
+}
+
+/** Each share's divisor over `podSampleColumns` rows: cores for CPU, bytes for memory. */
+const podDivisorColumns = ($: PodSample) => ({
+	cpuLimitCores: steadyDivisor($.cpuUsage, $.cpuLimitShare),
+	memoryLimitBytes: steadyDivisor($.memoryUsage, $.memoryLimitShare),
+	cpuRequestCores: steadyDivisor($.cpuUsage, $.cpuRequestShare),
+	memoryRequestBytes: steadyDivisor($.memoryUsage, $.memoryRequestShare),
+})
+
+/**
+ * `podDivisorColumns` per `key` (a pod's name, a workload's), over the rows `conditions` selects: each
+ * pod's samples are paired first, then every pod under one key must agree on the divisor.
+ */
+const podDivisorsQuery = (
+	key: (columns: GaugeAccessor) => CH.Expr<string>,
+	conditions: (columns: GaugeAccessor) => Array<CH.Condition | undefined>,
+) => {
+	const samples = from(Datasources.metricsGauge)
+		.select(($) => ({
+			key: key($),
+			samplePod: $.ResourceAttributes.get("k8s.pod.name"),
+			sampleTime: $.TimeUnix,
+			...podSampleColumns($),
+		}))
+		.where(conditions)
+		.groupBy("key", "samplePod", "sampleTime")
+	return fromQuery(samples, "pod_samples")
+		.select(($) => ({ key: $.key, ...podDivisorColumns($) }))
+		.groupBy("key")
+}
+
+const podNameKey = ($: GaugeAccessor) => $.ResourceAttributes.get("k8s.pod.name")
 
 const WORKLOAD_ATTR_KEY = {
 	deployment: "k8s.deployment.name",
@@ -969,8 +1062,6 @@ export function listPodsQuery(opts: ListPodsOpts = {}) {
 				maxIfOrZero($.Value, $.MetricName.eq("k8s.pod.memory_limit_utilization")),
 			),
 			memoryBytesPeak: maxIfOrZero($.Value, $.MetricName.eq(POD_MEMORY_USAGE_METRIC)),
-			memoryLimitBytes: steadyLimitExpr($, POD_MEMORY_USAGE_METRIC, "k8s.pod.memory_limit_utilization"),
-			cpuLimitCores: steadyLimitExpr($, "k8s.pod.cpu.usage", "k8s.pod.cpu_limit_utilization"),
 		}))
 		.where(($) => [...podBaseConditions($, POD_LIST_METRIC_NAMES), ...podFilterConditions($, opts)])
 		.groupBy("podName")
@@ -978,7 +1069,17 @@ export function listPodsQuery(opts: ListPodsOpts = {}) {
 	// Always wrapped, scope or not: sorting and scoping both operate on aggregates,
 	// and one code path is worth more than saving a subquery ClickHouse flattens
 	// anyway.
+	// ponytail: the limits pair usage and share per sample, a second pass over the same rows;
+	// fold it into one per-sample pass if this query's cost matters.
 	return fromQuery(grouped, "pods")
+		.leftJoinQuery(
+			podDivisorsQuery(podNameKey, ($) => [
+				...podBaseConditions($, POD_LIST_METRIC_NAMES),
+				...podFilterConditions($, opts),
+			]),
+			"limits",
+			(pod, limits) => pod.podName.eq(limits.key),
+		)
 		.select(($) => ({
 			podName: $.podName,
 			namespace: $.namespace,
@@ -1003,8 +1104,8 @@ export function listPodsQuery(opts: ListPodsOpts = {}) {
 			memoryLimitPctPeak: $.memoryLimitPctPeak,
 			saturation: $.saturation,
 			memoryBytesPeak: $.memoryBytesPeak,
-			memoryLimitBytes: $.memoryLimitBytes,
-			cpuLimitCores: $.cpuLimitCores,
+			memoryLimitBytes: finiteOrZero($.limits.memoryLimitBytes),
+			cpuLimitCores: finiteOrZero($.limits.cpuLimitCores),
 		}))
 		.where(($) => [
 			podLifecycleCondition($, opts.lifecycle ?? "live"),
@@ -1130,10 +1231,25 @@ export interface PodDetailSummaryOutput {
 	readonly memoryLimitPct: number
 	readonly cpuRequestPct: number
 	readonly memoryRequestPct: number
+	/** `k8s.pod.memory.usage`, window average; 0 when not sent. */
+	readonly memoryUsage: number
+	/** What each share divides by (`steadyDivisor`); 0 when unset or it changed within the window. */
+	readonly cpuLimitCores: number
+	readonly memoryLimitBytes: number
+	readonly cpuRequestCores: number
+	readonly memoryRequestBytes: number
 }
 
 export function podDetailSummaryQuery(opts: PodDetailSummaryOpts) {
-	return from(Datasources.metricsGauge)
+	const conditions = ($: GaugeAccessor) => [
+		$.OrgId.eq(orgIdParam),
+		$.TimeUnix.gte(param.dateTime("startTime")),
+		$.TimeUnix.lte(param.dateTime("endTime")),
+		$.ResourceAttributes.get("k8s.pod.name").eq(opts.podName),
+		CH.when(opts.namespace, (v: string) => $.ResourceAttributes.get("k8s.namespace.name").eq(v)),
+		$.MetricName.in_(...POD_LIST_METRIC_NAMES),
+	]
+	const pod = from(Datasources.metricsGauge)
 		.select(($) => ({
 			podName: $.ResourceAttributes.get("k8s.pod.name"),
 			namespace: CH.any_($.ResourceAttributes.get("k8s.namespace.name")),
@@ -1149,20 +1265,43 @@ export function podDetailSummaryQuery(opts: PodDetailSummaryOpts) {
 			firstSeen: CH.min_($.TimeUnix),
 			lastSeen: CH.max_($.TimeUnix),
 			cpuUsage: avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.cpu.usage")),
+			memoryUsage: avgIfOrZero($.Value, $.MetricName.eq(POD_MEMORY_USAGE_METRIC)),
 			cpuLimitPct: avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.cpu_limit_utilization")),
 			memoryLimitPct: avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.memory_limit_utilization")),
 			cpuRequestPct: avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.cpu_request_utilization")),
 			memoryRequestPct: avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.memory_request_utilization")),
 		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.TimeUnix.gte(param.dateTime("startTime")),
-			$.TimeUnix.lte(param.dateTime("endTime")),
-			$.ResourceAttributes.get("k8s.pod.name").eq(opts.podName),
-			CH.when(opts.namespace, (v: string) => $.ResourceAttributes.get("k8s.namespace.name").eq(v)),
-			$.MetricName.in_(...POD_METRIC_NAMES),
-		])
+		.where(conditions)
 		.groupBy("podName")
+	return fromQuery(pod, "pod")
+		.leftJoinQuery(podDivisorsQuery(podNameKey, conditions), "divisors", (p, divisors) =>
+			p.podName.eq(divisors.key),
+		)
+		.select(($) => ({
+			podName: $.podName,
+			namespace: $.namespace,
+			nodeName: $.nodeName,
+			deploymentName: $.deploymentName,
+			statefulsetName: $.statefulsetName,
+			daemonsetName: $.daemonsetName,
+			qosClass: $.qosClass,
+			podUid: $.podUid,
+			computeType: $.computeType,
+			podStartTime: $.podStartTime,
+			sourceId: $.sourceId,
+			firstSeen: $.firstSeen,
+			lastSeen: $.lastSeen,
+			cpuUsage: $.cpuUsage,
+			memoryUsage: $.memoryUsage,
+			cpuLimitPct: $.cpuLimitPct,
+			memoryLimitPct: $.memoryLimitPct,
+			cpuRequestPct: $.cpuRequestPct,
+			memoryRequestPct: $.memoryRequestPct,
+			cpuLimitCores: finiteOrZero($.divisors.cpuLimitCores),
+			memoryLimitBytes: finiteOrZero($.divisors.memoryLimitBytes),
+			cpuRequestCores: finiteOrZero($.divisors.cpuRequestCores),
+			memoryRequestBytes: finiteOrZero($.divisors.memoryRequestBytes),
+		}))
 		.format("JSON")
 }
 
@@ -1514,6 +1653,12 @@ export interface ListWorkloadsOutput {
 	readonly saturation: number
 	/** Cores in use now, summed over the pods still reporting at the window's end. */
 	readonly cpuUsage: number
+	/**
+	 * The one limit every pod ran under (`steadyDivisor`), so the peak share reads as cores or bytes of
+	 * it; 0 when unset or the pods disagree.
+	 */
+	readonly cpuLimitCores: number
+	readonly memoryLimitBytes: number
 }
 
 /** The k8s_cluster receiver's gauges for each kind; job readiness counts completions. */
@@ -1551,7 +1696,7 @@ const workloadFilterConditions = (
 	// the replica gauges don't, so they stay in the scan and listWorkloadsQuery drops workloads
 	// with no matching pod series.
 	opts.computeTypes !== undefined && opts.computeTypes.length > 0
-		? CH.notInList($.MetricName, [...POD_METRIC_NAMES, CONTAINER_RESTARTS_METRIC]).or(
+		? CH.notInList($.MetricName, [...POD_LIST_METRIC_NAMES, CONTAINER_RESTARTS_METRIC]).or(
 				CH.inList($.ResourceAttributes.get("eks.amazonaws.com/compute-type"), opts.computeTypes),
 			)
 		: undefined,
@@ -1653,7 +1798,29 @@ export function listWorkloadsQuery(opts: ListWorkloadsOpts) {
 
 	// The builder has no HAVING, so the compute-type gate filters outside the grouping:
 	// a workload qualifies only if at least one of its pod series matched the filter.
+	const workloadKey = (name: CH.Expr<string>, namespace: CH.Expr<string>, cluster: CH.Expr<string>) =>
+		CH.concat(name, "/", namespace, "/", cluster)
 	return fromQuery(perWorkload, "workloads")
+		.leftJoinQuery(
+			podDivisorsQuery(
+				($) =>
+					workloadKey(
+						$.ResourceAttributes.get(attrKey),
+						$.ResourceAttributes.get("k8s.namespace.name"),
+						$.ResourceAttributes.get("k8s.cluster.name"),
+					),
+				($) => [
+					$.OrgId.eq(orgIdParam),
+					$.TimeUnix.gte(param.dateTime("startTime")),
+					$.TimeUnix.lte(param.dateTime("endTime")),
+					$.ResourceAttributes.get(attrKey).neq(""),
+					$.MetricName.in_(...POD_LIST_METRIC_NAMES),
+					...workloadFilterConditions($, opts, attrKey),
+				],
+			),
+			"limits",
+			(w, limits) => workloadKey(w.workloadName, w.namespace, w.clusterName).eq(limits.key),
+		)
 		.select(($) => ({
 			workloadName: $.workloadName,
 			namespace: $.namespace,
@@ -1672,6 +1839,8 @@ export function listWorkloadsQuery(opts: ListWorkloadsOpts) {
 			peakMemoryLimitPct: $.peakMemoryLimitPct,
 			saturation: $.saturation,
 			cpuUsage: $.cpuUsage,
+			cpuLimitCores: finiteOrZero($.limits.cpuLimitCores),
+			memoryLimitBytes: finiteOrZero($.limits.memoryLimitBytes),
 		}))
 		.where(($) => [
 			opts.computeTypes !== undefined && opts.computeTypes.length > 0 ? $.podCount.gt(0) : undefined,
@@ -1705,11 +1874,24 @@ export interface WorkloadDetailSummaryOutput {
 	readonly avgCpuLimitPct: number
 	readonly avgMemoryLimitPct: number
 	readonly avgCpuUsage: number
+	/** `k8s.pod.memory.usage`, per-pod window average; 0 when not sent. */
+	readonly avgMemoryUsage: number
+	/** The one limit every pod ran under (`steadyDivisor`); 0 when unset or the pods disagree. */
+	readonly cpuLimitCores: number
+	readonly memoryLimitBytes: number
 }
 
 export function workloadDetailSummaryQuery(opts: WorkloadDetailSummaryOpts) {
 	const attrKey = workloadAttrKey(opts.kind)
-	return from(Datasources.metricsGauge)
+	const conditions = ($: GaugeAccessor) => [
+		$.OrgId.eq(orgIdParam),
+		$.TimeUnix.gte(param.dateTime("startTime")),
+		$.TimeUnix.lte(param.dateTime("endTime")),
+		$.ResourceAttributes.get(attrKey).eq(opts.workloadName),
+		CH.when(opts.namespace, (v: string) => $.ResourceAttributes.get("k8s.namespace.name").eq(v)),
+		$.MetricName.in_(...POD_LIST_METRIC_NAMES),
+	]
+	const workload = from(Datasources.metricsGauge)
 		.select(($) => ({
 			workloadName: $.ResourceAttributes.get(attrKey),
 			namespace: CH.any_($.ResourceAttributes.get("k8s.namespace.name")),
@@ -1720,16 +1902,30 @@ export function workloadDetailSummaryQuery(opts: WorkloadDetailSummaryOpts) {
 			avgCpuLimitPct: avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.cpu_limit_utilization")),
 			avgMemoryLimitPct: avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.memory_limit_utilization")),
 			avgCpuUsage: avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.cpu.usage")),
+			avgMemoryUsage: avgIfOrZero($.Value, $.MetricName.eq(POD_MEMORY_USAGE_METRIC)),
 		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.TimeUnix.gte(param.dateTime("startTime")),
-			$.TimeUnix.lte(param.dateTime("endTime")),
-			$.ResourceAttributes.get(attrKey).eq(opts.workloadName),
-			CH.when(opts.namespace, (v: string) => $.ResourceAttributes.get("k8s.namespace.name").eq(v)),
-			$.MetricName.in_(...POD_METRIC_NAMES),
-		])
+		.where(conditions)
 		.groupBy("workloadName")
+	return fromQuery(workload, "workload")
+		.leftJoinQuery(
+			podDivisorsQuery(($) => $.ResourceAttributes.get(attrKey), conditions),
+			"divisors",
+			(w, divisors) => w.workloadName.eq(divisors.key),
+		)
+		.select(($) => ({
+			workloadName: $.workloadName,
+			namespace: $.namespace,
+			podCount: $.podCount,
+			sourceId: $.sourceId,
+			firstSeen: $.firstSeen,
+			lastSeen: $.lastSeen,
+			avgCpuLimitPct: $.avgCpuLimitPct,
+			avgMemoryLimitPct: $.avgMemoryLimitPct,
+			avgCpuUsage: $.avgCpuUsage,
+			avgMemoryUsage: $.avgMemoryUsage,
+			cpuLimitCores: finiteOrZero($.divisors.cpuLimitCores),
+			memoryLimitBytes: finiteOrZero($.divisors.memoryLimitBytes),
+		}))
 		.format("JSON")
 }
 
