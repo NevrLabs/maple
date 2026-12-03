@@ -26,6 +26,7 @@ When a PR merges upstream, the next sync absorbs it: drop or shrink the matching
 | #15 first-mount sparkline sizing | https://github.com/MapleTechLabs/maple/pull/2498 — **merged** (`8a6f7b50c`), absorbed run 5 | `pr/sparkline-first-mount-height` `5ed2676c5` | green 43048183588 |
 | #17 capability-denied CF datasets | #2499 closed unmerged; [#2862](https://github.com/MapleTechLabs/maple/pull/2862) merged as `aac5c9655`, absorbed run 11 | `pr/cloudflare-capability-denied` `1656567f0` | green 43048191135 |
 | #16 TRC-01 all-kind parents | pending pre-check | `pr/trc01-all-kind-parents` `b830a0cff` | first run caught a stale upstream SQL-text pin (fixed); re-check 43096320674 |
+| #28 figures beside the percents | https://github.com/MapleTechLabs/maple/pull/3239 — open; 9 bot findings fixed and resolved; before/after shots from `screens/pr-3239` `e6c88926e` | `pr/infra-absolute-figures` `d41f0ab9cf` | MacBook gate on the frozen head (typechecks, qe 132, web 888, ai 1676, lint, fmt, patterns); fork port `b6c986bdd0`, gates 47050892154 |
 
 ## Run 1 — 2026-11-11 — upstream e231894bc → current upstream/main
 
