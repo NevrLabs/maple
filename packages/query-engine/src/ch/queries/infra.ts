@@ -144,6 +144,10 @@ function filesystemUsedFractionPoints(hosts: HostFilter) {
 		}))
 		.where(($) => usageFilters($, hosts))
 		.groupBy("hostName", "mountpoint", "device", "sampleTime")
+		// A scrape with one state alone (used without free) is no fraction: it would read 100%.
+		.having(($) => [
+			CH.uniqExact(filesystemAttr($.Attributes, "state")).eq(FILESYSTEM_USAGE_STATES.length),
+		])
 
 	const fromUtilization = from(Datasources.metricsGauge)
 		.select(($) => ({ ...mountKey($), sampleTime: $.TimeUnix, usedFraction: $.Value }))
@@ -181,8 +185,11 @@ function hostDiskPctQuery(hosts: HostFilter) {
 
 	const fromUsage = fromQuery(latestUsage, "latest_usage")
 		.select(($) => {
-			// Used and free from one scrape; a state that stopped reporting leaves a pair of two readings.
-			const paired = CH.min_($.sampleTime).eq(CH.max_($.sampleTime))
+			// Used and free from one scrape: both states present, at one time (a state that stopped
+			// reporting leaves a pair of two readings, or no pair at all).
+			const paired = CH.min_($.sampleTime)
+				.eq(CH.max_($.sampleTime))
+				.and(CH.count().eq(FILESYSTEM_USAGE_STATES.length))
 			const pairedBytes = (value: CH.Expr<number>) => CH.if_(paired, finiteOrZero(value), CH.lit(0))
 			return {
 				hostName: $.hostName,
@@ -214,7 +221,12 @@ function hostDiskPctQuery(hosts: HostFilter) {
 			mountpoint: $.mountpoint,
 			device: $.device,
 			sampleTime: CH.max_($.sampleTime),
-			usedFraction: CH.argMax($.usedFraction, $.sampleTime),
+			// On a tie the reading with bytes wins (`totalBytes` breaks it), so the percent and the bytes
+			// beside it come from one reading.
+			usedFraction: CH.argMax(
+				$.usedFraction,
+				CH.compileFnCall<unknown>("tuple", $.sampleTime, $.totalBytes),
+			),
 			// A mount sent by both metrics: the bytes come from the usage branch (utilization's are 0),
 			// stamped with that branch's time, so they can be matched to the reading the percent comes from.
 			usedBytes: CH.max_($.usedBytes),
@@ -252,11 +264,15 @@ function hostDiskPctQuery(hosts: HostFilter) {
 		.groupBy("hostName")
 }
 
-const HOST_ABSOLUTE_METRIC_NAMES = ["system.cpu.logical.count", "system.memory.usage"] as const
+const HOST_ABSOLUTE_METRIC_NAMES = [
+	"system.cpu.logical.count",
+	"system.memory.usage",
+	"system.memory.utilization",
+] as const
 
 /**
- * Per host, as window averages: the logical CPU count and `used` memory bytes, 0 where the host
- * sent neither. The sender's datapoint type decides the table (the hostmetrics receiver's sums land
+ * Per host, as window averages: the logical CPU count, `used` memory bytes, and the memory total as
+ * used bytes ÷ used share within each scrape (both from one reading), 0 where the host sent none. The sender's datapoint type decides the table (the hostmetrics receiver's sums land
  * in metrics_sum; a Prometheus-shaped shipper's gauges in metrics_gauge), so both are read. Each table
  * is averaged first; a host that wrote one metric to both tables (no known sender does) would read
  * the mean of those two averages, not a sample-weighted one. The list groups every host in the org, not
@@ -264,13 +280,13 @@ const HOST_ABSOLUTE_METRIC_NAMES = ["system.cpu.logical.count", "system.memory.u
  * subquery per branch. One host's page passes `hosts` and reads that host alone.
  */
 function hostAbsoluteQuery(hosts?: HostFilter) {
+	const usedState = ($: SumColumns | GaugeColumns) => $.Attributes.get("state").eq("used")
 	const columns = ($: SumColumns | GaugeColumns) => ({
 		hostName: $.ResourceAttributes.get("host.name"),
-		cpuCores: avgIfOrZero($.Value, $.MetricName.eq("system.cpu.logical.count")),
-		memoryUsedBytes: avgIfOrZero(
-			$.Value,
-			$.MetricName.eq("system.memory.usage").and($.Attributes.get("state").eq("used")),
-		),
+		sampleTime: $.TimeUnix,
+		cpuCores: maxIfOrZero($.Value, $.MetricName.eq("system.cpu.logical.count")),
+		memoryUsedBytes: maxIfOrZero($.Value, $.MetricName.eq("system.memory.usage").and(usedState($))),
+		memoryUsedShare: maxIfOrZero($.Value, $.MetricName.eq("system.memory.utilization").and(usedState($))),
 	})
 	const filters = ($: SumColumns | GaugeColumns) => [
 		$.OrgId.eq(orgIdParam),
@@ -280,22 +296,37 @@ function hostAbsoluteQuery(hosts?: HostFilter) {
 		$.MetricName.in_(...HOST_ABSOLUTE_METRIC_NAMES),
 		hosts?.($.ResourceAttributes.get("host.name")),
 	]
-	const fromSum = from(Datasources.metricsSum).select(columns).where(filters).groupBy("hostName")
-	const fromGauge = from(Datasources.metricsGauge).select(columns).where(filters).groupBy("hostName")
-	return fromUnion(unionAll(fromSum, fromGauge), "host_absolute")
+	// One row per host and scrape, across both tables: the bytes and the share a sender wrote to
+	// different tables still meet in one reading.
+	const fromSum = from(Datasources.metricsSum)
+		.select(columns)
+		.where(filters)
+		.groupBy("hostName", "sampleTime")
+	const fromGauge = from(Datasources.metricsGauge)
+		.select(columns)
+		.where(filters)
+		.groupBy("hostName", "sampleTime")
+	const scrapes = fromUnion(unionAll(fromSum, fromGauge), "host_scrapes")
+		.select(($) => ({
+			hostName: $.hostName,
+			sampleTime: $.sampleTime,
+			cpuCores: CH.max_($.cpuCores),
+			memoryUsedBytes: CH.max_($.memoryUsedBytes),
+			memoryUsedShare: CH.max_($.memoryUsedShare),
+		}))
+		.groupBy("hostName", "sampleTime")
+	return fromQuery(scrapes, "host_absolute")
 		.select(($) => ({
 			hostName: $.hostName,
 			cpuCores: avgIfOrZero($.cpuCores, $.cpuCores.gt(0)),
 			memoryUsedBytes: avgIfOrZero($.memoryUsedBytes, $.memoryUsedBytes.gt(0)),
+			memoryTotalBytes: avgIfOrZero(
+				finiteOrZero($.memoryUsedBytes.div($.memoryUsedShare)),
+				$.memoryUsedBytes.gt(0).and($.memoryUsedShare.gt(0)),
+			),
 		}))
 		.groupBy("hostName")
 }
-
-/** `memoryTotalBytes`: used bytes ÷ the window's used share (the `memoryPct` the row already shows). */
-const memoryTotalBytesExpr = (memoryUsedBytes: CH.Expr<number>, memoryPct: CH.Expr<number>) =>
-	finiteOrZero(
-		CH.if_(memoryUsedBytes.gt(0).and(memoryPct.gt(0)), memoryUsedBytes.div(memoryPct), CH.lit(0)),
-	)
 
 export interface ListHostsOpts {
 	search?: string | undefined
@@ -317,7 +348,7 @@ export interface ListHostsOutput {
 	readonly cpuCores: number
 	/** `system.memory.usage` state=used, window average; 0 when the host sent none. */
 	readonly memoryUsedBytes: number
-	/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 when either input is absent. */
+	/** Used bytes ÷ used share within each scrape, window average; 0 when no scrape carried both. */
 	readonly memoryTotalBytes: number
 	/** The `diskPct` mount's used bytes and used + free; 0 when the host sent no filesystem bytes. */
 	readonly diskUsedBytes: number
@@ -376,7 +407,7 @@ export function listHostsQuery(opts: ListHostsOpts = {}) {
 				load15: $.load15,
 				cpuCores: finiteOrZero($.absolute.cpuCores),
 				memoryUsedBytes,
-				memoryTotalBytes: memoryTotalBytesExpr(memoryUsedBytes, $.memoryPct),
+				memoryTotalBytes: finiteOrZero($.absolute.memoryTotalBytes),
 				diskUsedBytes: finiteOrZero($.disk.diskUsedBytes),
 				diskTotalBytes: finiteOrZero($.disk.diskTotalBytes),
 			}
@@ -465,7 +496,7 @@ export function hostDetailSummaryQuery(opts: HostDetailSummaryOpts) {
 				load15: $.load15,
 				cpuCores: finiteOrZero($.absolute.cpuCores),
 				memoryUsedBytes,
-				memoryTotalBytes: memoryTotalBytesExpr(memoryUsedBytes, $.memoryPct),
+				memoryTotalBytes: finiteOrZero($.absolute.memoryTotalBytes),
 				diskUsedBytes: finiteOrZero($.disk.diskUsedBytes),
 				diskTotalBytes: finiteOrZero($.disk.diskTotalBytes),
 			}
@@ -879,16 +910,26 @@ type PodSample = { readonly [K in keyof ReturnType<typeof podSampleColumns>]: CH
 
 /**
  * The limit or request a share divides by, as usage ÷ share within each sample (the kubelet sends the
- * share, not the limit), given only when every sample agrees: then usage over it is exactly the share
- * beside it, peak or average. A limit resized within the window, or pods on different limits rolled
- * into one row, give 0, no figure, rather than a limit no sample had.
+ * share, not the limit), given only when every sample agrees and every sample with usage carries the
+ * share: then usage over it is exactly the share beside it, peak or average. A limit resized within the
+ * window, pods on different limits rolled into one row, or usage seen without its share (a pod with no
+ * limit beside one with, a share that stopped reporting) give 0, no figure, rather than a limit no
+ * sample had.
  */
 const steadyDivisor = (usage: CH.Expr<number>, share: CH.Expr<number>) => {
 	const paired = usage.gt(0).and(share.gt(0))
 	const highest = CH.ifNotFinite(CH.maxIf(usage.div(share), paired), 0)
 	const lowest = CH.ifNotFinite(CH.minIf(usage.div(share), paired), 0)
+	const unpaired = CH.countIf(usage.gt(0).and(share.lte(0)))
 	// The kubelet divides one float by another: the same limit reads back within an ulp or two.
-	return CH.if_(highest.gt(0).and(highest.lte(lowest.mul(1 + 1e-9))), highest, CH.lit(0))
+	return CH.if_(
+		highest
+			.gt(0)
+			.and(highest.lte(lowest.mul(1 + 1e-9)))
+			.and(unpaired.eq(0)),
+		highest,
+		CH.lit(0),
+	)
 }
 
 /** Each share's divisor over `podSampleColumns` rows: cores for CPU, bytes for memory. */
@@ -910,7 +951,16 @@ const podDivisorsQuery = (
 	const samples = from(Datasources.metricsGauge)
 		.select(($) => ({
 			key: key($),
-			samplePod: $.ResourceAttributes.get("k8s.pod.name"),
+			// One pod's scrape: its UID, else namespace/name (a name can repeat across namespaces and clusters).
+			samplePod: CH.if_(
+				$.ResourceAttributes.get("k8s.pod.uid").neq(""),
+				$.ResourceAttributes.get("k8s.pod.uid"),
+				CH.concat(
+					$.ResourceAttributes.get("k8s.namespace.name"),
+					"/",
+					$.ResourceAttributes.get("k8s.pod.name"),
+				),
+			),
 			sampleTime: $.TimeUnix,
 			...podSampleColumns($),
 		}))

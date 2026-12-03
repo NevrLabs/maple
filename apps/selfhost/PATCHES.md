@@ -805,6 +805,10 @@ blocks left out, as `df` Use%); a host that sends only `system.filesystem.utiliz
   - Share-of-limit figures are share × divisor (`formatShareOfLimit`, `kit/format.ts`), usage alone only without
     a limit: on Noovoleum a pod name reused across the prod and QA clusters (`valkey-ha-0..2`) folds into one row,
     whose usage peak came from prod and whose share and limit came from QA, and read "36 MB / 768 MB" beside 3%.
+  - Review round 3 (upstream `58d6a3baa0`): pod samples key by `k8s.pod.uid` (else namespace/name); a divisor
+    needs every sample with usage to carry the share; disk bytes need both states, and a tie gives the percent to
+    the reading with bytes; a one-state usage scrape is no fraction (it read 100%); the host memory total is
+    used ÷ used share within each scrape; the filesystem totals have their own cache revision.
   - Supabase: memory and disk cells, the degraded reason and the overview finding carry bytes of the size.
   - Still percent only, by the data: container CPU (docker's percent is not of a core count), Supabase CPU (an
     idle share; no core count), AWS CloudWatch utilization (percent only), GCP shares, the Kubernetes lens

@@ -1001,9 +1001,11 @@ const hostInfraGaugeTimeseries = defineQuery({
 	},
 })
 
-// The filesystem strip's per-mount totals, beside its percents ("62% · 120 GB").
+// The filesystem strip's per-mount totals, beside its percents ("62% · 120 GB"). Its own revision gives
+// it its own cache key: same id and payload as the filesystem series, different row shape.
 const hostInfraFilesystemTotals = defineQuery({
 	id: "hostInfraTimeseries",
+	revision: 2,
 	profile: "aggregation",
 	cache: 15,
 	compile: (payload: HostInfraTimeseriesRequest, orgId: OrgId) =>
