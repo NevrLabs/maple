@@ -28,7 +28,7 @@ When a PR merges upstream, the next sync absorbs it: drop or shrink the matching
 | #15 first-mount sparkline sizing | https://github.com/MapleTechLabs/maple/pull/2498 — **merged** (`8a6f7b50c`), absorbed run 5 | `pr/sparkline-first-mount-height` `5ed2676c5` | green 43048183588 |
 | #17 capability-denied CF datasets | #2499 closed unmerged; [#2862](https://github.com/MapleTechLabs/maple/pull/2862) merged as `aac5c9655`, absorbed run 11 | `pr/cloudflare-capability-denied` `1656567f0` | green 43048191135 |
 | #16 TRC-01 all-kind parents | pending pre-check | `pr/trc01-all-kind-parents` `b830a0cff` | first run caught a stale upstream SQL-text pin (fixed); re-check 43096320674 |
-| #28 figures beside the percents | https://github.com/MapleTechLabs/maple/pull/3239 — open; round 1 (9) and round 2 (5) bot findings fixed and resolved; shots `screens/pr-3239` `e6c88926e` + `60bb18ca7a` (charts) | `pr/infra-absolute-figures` `5b79ce5989` | MacBook gate (typechecks, qe 135, views 173, web 1370+889, ai 1676, api 203, lint, fmt, patterns); fork ports `ed39d51733` + `fbcd319f0c`, gates 47075892860 / 47087627021 |
+| #28 figures beside the percents | https://github.com/MapleTechLabs/maple/pull/3239 — open; round 1 (9), round 2 (5) and round 3 (8) bot findings fixed and resolved; shots `screens/pr-3239` `e6c88926e` + `60bb18ca7a` (charts) | `pr/infra-absolute-figures` `58d6a3baa0` | MacBook gate (typechecks, qe 135, views 173, web 1370+889, ai 1676, api 203, lint, fmt, patterns); fork ports `ed39d51733` + `fbcd319f0c` + `880c268fcc`, gates 47075892860 / 47087627021 / 47098467886 |
 
 ## Run 1 — 2026-11-11 — upstream e231894bc → current upstream/main
 
@@ -1728,10 +1728,18 @@ changes to be able to selfhost it".
   `c949ce115e` (the images workflow moved onto it, with its PATCHES section; gates and images trigger on `selfhost`).
 - 41 other branches archived as `archive/<name>` tags (each verified at its exact SHA) and deleted; none had an open
   PR. Kept while open: `pr/infra-absolute-figures` (upstream #3239) and `screens/pr-3239` (its screenshots).
-- Pending: merge upstream `ab65c72088..e90e67add3` (9 commits, incl. the Effect UI migration #3232) into `selfhost`.
-  It is a real sync run: 72 conflicting paths (58 modify/delete: upstream deleted the Foldkit pages the fork patches),
-  7 new Postgres migrations. Not started.
+- Pending: merge upstream `ab65c72088..e90e67add3` (9 commits) into `selfhost`. Not a merge but a port: #3232 moved
+  the whole dashboard off Foldkit to Effect UI (`apps/web/src/native/**`; 2404 files deleted, 6436 added under
+  `apps/web/src`), so every fork patch on a Foldkit page (#28's infra pages included: `page/infra/kit/format.ts`,
+  `kubernetes/pod-table.ts`, `hosts/detail/view-panels.ts`, Supabase `health.ts` are all gone upstream) must be
+  re-done on the native pages. `git merge-tree`: 72 conflicts (58 modify/delete, 11 content, 3 location), 7 new
+  Postgres migrations. Upstream PR #3239 is CONFLICTING for the same reason and needs the same port. Not started.
 - PATCHES #28 round 5 (whole surface, CodeRabbit round 2) and the share-of-limit fix: CT130 `up-2ab9f44e` 09:41Z then
   `up-fbcd319f` 10:55Z (api + web); Noovoleum infra-deploy-docker #167 (`3d9801d7`) and #169 (`6189e027`), selfhost
   `fbcd319f@sha256:20890fce...`, web `fbcd319f-noovoleum@sha256:dd52c6a9...`, every recreated container on the pin,
   uptime clean, infra endpoints 200.
+- Review round 3 (`880c268fcc`, upstream `58d6a3baa0`): pod samples by UID, a divisor needs the share on every sample
+  with usage, disk bytes need both states (a one-state scrape is no fraction), tie goes to the reading with bytes,
+  host memory total per scrape, totals cache revision. Live SQL: 20/20 hosts within 0.5 pt, 78 pods 0 off. CT130
+  `up-880c268f` 11:50Z (CT130 images pruned to in-use + two rollbacks: 87% -> 66% disk); Noovoleum #170
+  (`7312fabb87`) selfhost `880c268f@sha256:47741303...`, web `880c268f-noovoleum@sha256:20553d66...`.
