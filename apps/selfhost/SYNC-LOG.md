@@ -28,7 +28,7 @@ When a PR merges upstream, the next sync absorbs it: drop or shrink the matching
 | #15 first-mount sparkline sizing | https://github.com/MapleTechLabs/maple/pull/2498 — **merged** (`8a6f7b50c`), absorbed run 5 | `pr/sparkline-first-mount-height` `5ed2676c5` | green 43048183588 |
 | #17 capability-denied CF datasets | #2499 closed unmerged; [#2862](https://github.com/MapleTechLabs/maple/pull/2862) merged as `aac5c9655`, absorbed run 11 | `pr/cloudflare-capability-denied` `1656567f0` | green 43048191135 |
 | #16 TRC-01 all-kind parents | pending pre-check | `pr/trc01-all-kind-parents` `b830a0cff` | first run caught a stale upstream SQL-text pin (fixed); re-check 43096320674 |
-| #28 figures beside the percents | https://github.com/MapleTechLabs/maple/pull/3239 — open; round 1 (9), round 2 (5) and round 3 (8) bot findings fixed and resolved; shots `screens/pr-3239` `e6c88926e` + `60bb18ca7a` (charts) | `pr/infra-absolute-figures` `58d6a3baa0` | MacBook gate (typechecks, qe 135, views 173, web 1370+889, ai 1676, api 203, lint, fmt, patterns); fork ports `ed39d51733` + `fbcd319f0c` + `880c268fcc`, gates 47075892860 / 47087627021 / 47098467886 |
+| #28 figures beside the percents | https://github.com/MapleTechLabs/maple/pull/3239 — open, MERGEABLE; rounds 1–3 bot findings (9 / 5 / 8) fixed and resolved; re-done on upstream's Effect UI pages (#3232) at `644e1c57b5` (base `6794ee4f7e`); shots `screens/pr-3239` `f67ad4e1dc` (`v2/`, 13 surfaces, 1440 + 390) | `pr/infra-absolute-figures` `644e1c57b5` | MacBook gate on the Effect UI port: typechecks qe/backend/domain/views/api/ai (web: upstream's own `Root.ts` TS2339 only), qe + views + api + ai suites, web infra/kit/lab 1552, infra parity baselines regenerated (additive), SQL baseline, lint, fmt, patterns; SQL and backend byte-identical to round 3 `58d6a3baa0`; fork ports `ed39d51733` + `fbcd319f0c` + `880c268fcc`, gates 47075892860 / 47087627021 / 47098467886 |
 
 ## Run 1 — 2026-11-11 — upstream e231894bc → current upstream/main
 
@@ -1733,7 +1733,14 @@ changes to be able to selfhost it".
   `apps/web/src`), so every fork patch on a Foldkit page (#28's infra pages included: `page/infra/kit/format.ts`,
   `kubernetes/pod-table.ts`, `hosts/detail/view-panels.ts`, Supabase `health.ts` are all gone upstream) must be
   re-done on the native pages. `git merge-tree`: 72 conflicts (58 modify/delete, 11 content, 3 location), 7 new
-  Postgres migrations. Upstream PR #3239 is CONFLICTING for the same reason and needs the same port. Not started.
+  Postgres migrations. Upstream PR #3239 needed the same port: done (`644e1c57b5`, MERGEABLE, see the table above).
+- Fork port inventory against upstream `8112aa7f63` (20 commits past the fork base `ab65c72088`): 154 fork-touched
+  files under `apps/web/src` (54 added, 100 modified); 128 of them no longer exist upstream. By surface: Proxmox,
+  Postgres and Atlas integration pages (11 each), services list (10), Kubernetes (9), hosts (7), selfhost members
+  settings (4), sources kit/new (5), infra overview/kit/containers (9), Supabase (3), the shell nav/sidebar/menus/
+  data (6), sign-in OIDC (4), settings tabs (5), status pages, dashboards list, cost, registry, `selfhost-session`.
+  PATCHES #28's native port is the upstream PR's commit and applies as is; the rest is a multi-session port, not a
+  merge. Not started.
 - PATCHES #28 round 5 (whole surface, CodeRabbit round 2) and the share-of-limit fix: CT130 `up-2ab9f44e` 09:41Z then
   `up-fbcd319f` 10:55Z (api + web); Noovoleum infra-deploy-docker #167 (`3d9801d7`) and #169 (`6189e027`), selfhost
   `fbcd319f@sha256:20890fce...`, web `fbcd319f-noovoleum@sha256:dd52c6a9...`, every recreated container on the pin,
