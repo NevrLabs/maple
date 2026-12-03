@@ -2622,6 +2622,13 @@ const PodRow = Schema.Struct({
 	cpuLimitPctPeak: Schema.Number,
 	memoryLimitPctPeak: Schema.Number,
 	saturation: Schema.Number,
+	/**
+	 * PATCHES #28 figures, optional keys (an older API image sends none): peak memory bytes and the
+	 * limits the two percents divide by. 0 or absent = not sent / no limit.
+	 */
+	memoryBytesPeak: Schema.optionalKey(Schema.Number),
+	memoryLimitBytes: Schema.optionalKey(Schema.Number),
+	cpuLimitCores: Schema.optionalKey(Schema.Number),
 })
 
 export class ListPodsResponse extends Schema.Class<ListPodsResponse>("ListPodsResponse")({
@@ -2714,6 +2721,9 @@ const ContainerRow = Schema.Struct({
 	cpuLimitCores: Schema.Number,
 	uptimeSeconds: Schema.Number,
 	saturation: Schema.Number,
+	/** PATCHES #28: peak memory bytes and the limit `memoryPct` divides by (optional keys, as on pods). */
+	memoryBytesPeak: Schema.optionalKey(Schema.Number),
+	memoryLimitBytes: Schema.optionalKey(Schema.Number),
 })
 
 export class ListContainersResponse extends Schema.Class<ListContainersResponse>("ListContainersResponse")({

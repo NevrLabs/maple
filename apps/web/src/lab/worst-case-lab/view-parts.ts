@@ -103,21 +103,21 @@ export const formattersSection = (h: H, model: Model): Html =>
 /** The pod and host tables, one finding and the image chips. */
 export const infraSection = (h: H, model: Model): Html =>
 	wcSection(h, "wc-infra", "Infra: pods, hosts, findings, image chip", [
-		podTable(h, pods(model.mode), {
-			sortBy: "saturation",
-			sortDir: "desc",
-			timeSearch: {},
-			isWaiting: false,
-			// No reference time is passed, so it is the boot clock.
-			referenceTime: new Date(model.nowMs).toISOString(),
-			nowMs: model.nowMs,
-			timeZone: model.timeZone,
-			restarts: Option.none(),
-		}),
-		// The page column, as `dashboardPage` declares it: the host table's lanes key on its width.
+		// The page column, as `dashboardPage` declares it: the pod and host tables' lanes key on its width.
 		h.div(
-			[h.Class("@container/page")],
+			[h.Class("@container/page space-y-4")],
 			[
+				podTable(h, pods(model.mode), {
+					sortBy: "saturation",
+					sortDir: "desc",
+					timeSearch: {},
+					isWaiting: false,
+					// No reference time is passed, so it is the boot clock.
+					referenceTime: new Date(model.nowMs).toISOString(),
+					nowMs: model.nowMs,
+					timeZone: model.timeZone,
+					restarts: Option.none(),
+				}),
 				hostTable(h, sortRowsBy(hosts(model.mode), model.hostSort, HOST_SORT_ACCESSORS), {
 					nowMs: model.nowMs,
 					timeZone: model.timeZone,

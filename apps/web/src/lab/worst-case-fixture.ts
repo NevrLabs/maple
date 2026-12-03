@@ -157,6 +157,10 @@ const pod = (podName: string, deploymentName: string, cpu: number, mem: number):
 	cpuLimitPctPeak: Math.min(1.5, cpu * 1.2),
 	memoryLimitPctPeak: mem,
 	saturation: Math.max(cpu, mem),
+	// 2 cores and 4 GiB of limit, so the figures read "2.4 / 2 cores", "5.2 GB / 4.0 GB" at worst.
+	cpuLimitCores: cpu === 0 ? 0 : 2,
+	memoryBytesPeak: mem * 4 * 1024 ** 3,
+	memoryLimitBytes: mem === 0 ? 0 : 4 * 1024 ** 3,
 })
 
 export function pods(mode: WorstCaseMode): ReadonlyArray<PodRow> {

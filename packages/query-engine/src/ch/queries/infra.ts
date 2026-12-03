@@ -655,6 +655,7 @@ export function hostFilesystemsQuery(opts: HostFilesystemsOpts) {
 //   k8s.pod.cpu_request_utilization   gauge, 0..1
 //   k8s.pod.memory_limit_utilization  gauge, 0..1
 //   k8s.pod.memory_request_utilization gauge, 0..1
+//   k8s.pod.memory.usage              gauge, bytes (the list only: the limit ratio's numerator)
 
 const POD_METRIC_NAMES = [
 	"k8s.pod.cpu.usage",
@@ -778,7 +779,18 @@ export interface ListPodsOutput {
 	readonly memoryLimitPctPeak: number
 	/** greatest(cpuLimitPctPeak, memoryLimitPctPeak) — 0 when no limits are set. */
 	readonly saturation: number
+	/** `k8s.pod.memory.usage` peak, the bytes `memoryLimitPctPeak` measures; 0 when not sent. */
+	readonly memoryBytesPeak: number
+	/**
+	 * The limits, as usage ÷ its limit share (the kubelet sends the share, not the limit); 0 when no
+	 * limit is set. Live they equal the summed `k8s.container.*_limit` byte for byte.
+	 */
+	readonly memoryLimitBytes: number
+	readonly cpuLimitCores: number
 }
+
+/** Pod memory bytes: the numerator of `k8s.pod.memory_limit_utilization`. */
+const POD_MEMORY_USAGE_METRIC = "k8s.pod.memory.usage" as const
 
 const WORKLOAD_ATTR_KEY = {
 	deployment: "k8s.deployment.name",
@@ -918,8 +930,22 @@ export function listPodsQuery(opts: ListPodsOpts = {}) {
 				maxIfOrZero($.Value, $.MetricName.eq("k8s.pod.cpu_limit_utilization")),
 				maxIfOrZero($.Value, $.MetricName.eq("k8s.pod.memory_limit_utilization")),
 			),
+			memoryBytesPeak: maxIfOrZero($.Value, $.MetricName.eq(POD_MEMORY_USAGE_METRIC)),
+			memoryLimitBytes: finiteOrZero(
+				avgIfOrZero($.Value, $.MetricName.eq(POD_MEMORY_USAGE_METRIC)).div(
+					avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.memory_limit_utilization")),
+				),
+			),
+			cpuLimitCores: finiteOrZero(
+				avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.cpu.usage")).div(
+					avgIfOrZero($.Value, $.MetricName.eq("k8s.pod.cpu_limit_utilization")),
+				),
+			),
 		}))
-		.where(($) => [...podBaseConditions($), ...podFilterConditions($, opts)])
+		.where(($) => [
+			...podBaseConditions($, [...POD_METRIC_NAMES, POD_MEMORY_USAGE_METRIC]),
+			...podFilterConditions($, opts),
+		])
 		.groupBy("podName")
 
 	// Always wrapped, scope or not: sorting and scoping both operate on aggregates,
@@ -949,6 +975,9 @@ export function listPodsQuery(opts: ListPodsOpts = {}) {
 			cpuLimitPctPeak: $.cpuLimitPctPeak,
 			memoryLimitPctPeak: $.memoryLimitPctPeak,
 			saturation: $.saturation,
+			memoryBytesPeak: $.memoryBytesPeak,
+			memoryLimitBytes: $.memoryLimitBytes,
+			cpuLimitCores: $.cpuLimitCores,
 		}))
 		.where(($) => [
 			podLifecycleCondition($, opts.lifecycle ?? "live"),

@@ -280,6 +280,10 @@ const podListRow = (sql: string, p: Pod) => {
 		...stats,
 		cpuRequestPct: stats.cpuLimitPct * 2,
 		memoryRequestPct: stats.memoryLimitPct * 1.5,
+		// PATCHES #28: a 512 MiB memory limit; the bytes are its share.
+		memoryBytesPeak: stats.memoryLimitPctPeak * 512 * 1024 ** 2,
+		memoryLimitBytes: p.unbounded ? 0 : 512 * 1024 ** 2,
+		cpuLimitCores: p.cpuLimitCores,
 	}
 }
 
@@ -619,6 +623,9 @@ const containerRow = (sql: string, c: (typeof CONTAINERS)[number]) => ({
 	cpuLimitCores: c.cpuLimitCores,
 	uptimeSeconds: 5_400,
 	saturation: Math.max(peakOf(c.cpu), peakOf(c.memory)),
+	// PATCHES #28: a 1 GiB memory limit; the bytes are its share.
+	memoryBytesPeak: peakOf(c.memory) * 1024 ** 3,
+	memoryLimitBytes: 1024 ** 3,
 })
 
 export const infraFixtureRules = (): FixtureRule[] => [

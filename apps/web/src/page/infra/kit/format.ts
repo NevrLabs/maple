@@ -86,3 +86,7 @@ export const formatBusyCores = (busyFraction: number, cores = 0): string | undef
  */
 export const formatBytesUsedOfTotal = (usedBytes = 0, totalBytes = 0): string | undefined =>
 	usedBytes > 0 ? formatBytesOfAllocatable(usedBytes, totalBytes) : undefined
+
+/** "0.39 / 2.1 cores" beside a CPU-of-limit percent; the cores alone without a limit, undefined with no usage. */
+export const formatCoresUsedOfLimit = (usedCores = 0, limitCores = 0): string | undefined =>
+	usedCores > 0 ? formatCoresOfAllocatable(usedCores, limitCores) : undefined

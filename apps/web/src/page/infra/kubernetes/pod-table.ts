@@ -1,4 +1,9 @@
-import { formatCores, formatWholePercent } from "../kit/format"
+import {
+	formatBytesUsedOfTotal,
+	formatCores,
+	formatCoresUsedOfLimit,
+	formatWholePercent,
+} from "../kit/format"
 import { formatRestarts, podKey, type PodRestartSummary, restartTone } from "./pod-restarts"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
@@ -7,7 +12,7 @@ import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../route"
 import { laneLink } from "@maple/views/ui/lane-link"
 import { middleTruncate } from "@maple/views/ui/middle-truncate"
-import { skeleton, skeletonLine } from "@maple/views/ui/skeleton"
+import { skeleton } from "@maple/views/ui/skeleton"
 import { avgPeak } from "../kit/avg-peak"
 import {
 	columnHead,
@@ -65,27 +70,37 @@ const columns = <M>(
 			: headSort(sort, key, onSort)
 	return [
 		columnHead(h, { label: "Pod", sort: head("podName"), width: columnClass({ min: "64" }) }),
+		// Lanes key on the page column, as on the hosts table: each shows once the row holds it (padding
+		// 32 + pod 256 + 16 per gap + the lanes before it + last seen 96) plus 56 of slack. Without the
+		// saturation lane its meters read under the name.
 		columnHead(h, {
 			label: "Peak saturation",
 			sort: head("saturation"),
-			width: "w-44",
-			hidden: "hidden md:flex",
+			width: "w-82",
+			hidden: "hidden @min-[800px]/page:flex",
 		}),
 		columnHead(h, {
 			label: "CPU cores",
 			sort: head("cpuUsage"),
 			align: "right",
 			width: "w-32",
-			hidden: "hidden lg:flex",
+			hidden: "hidden @min-[944px]/page:flex",
 		}),
 		columnHead(h, {
 			label: "Mem of limit",
 			sort: head("memoryLimitPct"),
 			align: "right",
 			width: "w-32",
-			hidden: "hidden lg:flex",
+			hidden: "hidden @min-[1088px]/page:flex",
 		}),
-		columnHead(h, { label: "Last seen", sort: head("lastSeen"), align: "right", width: "w-24" }),
+		columnHead(h, {
+			label: "Last seen",
+			sort: head("lastSeen"),
+			align: "right",
+			width: "w-24",
+			// A phone shows the status badge, not the age (needs 400).
+			hidden: "hidden @min-[456px]/page:flex",
+		}),
 	]
 }
 
@@ -95,14 +110,15 @@ export const podTableLoading = <M>(h: HtmlBuilder<M>): Html =>
 		{ ariaLabel: "Pods" },
 		columns(h, null, undefined),
 		skeletonRows(h, 6, () => [
-			column(h, { min: "64" }, [skeleton(h, "h-4 w-48"), skeleton(h, "mt-1.5 h-3 w-40")]),
-			h.div(
-				[h.Class("hidden w-44 space-y-1.5 md:block")],
-				[skeleton(h, "h-2.5 w-44"), skeleton(h, "h-2.5 w-44")],
-			),
-			skeletonLine(h, { width: "32", visibleFrom: "lg" }),
-			skeletonLine(h, { width: "32", visibleFrom: "lg" }),
-			skeleton(h, "h-3 w-24"),
+			column(h, { min: "64" }, [
+				skeleton(h, "h-4 w-48"),
+				skeleton(h, "mt-1.5 h-3 w-40"),
+				skeleton(h, "mt-2 h-6 w-48 @min-[800px]/page:hidden"),
+			]),
+			skeleton(h, "hidden h-6 w-82 @min-[800px]/page:block"),
+			skeleton(h, "hidden h-3 w-32 @min-[944px]/page:block"),
+			skeleton(h, "hidden h-3 w-32 @min-[1088px]/page:block"),
+			skeleton(h, "hidden h-3 w-24 @min-[456px]/page:block"),
 		]),
 	)
 
@@ -145,6 +161,25 @@ export type PodTableInputs<M> = Readonly<{
 	timeZone: string
 	restarts: Option.Option<ReadonlyMap<string, PodRestartSummary>>
 }>
+
+/** The peak meters with the peak figures they divide (cores and bytes of the limit); one markup, placed by width. */
+const saturationMeters = <M>(h: HtmlBuilder<M>, pod: PodRow): Html =>
+	meterRows(
+		h,
+		[
+			{
+				label: "CPU",
+				fraction: pod.cpuLimitPctPeak,
+				detail: formatCoresUsedOfLimit(pod.cpuUsagePeak, pod.cpuLimitCores),
+			},
+			{
+				label: "MEM",
+				fraction: pod.memoryLimitPctPeak,
+				detail: formatBytesUsedOfTotal(pod.memoryBytesPeak, pod.memoryLimitBytes),
+			},
+		],
+		{ figureLane: true },
+	)
 
 const podRow = <M>(h: HtmlBuilder<M>, pod: PodRow, inputs: PodTableInputs<M>): Html => {
 	const workload = workloadOf(pod)
@@ -202,19 +237,15 @@ const podRow = <M>(h: HtmlBuilder<M>, pod: PodRow, inputs: PodTableInputs<M>): H
 					],
 					{ title: metaTitle(pod, workload) },
 				),
+				h.div([h.Class("mt-2 @min-[800px]/page:hidden")], [saturationMeters(h, pod)]),
 			]),
-			column(h, { width: "44", from: "md" }, [
-				meterRows(h, [
-					{ label: "CPU", fraction: pod.cpuLimitPctPeak },
-					{ label: "MEM", fraction: pod.memoryLimitPctPeak },
-				]),
-			]),
+			h.div([h.Class("hidden w-82 @min-[800px]/page:block")], [saturationMeters(h, pod)]),
 			h.div(
-				[h.Class("hidden w-32 text-right lg:block")],
+				[h.Class("hidden w-32 text-right @min-[944px]/page:block")],
 				[avgPeak(h, { avg: pod.cpuUsage, peak: pod.cpuUsagePeak, format: formatCores })],
 			),
 			h.div(
-				[h.Class("hidden w-32 text-right lg:block")],
+				[h.Class("hidden w-32 text-right @min-[1088px]/page:block")],
 				[
 					avgPeak(h, {
 						avg: pod.memoryLimitPct,
@@ -224,7 +255,7 @@ const podRow = <M>(h: HtmlBuilder<M>, pod: PodRow, inputs: PodTableInputs<M>): H
 				],
 			),
 			h.div(
-				[h.Class("w-24 text-right")],
+				[h.Class("hidden w-24 text-right @min-[456px]/page:block")],
 				[
 					listRelativeTime(h, {
 						value: pod.lastSeen,

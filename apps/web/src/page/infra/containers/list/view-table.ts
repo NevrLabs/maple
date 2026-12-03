@@ -1,8 +1,8 @@
-import { formatWholePercent } from "../../kit/format"
+import { formatBytesUsedOfTotal, formatWholePercent } from "../../kit/format"
 import type { Html, HtmlBuilder } from "foldkit/html"
 import { AppRoute, hrefOf } from "../../../../route"
 import { middleTruncate } from "@maple/views/ui/middle-truncate"
-import { skeleton, skeletonLine } from "@maple/views/ui/skeleton"
+import { skeleton } from "@maple/views/ui/skeleton"
 import { avgPeak } from "../../kit/avg-peak"
 import {
 	columnHead,
@@ -36,27 +36,35 @@ const columns = (h: H, sort: Sort): ReadonlyArray<Html> => [
 		sort: head(sort, "containerName"),
 		width: columnClass({ min: "64" }),
 	}),
+	// Lanes key on the page column (see the pod table for the arithmetic).
 	columnHead(h, {
 		label: "Peak saturation",
 		sort: head(sort, "saturation"),
-		width: "w-44",
-		hidden: "hidden md:flex",
+		width: "w-82",
+		hidden: "hidden @min-[800px]/page:flex",
 	}),
 	columnHead(h, {
 		label: "CPU",
 		sort: head(sort, "cpuPct"),
 		align: "right",
 		width: "w-32",
-		hidden: "hidden lg:flex",
+		hidden: "hidden @min-[944px]/page:flex",
 	}),
 	columnHead(h, {
 		label: "Mem of limit",
 		sort: head(sort, "memoryPct"),
 		align: "right",
 		width: "w-32",
-		hidden: "hidden lg:flex",
+		hidden: "hidden @min-[1088px]/page:flex",
 	}),
-	columnHead(h, { label: "Last seen", sort: head(sort, "lastSeen"), align: "right", width: "w-24" }),
+	columnHead(h, {
+		label: "Last seen",
+		sort: head(sort, "lastSeen"),
+		align: "right",
+		width: "w-24",
+		// A phone shows the status badge, not the age (needs 400).
+		hidden: "hidden @min-[456px]/page:flex",
+	}),
 ]
 
 export const containerTableLoading = (h: H): Html =>
@@ -65,14 +73,15 @@ export const containerTableLoading = (h: H): Html =>
 		{ ariaLabel: "Containers" },
 		columns(h, null),
 		skeletonRows(h, 6, () => [
-			column(h, { min: "64" }, [skeleton(h, "h-4 w-48"), skeleton(h, "mt-1.5 h-3 w-40")]),
-			h.div(
-				[h.Class("hidden w-44 space-y-1.5 md:block")],
-				[skeleton(h, "h-2.5 w-44"), skeleton(h, "h-2.5 w-44")],
-			),
-			skeletonLine(h, { width: "32", visibleFrom: "lg" }),
-			skeletonLine(h, { width: "32", visibleFrom: "lg" }),
-			skeleton(h, "h-3 w-24"),
+			column(h, { min: "64" }, [
+				skeleton(h, "h-4 w-48"),
+				skeleton(h, "mt-1.5 h-3 w-40"),
+				skeleton(h, "mt-2 h-6 w-48 @min-[800px]/page:hidden"),
+			]),
+			skeleton(h, "hidden h-6 w-82 @min-[800px]/page:block"),
+			skeleton(h, "hidden h-3 w-32 @min-[944px]/page:block"),
+			skeleton(h, "hidden h-3 w-32 @min-[1088px]/page:block"),
+			skeleton(h, "hidden h-3 w-24 @min-[456px]/page:block"),
 		]),
 	)
 
@@ -84,6 +93,24 @@ export type ContainerTableInputs = Readonly<{
 	nowMs: number
 	timeZone: string
 }>
+
+/**
+ * The peak meters; memory carries the bytes its percent divides (usage of the limit, or of the host's
+ * memory when none is set). CPU has no figure: docker's CPU percent is not a share of a core count.
+ */
+const saturationMeters = (h: H, container: ContainerRow): Html =>
+	meterRows(
+		h,
+		[
+			{ label: "CPU", fraction: container.cpuPctPeak },
+			{
+				label: "MEM",
+				fraction: container.memoryPctPeak,
+				detail: formatBytesUsedOfTotal(container.memoryBytesPeak, container.memoryLimitBytes),
+			},
+		],
+		{ figureLane: true },
+	)
 
 const containerRow = (h: H, container: ContainerRow, inputs: ContainerTableInputs): Html =>
 	h.a(
@@ -124,15 +151,11 @@ const containerRow = (h: H, container: ContainerRow, inputs: ContainerTableInput
 					container.composeProject && `compose ${container.composeProject}`,
 					container.imageName && `image ${container.imageName}`,
 				]),
+				h.div([h.Class("mt-2 @min-[800px]/page:hidden")], [saturationMeters(h, container)]),
 			]),
-			column(h, { width: "44", from: "md" }, [
-				meterRows(h, [
-					{ label: "CPU", fraction: container.cpuPctPeak },
-					{ label: "MEM", fraction: container.memoryPctPeak },
-				]),
-			]),
+			h.div([h.Class("hidden w-82 @min-[800px]/page:block")], [saturationMeters(h, container)]),
 			h.div(
-				[h.Class("hidden w-32 text-right lg:block")],
+				[h.Class("hidden w-32 text-right @min-[944px]/page:block")],
 				[
 					avgPeak(h, {
 						avg: container.cpuPct,
@@ -142,7 +165,7 @@ const containerRow = (h: H, container: ContainerRow, inputs: ContainerTableInput
 				],
 			),
 			h.div(
-				[h.Class("hidden w-32 text-right lg:block")],
+				[h.Class("hidden w-32 text-right @min-[1088px]/page:block")],
 				[
 					avgPeak(h, {
 						avg: container.memoryPct,
@@ -152,7 +175,7 @@ const containerRow = (h: H, container: ContainerRow, inputs: ContainerTableInput
 				],
 			),
 			h.div(
-				[h.Class("w-24 text-right")],
+				[h.Class("hidden w-24 text-right @min-[456px]/page:block")],
 				[
 					listRelativeTime(h, {
 						value: container.lastSeen,
