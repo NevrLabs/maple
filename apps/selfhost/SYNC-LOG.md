@@ -8,7 +8,9 @@ selfhost patches (catalogue: `apps/selfhost/PATCHES.md`); `main` tracks upstream
 Terminus owns this fork: maintenance, upstream sync, stability, and its direction. Standing rules:
 - Every change is logged: sync runs here, behavioral fork changes as numbered PATCHES.md entries.
 - Daily upstream probe (T3 scheduled task); a material range starts a run, no range = no output.
-- Fork `main` = pure upstream mirror (fast-forward only). Work rides `selfhost-homelab-up-<date>[-n]`.
+- Fork `main` = pure upstream mirror (fast-forward only). Since 2026-12-03 the self-host line is ONE branch,
+  `selfhost` (upstream + PATCHES); a sync run may stage on a short-lived `selfhost-up-<date>` branch and
+  fast-forwards `selfhost` once gated. The images workflow and the gates trigger on `selfhost`.
 - A run is complete only with green `selfhost gates` whose headSha == branch head.
 - Owner gates (never self-authorized): CT130 deployment/image rollout, prod DB writes, and any
   upstream contribution — candidates are proposed to the owner first (see "Upstream contributions").
@@ -26,7 +28,7 @@ When a PR merges upstream, the next sync absorbs it: drop or shrink the matching
 | #15 first-mount sparkline sizing | https://github.com/MapleTechLabs/maple/pull/2498 — **merged** (`8a6f7b50c`), absorbed run 5 | `pr/sparkline-first-mount-height` `5ed2676c5` | green 43048183588 |
 | #17 capability-denied CF datasets | #2499 closed unmerged; [#2862](https://github.com/MapleTechLabs/maple/pull/2862) merged as `aac5c9655`, absorbed run 11 | `pr/cloudflare-capability-denied` `1656567f0` | green 43048191135 |
 | #16 TRC-01 all-kind parents | pending pre-check | `pr/trc01-all-kind-parents` `b830a0cff` | first run caught a stale upstream SQL-text pin (fixed); re-check 43096320674 |
-| #28 figures beside the percents | https://github.com/MapleTechLabs/maple/pull/3239 — open; 9 bot findings fixed and resolved; before/after shots from `screens/pr-3239` `e6c88926e` | `pr/infra-absolute-figures` `d41f0ab9cf` | MacBook gate on the frozen head (typechecks, qe 132, web 888, ai 1676, lint, fmt, patterns); fork port `b6c986bdd0`, gates 47050892154 |
+| #28 figures beside the percents | https://github.com/MapleTechLabs/maple/pull/3239 — open; round 1 (9) and round 2 (5) bot findings fixed and resolved; shots `screens/pr-3239` `e6c88926e` + `60bb18ca7a` (charts) | `pr/infra-absolute-figures` `5b79ce5989` | MacBook gate (typechecks, qe 135, views 173, web 1370+889, ai 1676, api 203, lint, fmt, patterns); fork ports `ed39d51733` + `fbcd319f0c`, gates 47075892860 / 47087627021 |
 
 ## Run 1 — 2026-11-11 — upstream e231894bc → current upstream/main
 
@@ -1716,3 +1718,20 @@ no lab entry: its figure is covered by its scene test, not by a render.
 **Leftovers.** Pods and containers (rows need bytes of their own), Proxmox guest rows, the node-card footer's
 "0 cores", disk bytes on host rows, the MCP host readout. Web and API images roll together for the figures: the web
 alone shows percents only, the API alone changes nothing visible.
+
+## Branch tidy + PATCHES #28 whole surface — 2026-12-03
+
+Owner ask: "let's have it all on main. so we have 2 branch, main -> follow upstream main, selfhost -> upstream main +
+changes to be able to selfhost it".
+
+- `main` fast-forwarded to upstream `e90e67add3`. `selfhost` = the former `selfhost-homelab-up-20261202` tip
+  `c949ce115e` (the images workflow moved onto it, with its PATCHES section; gates and images trigger on `selfhost`).
+- 41 other branches archived as `archive/<name>` tags (each verified at its exact SHA) and deleted; none had an open
+  PR. Kept while open: `pr/infra-absolute-figures` (upstream #3239) and `screens/pr-3239` (its screenshots).
+- Pending: merge upstream `ab65c72088..e90e67add3` (9 commits, incl. the Effect UI migration #3232) into `selfhost`.
+  It is a real sync run: 72 conflicting paths (58 modify/delete: upstream deleted the Foldkit pages the fork patches),
+  7 new Postgres migrations. Not started.
+- PATCHES #28 round 5 (whole surface, CodeRabbit round 2) and the share-of-limit fix: CT130 `up-2ab9f44e` 09:41Z then
+  `up-fbcd319f` 10:55Z (api + web); Noovoleum infra-deploy-docker #167 (`3d9801d7`) and #169 (`6189e027`), selfhost
+  `fbcd319f@sha256:20890fce...`, web `fbcd319f-noovoleum@sha256:dd52c6a9...`, every recreated container on the pin,
+  uptime clean, infra endpoints 200.
