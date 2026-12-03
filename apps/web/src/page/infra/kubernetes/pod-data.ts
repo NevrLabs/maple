@@ -10,7 +10,7 @@ import {
 import { Effect, Schema } from "effect"
 import { settled } from "@maple/views/data/load-failure"
 import { ANY_SERIES, type ChartAbsolute } from "@maple/views/lib/infra-chart-units"
-import { formatBytesUsedOfTotal, formatCoresUsedOfLimit } from "../kit/format"
+import { formatBytesUsedOfTotal, formatCoresUsedOfLimit, formatShareOfLimit } from "../kit/format"
 
 // The pod list and its restarts as every Kubernetes page reads them. Pages wrap these Effects in
 // their own Commands.
@@ -164,8 +164,28 @@ export const podAbsolute = (
 
 /** "0.39 / 2 cores" and "1.2 GB / 2 GB" under a pod's share cards: the usage over what the share divides by. */
 export const podShareFigures = (summary: NonNullable<PodSummary>) => ({
-	cpuLimit: formatCoresUsedOfLimit(summary.cpuUsage, summary.cpuLimitCores),
-	cpuRequest: formatCoresUsedOfLimit(summary.cpuUsage, summary.cpuRequestCores),
-	memoryLimit: formatBytesUsedOfTotal(summary.memoryUsage, summary.memoryLimitBytes),
-	memoryRequest: formatBytesUsedOfTotal(summary.memoryUsage, summary.memoryRequestBytes),
+	cpuLimit: formatShareOfLimit(
+		summary.cpuLimitPct,
+		summary.cpuLimitCores,
+		formatCoresUsedOfLimit,
+		summary.cpuUsage,
+	),
+	cpuRequest: formatShareOfLimit(
+		summary.cpuRequestPct,
+		summary.cpuRequestCores,
+		formatCoresUsedOfLimit,
+		summary.cpuUsage,
+	),
+	memoryLimit: formatShareOfLimit(
+		summary.memoryLimitPct,
+		summary.memoryLimitBytes,
+		formatBytesUsedOfTotal,
+		summary.memoryUsage,
+	),
+	memoryRequest: formatShareOfLimit(
+		summary.memoryRequestPct,
+		summary.memoryRequestBytes,
+		formatBytesUsedOfTotal,
+		summary.memoryUsage,
+	),
 })

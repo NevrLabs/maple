@@ -2,6 +2,7 @@ import {
 	formatBytesUsedOfTotal,
 	formatCores,
 	formatCoresUsedOfLimit,
+	formatShareOfLimit,
 	formatWholePercent,
 } from "../kit/format"
 import { formatRestarts, podKey, type PodRestartSummary, restartTone } from "./pod-restarts"
@@ -170,12 +171,22 @@ const saturationMeters = <M>(h: HtmlBuilder<M>, pod: PodRow): Html =>
 			{
 				label: "CPU",
 				fraction: pod.cpuLimitPctPeak,
-				detail: formatCoresUsedOfLimit(pod.cpuUsagePeak, pod.cpuLimitCores),
+				detail: formatShareOfLimit(
+					pod.cpuLimitPctPeak,
+					pod.cpuLimitCores,
+					formatCoresUsedOfLimit,
+					pod.cpuUsagePeak,
+				),
 			},
 			{
 				label: "MEM",
 				fraction: pod.memoryLimitPctPeak,
-				detail: formatBytesUsedOfTotal(pod.memoryBytesPeak, pod.memoryLimitBytes),
+				detail: formatShareOfLimit(
+					pod.memoryLimitPctPeak,
+					pod.memoryLimitBytes,
+					formatBytesUsedOfTotal,
+					pod.memoryBytesPeak,
+				),
 			},
 		],
 		{ figureLane: true },

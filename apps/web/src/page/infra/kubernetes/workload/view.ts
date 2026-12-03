@@ -1,4 +1,9 @@
-import { formatBytesUsedOfTotal, formatCoresUsedOfLimit, severityLevel } from "../../kit/format"
+import {
+	formatBytesUsedOfTotal,
+	formatCoresUsedOfLimit,
+	formatShareOfLimit,
+	severityLevel,
+} from "../../kit/format"
 import { ANY_SERIES, type ChartAbsolute } from "@maple/views/lib/infra-chart-units"
 import { countLabel, EMPTY_VALUE, formatPercent } from "@maple/ui/lib/format"
 import { Option } from "effect"
@@ -74,14 +79,24 @@ const stats = (h: H, summary: Summary): Html =>
 			eyebrow: "Avg CPU vs limit",
 			value: formatPercent(summary.avgCpuLimitPct),
 			tone: severityLevel(summary.avgCpuLimitPct),
-			subline: formatCoresUsedOfLimit(summary.avgCpuUsage, summary.cpuLimitCores),
+			subline: formatShareOfLimit(
+				summary.avgCpuLimitPct,
+				summary.cpuLimitCores,
+				formatCoresUsedOfLimit,
+				summary.avgCpuUsage,
+			),
 			compact: true,
 		}),
 		statRailItem(h, {
 			eyebrow: "Avg memory vs limit",
 			value: formatPercent(summary.avgMemoryLimitPct),
 			tone: severityLevel(summary.avgMemoryLimitPct),
-			subline: formatBytesUsedOfTotal(summary.avgMemoryUsage, summary.memoryLimitBytes),
+			subline: formatShareOfLimit(
+				summary.avgMemoryLimitPct,
+				summary.memoryLimitBytes,
+				formatBytesUsedOfTotal,
+				summary.avgMemoryUsage,
+			),
 			compact: true,
 		}),
 		statRailItem(h, {

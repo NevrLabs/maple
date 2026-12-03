@@ -15,14 +15,7 @@ import {
 	skeletonRows,
 } from "../../../kit/data-table"
 import { meterRows } from "../../kit/meter-rows"
-import { formatBytesUsedOfTotal, formatCoresUsedOfLimit } from "../../kit/format"
-
-/** The worst pod's peak as cores or bytes of the limit every pod shares; none without one limit. */
-const peakOfLimit = (
-	peakShare: number,
-	limit: number | undefined,
-	format: (used: number, limit: number) => string | undefined,
-): string | undefined => (limit !== undefined && limit > 0 ? format(peakShare * limit, limit) : undefined)
+import { formatBytesUsedOfTotal, formatCoresUsedOfLimit, formatShareOfLimit } from "../../kit/format"
 import { metaLine } from "../../kit/meta-line"
 import { listRelativeTime } from "../../../kit/relative-time"
 import type { SortState } from "../../../kit/table-sort"
@@ -181,7 +174,7 @@ const workloadRow = (h: H, wl: WorkloadRow, inputs: WorkloadTableInputs): Html =
 							{
 								label: "CPU",
 								fraction: wl.peakCpuLimitPct,
-								detail: peakOfLimit(
+								detail: formatShareOfLimit(
 									wl.peakCpuLimitPct,
 									wl.cpuLimitCores,
 									formatCoresUsedOfLimit,
@@ -201,7 +194,7 @@ const workloadRow = (h: H, wl: WorkloadRow, inputs: WorkloadTableInputs): Html =
 							{
 								label: "MEM",
 								fraction: wl.peakMemoryLimitPct,
-								detail: peakOfLimit(
+								detail: formatShareOfLimit(
 									wl.peakMemoryLimitPct,
 									wl.memoryLimitBytes,
 									formatBytesUsedOfTotal,

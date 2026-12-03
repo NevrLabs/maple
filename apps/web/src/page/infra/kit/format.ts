@@ -90,3 +90,18 @@ export const formatBytesUsedOfTotal = (usedBytes = 0, totalBytes = 0): string | 
 /** "0.39 / 2.1 cores" beside a CPU-of-limit percent; the cores alone without a limit, undefined with no usage. */
 export const formatCoresUsedOfLimit = (usedCores = 0, limitCores = 0): string | undefined =>
 	usedCores > 0 ? formatCoresOfAllocatable(usedCores, limitCores) : undefined
+
+/**
+ * The figure beside a share of a limit or request: share × limit over the limit, so it reads as exactly the
+ * percent it sits beside even when the usage came from other samples (a pod name in two clusters). Without a
+ * limit, the usage alone.
+ */
+export const formatShareOfLimit = (
+	share: number,
+	limit: number | undefined,
+	format: (used: number, limit: number) => string | undefined,
+	usage = 0,
+): string | undefined =>
+	limit !== undefined && limit > 0 && Number.isFinite(share)
+		? format(share * limit, limit)
+		: format(usage, 0)

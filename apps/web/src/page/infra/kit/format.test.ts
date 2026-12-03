@@ -6,6 +6,8 @@ import {
 	formatBytesOfAllocatable,
 	formatCoresOfAllocatable,
 	formatBytesUsedOfTotal,
+	formatCoresUsedOfLimit,
+	formatShareOfLimit,
 	formatUtilizationPercent,
 	severityLevel,
 } from "./format"
@@ -80,6 +82,15 @@ describe("figures beside the percents", () => {
 		expect(formatBytesUsedOfTotal(9.9 * 1024 ** 3, 16 * 1024 ** 3)).toBe("9.9 GB / 16.0 GB")
 		expect(formatBytesUsedOfTotal(undefined, 16 * 1024 ** 3)).toBeUndefined()
 		expect(formatBytesUsedOfTotal(3 * 1024 ** 3, undefined)).toBe("3.0 GB")
+	})
+
+	// A pod name in two clusters: usage from one, the share and limit from the other. The figure follows the share.
+	it("read a share of a limit as that share of the limit, not as usage from other samples", () => {
+		const limit = 768 * 1024 ** 2
+		expect(formatShareOfLimit(0.5, limit, formatBytesUsedOfTotal, 36 * 1024 ** 2)).toBe("384 MB / 768 MB")
+		expect(formatShareOfLimit(0.25, 2, formatCoresUsedOfLimit, 0.9)).toBe("0.5 / 2 cores")
+		expect(formatShareOfLimit(0.5, 0, formatBytesUsedOfTotal, 36 * 1024 ** 2)).toBe("36.0 MB")
+		expect(formatShareOfLimit(0.5, undefined, formatCoresUsedOfLimit, 0)).toBeUndefined()
 	})
 })
 

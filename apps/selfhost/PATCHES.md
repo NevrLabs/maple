@@ -802,6 +802,9 @@ blocks left out, as `df` Use%); a host that sends only `system.filesystem.utiliz
   - Container bytes (CodeRabbit): the byte subquery takes the list's own filters (an image filter keeps a
     reused name's old image out).
   - Eval world: an unbounded pod's `memoryBytesPeak` is its working-set peak, not 0.
+  - Share-of-limit figures are share × divisor (`formatShareOfLimit`, `kit/format.ts`), usage alone only without
+    a limit: on Noovoleum a pod name reused across the prod and QA clusters (`valkey-ha-0..2`) folds into one row,
+    whose usage peak came from prod and whose share and limit came from QA, and read "36 MB / 768 MB" beside 3%.
   - Supabase: memory and disk cells, the degraded reason and the overview finding carry bytes of the size.
   - Still percent only, by the data: container CPU (docker's percent is not of a core count), Supabase CPU (an
     idle share; no core count), AWS CloudWatch utilization (percent only), GCP shares, the Kubernetes lens
