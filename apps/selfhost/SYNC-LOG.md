@@ -1648,3 +1648,70 @@ Both stacks now run `selfhost-homelab-up-20261202` @ `70b4bda48f5928b547cbd7d77e
   then `docker compose up -d --no-deps --pull never --force-recreate api alerting scraper electric-sync migrate web`;
   migrations forward-only (both additive). Not applied, by standing decision: status (`status-07818b05`), ingest and
   collector (`up-593f6100`), the `twilio-exporter` profile, PATCHES #21 compose/retention files.
+
+## Feature — 2026-12-02 — host figures beside the percents (PATCHES #28), `selfhost-host-metrics-abs`: SHIP, gated `a4d7317e06`; not merged, not deployed
+
+Owner ask (Maple sync thread, 2026-12-02): "A lot of infra/host metrics doesn't show actual CPU and memory use and
+instead only show memory/cpu %. We want direct numbers to show too." Scope of the thread: source + gates + review;
+merge and deployment stay the owner's. Branch `selfhost-host-metrics-abs` (PR #1, draft) carries three commits on
+`927009e075`: `f132e1d3c0` feat, `eb1f65fbe7` review round 1's fixes, `a4d7317e06` round 2's two nits.
+
+**What a reader sees** (percentages kept): hosts list "CPU 94% 7.52 / 8 cores", "MEM 62% 9.9 GB / 16.0 GB"; host
+detail rail "1.04 / 4 cores", "3.8 GB / 8.0 GB" under the percent; overview findings "CPU 94% (7.52 / 8 cores),
+memory 62% (9.9 GB / 16.0 GB), disk 41%"; Proxmox node cards "CPU 30% 2.37 / 8 cores", "MEM 78% 35.0 GB / 45.0 GB"
+(ZFS ARC left out). Units stay the kit's: `formatCores`, and 1024-based `formatBytes` labelled GB/MB (the kit writes
+no GiB), the base the k8s Nodes table already uses. Below `md` the hosts list renders the meters under the host name
+and hides the Usage lane and "Last seen" (both pushed the row past the table edge at 390 px); a `meterRows` group with
+figures drops its bars there and the figure takes the bar's room.
+
+**Data.** `hostAbsoluteQuery()` (`packages/query-engine/src/ch/queries/infra.ts`), left-joined into `listHostsQuery`
+and `hostDetailSummaryQuery`: window averages of `system.cpu.logical.count` and `system.memory.usage` (state `used`),
+read from `metrics_sum` and `metrics_gauge` (the sender's datapoint type picks the table; a metric written to both
+reads the mean of the two averages, and no known sender does). The receiver sends no total and its states do not sum
+to one (`cached` includes `slab_reclaimable`: 26–35 GiB on 16 GiB hosts), so `memoryTotalBytes` = used bytes ÷ the
+row's used share. Live, read-only (org `default`): `talos` total 16,769,507,328 B = its `MemTotal`, and used / total =
+`memoryPct` on every host that sends the metric. Cost over 1 h / 18 hosts, 3 runs each: rows_read 5,034,296 →
+6,833,555, elapsed 0.33–0.51 s → 0.37–0.39 s. The subquery groups every host in the org: a page-host filter re-embeds
+the page subquery in each branch (9.0 M rows_read). The three response fields are optional keys, so a web image built
+with them decodes an API image built without them and shows percents only. A host that sent no figure keeps percents
+only; nothing is invented (the homelab's `fxk3s-*`, `adguard` send no core count, so their rows show the memory
+figure and no core figure).
+
+**Inventory** (`apps/web/src/page/infra`, 2026-12-02): changed — hosts list, host detail rail, overview host findings,
+Proxmox node cards. Unchanged: k8s Nodes list and detail (already "0.42 / 3.92 cores", "3.1 GB / 15.6 GB"; upstream
+hides both columns on phones); k8s pods list/detail/peek and containers list/detail (percent-only, their rows carry
+no bytes; `614db74d9f` on `selfhost-homelab-pod-memory` is the never-merged precedent); Proxmox guest rows (bytes in
+the hover title only; the node-card footer still prints "0 cores" for a node without a core count, #3's code); disk
+bytes on host rows; the MCP host readout; the SQL baseline `catalog.sql` (the fork's is upstream's, as for #12, #22).
+
+**Gates.** `selfhost gates` green at each head, headSha = branch head, bun.lock artifact identical to the committed
+lock: `b37d93d0f5` run 46821615478; `eb1f65fbe7` run 46866526448; `a4d7317e06` run 46873842937 (20/20,
+11:42:27Z → 11:49:45Z). Web merge surfaces 220 files / 2484 tests (201 / 2363 before), query-engine infra suite 78.
+`gates.yml` gained the step "Suite — query-engine host figures and infra queries (PATCHES #28)", and `src/page/infra`
+joined the web merge-surfaces list. MacBook checkout at each head: typechecks of domain, query-engine, web-data, web,
+ai, api, cli rc=0; oxlint 0 errors on the upstream-styled changed files, the two fork Proxmox files keeping their
+pre-existing errors (103 together at base and at `eb1f65fbe7`; `view-parts.ts` alone reads 96 after `a4d7317e06`
+removed lines); oxfmt clean on the upstream-styled changed files. Sabotage: the figures removed fails exactly the
+new tests; the response fields made required again fails the older-API decode test; the Proxmox presence test
+decided by the ARC-excluded value fails the all-ARC case.
+
+**Review** (`delegate_task`, role review, `acpRegistry_devin` / `swe-2-1-medium`, read-only, one brief per round).
+- Round 1 at `b37d93d0f5`: **HOLD**. 1 blocker — required response fields break a web-only rollout — FIXED
+  `eb1f65fbe7`; 2 should-fix — "0 cores" / "0 B" on a node without capacity metrics — FIXED; 3 nit — mean of two
+  table averages — DOCUMENTED in the query comment (round 2: the weighted mean is not worth the SQL); 4 nit —
+  PATCHES fallback wording — FIXED; 5 nit — fixture comment's memory figure — FIXED. No public-repo violation.
+- Round 2 at `eb1f65fbe7`: **SHIP**, no objections, dispositions 1–5 confirmed. 1 nit — a node whose used memory is
+  all ARC showed no figure instead of a real "0 B / total" — FIXED `a4d7317e06`; 2 nit — two comments ended
+  mid-sentence — FIXED in the same commit. The SHIP covers `eb1f65fbe7`; `a4d7317e06` is 4 files (+25/−10), gated
+  green, not reviewed again.
+
+**Evidence.** `~/.local/share/terminus/maple-host-metrics/{b37d93d0f5,eb1f65fbe7}/` on Terminus: README with the
+binding, manifest, before/after shots (hosts table 1440/1024/390, Proxmox node cards 1440/390; exact-width device
+emulation), DOM geometry probes (table scrollWidth = clientWidth at 390/640/768/1024/1440), live SQL with the
+statistics blocks, gate logs, both review briefs. Shots mirrored to talos `~/deploy/maple/verify/shots/host-metrics/`.
+The after shots rendered at `b37d93d0f5`, `eb1f65fbe7` and `a4d7317e06` are byte-identical. The host detail rail has
+no lab entry: its figure is covered by its scene test, not by a render.
+
+**Leftovers.** Pods and containers (rows need bytes of their own), Proxmox guest rows, the node-card footer's
+"0 cores", disk bytes on host rows, the MCP host readout. Web and API images roll together for the figures: the web
+alone shows percents only, the API alone changes nothing visible.

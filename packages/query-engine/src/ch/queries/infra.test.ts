@@ -65,11 +65,31 @@ describe("listHostsQuery", () => {
 
 	it("scopes every branch to the org and the host search", () => {
 		const { sql } = compileUnsafe(listHostsQuery({ search: "web" }), baseParams)
-		// The hosts page, plus each disk branch and the page subquery it reads its hosts from.
-		expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(5)
+		// The hosts page, each disk branch with the page subquery it reads its hosts from, and the
+		// two branches of the absolute figures (which read every host, so they embed no page).
+		expect(Arr.fromIterable(Str.matchAll(/OrgId = 'org_1'/g)(sql))).toHaveLength(7)
 		expect(
 			Arr.fromIterable(Str.matchAll(/positionCaseInsensitive\([^)]*'host\.name'\], 'web'\) > 0/g)(sql)),
 		).toHaveLength(3)
+	})
+
+	// The receiver emits cores and memory bytes as sums; a Prometheus-shaped shipper as gauges, and it
+	// sends no memory total: `used` is a share of one, so the total is used bytes ÷ the used share.
+	it("reads cores and used memory bytes from both metric tables and derives the total from the used share", () => {
+		const { sql } = compileUnsafe(listHostsQuery({}), baseParams)
+		expect(sql).toContain("metrics_sum.MetricName IN ('system.cpu.logical.count', 'system.memory.usage')")
+		expect(sql).toContain(
+			"metrics_gauge.MetricName IN ('system.cpu.logical.count', 'system.memory.usage')",
+		)
+		expect(sql).toContain(
+			"avgIf(metrics_sum.Value, (metrics_sum.MetricName = 'system.memory.usage' AND metrics_sum.Attributes['state'] = 'used'))",
+		)
+		expect(sql).toContain(
+			"avgIf(metrics_gauge.Value, metrics_gauge.MetricName = 'system.cpu.logical.count')",
+		)
+		expect(sql).toMatch(
+			/AS cpuCores,\s+[\s\S]*AS memoryUsedBytes,\s+[\s\S]*> 0 AND hosts\.memoryPct > 0\), [\s\S]* \/ hosts\.memoryPct, 0\)[\s\S]* AS memoryTotalBytes/,
+		)
 	})
 
 	it("reads disk only for the page's hosts, one latest value per mount", () => {
@@ -661,10 +681,20 @@ describe("infra rows decode timestamps to DateTime.Utc", () => {
 					memoryPct: 0.5,
 					diskPct: 0.5,
 					load15: 1,
+					cpuCores: 8,
+					memoryUsedBytes: 4 * 1024 ** 3,
+					memoryTotalBytes: 8 * 1024 ** 3,
+					diskUsedBytes: 50 * 1024 ** 3,
+					diskTotalBytes: 100 * 1024 ** 3,
 				},
 			])
 			assert.isDefined(row)
 			expect(DateTime.formatIso(row.lastSeen)).toBe("2024-01-01T10:00:00.123Z")
+			// The figures ride through the derived row schema beside the percents.
+			expect(row.cpuCores).toBe(8)
+			expect(row.memoryTotalBytes).toBe(8 * 1024 ** 3)
+			expect(row.diskUsedBytes).toBe(50 * 1024 ** 3)
+			expect(row.diskTotalBytes).toBe(100 * 1024 ** 3)
 		}),
 	)
 

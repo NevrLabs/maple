@@ -15,6 +15,7 @@ import { statusDot } from "@maple/views/ui/status-dot"
 import { columnHead, dataTable, dataTableEmpty, skeletonRows } from "../../kit/data-table"
 import { FLEET_BAND_BOXED, fleetBand, fleetBandLoading } from "../../infra/kit/fleet-band"
 import { meterRows } from "../../infra/kit/meter-rows"
+import { formatBytesOfAllocatable, formatBusyCores } from "../../infra/kit/format"
 import { metaLine } from "../../infra/kit/meta-line"
 import { searchToolbar } from "../../infra/kit/page-parts"
 import { severityDot } from "../../infra/kit/status"
@@ -143,11 +144,35 @@ const nodeCard = <M>({ h, actions }: Ctx<M>, node: ProxmoxNode, state: ProxmoxVi
 				[h.Class(cn(silent && "opacity-50 grayscale")), ...(silent ? [h.Title("Last values before the node stopped reporting")] : [])],
 				[
 					meterRows(h, [
-						{ label: "CPU", fraction: node.cpu },
-						{ label: "MEM", fraction: memFraction(node) },
-						{ label: "DSK", fraction: ratio(node.rootUsed, node.rootTotal) },
-						{ label: "SWP", fraction: ratio(node.swapUsed, node.swapTotal) },
-					]),
+						{
+							label: "CPU",
+							fraction: node.cpu,
+							// No core count or memory bytes collected: the bar and percent stand alone, no "0".
+							detail: formatBusyCores(node.cpu, node.cpus),
+						},
+						{
+							label: "MEM",
+							fraction: memFraction(node),
+							// ZFS ARC is reclaimable cache: the bar and the figure both leave it out. Presence is the raw
+							// used bytes: with nothing but ARC in use the figure is a real "0 B / total", not a missing one.
+							detail:
+								node.memUsed > 0
+									? formatBytesOfAllocatable(Math.max(node.memUsed - node.arc, 0), node.memTotal)
+									: undefined,
+						},
+						// A size was collected: an empty swap is a real "0 B / 8.0 GB".
+						{
+							label: "DSK",
+							fraction: ratio(node.rootUsed, node.rootTotal),
+							detail: node.rootTotal > 0 ? formatBytesOfAllocatable(node.rootUsed, node.rootTotal) : undefined,
+						},
+						{
+							label: "SWP",
+							fraction: ratio(node.swapUsed, node.swapTotal),
+							detail: node.swapTotal > 0 ? formatBytesOfAllocatable(node.swapUsed, node.swapTotal) : undefined,
+						},
+						// A node without capacity metrics keeps the lane: its bars match the other cards'.
+					], { figureLane: true }),
 				],
 			),
 			h.div(
@@ -166,7 +191,7 @@ const nodeCard = <M>({ h, actions }: Ctx<M>, node: ProxmoxNode, state: ProxmoxVi
 			h.div(
 				[h.Class(cn("flex items-center justify-between gap-3 border-t border-border-subtle pt-2 text-2xs", CAPTION))],
 				[
-					h.span([h.Class("min-w-0 truncate font-mono")], [`${node.cpus} vCPU · load ${formatLoad(node.load1)} · ${formatBytes(node.memTotal)}`]),
+					h.span([h.Class("min-w-0 truncate font-mono")], [`${node.cpus} cores · load ${formatLoad(node.load1)}`]),
 					h.span(
 						[h.Class("shrink-0 whitespace-nowrap font-mono"), h.DataAttribute("proxmox-node-guests", "")],
 						[silent ? `${guests.length} guests · unknown` : `${running}/${guests.length} guests running`],

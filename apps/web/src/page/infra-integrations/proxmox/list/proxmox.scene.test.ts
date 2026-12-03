@@ -1,6 +1,6 @@
 import { OrgId } from "@maple/domain"
 import { Result, Schema } from "effect"
-import { expect as expectView, given, role, scene, text, withViewInputs } from "foldkit/scene"
+import { expect as expectView, given, role, scene, text, title, within, withViewInputs } from "foldkit/scene"
 import { describe, expect, test } from "vitest"
 import { PageOutMessage, type PageContext } from "../../../contract"
 import { assembleSnapshot } from "../data"
@@ -126,6 +126,49 @@ describe("proxmox route", () => {
 			expectView(text("DeepVault")).toExist(),
 			expectView(role("radiogroup", { name: "Lab state" })).not.toExist(),
 			expectView(text("Proxmox lab")).not.toExist(),
+		)
+	})
+
+	test("a node card shows busy cores and used / total memory beside the percents, ARC left out", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(loaded(snapshot())),
+			expectView(within(role("button", { name: /akasha/ }), text("2 / 8 cores"))).toExist(),
+			expectView(within(role("button", { name: /akasha/ }), text("26.1 GB / 44.7 GB"))).toExist(),
+			// Root disk and swap carry their sizes too.
+			expectView(within(role("button", { name: /akasha/ }), text("18.6 GB / 279 GB"))).toExist(),
+			expectView(within(role("button", { name: /akasha/ }), text("954 MB / 7.5 GB"))).toExist(),
+		)
+	})
+
+	test("a node without capacity metrics shows the percents alone; one whose used memory is all ARC shows a real zero", () => {
+		scene(
+			{ update: pageUpdate, view },
+			given(
+				loaded(
+					snapshot({
+						nodes: [
+							{
+								...nodeRow("akasha"),
+								cpus: 0,
+								memUsed: 0,
+								arc: 0,
+								memTotal: 0,
+								rootUsed: 0,
+								rootTotal: 0,
+								swapUsed: 0,
+								swapTotal: 0,
+							},
+							// Used memory that is all ZFS ARC: collected, and the figure is a real zero.
+							{ ...nodeRow("thinkcentre-01"), memUsed: 2e9, arc: 2e9 },
+						],
+					}),
+				),
+			),
+			expectView(within(role("button", { name: /akasha/ }), text("25%"))).toExist(),
+			expectView(within(role("button", { name: /akasha/ }), title("0 cores"))).not.toExist(),
+			expectView(within(role("button", { name: /akasha/ }), title("0 B"))).not.toExist(),
+			expectView(within(role("button", { name: /thinkcentre-01/ }), title("0 B / 44.7 GB"))).toExist(),
 		)
 	})
 

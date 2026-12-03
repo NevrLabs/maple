@@ -30,6 +30,7 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
 import { containerRuntimeExpr, deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { avgIfOrZero, facetAttrExpr, maxIfOrZero, type FacetOutput } from "./query-helpers"
+import { finiteOrZero } from "./format"
 import type { SortDirection } from "./infra"
 import { Array as Arr } from "effect"
 
@@ -113,7 +114,32 @@ export interface ListContainersOutput {
 	readonly uptimeSeconds: number
 	/** greatest(cpuPctPeak, memoryPctPeak). */
 	readonly saturation: number
+	/**
+	 * `container.memory.usage.total` peak and `.limit` (the host's memory when none is set), the pair
+	 * `container.memory.percent` divides; both 0 when the counters were not sent.
+	 */
+	readonly memoryBytesPeak: number
+	readonly memoryLimitBytes: number
 }
+
+/** The memory byte counters, per (name, host); docker_stats sends them as sums. */
+const containerMemoryBytesQuery = () =>
+	from(Datasources.metricsSum)
+		.select(($) => ({
+			containerName: $.ResourceAttributes.get("container.name"),
+			hostName: $.ResourceAttributes.get("host.name"),
+			memoryBytesPeak: maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.total")),
+			memoryLimitBytes: maxIfOrZero($.Value, $.MetricName.eq("container.memory.usage.limit")),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.TimeUnix.gte(param.dateTime("startTime")),
+			$.TimeUnix.lte(param.dateTime("endTime")),
+			$.ResourceAttributes.get("container.name").neq(""),
+			$.ResourceAttributes.get("k8s.pod.name").eq(""),
+			$.MetricName.in_("container.memory.usage.total", "container.memory.usage.limit"),
+		])
+		.groupBy("containerName", "hostName")
 
 const containerBaseConditions = (
 	$: ColumnAccessor<typeof Datasources.metricsGauge.columns>,
@@ -202,6 +228,9 @@ export function listContainersQuery(opts: ListContainersOpts = {}) {
 	// and scoping both operate on aggregates, and one code path beats saving a
 	// subquery ClickHouse flattens anyway.
 	return fromQuery(grouped, "containers")
+		.leftJoinQuery(containerMemoryBytesQuery(), "bytes", (c, bytes) =>
+			c.containerName.eq(bytes.containerName).and(c.hostName.eq(bytes.hostName)),
+		)
 		.select(($) => ({
 			containerName: $.containerName,
 			hostName: $.hostName,
@@ -219,6 +248,8 @@ export function listContainersQuery(opts: ListContainersOpts = {}) {
 			cpuLimitCores: $.cpuLimitCores,
 			uptimeSeconds: $.uptimeSeconds,
 			saturation: $.saturation,
+			memoryBytesPeak: finiteOrZero($.bytes.memoryBytesPeak),
+			memoryLimitBytes: finiteOrZero($.bytes.memoryLimitBytes),
 		}))
 		.where(($) => [opts.scope ? containerScopeCondition($, opts.scope) : undefined])
 		.orderBy(...(orderBy as Array<[never, SortDirection]>))

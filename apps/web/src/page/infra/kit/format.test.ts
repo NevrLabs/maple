@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest"
 import {
 	capacityFraction,
 	deriveHostStatus,
+	formatBusyCores,
 	formatBytesOfAllocatable,
 	formatCoresOfAllocatable,
+	formatBytesUsedOfTotal,
 	formatUtilizationPercent,
 	severityLevel,
 } from "./format"
@@ -68,6 +70,16 @@ describe("node capacity", () => {
 	it("formats memory against allocatable", () => {
 		expect(formatBytesOfAllocatable(3 * 1024 ** 3, 16 * 1024 ** 3)).toBe("3.0 GB / 16.0 GB")
 		expect(formatBytesOfAllocatable(3 * 1024 ** 3, 0)).toBe("3.0 GB")
+	})
+})
+
+describe("figures beside the percents", () => {
+	it("give no figure for an absent core count or memory bytes", () => {
+		expect(formatBusyCores(0.94, 8)).toBe("7.52 / 8 cores")
+		expect(formatBusyCores(0.94, undefined)).toBeUndefined()
+		expect(formatBytesUsedOfTotal(9.9 * 1024 ** 3, 16 * 1024 ** 3)).toBe("9.9 GB / 16.0 GB")
+		expect(formatBytesUsedOfTotal(undefined, 16 * 1024 ** 3)).toBeUndefined()
+		expect(formatBytesUsedOfTotal(3 * 1024 ** 3, undefined)).toBe("3.0 GB")
 	})
 })
 

@@ -53,6 +53,9 @@ jobs:
                       bun run --cwd "$ws" typecheck
                   done
 
+            - name: Suite — query-engine host figures and infra queries (PATCHES #28)
+              run: bun run --cwd packages/query-engine test src/ch/queries/infra.test.ts
+
             - name: Suite — query-engine-integrations (SQL catalog incl. baseline)
               run: bun run --cwd packages/query-engine-integrations test
 
@@ -83,4 +86,4 @@ jobs:
                   MAPLE_STATUS_BUNDLE="$RUNNER_TEMP/maple-build/ctx/selfhost/app/status.js" bun test apps/selfhost/src/status.test.ts
 
             - name: Suite — web merge surfaces
-              run: bun run --cwd apps/web test src/page/services/list src/page/alerts/hub src/page/sign-in src/page/settings src/page/status-pages src/page/sources/kit src/page/cost src/page/infra-integrations src/native src/lab src/shell src/route src/platform src/view.lazy.test.ts
+              run: bun run --cwd apps/web test src/page/services/list src/page/alerts/hub src/page/sign-in src/page/settings src/page/status-pages src/page/sources/kit src/page/cost src/page/infra src/page/infra-integrations src/native src/lab src/shell src/route src/platform src/view.lazy.test.ts

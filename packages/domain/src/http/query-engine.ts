@@ -2425,6 +2425,8 @@ export class ListHostsRequest extends Schema.Class<ListHostsRequest>("ListHostsR
 	offset: Schema.optional(RowOffset),
 }) {}
 
+/* PATCHES #28: the figure fields are optional keys, so a web image built with them still decodes a
+ * response from an API image built without them (the two images are tagged separately). */
 const HostRow = Schema.Struct({
 	hostName: Schema.String,
 	osType: Schema.String,
@@ -2435,6 +2437,15 @@ const HostRow = Schema.Struct({
 	memoryPct: Schema.Number,
 	diskPct: Schema.Number,
 	load15: Schema.Number,
+	/** Logical CPUs; 0 or absent when the host sent no `system.cpu.logical.count` (no core figure). */
+	cpuCores: Schema.optionalKey(Schema.Number),
+	/** `system.memory.usage` state=used, window average; 0 or absent when the host sent none. */
+	memoryUsedBytes: Schema.optionalKey(Schema.Number),
+	/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 or absent when either input is absent. */
+	memoryTotalBytes: Schema.optionalKey(Schema.Number),
+	/** The fullest mount's (the one `diskPct` reads) used bytes and used + free; 0 or absent when not sent. */
+	diskUsedBytes: Schema.optionalKey(Schema.Number),
+	diskTotalBytes: Schema.optionalKey(Schema.Number),
 })
 
 export class ListHostsResponse extends Schema.Class<ListHostsResponse>("ListHostsResponse")({
@@ -2491,6 +2502,15 @@ export class HostDetailSummaryResponse extends Schema.Class<HostDetailSummaryRes
 			memoryPct: Schema.Number,
 			diskPct: Schema.Number,
 			load15: Schema.Number,
+			/** Logical CPUs; 0 or absent when the host sent no `system.cpu.logical.count` (no core figure). */
+			cpuCores: Schema.optionalKey(Schema.Number),
+			/** `system.memory.usage` state=used, window average; 0 or absent when the host sent none. */
+			memoryUsedBytes: Schema.optionalKey(Schema.Number),
+			/** Used bytes ÷ used share, so used / total matches `memoryPct`; 0 or absent when either input is absent. */
+			memoryTotalBytes: Schema.optionalKey(Schema.Number),
+			/** The fullest mount's (the one `diskPct` reads) used bytes and used + free; 0 or absent when not sent. */
+			diskUsedBytes: Schema.optionalKey(Schema.Number),
+			diskTotalBytes: Schema.optionalKey(Schema.Number),
 		}),
 	),
 }) {}
@@ -2602,6 +2622,13 @@ const PodRow = Schema.Struct({
 	cpuLimitPctPeak: Schema.Number,
 	memoryLimitPctPeak: Schema.Number,
 	saturation: Schema.Number,
+	/**
+	 * PATCHES #28 figures, optional keys (an older API image sends none): peak memory bytes and the
+	 * limits the two percents divide by. 0 or absent = not sent / no limit.
+	 */
+	memoryBytesPeak: Schema.optionalKey(Schema.Number),
+	memoryLimitBytes: Schema.optionalKey(Schema.Number),
+	cpuLimitCores: Schema.optionalKey(Schema.Number),
 })
 
 export class ListPodsResponse extends Schema.Class<ListPodsResponse>("ListPodsResponse")({
@@ -2694,6 +2721,9 @@ const ContainerRow = Schema.Struct({
 	cpuLimitCores: Schema.Number,
 	uptimeSeconds: Schema.Number,
 	saturation: Schema.Number,
+	/** PATCHES #28: peak memory bytes and the limit `memoryPct` divides by (optional keys, as on pods). */
+	memoryBytesPeak: Schema.optionalKey(Schema.Number),
+	memoryLimitBytes: Schema.optionalKey(Schema.Number),
 })
 
 export class ListContainersResponse extends Schema.Class<ListContainersResponse>("ListContainersResponse")({

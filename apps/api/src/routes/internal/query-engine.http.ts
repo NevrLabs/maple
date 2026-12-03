@@ -1915,6 +1915,9 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								cpuLimitPctPeak: row.cpuLimitPctPeak,
 								memoryLimitPctPeak: row.memoryLimitPctPeak,
 								saturation: row.saturation,
+								memoryBytesPeak: row.memoryBytesPeak,
+								memoryLimitBytes: row.memoryLimitBytes,
+								cpuLimitCores: row.cpuLimitCores,
 							})),
 							// The denominator has to match the predicate the list ran, or a scoped
 							// view reads "Top 17 of 541". The scope counts are already computed
@@ -1997,6 +2000,8 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								cpuLimitCores: row.cpuLimitCores,
 								uptimeSeconds: row.uptimeSeconds,
 								saturation: row.saturation,
+								memoryBytesPeak: row.memoryBytesPeak,
+								memoryLimitBytes: row.memoryLimitBytes,
 							})),
 							// The denominator has to match the predicate the list ran (see listPods).
 							totalCount: countOrRowCount(

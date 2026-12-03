@@ -10,6 +10,7 @@ PATCHES #1–#17 remain intentional; nothing was superseded without verification
 Upstream moved the setup-audit engine: checks now live in `packages/backend/src/services/org/setup-audit.ts`
 (`packages/domain/src/setup-audit.ts` is wire types only) and the audit query layer was rebuilt on the
 `Datasources` abstraction. Ports:
+
 - #16 native-scope applicability re-ported: `auditNativeSpanProfileByServiceQuery` (Datasources style),
   `WarehouseAuditInputs.nativeSpanShape`, the `nativeSpanProfiles`/`hasNativeSpans`/`nativeAuditPass`
   helpers, and native filtering on LOG-01, the LOG-02 traced set, the swallowed-errors check and
@@ -37,6 +38,7 @@ Upstream moved the setup-audit engine: checks now live in `packages/backend/src/
 Merge base `d2b1413e`; fork input `2c94e431`; upstream `e231894bc`.
 PATCHES #1–#17 remain intentional. No behavioral patch is declared superseded without verification.
 Upstream commit `5447a6c3` extracted the shared UI/charts into `@maple/views`:
+
 - #3 Proxmox and #5 Members import the extracted primitives/data helpers.
 - #3 Proxmox presence augments the combined infra-surfaces response; the old per-provider sidebar commands
   are superseded by upstream's combined probe (not the Proxmox behavior).
@@ -65,8 +67,6 @@ Upstream commit `5447a6c3` extracted the shared UI/charts into `@maple/views`:
   lineages before any deployment.
 - #16/#17 retain native-scope/all-kind audit and capability-based Cloudflare recovery alongside upstream
   Effect collection refactors. Neither is replaced by suppressing disabled datasets.
-
-
 
 ## 1. `packages/backend/src/services/warehouse/WarehouseQueryService.ts` — internal writes to ClickHouse
 
@@ -112,7 +112,8 @@ selfhost collector (`apps/selfhost/compose/proxmox-backups.py`, cron in CT130, r
 them to `maple.proxmox_backups` / `proxmox_backup_jobs` / `proxmox_storage` (DDL `clickhouse/proxmox.sql`).
 
 **Upstream files touched (registration only, each a one-line list entry unless noted):**
-- `apps/web/src/shell/nav.ts` — `NavSurface` gains `"proxmox"`; Infrastructure sub-item *Proxmox* after Kubernetes.
+
+- `apps/web/src/shell/nav.ts` — `NavSurface` gains `"proxmox"`; Infrastructure sub-item _Proxmox_ after Kubernetes.
 - `apps/web/src/data/infra-surfaces.ts` — `INTEGRATION_IDS` / `PENDING_INTEGRATIONS` gain `proxmox`.
 - `apps/web/src/shell/message.ts`, `shell/model.ts` — `Integration` literal + `Integrations` flag `proxmox`.
 - `apps/web/src/shell/data.ts` — `LoadProxmoxStatus` (raw-SQL presence: one PVE node sample in the last hour);
@@ -147,6 +148,7 @@ URL fragment (`/#maple_session=…`: never sent to a server or logged; boot move
 sub=… email=…`. Off unless `MAPLE_OIDC_ISSUER` + `MAPLE_OIDC_CLIENT_ID` + `MAPLE_OIDC_CLIENT_SECRET` are set.
 
 **Upstream files touched:**
+
 - `packages/auth/src/index.ts` — new export `makeMintSelfHostedSessionForSubject` (reuses `mintSelfHostedSessionToken`;
   nothing existing changes).
 - `apps/web/src/platform/auth-api.ts` — `adoptOidcSessionFromUrl` (fragment -> session storage, fragment wiped).
@@ -170,6 +172,7 @@ the CT `.env`.
 a read-only role and an admin needs to cut someone off without waiting for the 12 h / 7 d session cap.
 
 **Server (fork-only, apps/selfhost/src):**
+
 - `oidc.ts` — any OIDC provider via discovery. Env: `MAPLE_OIDC_ISSUER/CLIENT_ID/CLIENT_SECRET` (on), plus
   `MAPLE_OIDC_ROLES_CLAIM` (dotted path; default Zitadel project roles), `MAPLE_OIDC_SCOPES`, `MAPLE_OIDC_ADMIN_ROLE`
   (`maple-admin`; legacy `MAPLE_OIDC_REQUIRED_ROLE`), `MAPLE_OIDC_VIEWER_ROLE` (`maple-viewer`), `MAPLE_OIDC_LABEL`,
@@ -310,6 +313,7 @@ silence for info is pure config (monitor `destination_ids: []`; the backing aler
 incident, so status-page auto incidents still work).
 
 **Upstream files touched:**
+
 - `packages/domain/src/status-page.ts` — `isInformationalGroup`; `deriveComponentStatus({informational})` (down ->
   `degraded`); `overallStatus` (banner) ignores informational components; **fix** `uptimePercent` counts failed
   checks (upstream counted only checks while the monitor was already down, so an orange "degraded" day showed
@@ -348,7 +352,7 @@ monitor's own rule (which honours its destinations / tier).
 - `packages/query-engine/src/ch/queries/errors.ts` — **upstream file**: the three error-tick scans
   (`errorTickIssuesQuery`, `errorTickFirstErrorMinuteQuery`, `errorTickBootstrapIssuesQuery`) skip
   `ServiceName = 'maple-uptime'` (upstream's prober is the same service; its failures are uptime incidents already).
-  Error *pages* still show them; only issue creation/notification skips them.
+  Error _pages_ still show them; only issue creation/notification skips them.
 - Tests: `apps/scraper/src/UptimeTargetSpans.test.ts`, `packages/query-engine/src/ch/queries/errors.test.ts`
   (both red when the change is removed).
 
@@ -364,6 +368,7 @@ Minecraft, Readarr at replicas=0, ...) still showed as red **Critical** "firing"
 **Design:** a real per-monitor flag instead of the #11 group-name convention (the Alerts page has no status-page
 context). `uptime_monitors.tier` = `core` | `info`, default `core` (= upstream behaviour for every existing and every
 upstream-created monitor).
+
 - `core` → backing rule as upstream: `critical`, opens once the monitor is down (`failures_to_down`), resolves on one
   healthy check.
 - `info` → backing rule kept **disabled** (`enabled = monitor.enabled && tier != "info"`). The monitor still probes and
@@ -374,6 +379,7 @@ upstream-created monitor).
   the component still shows degraded.
 
 **Upstream files touched:**
+
 - `packages/db/src/tables/uptime.ts` — column `tier text not null default 'core'`;
   migration `packages/db/drizzle/20261103172002_uptime_monitor_tier/` (generated by `effect-orm generate`).
 - `packages/domain/src/http/v2/uptime-monitors.ts` — `UptimeMonitorTier`; optional `tier` on the monitor, create and
@@ -469,7 +475,7 @@ cluster type: Atlas numbers every set `shard-N` (its discovery example names a t
 `…-shard-00-0X`), and `cl_role` reads `shardsvr` on a cluster that has one replica set and no router
 or config-server series. The member table's lanes switch on the page column's width
 (`@min-[…]/page:`, as the kit's `metricGrid` does), each threshold at what its lanes need plus 56 px (the
- trend and oplog lane plus 52, so a 1280 px window with the sidebar open keeps it), and the legend follows the op mix lane, so neither table scrolls sideways and no legend shows without its
+trend and oplog lane plus 52, so a 1280 px window with the sidebar open keeps it), and the legend follows the op mix lane, so neither table scrolls sideways and no legend shows without its
 lane (measured with device emulation at every fourth pixel width from 360 to 1560).
 Reads through
 `executeRawSql` with `$__orgFilter` like Proxmox (`runSql` exported from `proxmox/data.ts`); counters are
@@ -510,6 +516,7 @@ storage is configured. `apps/selfhost/src/ports.test.ts` checks the read and upl
 3 years. CT140 is local NVMe now (no Ceph/SeaweedFS budget), so the BRIEF-v4 / #10 cuts (7/14/30) are lifted
 back to upstream's raw tiers. Upstream has no general metrics rollup: past 90 days only trace-derived RED
 and AWS hourly rows survive. **Change (no upstream source touched):**
+
 - `apps/selfhost/compose/clickhouse/retention.sql` — raw logs/traces 30 d, raw metrics 90 d; 13 hourly rollup
   tables 365 d -> 1095 d. Header documents the one-time `materialize_ttl_recalculate_only` step needed after
   RAISING a TTL (with `ttl_only_drop_parts=1`, `MODIFY TTL` alone binds only new parts; rehearsed on the
@@ -530,6 +537,7 @@ raw across two inserts and a merge). If an upstream migration recreates a raw or
 **Why:** Cost Explorer nets credits into each service's `UnblendedCost`, so an account paid by promotional
 credits reads near zero (Noovoleum: ~$3.2k/month usage, ~$2.3k/month credits, Cloud Cost showed the ~$0.9k net).
 **Change:** `packages/backend/src/services/cost/providers/aws/`
+
 - `cost-explorer.ts` — the by-region and by-usage-type pulls filter `Not RECORD_TYPE=Credit`; one more request
   per pull reads `RECORD_TYPE=Credit` by SERVICE x REGION.
 - `normalize.ts` — `creditRows`: negative `chargeCategory: "credit"` rows under cloud service and category
@@ -554,6 +562,7 @@ MongoDB provider. Built as the OpenAI/Morph shape (a pasted credential, the shar
 one `Record<CostProvider,…>` slot in every consumer), so nothing upstream is reworked: the provider union
 gains `"mongodb"` and every exhaustive map gains one entry.
 **Change (upstream files touched = the provider lists):**
+
 - `packages/domain/src/cost.ts` — `"mongodb"` in `CostProvider`.
 - `packages/domain/src/http/mongodb-cost.ts` (new) — `MongodbCostApiGroup` (`PUT/DELETE /internal/cost/mongodb`),
   registered in `http/internal-api.ts`, exported from `http/index.ts`.
@@ -567,16 +576,16 @@ gains `"mongodb"` and every exhaustive map gains one entry.
   with Atlas (token → one organization → one page of invoices), seals it in `cost_connections`, makes the
   `cost_sources` row; `remove` deletes both. Wired in `cost-connection-sources.ts`, `sync-plan.ts` profile
   (12 months history, `lagDays: 1`), `CostSyncService.ts` adapters, `apps/api/src/routes/internal/mongodb-cost.http.ts`
-  + `runtime/http-graph.ts`. No DB migration (`cost_connections.provider` is unbounded text).
+    - `runtime/http-graph.ts`. No DB migration (`cost_connections.provider` is unbounded text).
 - Web `apps/web/src/page/cost/*` — `providers.ts` (MongoDB Atlas, cloud group), `credential-sources.ts`
   (field help: Organization Billing Viewer role + API access list), `command.ts` Save/Remove, the add/replace/remove
   cases in `view-add-source.ts`/`view-sources.ts`/`update.ts`/`view.ts`, `lab/cost-fixture.ts` source.
-**Selfhost:** the two routes land in `route-table.generated.ts` (regenerated, 711 → 713) and are refused for
-viewers by the default non-GET rule; the sync lane reaches `cloud.mongodb.com` from the alerting worker (same
-egress as the other cloud providers).
-**Verify after rebase:** `bun run --cwd packages/backend test src/services/cost`, `bun run --cwd apps/web test src/page/cost`,
-`bun run --cwd apps/api typecheck`; after a sync: Cost page → Add a source → MongoDB Atlas → paste a service
-account → the source row shows the organization; next sync fills daily rows per cluster.
+  **Selfhost:** the two routes land in `route-table.generated.ts` (regenerated, 711 → 713) and are refused for
+  viewers by the default non-GET rule; the sync lane reaches `cloud.mongodb.com` from the alerting worker (same
+  egress as the other cloud providers).
+  **Verify after rebase:** `bun run --cwd packages/backend test src/services/cost`, `bun run --cwd apps/web test src/page/cost`,
+  `bun run --cwd apps/api typecheck`; after a sync: Cost page → Add a source → MongoDB Atlas → paste a service
+  account → the source row shows the organization; next sync fills daily rows per cluster.
 
 ## #24 — An infrastructure push source reads healthy when its series arrives, whichever key carried it
 
@@ -585,6 +594,7 @@ ingest under the org's default key, so the `mongodb_atlas` source row's `last_us
 showed "Waiting for data" while `/infra/atlas` had three live members. The same holds for any `proxmox` or
 `postgresql` sender a collector hosts: upstream dates a push source's arrival only by its own token.
 **Change (upstream file touched = `SourcesService.ts`):**
+
 - `packages/query-engine/src/ch/queries/source-presence.ts` (new) — `gaugeMetricLastSeenQuery` /
   `sumMetricLastSeenQuery`: `max(TimeUnix)` of one series over a window (org-filtered).
 - `SourcesService.ts` — `Effect.serviceOption(WarehouseQueryService)`; `arrivalsOf` reads the newest sample of
@@ -595,17 +605,18 @@ showed "Waiting for data" while `/infra/atlas` had three live members. The same 
   nothing changes there; one test provides a stub and asserts healthy + `lastDataAt`.
 - `apps/api/src/runtime/service-graph.ts`, `apps/ai/src/mcp/tools/runtime-services.ts` — `SourcesService.layer`
   is provided `WarehouseQueryService.layer` (the same layer object as its sibling entry, so one instance).
-**Selfhost:** the company Maple's Sources row for MongoDB Atlas turns "Receiving" on the next list; no migration,
-no route (the route table is unchanged).
-**Verify after rebase:** `bun run --cwd packages/backend test src/services/org/SourcesService`; on the company
-Maple, Sources → MongoDB Atlas shows Receiving with a fresh time while the collector keeps sending under the
-default key.
+  **Selfhost:** the company Maple's Sources row for MongoDB Atlas turns "Receiving" on the next list; no migration,
+  no route (the route table is unchanged).
+  **Verify after rebase:** `bun run --cwd packages/backend test src/services/org/SourcesService`; on the company
+  Maple, Sources → MongoDB Atlas shows Receiving with a fresh time while the collector keeps sending under the
+  default key.
 
 ## #25 — Twilio as a Cloud cost provider (credential paste, usage records)
 
 **Why:** the owner wants Twilio spend (SMS, voice, numbers) on the Cloud cost page. Built as the #23 shape:
 the provider union gains `"twilio"` and every exhaustive map gains one entry.
 **Change (upstream files touched = the provider lists):**
+
 - `packages/domain/src/cost.ts` — `"twilio"` in `CostProvider`; `http/twilio-cost.ts` (new) —
   `TwilioCostApiGroup` (`PUT/DELETE /internal/cost/twilio`), registered in `http/internal-api.ts`, exported from
   `http/index.ts`.
@@ -631,12 +642,12 @@ the provider union gains `"twilio"` and every exhaustive map gains one entry.
   (field help: Twilio Console → Account Info), `command.ts` Save/Remove, the add/replace/remove cases in
   `view-add-source.ts`/`view-sources.ts`/`update.ts`/`view.ts`, `lab/cost-fixture.ts` source, scene test.
   `packages/views/src/ui/icons.generated.ts` gains `TwilioIcon` (brand mark, four dots).
-**Selfhost:** the two routes land in `route-table.generated.ts` (regenerated) and are refused for viewers by
-the default non-GET rule; the sync lane reaches `api.twilio.com` from the alerting worker.
-**Verify after rebase:** `bun run --cwd packages/backend test src/services/cost`, `bun run --cwd apps/web test src/page/cost`;
-after a sync: Cost page → Add a source → Twilio → paste the Account SID and auth token → the source row shows
-the account; compare the first month's total with the Twilio console's usage page (categories summed are the
-top-level ones only).
+  **Selfhost:** the two routes land in `route-table.generated.ts` (regenerated) and are refused for viewers by
+  the default non-GET rule; the sync lane reaches `api.twilio.com` from the alerting worker.
+  **Verify after rebase:** `bun run --cwd packages/backend test src/services/cost`, `bun run --cwd apps/web test src/page/cost`;
+  after a sync: Cost page → Add a source → Twilio → paste the Account SID and auth token → the source row shows
+  the account; compare the first month's total with the Twilio console's usage page (categories summed are the
+  top-level ones only).
 
 ## #26 — Twilio delivery as logs: the selfhost `twilio` exporter and push platform
 
@@ -645,6 +656,7 @@ become alertable. Twilio exposes no metrics endpoint to scrape, so a Maple-side 
 pushes one OTLP log per record; the record's status decides the severity, and Maple's error issues and alerts
 do the rest.
 **Change:**
+
 - `apps/selfhost/src/twilio.ts` (new, plain Bun) — polls `Messages.json` / `Calls.json` (`DateSent>=` /
   `StartTime>=` the cursor's day, newest first, ≤ 10 pages of 1000), takes records created since the cursor
   minus a 5-minute overlap that it has not yet pushed in that `sid|status|date_updated`, and pushes them as
@@ -659,11 +671,11 @@ do the rest.
 - `apps/selfhost/dev/build-images.sh` bundles `twilio.js`; `apps/selfhost/compose/compose.yaml` service
   `twilio-exporter` under compose profile `twilio` (bind mount `/srv/maple/twilio` for the state).
 - Tests: `apps/selfhost/src/twilio.ts` pure parts (`twilio.test.ts`), `snippets.test.ts`.
-**Selfhost:** on with `COMPOSE_PROFILES=twilio` and `TWILIO_ACCOUNT_SID`/`TWILIO_AUTH_TOKEN` (secrets) plus
-`MAPLE_TWILIO_TOKEN` from Sources → Connect a source → Twilio. The company Maple needs the same three secrets in
-its stack (owner) and its compose service added in `infra-deploy-docker`.
-**Verify after rebase:** `bun test apps/selfhost/src`; with the profile on, Logs → service `twilio` shows one
-entry per message; send to an invalid number → an ERROR log with `twilio.error_code` 21211 and an error issue.
+  **Selfhost:** on with `COMPOSE_PROFILES=twilio` and `TWILIO_ACCOUNT_SID`/`TWILIO_AUTH_TOKEN` (secrets) plus
+  `MAPLE_TWILIO_TOKEN` from Sources → Connect a source → Twilio. The company Maple needs the same three secrets in
+  its stack (owner) and its compose service added in `infra-deploy-docker`.
+  **Verify after rebase:** `bun test apps/selfhost/src`; with the profile on, Logs → service `twilio` shows one
+  entry per message; send to an invalid number → an ERROR log with `twilio.error_code` 21211 and an error issue.
 
 ## 27. Alert rule state fence reads timestamps at the driver's precision (upstream source touched)
 
@@ -687,3 +699,95 @@ old comparison: a microsecond `updated_at` and a microsecond claim touch both fe
 state on its next tick after the deploy, then on every state change or the state heartbeat (4.5 minutes), and
 alerting logs no `claim lost mid-evaluation` for it.
 Upstream fix candidate (`pr/` branch off upstream/main carrying only the fix and its test).
+
+## #28 — Figures beside the percents: hosts, Proxmox nodes, pods and containers (web + query)
+
+**Why:** the owner's ask (2026-12-02): "A lot of infra/host metrics doesn't show actual CPU and memory use
+and instead only show memory/cpu %. We want direct numbers to show too." The hosts list and the host detail
+page showed `system.cpu.utilization` and `system.memory.utilization` as bare percents, the overview's host
+findings read "memory 54%" with nothing to multiply, and on a phone the hosts list showed no meter value at
+all (the Usage lane sat past the table's scroll edge).
+
+**Data:** the hostmetrics receiver also sends `system.cpu.logical.count` and `system.memory.usage` (bytes by
+state). It sends no memory total, and its states do not sum to one (`cached` includes `slab_reclaimable`), so
+the total is used bytes ÷ the used share of the same window. On the homelab both metrics land in
+`metrics_sum` (its agent emits them as sums); a Prometheus-shaped shipper's gauges land in `metrics_gauge`,
+so both tables are read. A host that sends neither keeps percents only; one that sends only memory bytes
+shows the memory figure and no core figure (the homelab's `fxk3s-*`, `adguard` send no core count).
+Nothing is invented for a host that sent no figure. Disk bytes are the fullest mount's (the one `diskPct`
+already reads): used and used + free from `system.filesystem.usage`, the percent's own base (reserved root
+blocks left out, as `df` Use%); a host that sends only `system.filesystem.utilization` (a share) has none.
+
+**Change:**
+
+- `packages/query-engine/src/ch/queries/infra.ts` (upstream file) — `listHostsQuery` and
+  `hostDetailSummaryQuery` left-join `hostAbsoluteQuery()`: per host, window averages of the core count and
+  `used` bytes from both metric tables, every host in the org (the metric names decide the rows read; a host
+  filter would only re-embed the page subquery per branch). `memoryTotalBytes` is used bytes ÷ the row's
+  `memoryPct`, 0 when either is absent, so used / total agrees with the percent. Cost on the homelab
+  warehouse (18 hosts, 1 h, 3 runs each): rows_read 5.03 M → 6.83 M, elapsed 0.33–0.51 s → 0.37–0.39 s;
+  `talos` total 16,769,507,328 B = its `MemTotal` from `/proc/meminfo`. `hostDiskPctQuery` carries the
+  fullest mount's `diskUsedBytes` / `diskTotalBytes` (`argMaxIf` on the same mount and freshness rule as
+  `diskPct`) at no extra scan: homelab 19 hosts, 1 h, rows_read 3,769,981 before and after; used / total =
+  `diskPct` on every host.
+- `packages/domain/src/http/query-engine.ts` — `HostRow` and `HostDetailSummaryResponse.data` gain
+  `cpuCores`, `memoryUsedBytes`, `memoryTotalBytes`, `diskUsedBytes`, `diskTotalBytes` as optional keys (0 or
+  absent = not sent): a web image
+  built with them decodes a response from an API image built without them and shows percents only. The API
+  decodes query rows straight into these (`serve.rows` / `serve.first`), so no route changes; `apps/ai`'s
+  eval world fills them.
+- `apps/web` — `meterRows` (`page/infra/kit/meter-rows.ts`) takes an optional `detail` per row: a fixed
+  112 px figure lane right of the percent. Every row of a group with any figure keeps that lane (empty where
+  it has none), and `figureLane: true` keeps it for a group with no figure at all, so a table or card grid
+  draws every bar at one length and every percent in one column (the hosts table and node cards set it).
+  Hosts list: the Usage lane is 328 px and reads "CPU 94% 7.52 / 8 cores", "MEM 62% 9.9 GB / 16.0 GB",
+  "DSK 41% 41.0 GB / 100 GB". Its lanes key on the page column (`@min-[N]/page`, which the sidebar narrows),
+  not the viewport: Usage from 800 px, Load from 896, Last seen from 456 (each the lanes' sum plus 56 of
+  slack); without the Usage lane the same meters render under the host name. The two lab frames that
+  render the table declare `@container/page` as `dashboardPage` does. Host detail: the CPU, Memory and Disk
+  tiles' subline is the figure; "warn ≥ 80%" stays where none was sent. Overview findings: "CPU 94%
+  (7.52 / 8 cores), memory 62% (9.9 GB / 16.0 GB), disk 41% (41.0 GB / 100 GB)". `formatMemoryOfTotal` is
+  `formatBytesUsedOfTotal` (memory and disk).
+- `apps/web/src/page/infra-integrations/proxmox/view-parts.ts` (#3's page) — node cards show "2.37 / 8 cores"
+  and "35.0 GB / 45.0 GB" (ZFS ARC left out, as the bar); the footer drops its memory total. A node whose
+  core count or memory bytes were not collected shows the percent alone, never "0 cores" or "0 B" (used
+  memory that is all ZFS ARC is collected, and reads "0 B / <total>"). Root disk and swap carry their
+  sizes too ("23.9 GB / 297 GB", "2.6 GB / 11.2 GB"), wherever a size was collected.
+- Pods and containers (`kubernetes/pod-table.ts`, `containers/list/view-table.ts`): the peak-saturation meters
+  carry the peaks their percents divide, "0.022 / 2.1 cores", "1.8 GB / 2.1 GB" for a pod with limits, the
+  usage alone ("0.39 cores", "256 MB") without one; a container's memory reads "219 MB / 384 MB" (the limit,
+  or the host's memory when none is set). Docker's CPU percent is not a share of a core count, so container
+  CPU has no figure. Data: the kubelet sends limit SHARES, not limits, so `listPodsQuery` derives each limit
+  as avg usage ÷ avg share (`k8s.pod.memory.usage` joins the scan; live it equals the summed
+  `k8s.container.memory_limit` byte for byte, and `cpu.usage ÷ cpu_limit_utilization` equals
+  `k8s.container.cpu_limit`); `listContainersQuery` left-joins the docker_stats `container.memory.usage.total`
+  / `.limit` sums per (name, host), whose ratio equals `container.memory.percent` on all 17 live containers.
+  `ListPodsResponse` / `ListContainersResponse` rows gain `memoryBytesPeak`, `memoryLimitBytes` (+ pods'
+  `cpuLimitCores`) as optional keys. Both tables' lanes key on the page column like the hosts table (Peak
+  saturation 328 px from 800, CPU from 944, Mem from 1088; below 800 the meters read under the name), so a
+  phone now sees them. Cost (homelab, 1 h): pods 1.07 M rows / 0.17 s, containers 1.51 M rows / 0.30 s.
+- Formatters stay the kit's: `formatCores` ("7.52", "0.4") and `formatBytes` (1024-based, labelled "GB"/"MB"
+  — the kit writes no GiB), so a host table and a nodes table read on one base.
+- Fixtures follow the schema: `lab/infra-fixture.ts` (one host sends no figures), `lab/worst-case-fixture.ts`.
+- Tests, each red when the figure is removed: `hosts/list/view-table.scene.test.ts`,
+  `hosts/detail/host-detail.scene.test.ts`, `overview/summaries.test.ts`,
+  `infra-integrations/proxmox/list/proxmox.scene.test.ts` (figures; none for a node without capacity
+  metrics; a real "0 B / <total>" when the used memory is all ARC), `page/infra/kit/format.test.ts`
+  (absent fields give no figure),
+  `query-engine/src/ch/queries/infra.test.ts` (both tables, the total, the decode incl. disk bytes). The hosts
+  list test also decodes a response that lacks the figure keys, as an older API image sends, and asserts
+  that a host without figures keeps the figure lane (its bars match its neighbours').
+  `kubernetes/pod-table.scene.test.ts` and `containers/list/view-table.scene.test.ts`: the figures, the
+  no-limit usage, no figure where none was sent, and an older API's response. The gate runs
+  `src/page/infra` and the query-engine infra suite.
+
+**Not shown:** workload rows (a peak share across pods has no single limit) and the k8s nodes table on
+phones (its capacity captions sit in `lg` lanes); Proxmox guest rows keep
+their bytes in the hover title (an 80 px lane); the MCP host readout and the SQL baseline `catalog.sql` stay
+as before (the fork's baseline is upstream's, as for #12/#22).
+
+**Verify after rebase:** `bun run --cwd packages/query-engine test src/ch/queries/infra.test.ts`;
+`bun run --cwd apps/web test src/page/infra src/page/infra-integrations/proxmox src/lab`; `/lab/infra` at
+1440, 1142, 1024, 860, 768, 640 and 390 px (no table scroll, one bar width and one percent edge at each);
+live: a host row reads "N / M cores" and "X GB / Y GB" for memory and disk where the agent sends the
+metrics; a host that sends none of them stays percent-only, on the same bar length.

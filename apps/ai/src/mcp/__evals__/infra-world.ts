@@ -280,6 +280,10 @@ const podListRow = (sql: string, p: Pod) => {
 		...stats,
 		cpuRequestPct: stats.cpuLimitPct * 2,
 		memoryRequestPct: stats.memoryLimitPct * 1.5,
+		// PATCHES #28: a 512 MiB memory limit; the bytes are its share.
+		memoryBytesPeak: stats.memoryLimitPctPeak * 512 * 1024 ** 2,
+		memoryLimitBytes: p.unbounded ? 0 : 512 * 1024 ** 2,
+		cpuLimitCores: p.cpuLimitCores,
 	}
 }
 
@@ -619,6 +623,9 @@ const containerRow = (sql: string, c: (typeof CONTAINERS)[number]) => ({
 	cpuLimitCores: c.cpuLimitCores,
 	uptimeSeconds: 5_400,
 	saturation: Math.max(peakOf(c.cpu), peakOf(c.memory)),
+	// PATCHES #28: a 1 GiB memory limit; the bytes are its share.
+	memoryBytesPeak: peakOf(c.memory) * 1024 ** 3,
+	memoryLimitBytes: 1024 ** 3,
 })
 
 export const infraFixtureRules = (): FixtureRule[] => [
@@ -805,6 +812,13 @@ export const infraFixtureRules = (): FixtureRule[] => [
 					memoryPct: avgOf(h.memory),
 					diskPct: Math.max(...Arr.map(h.filesystems, (fs) => fs.used)),
 					load15: avgOf(h.load15),
+					// Every world host has 8 cores and 16 GiB.
+					cpuCores: 8,
+					memoryUsedBytes: avgOf(h.memory) * 16 * GIB,
+					memoryTotalBytes: 16 * GIB,
+					// and a 100 GiB root disk.
+					diskUsedBytes: Math.max(...Arr.map(h.filesystems, (fs) => fs.used)) * 100 * GIB,
+					diskTotalBytes: 100 * GIB,
 					cloudProvider: "aws",
 					cloudRegion: "eu-central-1",
 					sourceId: "src_infra_world",
