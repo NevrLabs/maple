@@ -16,7 +16,7 @@ on:
             source:
                 description: "Full commit SHA of the fork source to build"
                 required: true
-                default: "70b4bda48f5928b547cbd7d77e44c57fcb1ad518"
+                default: "5235d0aa15dc30679c0164868bbbfce2949d9cbe"
                 type: string
             flavor:
                 description: "Web build flavor (VITE_* flag set)"
@@ -29,7 +29,7 @@ permissions:
     contents: read
 
 concurrency:
-    group: selfhost-images-${{ inputs.source || '70b4bda48f5928b547cbd7d77e44c57fcb1ad518' }}-${{ inputs.flavor || 'noovoleum' }}
+    group: selfhost-images-${{ inputs.source || '5235d0aa15dc30679c0164868bbbfce2949d9cbe' }}-${{ inputs.flavor || 'noovoleum' }}
     cancel-in-progress: false
 
 jobs:
@@ -49,7 +49,7 @@ jobs:
             - name: Resolve source + image name
               id: meta
               env:
-                  SOURCE: ${{ inputs.source || '70b4bda48f5928b547cbd7d77e44c57fcb1ad518' }}
+                  SOURCE: ${{ inputs.source || '5235d0aa15dc30679c0164868bbbfce2949d9cbe' }}
                   IMAGE: ${{ matrix.image }}
               run: |
                   set -euo pipefail
@@ -66,7 +66,7 @@ jobs:
 
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
               with:
-                  ref: ${{ inputs.source || '70b4bda48f5928b547cbd7d77e44c57fcb1ad518' }}
+                  ref: ${{ inputs.source || '5235d0aa15dc30679c0164868bbbfce2949d9cbe' }}
                   persist-credentials: false
 
             - name: Toolchain and dependencies (bun)
@@ -218,7 +218,7 @@ jobs:
                   outputs: type=image,name=${{ steps.meta.outputs.name }},push-by-digest=true,name-canonical=true,push=true
                   labels: |
                       org.opencontainers.image.source=https://github.com/${{ github.repository }}
-                      org.opencontainers.image.revision=${{ inputs.source || '70b4bda48f5928b547cbd7d77e44c57fcb1ad518' }}
+                      org.opencontainers.image.revision=${{ inputs.source || '5235d0aa15dc30679c0164868bbbfce2949d9cbe' }}
                   provenance: false
 
             - name: Export digest
@@ -255,7 +255,7 @@ jobs:
             - name: Resolve image name + tag
               id: meta
               env:
-                  SOURCE: ${{ inputs.source || '70b4bda48f5928b547cbd7d77e44c57fcb1ad518' }}
+                  SOURCE: ${{ inputs.source || '5235d0aa15dc30679c0164868bbbfce2949d9cbe' }}
                   FLAVOR: ${{ inputs.flavor || 'noovoleum' }}
                   IMAGE: ${{ matrix.image }}
               run: |
@@ -318,7 +318,7 @@ jobs:
 
             - name: Run images
               env:
-                  SOURCE: ${{ inputs.source || '70b4bda48f5928b547cbd7d77e44c57fcb1ad518' }}
+                  SOURCE: ${{ inputs.source || '5235d0aa15dc30679c0164868bbbfce2949d9cbe' }}
                   FLAVOR: ${{ inputs.flavor || 'noovoleum' }}
               run: |
                   set -euo pipefail
