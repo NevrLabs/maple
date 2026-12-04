@@ -220,7 +220,7 @@ describe("proxmox route", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("PATCHES #14: local storages stay per host, shared ones count once", () => {
+	test("PATCHES #14: local storages stay per host, shared ones count once", async () => {
 		const perNode = [
 			{ name: "DeepVault", node: "akasha", shared: 1, used: 8e11, total: 1e12 },
 			{ name: "DeepVault", node: "thinkcentre-01", shared: 1, used: 8e11, total: 1e12 },
@@ -242,7 +242,7 @@ describe("proxmox route", () => {
 			["local", "thinkcentre-01"],
 			["local", "akasha"],
 		])
-		expect(
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(ProxmoxPageNoDeps, props({ tab: "storage" }))

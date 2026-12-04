@@ -262,12 +262,12 @@ describe("atlas route", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("a member silent for two minutes is down: the rail names it, the row says for how long", () => {
+	test("a member silent for two minutes is down: the rail names it, the row says for how long", async () => {
 		const data = snapshot({
 			nodes: [nodeRow(0, "2", NOW - 5 * 60_000), nodeRow(1, "1"), nodeRow(2, "2")],
 		})
 		expect(Arr.map(data.nodes, (node) => isDown(node, NOW))).toEqual([true, false, false])
-		expect(
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
@@ -495,10 +495,10 @@ describe("atlas route", () => {
 		).resolves.toBeUndefined()
 	})
 
-	it("members that report no replica set name: one primary is healthy, two are not", () => {
+	test("members that report no replica set name: one primary is healthy, two are not", async () => {
 		const unnamed = (states: ReadonlyArray<string>) =>
 			Arr.map(states, (state, index) => ({ ...nodeRow(index, state), replicaSet: "" }))
-		expect(
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
@@ -508,7 +508,7 @@ describe("atlas route", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-		expect(
+		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
