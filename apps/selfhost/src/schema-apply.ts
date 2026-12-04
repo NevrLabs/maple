@@ -24,11 +24,10 @@ const InlineWorkflowStep = Layer.succeed(Cloudflare.WorkflowStep, {
 		const schedule =
 			options.retries?.backoff === "exponential"
 				? Schedule.exponential(base)
-				: options.retries?.backoff === "linear"
-					? Schedule.linear(base)
-					: Schedule.spaced(base)
+				: // ponytail: "linear" retries at a constant delay (effect 4 has no linear schedule); fine for a few retries.
+					Schedule.spaced(base)
 		return Effect.scoped(options.effect as Effect.Effect<any, any, any>).pipe(
-			Effect.retry(Schedule.both(schedule, Schedule.recurs(retries))),
+			Effect.retry(Schedule.max([schedule, Schedule.recurs(retries)])),
 			Effect.withSpan(`schema-apply.step ${options.name}`),
 		) as any
 	},
