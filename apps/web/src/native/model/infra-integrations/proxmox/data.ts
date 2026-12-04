@@ -282,7 +282,6 @@ export const loadProxmoxSnapshot = (nowMs: number) => {
 	).pipe(
 		Effect.map((rows) => assembleSnapshot({ ...rows, nowMs })),
 		Effect.mapError(toLoadFailure),
-		Effect.result,
 	)
 }
 

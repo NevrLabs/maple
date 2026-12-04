@@ -155,7 +155,6 @@ export const loadAtlasSnapshot = (nowMs: number) => {
 			onSuccess: (rows) => assembleSnapshot({ ...rows, nowMs }),
 			onFailure: toLoadFailure,
 		}),
-		Effect.result,
 	)
 }
 

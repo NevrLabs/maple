@@ -202,7 +202,6 @@ export const loadPostgresSnapshot = (nowMs: number) => {
 		{ concurrency: "unbounded" },
 	).pipe(
 		Effect.mapBoth({ onSuccess: (rows) => assembleSnapshot({ ...rows, nowMs }), onFailure: toLoadFailure }),
-		Effect.result,
 	)
 }
 
