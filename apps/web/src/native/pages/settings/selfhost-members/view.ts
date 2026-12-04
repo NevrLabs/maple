@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { warmAvatarTone } from "@maple/views/ui/avatar-tone"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
 import { AdminOnlyNote, SectionNote, SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
@@ -152,7 +152,8 @@ export const selfhostMembersView = (
 			]),
 		])
 	const list = AsyncResult.isSuccess(users) ? users.value : null
-	const failure = AsyncResult.isFailure(users) && list === null ? AsyncResult.error(users) : null
+	const failure =
+		AsyncResult.isFailure(users) && list === null ? Option.getOrNull(AsyncResult.error(users)) : null
 	return SettingsSections(h, [
 		SettingsSection(h, { id: "settings-selfhost-members", title: "Members", isLead: true, padded: false }, [
 			Table(h, { className: "min-w-4xl table-fixed" }).children(
@@ -170,15 +171,17 @@ export const selfhostMembersView = (
 					...Arr.map(list?.users ?? [], (user) => UserTableRow(h, model, props, user, list?.you ?? "")),
 				),
 			),
-			failure === null
-				? null
-				: HStack(h, { gap: "3", justify: "between", className: "px-4 py-3" }).children(
-						SectionNote(h, failure.message),
-						Button(h, { size: "xs", variant: "outline" }, ["Retry"]).on(
-							"click",
-							SelfhostMembersMessage.ClickedRetry(),
+			...(failure === null
+				? []
+				: [
+						HStack(h, { gap: "3", justify: "between", className: "px-4 py-3" }).children(
+							SectionNote(h, failure.message),
+							Button(h, { size: "xs", variant: "outline" }, ["Retry"]).on(
+								"click",
+								SelfhostMembersMessage.ClickedRetry(),
+							),
 						),
-					),
+					]),
 		]),
 		AdminOnlyNote(h, [ROLES_NOTE]),
 	])

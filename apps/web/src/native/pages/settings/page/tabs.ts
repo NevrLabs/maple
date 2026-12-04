@@ -7,7 +7,7 @@ import type { KeysTab } from "../keys/KeysTab"
 import type { MembersTab } from "../members/MembersTab"
 import type { SelfhostMembersTab } from "../selfhost-members/SelfhostMembersTab"
 import { SELFHOST_MEMBERS_DESCRIPTION } from "../selfhost-members/view"
-import { isClerkAuthEnabled } from "../../../../platform/auth-mode"
+import { visibilityOf } from "./state"
 import type { RolesTab } from "../roles/RolesTab"
 import type { DomainsTab } from "../domains/DomainsTab"
 import { DOMAINS_DESCRIPTION } from "../domains/view"
@@ -63,12 +63,12 @@ export type TabContext = Readonly<{
 /** The lead tabs' description, shown under the page `<h1>`. */
 export const tabDescription = <M>(
 	h: Html.H<M>,
-	_ctx: TabContext,
+	ctx: TabContext,
 	active: SettingsTab,
 ): View.Content<M> | string | undefined => {
 	switch (active) {
 		case "members":
-			return isClerkAuthEnabled ? MEMBERS_DESCRIPTION : SELFHOST_MEMBERS_DESCRIPTION
+			return visibilityOf(ctx.reads).isClerk ? MEMBERS_DESCRIPTION : SELFHOST_MEMBERS_DESCRIPTION
 		case "roles":
 			return RolesDescription(h)
 		case "domains":

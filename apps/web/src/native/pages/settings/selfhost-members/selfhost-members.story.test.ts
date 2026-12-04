@@ -63,9 +63,9 @@ describe("selfhost members tab", () => {
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(SelfhostMembersTab, { isAdmin: true, nowMs: NOW, timeZone: "UTC" })
 					s.loaded("users", LIST)
-					s.expect(HtmlLocator.text("Break-glass · always on"))
+					s.expect(Locator.text("Break-glass · always on"))
 						.toExist()
-						.expect(Locator.inside(Locator.attr("data-user-row", "oidc:admin"), HtmlLocator.text("You")))
+						.expect(Locator.inside(Locator.attr("data-user-row", "oidc:admin"), Locator.text("You")))
 						.toExist()
 						.expect(disableBob)
 						.toExist()
@@ -92,7 +92,7 @@ describe("selfhost members tab", () => {
 			scene(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(SelfhostMembersTab, { isAdmin: false, nowMs: NOW, timeZone: "UTC" })
-					s.expect(HtmlLocator.text("Only admins can see and manage Maple users. Roles are managed in your identity provider."))
+					s.expect(Locator.text("Only admins can see and manage Maple users. Roles are managed in your identity provider."))
 						.toExist()
 						.expect(Locator.attr("data-user-row"))
 						.toBeAbsent()

@@ -26,7 +26,6 @@ import { AddDomainButton } from "../domains/view"
 import { ReadClerkOrganization } from "../../../queries/settings-general"
 import { MembersTab, membersTabLayers } from "../members/MembersTab"
 import { SelfhostMembersTab, selfhostMembersLayers } from "../selfhost-members/SelfhostMembersTab"
-import { isClerkAuthEnabled } from "../../../../platform/auth-mode"
 import { KeysTab, keysTabLayers } from "../keys/KeysTab"
 import { canCreateApiKey } from "../keys/model"
 import { McpTab, mcpTabLayers } from "../mcp/McpTab"
@@ -216,14 +215,14 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 					}),
 				// NevrLabs selfhost (PATCHES #5): off Clerk, Members is the OIDC users table.
 				"selfhost-members":
-					!isClerkAuthEnabled &&
+					!visibility.isClerk &&
 					isBound("members") &&
 					Component.child(tabs.selfhostMembers, {
 						key: "selfhost-members",
 						props: { isAdmin: Policy.can(grants, "members:manage"), nowMs: model.nowMs, timeZone },
 					}),
 				members:
-					isClerkAuthEnabled &&
+					visibility.isClerk &&
 					isBound("members") &&
 					Component.child(tabs.members, {
 						key: "members",
@@ -488,7 +487,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 					case "general":
 						return h.children.general()
 					case "members":
-						return isClerkAuthEnabled ? h.children.members() : h.children["selfhost-members"]()
+						return visibility.isClerk ? h.children.members() : h.children["selfhost-members"]()
 					case "roles":
 						return h.children.roles()
 					case "domains":
@@ -531,7 +530,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 							onCreate: SettingsPageMessage.ClickedCreateKey(),
 							onPickKind: (kind) => SettingsPageMessage.PickedCreateKeyKind({ kind }),
 						})
-					: active === "members" && isClerkAuthEnabled
+					: active === "members" && visibility.isClerk
 						? gated("members:manage", "Invite member", SettingsPageMessage.ClickedInviteMember())
 						: active === "roles"
 							? gated("roles:manage", "Create role", SettingsPageMessage.ClickedCreateRole())

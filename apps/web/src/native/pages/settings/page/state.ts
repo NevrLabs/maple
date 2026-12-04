@@ -15,7 +15,7 @@ import {
 	visibleTabs,
 } from "./nav"
 import type { SettingsSession } from "../../../queries/settings-session"
-import { isClerkAuthEnabled } from "../../../../platform/auth-mode"
+import { isViewerSession } from "../../../../platform/selfhost-session"
 
 export type SettingsReads = Readonly<{
 	/** Clerk mode: the session decides what the viewer sees. */
@@ -42,11 +42,11 @@ export const visibilityOf = (reads: SettingsReads): Visibility => {
 	const hasByoc = AsyncResult.isSuccess(reads.customer) && hasBringYourOwnCloudAddOn(reads.customer.value)
 	return {
 		// NevrLabs selfhost: a selfhost viewer requires the session too, but the Clerk tabs stay off.
-		isClerk: reads.requiresSession && isClerkAuthEnabled,
+		isClerk: reads.requiresSession && !isViewerSession(),
 		grants,
 		canAccessDataPlatform: canManageWarehouse && hasByoc,
 		hasDataSources: AsyncResult.isSuccess(reads.session) && reads.session.value.hasDataSources,
-		isDataPlatformLocked: reads.requiresSession && isClerkAuthEnabled && canManageWarehouse && !hasByoc,
+		isDataPlatformLocked: reads.requiresSession && !isViewerSession() && canManageWarehouse && !hasByoc,
 	}
 }
 
