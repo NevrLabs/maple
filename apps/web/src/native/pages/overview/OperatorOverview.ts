@@ -31,6 +31,7 @@ import { HomeSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
 import { onIslandEvents } from "../../chrome"
 import { nativePageProps } from "../../context"
+import { isViewerSession } from "../../../platform/selfhost-session"
 import { DashboardPage } from "../../kit/DashboardPage"
 import { EnvironmentSwitcher, pickedEnvironment } from "../../kit/EnvironmentSwitcher"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
@@ -478,7 +479,8 @@ const NO_HINT: FacetsHint = { environment: null, preset: "24h", seen: false }
 
 export const OperatorOverviewNoDeps = OverviewDef.make({
 	init: ($) => {
-		const setup = $.props.context.requiresSession
+		// NevrLabs selfhost (PATCHES #5): the Clerk setup checklist; a selfhost viewer has a session but no checklist.
+		const setup = $.props.context.requiresSession && !isViewerSession()
 			? initSetup(storageKeyOf(Option.some($.props.context.orgId)))
 			: null
 		const next = $.set({

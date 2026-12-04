@@ -293,7 +293,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 						props: {
 							orgId,
 							// The quick-start storage key: the org in Clerk mode, `default` self-hosted.
-							orgKey: props.context.requiresSession ? orgId : "default",
+							orgKey: visibility.isClerk ? orgId : "default",
 							grants,
 							timeZone,
 							pinnedNamespace: props.context.pinnedNamespace,
@@ -354,7 +354,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 							grants,
 							// An org in the `aiAutoTriage` rollout (self-hosted has every rollout).
 							isTriageAvailable:
-								!props.context.requiresSession ||
+								!visibility.isClerk ||
 								(AsyncResult.isSuccess(reads.session) && reads.session.value.hasAiAutoTriage),
 						},
 					}),
@@ -367,7 +367,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 							search: props.search,
 							nowMs: model.nowMs,
 							timeZone,
-							isClerk: props.context.requiresSession,
+							isClerk: visibility.isClerk,
 						},
 					}),
 				billing:
@@ -378,7 +378,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 							orgId,
 							grants,
 							isKnownMember: isKnownMember(reads),
-							isClerk: props.context.requiresSession,
+							isClerk: visibility.isClerk,
 							nowMs: model.nowMs,
 							timeZone,
 							isReturning: props.search.checkout === "complete",

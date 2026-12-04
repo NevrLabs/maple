@@ -78,6 +78,9 @@ export interface NativePageEnvelope {
 	readonly openRail?: typeof RailSheetSide.Type
 }
 
+/** NevrLabs selfhost (PATCHES #5): the session holds the permissions under Clerk and for a selfhost viewer (none). */
+export const sessionRequired = (): boolean => isClerkAuthEnabled || isViewerSession()
+
 export const toNativeContext = (context: PageContext): NativePageContext => ({
 	orgId: context.orgId,
 	pinnedNamespace: context.pinnedNamespace,
@@ -96,7 +99,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	hasLlmEvals: context.hasLlmEvals ?? false,
 	hasSecurityPosture: context.hasSecurityPosture ?? false,
 	aiCardGate: context.aiCardGate ?? null,
-	requiresSession: isClerkAuthEnabled || isViewerSession(),
+	requiresSession: sessionRequired(),
 })
 
 /** A desktop viewport: what tests, labs and parity renders draw at. */

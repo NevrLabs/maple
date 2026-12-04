@@ -29,7 +29,7 @@ import {
 	urlToAppRoute,
 } from "../../route"
 import { presenceOf, type ShellClerk, shellAudience } from "./shell/state"
-import type { NativePageContext } from "../context"
+import { type NativePageContext, sessionRequired } from "../context"
 import type { RootModel } from "./model"
 import { APP } from "@/app"
 
@@ -154,7 +154,8 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 		hasLlmEvals: false,
 		hasSecurityPosture: false,
 		aiCardGate: null,
-		requiresSession: isClerkAuthEnabled,
+		// NevrLabs selfhost (PATCHES #5): a viewer's grants come from the session too.
+		requiresSession: sessionRequired(),
 	})
 	if (model.session._tag === "Resolving") return Option.none()
 	if (isBarePageRoute(model.route))

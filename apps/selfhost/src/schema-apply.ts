@@ -37,9 +37,9 @@ const InlineWorkflowStep = Layer.succeed(Cloudflare.WorkflowStep, {
 	waitForEvent: () => Effect.die(new Error("selfhost: waitForEvent unsupported")),
 } as any)
 
-export const runSchemaApplyInline = (orgId: string, env: Record<string, unknown>) =>
+export const runSchemaApplyInline = (orgId: string, runId: string, env: Record<string, unknown>) =>
 	Effect.runPromise(
-		withPgConnectionScope(runClickHouseSchemaApply({ orgId } as any)).pipe(
+		withPgConnectionScope(runClickHouseSchemaApply({ orgId, runId })).pipe(
 			Effect.provide(
 				Layer.mergeAll(DatabasePgLive, workerEnvLayer(env), FetchHttpClient.layer, InlineWorkflowStep).pipe(
 					Layer.provideMerge(layerMapleDbConnection(env)),

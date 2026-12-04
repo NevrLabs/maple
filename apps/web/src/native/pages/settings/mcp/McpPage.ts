@@ -12,6 +12,7 @@ import { AppRoute, hrefOf } from "../../../../route"
 import { appRequestsLayer, CloseRailSheet } from "../../../app-requests"
 import { reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
+import { isViewerSession } from "../../../../platform/selfhost-session"
 import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
 import { NavShell, type NavShellSection } from "../../../kit/NavShell"
 import type { PageRails } from "../../../outbox"
@@ -99,7 +100,8 @@ export const makeMcpPage = (tab: typeof McpTab, entryNowMs = 0) =>
 					filtersLabel: "Settings",
 					filters: NavShell(
 						h,
-						settingsNav(h.props.context.requiresSession, grants),
+						// NevrLabs selfhost (PATCHES #5): a viewer's session is not Clerk.
+						settingsNav(h.props.context.requiresSession && !isViewerSession(), grants),
 						"mcp",
 						absurd<never>,
 					),

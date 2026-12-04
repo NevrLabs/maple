@@ -6,7 +6,7 @@ import { Context, Effect, Layer, Scope } from "effect"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
-import { buildApp, makeAppGraphs, makeFetch } from "../../api/src/worker/http"
+import { makeAppGraphs, makeFetch } from "../../api/src/worker/http"
 import { gate } from "./gate"
 import { handleOidc, OidcRejection, oidcConfigFromEnv } from "./oidc"
 import { mintSession, sessionKey } from "./session"
@@ -23,12 +23,12 @@ if (vcsStore !== null) await vcsStore.ensureSchema()
 const ports = selfhostPorts(env, vcsStore === null ? undefined : storeProducer(vcsStore))
 const port = Number(process.env.PORT ?? 3472)
 
-setSchemaApplyRunner((orgId) => runSchemaApplyInline(orgId, env))
+setSchemaApplyRunner((orgId, runId) => runSchemaApplyInline(orgId, runId, env))
 
-const fetchEffect = await Effect.runPromise(
+const { fetchEffect, graphs } = await Effect.runPromise(
 	Effect.gen(function* () {
-		const { app, queryApp } = yield* makeAppGraphs(Context.empty(), ports)
-		return yield* makeFetch(app, ports, queryApp)
+		const graphs = yield* makeAppGraphs(Context.empty(), ports)
+		return { fetchEffect: yield* makeFetch(graphs.app, ports, graphs.queryApp), graphs }
 	}).pipe(Effect.provide(IsolateAge.layer)),
 )
 const serve = Cloudflare.Workers.makeRequestHandler(fetchEffect)
@@ -54,9 +54,15 @@ console.log(
 	`maple-api (selfhost) oidc ${oidc ? `on issuer=${oidc.issuer} label=${oidc.label} admin=${oidc.adminRole} viewer=${oidc.viewerRole} claim=${oidc.rolesClaim} users=${users ? "pg" : "off"}` : "off"}`,
 )
 
-// Warm the full graph so the first user request isn't the cold build (and a broken graph
-// fails the readiness probe instead of the first sign-in).
-void buildApp
+// Warm both graphs so the first request isn't the cold build, and log a graph that fails to build (a port the
+// selfhost does not provide) at boot rather than leaving it to the first request's 503.
+void Promise.all(
+	[graphs.app, graphs.queryApp].map((graph) =>
+		Effect.runPromise(Effect.exit(graph)).then((exit) => {
+			if (exit._tag === "Failure") console.error("selfhost: api route graph failed to build", exit.cause)
+		}),
+	),
+)
 
 const server = Bun.serve({
 	port,

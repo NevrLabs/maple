@@ -1,17 +1,17 @@
 # apps/selfhost — NevrLabs fork runtime
 
 Runs Maple's **unmodified** api route graph and alerting ticks as plain Bun processes,
-replacing the Cloudflare Workers runtime. No upstream file is edited.
+replacing the Cloudflare Workers runtime. Upstream files the fork edits are listed in `PATCHES.md`.
 
 | Cloudflare piece | Self-hosted replacement (`src/ports.ts`) |
 |---|---|
 | Hyperdrive `MAPLE_DB` | `MAPLE_PG_URL` → `MapleDbConnection` + synthesised `MAPLE_DB` env |
-| Queues (vcs-sync, planetscale-webhooks, audit-events) | accepted + dropped (integrations not used self-hosted) |
+| Queues | vcs-sync/backfill: Postgres queue (PATCHES #6); planetscale-webhooks, repo-scans, cancellation-reviews: accepted + dropped; audit-events: unbound, so audit entries are written straight to the warehouse |
 | Rate-limit bindings | in-memory fixed window (single replica) |
 | R2 replay blobs | none (replays stay inline) |
-| KV+R2 status pages | `StatusPageStore.inMemory` |
+| KV+R2 status pages | Postgres (PATCHES #9) |
 | Email | none — use webhook / Telegram / Discord destinations |
-| Durable Objects (AI chat) | `fakeChatSessionsLayer` (AI chat off) |
+| Durable Objects (AI chat) | unbound (AI chat off; callers take their unbound path) |
 | ClickHouse schema-apply Workflow | `src/schema-apply.ts`: same `runClickHouseSchemaApply`, steps run inline with retries |
 | Cron triggers | `src/alerting.ts`: 1-minute scheduler, same `ALERTING_SCHEDULE`, per-lane deadline, no overlap |
 

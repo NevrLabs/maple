@@ -1803,3 +1803,13 @@ top of `PATCHES.md` maps each patch's old paths to the new ones.
   ch-retention readback ok, api 0 errors, `/api/selfhost/users` 401 / control 404, the new pages in the web bundle.
   Alerting's `Dropped alert_checks audit rows` WARN is the known baseline. Pre-existing, not ours: the collector has 97
   restarts (memory limiter refusing data under its 512 MB limit) and a `backup-run-*` one-off still Up since 11-27.
+
+## Parked — 2026-12-04 (supervisor: ticket/ledger, do not start)
+
+- Collector image build vs upstream #3183: the exporter `go.mod` is at collector v1.70/v0.164 while
+  `otel/builder-config.yaml` pins ocb v0.151, so `selfhost-images.yml` `Build collector` fails on every run. Fix: bump
+  the builder config and every module to the exporter's release, or pin the exporter back; then a collector pin PR.
+  Until then both stacks keep collector `57032169` / `up-593f6100`.
+- 250 oxlint findings under upstream's `.oxlintrc.effect.json` on the fork-ported web files (not gated by `gates.yml`).
+  Fix by rule bucket, then add lint to `gates.yml`.
+- Noovoleum collector restarts (97, memory limiter, 512 MB cap): Noovoleum Kaneo IT-81 (`o8zykksfwi115uyesap7e3d3`).
