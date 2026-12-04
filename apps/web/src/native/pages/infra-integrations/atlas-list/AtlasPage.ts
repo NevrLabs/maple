@@ -212,7 +212,7 @@ const titled = <M>(h: Html.H<M>, text: string) => h.span.attrs({ title: text }).
 /** A status dot for a member (`down`) or a cluster row (`label` says which). */
 const stateDot = <M>(h: Html.H<M>, down: boolean, label: string = down ? "down" : "up") =>
 	StatusDot(h, { tone: down ? "crit" : "ok", size: "lg" }).attrs({
-		"aria-hidden": String(false),
+		"aria-hidden": "false",
 		"aria-label": label,
 	})
 
@@ -825,7 +825,8 @@ export const AtlasPageNoDeps = AtlasDef.make({
 		ClickedRetry: ($) => $.run(refreshSnapshot),
 	},
 	subscriptions: () => [
-		reportSource({ _tag: "Platform", platform: "mongodb_atlas" }),
+		// A push platform has no pull source to link to.
+		reportSource(null),
 		pushPlatformPoll("atlas", PushPlatformMessage.TickedRefresh()),
 	],
 	view: (h) => PushPlatformView(h, PAGE, h.queries.snapshot),

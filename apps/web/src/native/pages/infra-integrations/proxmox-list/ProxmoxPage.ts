@@ -147,7 +147,7 @@ const nodeCard = <M>(
 						.children(
 							silent
 								? StatusDot(h, { tone: "crit", size: "lg" }).attrs({
-										"aria-hidden": String(false),
+										"aria-hidden": "false",
 										"aria-label": "offline",
 									})
 								: SeverityDot(h, { status: "active", size: "md" }),
@@ -367,7 +367,7 @@ const guestRow = <M>(h: Html.H<M>, guest: ProxmoxGuest, state: GuestState) => {
 				.class(cn("flex items-center gap-2.5", GUEST_COLS.name))
 				.children(
 					StatusDot(h, { tone: STATE_TONE[state], size: "lg" }).attrs({
-						"aria-hidden": String(false),
+						"aria-hidden": "false",
 						"aria-label":
 							state === "unknown" ? "unknown: node not reporting, last values stale" : state,
 						title:
@@ -806,7 +806,7 @@ const backupsSection = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 								.class("flex w-0 min-w-56 flex-1 items-center gap-2.5")
 								.children(
 									StatusDot(h, { tone, size: "lg" }).attrs({
-										"aria-hidden": String(false),
+										"aria-hidden": "false",
 										"aria-label": tone,
 									}),
 									h.span
@@ -1063,7 +1063,8 @@ export const ProxmoxPageNoDeps = ProxmoxDef.make({
 			),
 	},
 	subscriptions: () => [
-		reportSource({ _tag: "Platform", platform: "proxmox" }),
+		// A push platform has no pull source to link to.
+		reportSource(null),
 		pushPlatformPoll("proxmox", ProxmoxMessage.TickedRefresh()),
 	],
 	view: (h) => PushPlatformView(h, pageOf(h.props.search), h.queries.snapshot),

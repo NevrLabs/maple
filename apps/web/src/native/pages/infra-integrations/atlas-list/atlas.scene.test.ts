@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // NevrLabs selfhost: /infra/atlas clusters, health and the drawn page (PATCHES #18).
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { describe, expect, it, test } from "vitest"
@@ -184,7 +184,7 @@ describe("atlas route", () => {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
 					s.loaded("snapshot", snapshot())
 					s.expect(
-						text("production · cluster0 · 3 members · Prometheus integration, every 30 s"),
+						Locator.text("production · cluster0 · 3 members · Prometheus integration, every 30 s"),
 					).toExist()
 					s.expect(liveRow).toHaveAttribute("data-atlas-cluster-state", "ok")
 					s.expect(Locator.text("atlas-6fng94-shard-0")).toExist()
@@ -236,7 +236,7 @@ describe("atlas route", () => {
 						snapshot({ nodes: [nodeRow(1, "1"), nodeRow(2, "2"), qaRow(0, "1")] }),
 					)
 					s.expect(
-						text("2 projects · 2 clusters · 3 members · Prometheus integration, every 30 s"),
+						Locator.text("2 projects · 2 clusters · 3 members · Prometheus integration, every 30 s"),
 					).toExist()
 					s.expect(Locator.text("5b1d0c73a2f4e67890123456")).toExist()
 					s.expect(Locator.text("2 clusters, every replica set with a primary")).toExist()
@@ -293,7 +293,7 @@ describe("atlas route", () => {
 					s.expect(Locator.text("1/2")).toExist()
 					s.expect(liveRow).toHaveAttribute("data-atlas-cluster-state", "ok")
 					s.expect(
-						selector('[data-atlas-section="clusters"] [data-atlas-cluster="cluster-qa"]'),
+						Locator.inside(Locator.attr("data-atlas-section", "clusters"), Locator.attr("data-atlas-cluster", "cluster-qa")),
 					).toHaveAttribute("data-atlas-cluster-state", "crit")
 				}),
 			),

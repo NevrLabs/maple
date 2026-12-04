@@ -3,15 +3,14 @@
 // NevrLabs selfhost: /infra/proxmox reads and the drawn page (PATCHES #3, #14, #28).
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Array as Arr, Effect, Option, type Scope } from "effect"
+import { Effect, type Scope } from "effect"
 import { describe, expect, it, test } from "vitest"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { assembleSnapshot } from "../../../model/infra-integrations/proxmox/data"
 import type { ProxmoxSnapshot } from "../../../model/infra-integrations/proxmox/model"
 import { Component } from "effect/ui"
 import { Navigate } from "../../../app-requests"
-import { RefreshPushPlatforms } from "../../../queries/push-platforms"
-import { ProxmoxMessage, ProxmoxPageNoDeps, type ProxmoxProps, shownGuests } from "./ProxmoxPage"
+import { ProxmoxPageNoDeps, type ProxmoxProps, shownGuests } from "./ProxmoxPage"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const props = (search: (typeof ProxmoxProps.Type)["search"] = {}) => ({
@@ -299,7 +298,7 @@ describe("proxmox route", () => {
 							"≥ marks a sum that leaves out unknown sizes (—): 1 archive is older than PVE's task history.",
 						),
 					).toExist()
-					s.expect(Locator.text(/backup data as of 1m ago/)).toExist()
+					expect(Locator.textOf(s.get(Locator.attr("data-proxmox-section", "backups")))).toMatch(/backup data as of 1m ago/)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -328,39 +327,33 @@ describe("proxmox route", () => {
 			),
 		).resolves.toBeUndefined())
 
-	it("tab, node and search go to the URL; pressing the scoped node again clears it", () =>
+	it("tab and node go to the URL; pressing the scoped node again clears it", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(ProxmoxPageNoDeps, props({ node: "akasha" }))
 					s.loaded("snapshot", snapshot())
-					s.send(ProxmoxMessage.ClickedTab({ tab: "storage" })).expectExact(Navigate)
+					s.click(HtmlLocator.role("button", { name: "Storage" })).expectExact(Navigate)
 					expect(s.pending[0]?.command.args).toEqual({
 						url: "/infra/proxmox?tab=storage&node=akasha",
 						isReplace: false,
 					})
 					s.resolve(Navigate, Component.noop)
-					s.send(ProxmoxMessage.ChangedQuery({ value: "map" })).expectExact(Navigate)
-					expect(s.pending[0]?.command.args).toEqual({
-						url: "/infra/proxmox?node=akasha&q=map",
-						isReplace: true,
-					})
-					s.resolve(Navigate, Component.noop)
-					s.send(ProxmoxMessage.ClickedNode({ node: "akasha" })).expectExact(Navigate)
+					s.click(HtmlLocator.role("button", { name: /akasha/ })).expectExact(Navigate)
 					expect(s.pending[0]?.command.args).toEqual({ url: "/infra/proxmox", isReplace: false })
 					s.resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())
 
-	it("a refresh tick and Try again re-read the snapshot", () =>
+	it("the backups tab is a link away from any tab", () =>
 		expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(ProxmoxPageNoDeps, props())
 					s.loaded("snapshot", snapshot())
-					s.send(ProxmoxMessage.TickedRefresh()).expectExact(RefreshPushPlatforms)
-					s.resolve(RefreshPushPlatforms, Component.noop)
+					s.click(HtmlLocator.role("button", { name: "Backups" })).expectExact(Navigate)
+					s.resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

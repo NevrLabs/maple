@@ -477,7 +477,8 @@ export const PostgresPageNoDeps = PostgresDef.make({
 		ClickedRetry: ($) => $.run(refreshSnapshot),
 	},
 	subscriptions: () => [
-		reportSource({ _tag: "Platform", platform: "postgresql" }),
+		// A push platform has no pull source to link to.
+		reportSource(null),
 		pushPlatformPoll("postgres", PushPlatformMessage.TickedRefresh()),
 	],
 	view: (h) => PushPlatformView(h, PAGE, h.queries.snapshot),
