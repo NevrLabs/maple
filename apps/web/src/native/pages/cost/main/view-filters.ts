@@ -70,6 +70,9 @@ const compactMoney = (currency: string) => {
 			? new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 })
 			: new Intl.NumberFormat("en-US", {
 					notation: "compact",
+					// A currency defaults to two minimum digits, which newer engines clamp to the maximum
+					// and draw "$552.0"; zero keeps "$552" on every engine.
+					minimumFractionDigits: 0,
 					maximumFractionDigits: 1,
 					style: "currency",
 					currency: code,
