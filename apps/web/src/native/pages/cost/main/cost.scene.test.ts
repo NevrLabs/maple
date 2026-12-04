@@ -87,7 +87,7 @@ describe("cost page", () => {
 					s.expect(text("AWS bills USD\u00a00.01 for each request Maple makes")).toExist()
 					s.expect(
 						text(
-							"OpenRouter, GitHub, Vercel, Cloudflare, PlanetScale, Anthropic, OpenAI and Morph requests are free",
+							"OpenRouter, GitHub, Vercel, Cloudflare, PlanetScale, Anthropic, OpenAI, Morph, MongoDB Atlas and Twilio requests are free",
 						),
 					).toExist()
 					s.expect(button(/^Vercel/)).toExist()

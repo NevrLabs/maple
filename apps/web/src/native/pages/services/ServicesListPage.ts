@@ -72,6 +72,7 @@ import {
 	type Search,
 	singleRowServices,
 } from "./list-derive"
+import { ReadServicesLiveness } from "./liveness"
 import {
 	CompleteServicesReloadSpin,
 	CopyServicesCommitSha,
@@ -250,6 +251,14 @@ const ServicesListDef = Html.component({
 			},
 		},
 		presence: { query: ReadSignalPresence, args: ({ props }) => ({ orgId: props.context.orgId }) },
+		// NevrLabs selfhost (PATCHES #14): last data per service, ending at the window's read time.
+		liveness: {
+			query: ReadServicesLiveness,
+			args: ({ props, queries }) => {
+				const nowMs = nowOf(queries)
+				return nowMs === 0 ? undefined : { orgId: props.context.orgId, nowMs }
+			},
+		},
 		// The table paints once the chart library loaded and the theme's colours are read.
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: THEME_TOKENS }) },
@@ -502,6 +511,7 @@ const TableArea = (h: H, props: ServicesListProps, model: Model, queries: Querie
 				focusedIndex: model.focusedIndex,
 				hoveredSparkline: model.hoveredSparkline,
 				presence: presenceOf(asData(queries.presence), "traces"),
+				liveness: AsyncResult.isSuccess(queries.liveness) ? queries.liveness.value : undefined,
 			})
 			return ServicesTable(h, ctx, rows, AsyncData.isRefreshing(blocking))
 		},
@@ -592,6 +602,8 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 		ClickedClearAllFilters: ($) => $.run(navigateTo(windowOnly($.props.search))),
 		ClickedClearServiceFilters: ($) =>
 			$.run(navigateTo({ ...windowOnly($.props.search), groupBy: $.props.search.groupBy })),
+		ClickedShowDead: ($, { showDead }) =>
+			$.run(navigateTo({ ...$.props.search, dead: showDead ? true : undefined })),
 		ClickedGroupBy: ($, { groupBy }) =>
 			groupBy === $.props.search.groupBy ? $.model : $.run(navigateTo({ ...$.props.search, groupBy })),
 		ClickedResetTimeRange: ($) =>
@@ -760,6 +772,7 @@ export const servicesListLayers = [
 	GetCommitSummaries.layer,
 	GetCommitDetail.layer,
 	ReadSignalPresence.layer,
+	ReadServicesLiveness.layer,
 	LoadChartRuntime.layer,
 	ReadThemeColors.layer,
 	RefreshServices.layer,

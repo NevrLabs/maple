@@ -5,7 +5,14 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
-import { RunSelfhostUserAction, SelfhostMembersTab, type UsersList } from "./SelfhostMembersTab"
+import { Component } from "effect/ui"
+import { ShowToast } from "../../../app-requests"
+import {
+	RunSelfhostUserAction,
+	SelfhostMembersMessage,
+	SelfhostMembersTab,
+	type UsersList,
+} from "./SelfhostMembersTab"
 
 const scene = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -83,6 +90,11 @@ describe("selfhost members tab", () => {
 					s.loaded("users", LIST)
 					s.click(disableBob).expectExact(RunSelfhostUserAction)
 					expect(s.pending[0]?.command.args).toEqual({ sub: "oidc:viewer", action: "disable", label: "Bob" })
+					s.resolve(
+						RunSelfhostUserAction,
+						SelfhostMembersMessage.SucceededAction({ action: "disable", label: "Bob" }),
+					)
+					s.resolve(ShowToast, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

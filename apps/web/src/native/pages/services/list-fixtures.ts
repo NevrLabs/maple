@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The services list on fixture data, for its tests and lab entries: no API, no writes. */
 import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
+import { ReadServicesLiveness } from "./liveness"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Array as Arr, Effect, Layer, Stream, String as Str } from "effect"
@@ -92,6 +93,8 @@ const listData = (answers: ServicesListAnswers) =>
 		GetCommitSummaries.toLayer(answers.commits),
 		GetCommitDetail.toLayer(answers.commit ?? (() => Effect.never)),
 		ReadSignalPresence.toLayer(answers.presence),
+		// NevrLabs selfhost (PATCHES #14): no liveness answer, so no row is hidden on a guess.
+		ReadServicesLiveness.toLayer(() => Effect.never),
 		LoadChartRuntime.toLayer(() => Effect.succeed({})),
 		ReadThemeColors.toLayer(() => Stream.make({})),
 		RefreshServices.toLayer(() => Effect.void),

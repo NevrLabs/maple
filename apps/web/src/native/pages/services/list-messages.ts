@@ -42,6 +42,8 @@ export const ServicesListMessage = UiSchema.TaggedEnum({
 	ClickedClearAllFilters: {},
 	ClickedClearServiceFilters: {},
 	ClickedGroupBy: { groupBy: GroupBy },
+	/** NevrLabs selfhost (PATCHES #14): show the services with no data for 24 h. */
+	ClickedShowDead: { showDead: Schema.Boolean },
 	ClickedResetTimeRange: {},
 	PickedTimeRange: { patch: TimeSearchPatch },
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },

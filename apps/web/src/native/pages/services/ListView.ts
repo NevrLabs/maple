@@ -13,7 +13,10 @@ import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors
 import { hoveredPointLabel, Sparkline } from "@maple/views/kit/charts/Sparkline"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { PresenceState } from "@maple/views/data/signal-presence"
+import { Checkbox, labelId as checkboxLabelId } from "@maple/views/kit/Checkbox"
 import { Badge } from "@maple/views/kit/Display"
+import { Label } from "@maple/views/kit/Label"
+import { formatRelativeTimeOrDate } from "@maple/ui/lib/time-format"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { FilterSection, type FilterSectionConfig } from "@maple/views/kit/filters/FilterSection"
 import type { FilterSectionsMessage, FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
@@ -80,6 +83,7 @@ import {
 	sparklineHoverScope,
 	tableLinkClick,
 } from "./list-derive"
+import { countDead, type Liveness, stateOf } from "./liveness"
 import { type Facet, ServicesListMessage as Msg } from "./list-messages"
 
 type H = Html.H<Msg>
@@ -549,6 +553,8 @@ export type TableContext = Readonly<{
 	focusedIndex: number | null
 	hoveredSparkline: Readonly<{ slotId: string; index: number }> | null
 	presence: PresenceState
+	/** NevrLabs selfhost (PATCHES #14): last data per service; `undefined` while unknown (nothing is hidden). */
+	liveness?: Liveness | undefined
 }>
 
 // Each row prints its link in the table and the mobile list on every render; one map per search object.
@@ -743,6 +749,22 @@ const DeployCell = (h: H, ctx: TableContext, service: ServiceRow, overlays: Over
 const rowKeyOf = (groupPath: string, service: ServiceRow): string =>
 	`${groupPath}/${service.serviceName}-${service.serviceNamespace}-${service.environment}`
 
+/** NevrLabs selfhost (PATCHES #14): stale and dead services carry their state and when data last arrived. */
+const LivenessBadge = (h: H, ctx: TableContext, service: ServiceRow) => {
+	const state = stateOf(ctx.liveness, service, ctx.nowMs)
+	if (state === undefined || state === "alive") return null
+	const lastSeenMs = ctx.liveness?.[service.serviceName]
+	const seen =
+		lastSeenMs === undefined
+			? "no recent data"
+			: `last seen ${formatRelativeTimeOrDate(lastSeenMs, ctx.nowMs, ctx.timeZone)}`
+	return h.div.class("mt-0.5").children(
+		Badge(h, { variant: state === "dead" ? "outline" : "warn", size: "xs" })
+			.attrs({ "data-liveness": state, title: seen })
+			.children(state === "dead" ? `dead · ${seen}` : `stale · ${seen}`),
+	)
+}
+
 const ServiceRowView = (
 	h: H,
 	ctx: TableContext,
@@ -811,6 +833,7 @@ const ServiceRowView = (
 							HealthDot(h, health),
 						]),
 					),
+				LivenessBadge(h, ctx, service),
 				subtitle !== ""
 					? Typography(h, { size: "xs", tone: "muted", truncate: true, as: "div" }).children(
 							subtitle,
@@ -1182,6 +1205,7 @@ const displayedOf = (() => {
 		overview: ReadonlyArray<ServiceRow>
 		summary: HealthSummary | undefined
 		search: Search
+		liveness: Liveness | undefined
 		services: ReadonlyArray<ServiceRow>
 	}> | null = null
 	return (overview: ReadonlyArray<ServiceRow>, ctx: TableContext): ReadonlyArray<ServiceRow> => {
@@ -1189,14 +1213,36 @@ const displayedOf = (() => {
 			last !== null &&
 			last.overview === overview &&
 			last.summary === ctx.summary &&
-			last.search === ctx.search
+			last.search === ctx.search &&
+			last.liveness === ctx.liveness
 		)
 			return last.services
-		const services = displayedServices(overview, ctx.summary, ctx.search)
-		last = { overview, summary: ctx.summary, search: ctx.search, services }
+		const services = displayedServices(overview, ctx.summary, ctx.search, {
+			data: ctx.liveness,
+			nowMs: ctx.nowMs,
+		})
+		last = { overview, summary: ctx.summary, search: ctx.search, liveness: ctx.liveness, services }
 		return services
 	}
 })()
+
+/** NevrLabs selfhost (PATCHES #14): dead services (no data for 24 h) are hidden unless this is on. */
+const DeadToggle = (h: H, isOn: boolean, deadCount: number) => {
+	const inputId = "services-show-dead"
+	return HStack(h, { gap: "2", align: "center", className: "shrink-0" })
+		.attr("data-services-show-dead", isOn ? "on" : "off")
+		.children(
+			...Checkbox(h, {
+				id: `${inputId}-checkbox`,
+				inputId,
+				isChecked: isOn,
+				onToggle: Msg.ClickedShowDead({ showDead: !isOn }),
+			}),
+			Label(h, { className: "cursor-pointer text-xs text-muted-foreground font-normal sm:text-xs" })
+				.attrs({ for: inputId, id: checkboxLabelId(inputId) })
+				.children(`Show dead (${deadCount})`),
+		)
+}
 
 /** The loaded table: grouping control, desktop table, mobile list and the footer tally. */
 export const ServicesTable = (
@@ -1206,6 +1252,12 @@ export const ServicesTable = (
 	isWaiting: boolean,
 ) => {
 	const services = displayedOf(overview, ctx)
+	const deadCount = countDead(
+		displayedServices(overview, ctx.summary, { ...ctx.search, dead: true }),
+		ctx.liveness,
+		ctx.nowMs,
+	)
+	const isShowingDead = ctx.search.dead === true
 	const hasNamespaces = Arr.some(services, (service) => service.serviceNamespace !== "")
 	const mode = resolveGroupBy(ctx.search.groupBy, services, ctx.isNamespacePinned)
 	const unhealthy = Arr.filter(services, (s) => healthOf(ctx.summary, s) === "unhealthy").length
@@ -1216,19 +1268,22 @@ export const ServicesTable = (
 		{ orgId: ctx.orgId, nowMs: ctx.nowMs, timeZone: ctx.timeZone },
 		services,
 		(overlayKey) => [
-			hasNamespaces
-				? HStack(h, { align: "center", justify: "end" }).children(
-						SegmentedSelect<"namespace" | "environment", Msg>(h, {
-							options: [
-								{ value: "namespace", label: "Namespace" },
-								{ value: "environment", label: "Environment" },
-							],
-							value: mode,
-							onChange: (groupBy) => Msg.ClickedGroupBy({ groupBy }),
-							size: "sm",
-							ariaLabel: "Group services by",
-							className: "shrink-0",
-						}),
+			hasNamespaces || deadCount > 0 || isShowingDead
+				? HStack(h, { align: "center", justify: "end", gap: "3" }).children(
+						deadCount > 0 || isShowingDead ? DeadToggle(h, isShowingDead, deadCount) : null,
+						hasNamespaces
+							? SegmentedSelect<"namespace" | "environment", Msg>(h, {
+									options: [
+										{ value: "namespace", label: "Namespace" },
+										{ value: "environment", label: "Environment" },
+									],
+									value: mode,
+									onChange: (groupBy) => Msg.ClickedGroupBy({ groupBy }),
+									size: "sm",
+									ariaLabel: "Group services by",
+									className: "shrink-0",
+								})
+							: null,
 					)
 				: null,
 			// A re-render that leaves the rows' inputs alone (a reload's busy state) reuses every row.
@@ -1251,7 +1306,7 @@ export const ServicesTable = (
 									(part): part is string => part !== undefined && part !== "",
 								),
 								" ",
-							)}`,
+							)}${deadCount > 0 && !isShowingDead ? ` · ${deadCount} dead hidden` : ""}`,
 				),
 				unhealthy > 0 || degraded > 0
 					? Typography(h, { size: "xs" }).children(
