@@ -62,7 +62,7 @@ const entered = (search: Search = {}, pinnedNamespace: string | null = null) =>
 		)
 		s.expectExact(ReadRememberedFilterSections).resolve(ReadRememberedFilterSections, {})
 		s.loaded("window", { window: SERVICES_WINDOW, nowMs: SERVICES_NOW })
-		s.keepPending("presence").keepPending("baseline").keepPending("chartRuntime")
+		s.keepPending("presence").keepPending("baseline").keepPending("liveness").keepPending("chartRuntime")
 		Arr.forEach(
 			["overview", "sparklines", "facets", "anomalies", "incidents", "themeColors"] as const,
 			(name) => {
@@ -121,7 +121,7 @@ const drawn = (
 		s.expectExact(ReadRememberedFilterSections).resolve(ReadRememberedFilterSections, {})
 		if (options.model !== undefined) s.given(modelWith(options.model))
 		s.loaded("window", { window: SERVICES_WINDOW, nowMs: SERVICES_NOW })
-		s.keepPending("presence").keepPending("baseline")
+		s.keepPending("presence").keepPending("baseline").keepPending("liveness")
 		s.loadFailed("chartRuntime", toLoadFailure("not in tests"))
 		if (options.isHealthUnknown === true)
 			s.loaded("overview", rows)
@@ -288,6 +288,27 @@ describe("services list table", () => {
 					s.expect(HtmlLocator.role("table", { name: "Services" })).toExist()
 					s.expect(Locator.text("Showing 2 services")).toExist()
 					s.expect(Locator.text("Couldn't load alert status")).toBeAbsent()
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	// NevrLabs selfhost (PATCHES #14): a service with no data for 24 h is hidden until "Show dead" is on.
+	it("dead services hide behind Show dead; a stale one stays with its badge", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* drawn([serviceRow("checkout"), serviceRow("cart"), serviceRow("legacy")])
+					s.loaded("liveness", {
+						checkout: SERVICES_NOW - 60_000,
+						cart: SERVICES_NOW - 2 * 60 * 60_000,
+						legacy: SERVICES_NOW - 3 * 24 * 60 * 60_000,
+					}).expectMount(MountServicesTable())
+					expect(tableText(s)).not.toMatch(/legacy/)
+					s.expect(Locator.attr("data-liveness", "stale")).toExist()
+					s.expect(Locator.text("Show dead (1)")).toExist()
+					s.click(HtmlLocator.role("checkbox")).expectExact(Navigate)
+					expect(navigations(s)[0]?.url).toMatch(/dead=true/)
+					s.resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -559,7 +580,7 @@ describe("services list sparkline hover", () => {
 						)
 					expect(tableText(s)).toMatch(shown(2, 9))
 					s.given(modelWith(hovered("thr-/production/payments--production")))
-					s.keepPending("presence").keepPending("baseline").expectMount(MountServicesTable())
+					s.keepPending("presence").keepPending("baseline").keepPending("liveness").expectMount(MountServicesTable())
 					expect(tableText(s)).toMatch(shown(7, 2))
 				}),
 			),

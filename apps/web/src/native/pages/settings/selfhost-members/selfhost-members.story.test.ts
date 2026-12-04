@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 // NevrLabs selfhost (PATCHES #5): the self-hosted Members tab lists OIDC users and revokes them.
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
