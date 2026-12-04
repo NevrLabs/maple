@@ -17,11 +17,22 @@ import {
 	SPARK_SQL,
 } from "../../../model/infra-integrations/postgres/data"
 import type { PostgresSnapshot } from "../../../model/infra-integrations/postgres/model"
-import { isDown, leadersByScope, orderedInstances, PostgresPageNoDeps, roleOf, versionLabel } from "./PostgresPage"
+import {
+	isDown,
+	leadersByScope,
+	orderedInstances,
+	PostgresPageNoDeps,
+	roleOf,
+	versionLabel,
+} from "./PostgresPage"
 
 const NOW = 1_794_750_800_000
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-const props = { search: {}, context: fixtureNativeContext({ orgId: "org_acme", timeZone: "UTC" }), media: DESKTOP_MEDIA }
+const props = {
+	search: {},
+	context: fixtureNativeContext({ orgId: "org_acme", timeZone: "UTC" }),
+	media: DESKTOP_MEDIA,
+}
 
 /** Raw-SQL rows as the warehouse returned them on 2026-11-15, after pg2 dropped out and pg3 took the lead. */
 const node = (host: string, connections: number, lastSeenMs = NOW - 20_000) => ({
@@ -85,21 +96,36 @@ describe("postgres route", () => {
 	})
 
 	test("both leaders live is a split brain; none live is no leader", () => {
-		const split = snapshot({ patroni: [patroni("pg1", 0), patroni("pg2", 1), patroni("pg3", 1)], nodes: [node("pg1", 1), node("pg2", 1), node("pg3", 1)] })
+		const split = snapshot({
+			patroni: [patroni("pg1", 0), patroni("pg2", 1), patroni("pg3", 1)],
+			nodes: [node("pg1", 1), node("pg2", 1), node("pg3", 1)],
+		})
 		expect(leadersByScope(split).get("pg-cluster")).toBe(2)
-		const none = snapshot({ patroni: [patroni("pg1", 0), patroni("pg3", 0)], nodes: [node("pg1", 1), node("pg3", 1)] })
+		const none = snapshot({
+			patroni: [patroni("pg1", 0), patroni("pg3", 0)],
+			nodes: [node("pg1", 1), node("pg3", 1)],
+		})
 		expect(leadersByScope(none).get("pg-cluster")).toBe(0)
 	})
 
 	test("an instance without Patroni (RDS, a lone server) is standalone with no replication claim", () => {
-		const data = snapshot({ nodes: [node("nexus-prod-v2.example.rds.amazonaws.com", 40)], patroni: [], positions: [] })
+		const data = snapshot({
+			nodes: [node("nexus-prod-v2.example.rds.amazonaws.com", 40)],
+			patroni: [],
+			positions: [],
+		})
 		const [only] = data.instances
 		expect(only === undefined ? null : roleOf(only)).toBe("standalone")
 		expect(only?.lagBytes).toBeNull()
 	})
 
 	test("server_version renders as the release", () => {
-		expect([versionLabel(170009), versionLabel(180003), versionLabel(90624), versionLabel(0)]).toEqual(["17.9", "18.3", "9.6.24", "—"])
+		expect([versionLabel(170009), versionLabel(180003), versionLabel(90624), versionLabel(0)]).toEqual([
+			"17.9",
+			"18.3",
+			"9.6.24",
+			"—",
+		])
 	})
 
 	it("live: the rail names the down member, rows show roles and lag", () =>

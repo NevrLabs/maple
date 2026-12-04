@@ -85,11 +85,15 @@ const save = (provider: CredentialProvider, secret: string) =>
 			// NevrLabs selfhost (PATCHES #23, #25): service account / Account SID + auth token pasted as one field.
 			case "mongodb":
 				return written(
-					client.mongodbCost.set({ payload: new MongodbCostCredentialRequest({ credential: secret }) }),
+					client.mongodbCost.set({
+						payload: new MongodbCostCredentialRequest({ credential: secret }),
+					}),
 				)
 			case "twilio":
 				return written(
-					client.twilioCost.set({ payload: new TwilioCostCredentialRequest({ credential: secret }) }),
+					client.twilioCost.set({
+						payload: new TwilioCostCredentialRequest({ credential: secret }),
+					}),
 				)
 		}
 	})

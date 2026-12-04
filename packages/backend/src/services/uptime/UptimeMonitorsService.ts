@@ -752,40 +752,40 @@ export class UptimeMonitorsService extends Context.Service<UptimeMonitorsService
 							new UptimeMonitorPersistenceError({
 								message: `Stored interval or destinations of uptime monitor ${row.id} are invalid`,
 								cause: error,
-						}),
+							}),
 					),
 					Effect.zip(openHeaders(row, row.configJson)),
-				Effect.map(([{ intervalSeconds, destinationIds }, config]): UptimeMonitorRecord => ({
-					id: row.id,
-					orgId: row.orgId,
-					name: row.name,
-					kind: row.kind,
-					config,
-					intervalSeconds,
-					failuresToDown: row.failuresToDown,
-					serviceName: row.serviceName,
-					enabled: row.enabled,
-					destinationIds,
-					alertRuleId: row.alertRuleId,
-					// NevrLabs selfhost (PATCHES #13): core vs informational tier drives routing and the Alerts page.
-					tier: asTier(row.tier),
-					heartbeatUrl:
-						row.heartbeatToken === null ? null : `${apiBaseUrl}/hb/${row.heartbeatToken}`,
-					state: {
-						status: row.status,
-						consecutiveFailures: row.consecutiveFailures,
-						consecutiveSuccesses: row.consecutiveSuccesses,
-						statusChangedAt: row.statusChangedAt,
-						lastCheck: row.lastCheckJson,
-						recent: row.recentJson,
-						lastPingAt: row.lastPingAt,
-					},
-					createdAt: row.createdAt,
-					updatedAt: row.updatedAt,
-				})),
-		)
+					Effect.map(([{ intervalSeconds, destinationIds }, config]): UptimeMonitorRecord => ({
+						id: row.id,
+						orgId: row.orgId,
+						name: row.name,
+						kind: row.kind,
+						config,
+						intervalSeconds,
+						failuresToDown: row.failuresToDown,
+						serviceName: row.serviceName,
+						enabled: row.enabled,
+						destinationIds,
+						alertRuleId: row.alertRuleId,
+						// NevrLabs selfhost (PATCHES #13): core vs informational tier drives routing and the Alerts page.
+						tier: asTier(row.tier),
+						heartbeatUrl:
+							row.heartbeatToken === null ? null : `${apiBaseUrl}/hb/${row.heartbeatToken}`,
+						state: {
+							status: row.status,
+							consecutiveFailures: row.consecutiveFailures,
+							consecutiveSuccesses: row.consecutiveSuccesses,
+							statusChangedAt: row.statusChangedAt,
+							lastCheck: row.lastCheckJson,
+							recent: row.recentJson,
+							lastPingAt: row.lastPingAt,
+						},
+						createdAt: row.createdAt,
+						updatedAt: row.updatedAt,
+					})),
+				)
 
-		const requireMonitor = Effect.fn("UptimeMonitorsService.requireMonitor")(function* (
+			const requireMonitor = Effect.fn("UptimeMonitorsService.requireMonitor")(function* (
 				orgId: OrgId,
 				monitorId: UptimeMonitorId,
 			) {

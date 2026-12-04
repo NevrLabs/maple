@@ -132,10 +132,16 @@ const update: Impl["update"] = {
 			? $.model
 			: $.evolve({ pending: { sub, action } }).run(RunSelfhostUserAction.make({ sub, action, label })),
 	SucceededAction: ($, { action, label }) =>
-		$.evolve({ pending: null }).run(ShowToast.make({ type: "success", title: said[action](label), description: "" })),
+		$.evolve({ pending: null }).run(
+			ShowToast.make({ type: "success", title: said[action](label), description: "" }),
+		),
 	FailedAction: ($, { failure }) =>
 		$.evolve({ pending: null }).run(
-			ShowToast.make({ type: "error", title: "Couldn't update the member", description: failure.message }),
+			ShowToast.make({
+				type: "error",
+				title: "Couldn't update the member",
+				description: failure.message,
+			}),
 		),
 }
 

@@ -6,11 +6,14 @@ import { envUrl } from "./env-url"
  * runtime, so one web image serves every hostname behind a same-origin proxy.
  */
 const sameOrigin = (url: string): string =>
-	url.startsWith("/") && typeof globalThis.location !== "undefined" ? `${globalThis.location.origin}${url}` : url
+	url.startsWith("/") && typeof globalThis.location !== "undefined"
+		? `${globalThis.location.origin}${url}`
+		: url
 
 const configuredApiBaseUrl = envUrl(import.meta.env.VITE_API_BASE_URL)
 
-export const apiBaseUrl = configuredApiBaseUrl === undefined ? "http://127.0.0.1:3472" : sameOrigin(configuredApiBaseUrl)
+export const apiBaseUrl =
+	configuredApiBaseUrl === undefined ? "http://127.0.0.1:3472" : sameOrigin(configuredApiBaseUrl)
 
 /** The API's real URL, for what users copy. `apiBaseUrl` can be the same-origin proxy. */
 export const apiPublicUrl = envUrl(import.meta.env.VITE_API_PUBLIC_URL) ?? apiBaseUrl

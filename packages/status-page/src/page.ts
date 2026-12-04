@@ -198,7 +198,9 @@ const renderSystemStatus = (
 	const shown = barComponents(snapshot.components)[0]
 	const label = shown === undefined ? "" : rangeLabel(windowDays(shown.days, 0))
 	const head = `<div class="panel-head"><h2 id="h-components">System status</h2>${shown === undefined ? "" : pager("window", label, "90 days")}</div>`
-	const firstInformational = groupComponents(snapshot.components).findIndex((group) => isInformationalGroup(group.name))
+	const firstInformational = groupComponents(snapshot.components).findIndex((group) =>
+		isInformationalGroup(group.name),
+	)
 	const groups = Arr.join(
 		Arr.flatMap(groupComponents(snapshot.components), (group, index) => {
 			const shown =

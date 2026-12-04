@@ -10,8 +10,9 @@ import type { StatusPageComponentStatus } from "@maple/primitives"
 import { Array as Arr } from "effect"
 
 /** Open incidents and maintenance underway, newest first. */
-export const activeIncidents = (snapshot: StatusPagePublicSnapshot): ReadonlyArray<StatusPageSnapshotIncident> =>
-	Arr.filter(snapshot.incidents, isActiveIncident)
+export const activeIncidents = (
+	snapshot: StatusPagePublicSnapshot,
+): ReadonlyArray<StatusPageSnapshotIncident> => Arr.filter(snapshot.incidents, isActiveIncident)
 
 /** Maintenance announced but not started, soonest first. */
 export const upcomingMaintenance = (
@@ -23,7 +24,9 @@ export const upcomingMaintenance = (
 	).sort((a, b) => (a.scheduledStart ?? a.startedAt) - (b.scheduledStart ?? b.startedAt))
 
 /** Resolved incidents and completed maintenance, newest first. */
-export const pastIncidents = (snapshot: StatusPagePublicSnapshot): ReadonlyArray<StatusPageSnapshotIncident> =>
+export const pastIncidents = (
+	snapshot: StatusPagePublicSnapshot,
+): ReadonlyArray<StatusPageSnapshotIncident> =>
 	Arr.filter(
 		snapshot.incidents,
 		(incident) => incident.status === "resolved" || incident.status === "completed",

@@ -211,17 +211,25 @@ const titled = <M>(h: Html.H<M>, text: string) => h.span.attrs({ title: text }).
 
 /** A status dot for a member (`down`) or a cluster row (`label` says which). */
 const stateDot = <M>(h: Html.H<M>, down: boolean, label: string = down ? "down" : "up") =>
-	StatusDot(h, { tone: down ? "crit" : "ok", size: "lg" }).attrs({ "aria-hidden": String(false), "aria-label": label })
+	StatusDot(h, { tone: down ? "crit" : "ok", size: "lg" }).attrs({
+		"aria-hidden": String(false),
+		"aria-label": label,
+	})
 
 const roleBadge = <M>(h: Html.H<M>, role: Role) =>
-	Badge(h, { variant: role === "primary" ? "live" : role === "secondary" ? "muted" : "crit", size: "sm", pill: true }).children(ROLE_LABEL[role])
+	Badge(h, {
+		variant: role === "primary" ? "live" : role === "secondary" ? "muted" : "crit",
+		size: "sm",
+		pill: true,
+	}).children(ROLE_LABEL[role])
 
 const opMix = <M>(h: Html.H<M>, node: AtlasNode, className: string) => {
 	const total = opsTotal(node)
 	const top = Arr.reduce<OpKind, OpKind>(OP_KINDS, OP_KINDS[0], (best, kind) =>
 		node.ops[kind] > node.ops[best] ? kind : best,
 	)
-	return HStack(h, { gap: "2", className: "w-full min-w-0" }).children(SegmentedBar(h, {
+	return HStack(h, { gap: "2", className: "w-full min-w-0" }).children(
+		SegmentedBar(h, {
 			className,
 			label: Arr.join(
 				Arr.map(OP_KINDS, (kind) => `${kind} ${rate(node.ops[kind])}/s`),
@@ -233,7 +241,11 @@ const opMix = <M>(h: Html.H<M>, node: AtlasNode, className: string) => {
 				color: OP_COLOR[kind],
 				title: `${kind} ${rate(node.ops[kind])}/s`,
 			})),
-		}), Typography(h, { size: "2xs", tone: "soft", mono: true, className: "whitespace-nowrap" }).children(total > 0 ? `${top} ${Math.round((node.ops[top] / total) * 100)}%` : "idle"))
+		}),
+		Typography(h, { size: "2xs", tone: "soft", mono: true, className: "whitespace-nowrap" }).children(
+			total > 0 ? `${top} ${Math.round((node.ops[top] / total) * 100)}%` : "idle",
+		),
+	)
 }
 
 const connSpark = <M>(h: Html.H<M>, node: AtlasNode, className: string) => {
@@ -241,24 +253,47 @@ const connSpark = <M>(h: Html.H<M>, node: AtlasNode, className: string) => {
 	if (values.length < 2) return Typography(h, { size: "2xs", tone: "faint", mono: true }).children("—")
 	const lo = Math.min(...values)
 	const hi = Math.max(...values)
-	return HStack(h, { gap: "2", className: "w-full min-w-0" }).children(MiniBars(h, {
+	return HStack(h, { gap: "2", className: "w-full min-w-0" }).children(
+		MiniBars(h, {
 			values: Arr.map(values, (v) => v - lo + (hi - lo) * 0.15 + 1),
 			color: "var(--chart-2)",
 			className,
 			label: `${shortName(node)} connections, last 6 hours, ${Math.round(lo)} to ${Math.round(hi)}`,
-		}), Typography(h, { size: "2xs", tone: "soft", mono: true, numeric: true, className: "whitespace-nowrap" }).children(`${Math.round(lo)}–${Math.round(hi)} conns`))
+		}),
+		Typography(h, {
+			size: "2xs",
+			tone: "soft",
+			mono: true,
+			numeric: true,
+			className: "whitespace-nowrap",
+		}).children(`${Math.round(lo)}–${Math.round(hi)} conns`),
+	)
 }
 
 const oplogBar = <M>(h: Html.H<M>, node: AtlasNode) =>
-	VStack(h, { gap: "1", className: "w-full" }).children(Typography(h, { size: "xs", mono: true, numeric: true, className: "text-right" }).children(`${formatBytes(node.oplogBytes)} / ${formatBytes(node.oplogMaxBytes)}`), Meter(h, {
+	VStack(h, { gap: "1", className: "w-full" }).children(
+		Typography(h, { size: "xs", mono: true, numeric: true, className: "text-right" }).children(
+			`${formatBytes(node.oplogBytes)} / ${formatBytes(node.oplogMaxBytes)}`,
+		),
+		Meter(h, {
 			value: ratio(node.oplogBytes, node.oplogMaxBytes),
 			className: "h-1 w-full",
 			fillClassName: "bg-chart-2",
 			label: `${shortName(node)} oplog used`,
-		}))
+		}),
+	)
 
 const twoLine = <M>(h: Html.H<M>, value: string, sub: string, className: string) =>
-	VStack(h, { gap: "0", className: cn("items-end", className) }).children(Typography(h, { size: "xs", mono: true, numeric: true }).children(value), Typography(h, { size: "2xs", tone: "soft", mono: true, numeric: true, className: "whitespace-nowrap" }).children(sub))
+	VStack(h, { gap: "0", className: cn("items-end", className) }).children(
+		Typography(h, { size: "xs", mono: true, numeric: true }).children(value),
+		Typography(h, {
+			size: "2xs",
+			tone: "soft",
+			mono: true,
+			numeric: true,
+			className: "whitespace-nowrap",
+		}).children(sub),
+	)
 
 // ── Rail ──────────────────────────────────────────────────────────────────────
 
@@ -330,26 +365,31 @@ const rail = <M>(h: Html.H<M>, clusters: ReadonlyArray<AtlasCluster>, now: numbe
 	const biggest = Arr.reduce<AtlasNode, AtlasNode | undefined>(live, undefined, (best, node) =>
 		best === undefined || node.residentMiB > best.residentMiB ? node : best,
 	)
-	return StatRail(h, { columns: 5 }).children(StatRailItem(h, {
+	return StatRail(h, { columns: 5 }).children(
+		StatRailItem(h, {
 			eyebrow: "Members up",
 			value: `${live.length}/${sumOf(clusters, (cluster) => cluster.nodes.length)}`,
 			tone: healthy === clusters.length ? "ok" : "crit",
 			subline: titled(h, membersSubline(downLabel(clusters, now), clusters, health)),
-		}), StatRailItem(h, {
+		}),
+		StatRailItem(h, {
 			eyebrow: "Connections",
 			value: connections.toLocaleString(),
 			subline: `min ${minFree.toLocaleString()} free`,
-		}), StatRailItem(h, { eyebrow: "Operations", value: `${rate(ops)}/s`, subline: "last 15 min" }), StatRailItem(h, {
+		}),
+		StatRailItem(h, { eyebrow: "Operations", value: `${rate(ops)}/s`, subline: "last 15 min" }),
+		StatRailItem(h, {
 			eyebrow: "Lock queue",
 			value: String(queue),
 			tone: queue > 0 ? "warn" : "ok",
 			subline: "ops waiting",
-		}), /** The largest member's resident memory, labelled as a maximum: with several clusters it is not one cluster's figure. */
+		}) /** The largest member's resident memory, labelled as a maximum: with several clusters it is not one cluster's figure. */,
 		StatRailItem(h, {
 			eyebrow: "Max resident",
 			value: biggest === undefined ? "—" : formatBytes(mib(biggest.residentMiB)),
 			subline: biggest === undefined ? "" : `cache ${formatBytes(biggest.cacheBytes)}`,
-		}))
+		}),
+	)
 }
 
 // ── Clusters ─────────────────────────────────────────────────────────────────
@@ -390,7 +430,9 @@ const FIGURE = { size: "xs", mono: true, numeric: true } as const
 
 /** A right-aligned figure; `className` is its column (a conditional one starts with `hidden`). */
 const figure = <M>(h: Html.H<M>, value: string, className: string, tone?: "error") =>
-	HStack(h, { justify: "end", className }).children(Typography(h, tone === undefined ? FIGURE : { ...FIGURE, tone }).children(value))
+	HStack(h, { justify: "end", className }).children(
+		Typography(h, tone === undefined ? FIGURE : { ...FIGURE, tone }).children(value),
+	)
 
 /** `members down` when a member is silent; `degraded` when they all report but a replica set lacks its
  * primary or a member is neither primary nor secondary. */
@@ -400,35 +442,82 @@ const clusterStateLabel = (health: ClusterHealth, total: number): string =>
 const clusterRow = <M>(h: Html.H<M>, cluster: AtlasCluster, now: number) => {
 	const health = healthOf(cluster, now)
 	const subline = clusterSubline(cluster)
-	return HStack(h, { gap: "4", className: DATA_TABLE_ROW }).key(clusterKey(cluster.orgId, cluster.projectId, cluster.name)).attrs({ "data-atlas-cluster": cluster.name, "data-atlas-cluster-state": health.ok ? "ok" : "crit" }).children(HStack(h, { gap: "2.5", className: CLUSTER_COLS.name }).children(stateDot(h, !health.ok, clusterStateLabel(health, cluster.nodes.length)), VStack(h, { gap: "0", className: "min-w-0" }).children(Typography(h, { size: "xs", weight: "medium", mono: true, truncate: true }).attrs({ title: cluster.name }).children(cluster.name), ...(subline === ""
+	return HStack(h, { gap: "4", className: DATA_TABLE_ROW })
+		.key(clusterKey(cluster.orgId, cluster.projectId, cluster.name))
+		.attrs({ "data-atlas-cluster": cluster.name, "data-atlas-cluster-state": health.ok ? "ok" : "crit" })
+		.children(
+			HStack(h, { gap: "2.5", className: CLUSTER_COLS.name }).children(
+				stateDot(h, !health.ok, clusterStateLabel(health, cluster.nodes.length)),
+				VStack(h, { gap: "0", className: "min-w-0" }).children(
+					Typography(h, { size: "xs", weight: "medium", mono: true, truncate: true })
+						.attrs({ title: cluster.name })
+						.children(cluster.name),
+					...(subline === ""
 						? []
 						: [
-								Typography(h, { size: "2xs", tone: "soft", mono: true, truncate: true }).attrs({ title: subline }).children(subline),
-							]))), VStack(h, { gap: "0", className: CLUSTER_COLS.project }).children(Typography(h, { size: "xs", mono: true, truncate: true }).attrs({ title: cluster.project }).children(cluster.project), ...(cluster.projectId === ""
+								Typography(h, { size: "2xs", tone: "soft", mono: true, truncate: true })
+									.attrs({ title: subline })
+									.children(subline),
+							]),
+				),
+			),
+			VStack(h, { gap: "0", className: CLUSTER_COLS.project }).children(
+				Typography(h, { size: "xs", mono: true, truncate: true })
+					.attrs({ title: cluster.project })
+					.children(cluster.project),
+				...(cluster.projectId === ""
 					? []
 					: [
-							Typography(h, { size: "2xs", tone: "soft", mono: true, truncate: true }).children(cluster.projectId),
-						])), HStack(h, { className: CLUSTER_COLS.region }).children(Typography(h, { size: "xs", tone: "soft", mono: true, truncate: true, className: "min-w-0" }).children(regionLabel(cluster))), figure(
+							Typography(h, { size: "2xs", tone: "soft", mono: true, truncate: true }).children(
+								cluster.projectId,
+							),
+						]),
+			),
+			HStack(h, { className: CLUSTER_COLS.region }).children(
+				Typography(h, {
+					size: "xs",
+					tone: "soft",
+					mono: true,
+					truncate: true,
+					className: "min-w-0",
+				}).children(regionLabel(cluster)),
+			),
+			figure(
 				h,
 				`${health.live.length}/${cluster.nodes.length}`,
 				CLUSTER_COLS.members,
 				health.live.length < cluster.nodes.length ? "error" : undefined,
-			), figure(
+			),
+			figure(
 				h,
 				String(health.primaries),
 				CLUSTER_COLS.primary,
 				health.primariesOk ? undefined : "error",
-			), figure(h, sumOf(health.live, (node) => node.connections).toLocaleString(), CLUSTER_COLS.conns), figure(h, rate(sumOf(health.live, opsTotal)), CLUSTER_COLS.ops), figure(h, String(sumOf(health.live, (node) => node.queue)), CLUSTER_COLS.queue))
+			),
+			figure(h, sumOf(health.live, (node) => node.connections).toLocaleString(), CLUSTER_COLS.conns),
+			figure(h, rate(sumOf(health.live, opsTotal)), CLUSTER_COLS.ops),
+			figure(h, String(sumOf(health.live, (node) => node.queue)), CLUSTER_COLS.queue),
+		)
 }
 
 /** The loading rows sit in the head's lanes, so the bars line up at every width. */
 const clusterSkeleton = <M>(h: Html.H<M>): ReadonlyArray<View.Content<M>> => {
 	const bar = (lane: string, width: string) =>
-		HStack(h, { justify: "end", className: lane }).children(Skeleton(h, { className: cn("h-3.5", width) }))
+		HStack(h, { justify: "end", className: lane }).children(
+			Skeleton(h, { className: cn("h-3.5", width) }),
+		)
 	return SkeletonRows(h, 2, () => [
-		VStack(h, { gap: "1.5", className: CLUSTER_COLS.name }).children(Skeleton(h, { className: "h-3.5 w-36 max-w-full" }), Skeleton(h, { className: "h-2.5 w-48 max-w-full" })),
-		VStack(h, { gap: "1.5", className: CLUSTER_COLS.project }).children(Skeleton(h, { className: "h-3.5 w-24 max-w-full" }), Skeleton(h, { className: "h-2.5 w-36 max-w-full" })),
-		VStack(h, { gap: "1.5", className: CLUSTER_COLS.region }).children(Skeleton(h, { className: "h-3.5 w-28" })),
+		VStack(h, { gap: "1.5", className: CLUSTER_COLS.name }).children(
+			Skeleton(h, { className: "h-3.5 w-36 max-w-full" }),
+			Skeleton(h, { className: "h-2.5 w-48 max-w-full" }),
+		),
+		VStack(h, { gap: "1.5", className: CLUSTER_COLS.project }).children(
+			Skeleton(h, { className: "h-3.5 w-24 max-w-full" }),
+			Skeleton(h, { className: "h-2.5 w-36 max-w-full" }),
+		),
+		VStack(h, { gap: "1.5", className: CLUSTER_COLS.region }).children(
+			Skeleton(h, { className: "h-3.5 w-28" }),
+		),
 		bar(CLUSTER_COLS.members, "w-8"),
 		bar(CLUSTER_COLS.primary, "w-4"),
 		bar(CLUSTER_COLS.conns, "w-10"),
@@ -438,11 +527,19 @@ const clusterSkeleton = <M>(h: Html.H<M>): ReadonlyArray<View.Content<M>> => {
 }
 
 const clustersSection = <M>(h: Html.H<M>, clusters: ReadonlyArray<AtlasCluster>, now: number) =>
-	h.section.attrs({ class: "space-y-3", "data-atlas-section": "clusters" }).children(SectionHeading(h, {
-				title: "Clusters",
-				count: String(clusters.length),
-				hint: "by project · figures sum each cluster's live members",
-			}), DataTable(h, { ariaLabel: "Atlas clusters" }, clusterHead(h), Arr.map(clusters, (cluster) => clusterRow(h, cluster, now))))
+	h.section.attrs({ class: "space-y-3", "data-atlas-section": "clusters" }).children(
+		SectionHeading(h, {
+			title: "Clusters",
+			count: String(clusters.length),
+			hint: "by project · figures sum each cluster's live members",
+		}),
+		DataTable(
+			h,
+			{ ariaLabel: "Atlas clusters" },
+			clusterHead(h),
+			Arr.map(clusters, (cluster) => clusterRow(h, cluster, now)),
+		),
+	)
 
 // ── Members ───────────────────────────────────────────────────────────────────
 
@@ -486,53 +583,144 @@ const head = <M>(h: Html.H<M>): ReadonlyArray<View.Content<M>> => [
 
 const row = <M>(h: Html.H<M>, node: AtlasNode, now: number) => {
 	const down = isDown(node, now)
-	return HStack(h, { gap: "4", className: cn(DATA_TABLE_ROW, down && "opacity-50") }).key(node.host).attrs({ "data-atlas-node": shortName(node), "data-atlas-node-state": down ? "down" : "up" }).children(HStack(h, { gap: "2.5", className: COLS.name }).children(stateDot(h, down), VStack(h, { gap: "0", className: "min-w-0" }).children(Typography(h, { size: "xs", weight: "medium", mono: true, truncate: true }).attrs({ title: node.host }).children(shortName(node)), ...(down
-						? [Typography(h, { size: "2xs", tone: "error", mono: true }).children(silentFor(node, now))]
-						: []))), h.div.class(COLS.role).children(roleBadge(h, roleOf(node))), Typography(h, { size: "2xs", tone: "soft", mono: true, className: COLS.zone }).children(node.zone), twoLine(
+	return HStack(h, { gap: "4", className: cn(DATA_TABLE_ROW, down && "opacity-50") })
+		.key(node.host)
+		.attrs({ "data-atlas-node": shortName(node), "data-atlas-node-state": down ? "down" : "up" })
+		.children(
+			HStack(h, { gap: "2.5", className: COLS.name }).children(
+				stateDot(h, down),
+				VStack(h, { gap: "0", className: "min-w-0" }).children(
+					Typography(h, { size: "xs", weight: "medium", mono: true, truncate: true })
+						.attrs({ title: node.host })
+						.children(shortName(node)),
+					...(down
+						? [
+								Typography(h, { size: "2xs", tone: "error", mono: true }).children(
+									silentFor(node, now),
+								),
+							]
+						: []),
+				),
+			),
+			h.div.class(COLS.role).children(roleBadge(h, roleOf(node))),
+			Typography(h, { size: "2xs", tone: "soft", mono: true, className: COLS.zone }).children(
+				node.zone,
+			),
+			twoLine(
 				h,
 				node.connections.toLocaleString(),
 				`${node.connectionsFree.toLocaleString()} free`,
 				COLS.conns,
-			), h.div.class(COLS.spark).children(connSpark(h, node, "h-5 w-14 shrink-0")), Typography(h, { size: "xs", mono: true, numeric: true, className: cn("text-right", COLS.ops) }).children(rate(opsTotal(node))), h.div.class(COLS.mix).children(opMix(h, node, "h-2 w-12 shrink-0 rounded-xs")), twoLine(h, formatBytes(mib(node.residentMiB)), `cache ${formatBytes(node.cacheBytes)}`, COLS.mem), h.div.class(COLS.oplog).children(oplogBar(h, node)), figure(h, node.asserts.toFixed(2), COLS.asserts))
+			),
+			h.div.class(COLS.spark).children(connSpark(h, node, "h-5 w-14 shrink-0")),
+			Typography(h, {
+				size: "xs",
+				mono: true,
+				numeric: true,
+				className: cn("text-right", COLS.ops),
+			}).children(rate(opsTotal(node))),
+			h.div.class(COLS.mix).children(opMix(h, node, "h-2 w-12 shrink-0 rounded-xs")),
+			twoLine(h, formatBytes(mib(node.residentMiB)), `cache ${formatBytes(node.cacheBytes)}`, COLS.mem),
+			h.div.class(COLS.oplog).children(oplogBar(h, node)),
+			figure(h, node.asserts.toFixed(2), COLS.asserts),
+		)
 }
 
 const fact = <M>(h: Html.H<M>, label: string, value: string) =>
-	VStack(h, { gap: "0", className: "min-w-0" }).children(Typography(h, { size: "2xs", tone: "soft" }).children(label), Typography(h, { size: "xs", mono: true, numeric: true, truncate: true }).children(value))
+	VStack(h, { gap: "0", className: "min-w-0" }).children(
+		Typography(h, { size: "2xs", tone: "soft" }).children(label),
+		Typography(h, { size: "xs", mono: true, numeric: true, truncate: true }).children(value),
+	)
 
 const card = <M>(h: Html.H<M>, node: AtlasNode, now: number) => {
 	const down = isDown(node, now)
-	return VStack(h, { gap: "3", className: cn("min-w-0 rounded-md border bg-card p-3", down && "opacity-50") }).key(node.host).attrs({ "data-atlas-card": shortName(node) }).children(HStack(h, { gap: "2", justify: "between" }).children(HStack(h, { gap: "2", shrink: true }).children(stateDot(h, down), Typography(h, { size: "xs", weight: "medium", mono: true, truncate: true }).children(shortName(node)), ...(down
+	return VStack(h, {
+		gap: "3",
+		className: cn("min-w-0 rounded-md border bg-card p-3", down && "opacity-50"),
+	})
+		.key(node.host)
+		.attrs({ "data-atlas-card": shortName(node) })
+		.children(
+			HStack(h, { gap: "2", justify: "between" }).children(
+				HStack(h, { gap: "2", shrink: true }).children(
+					stateDot(h, down),
+					Typography(h, { size: "xs", weight: "medium", mono: true, truncate: true }).children(
+						shortName(node),
+					),
+					...(down
 						? [
-								Typography(h, { size: "2xs", tone: "error", mono: true, className: "whitespace-nowrap" }).children(silentFor(node, now)),
+								Typography(h, {
+									size: "2xs",
+									tone: "error",
+									mono: true,
+									className: "whitespace-nowrap",
+								}).children(silentFor(node, now)),
 							]
-						: [])), roleBadge(h, roleOf(node))), h.div.class("grid grid-cols-2 gap-x-3 gap-y-2").children(fact(
+						: []),
+				),
+				roleBadge(h, roleOf(node)),
+			),
+			h.div
+				.class("grid grid-cols-2 gap-x-3 gap-y-2")
+				.children(
+					fact(
 						h,
 						"Connections",
 						`${node.connections.toLocaleString()} · ${node.connectionsFree.toLocaleString()} free`,
-					), fact(h, "Ops/s", rate(opsTotal(node))), fact(h, "Resident", formatBytes(mib(node.residentMiB))), fact(h, "Oplog", `${formatBytes(node.oplogBytes)} / ${formatBytes(node.oplogMaxBytes)}`), fact(h, "Asserts/s", node.asserts.toFixed(2)), fact(h, "Zone", node.zone)), opMix(h, node, "h-2 min-w-0 flex-1 rounded-xs"), connSpark(h, node, "h-6 min-w-0 flex-1"))
+					),
+					fact(h, "Ops/s", rate(opsTotal(node))),
+					fact(h, "Resident", formatBytes(mib(node.residentMiB))),
+					fact(h, "Oplog", `${formatBytes(node.oplogBytes)} / ${formatBytes(node.oplogMaxBytes)}`),
+					fact(h, "Asserts/s", node.asserts.toFixed(2)),
+					fact(h, "Zone", node.zone),
+				),
+			opMix(h, node, "h-2 min-w-0 flex-1 rounded-xs"),
+			connSpark(h, node, "h-6 min-w-0 flex-1"),
+		)
 }
 
 const legend = <M>(h: Html.H<M>, className: string) =>
-	HStack(h, { gap: "3", wrap: true, className }).children(Typography(h, { size: "2xs", tone: "soft" }).children("Operation mix, last 15 min:"), ...Arr.map(OP_KINDS, (kind) =>
-			HStack(h, { gap: "1", as: "span" }).children(h.span.attrs({ "aria-hidden": "true", class: "size-2 shrink-0 rounded-xs", style: styleText({ backgroundColor: OP_COLOR[kind] }) }), Typography(h, { size: "2xs", tone: "soft", mono: true }).children(kind)),
-		))
+	HStack(h, { gap: "3", wrap: true, className }).children(
+		Typography(h, { size: "2xs", tone: "soft" }).children("Operation mix, last 15 min:"),
+		...Arr.map(OP_KINDS, (kind) =>
+			HStack(h, { gap: "1", as: "span" }).children(
+				h.span.attrs({
+					"aria-hidden": "true",
+					class: "size-2 shrink-0 rounded-xs",
+					style: styleText({ backgroundColor: OP_COLOR[kind] }),
+				}),
+				Typography(h, { size: "2xs", tone: "soft", mono: true }).children(kind),
+			),
+		),
+	)
 
 /** One cluster's members under its name; the heading names its project, which the cluster table hides
  * below `lg`. The operation-mix legend is drawn once per page: under the last member table, above the
  * first cluster's cards. */
-const members = <M>(
-	h: Html.H<M>,
-	cluster: AtlasCluster,
-	now: number,
-	isFirst: boolean,
-	isLast: boolean,
-) =>
-	h.section.attrs({ class: "space-y-3", "data-atlas-section": "members", "data-atlas-cluster": cluster.name }).children(SectionHeading(h, {
+const members = <M>(h: Html.H<M>, cluster: AtlasCluster, now: number, isFirst: boolean, isLast: boolean) =>
+	h.section
+		.attrs({ class: "space-y-3", "data-atlas-section": "members", "data-atlas-cluster": cluster.name })
+		.children(
+			SectionHeading(h, {
 				as: "h3",
 				title: cluster.name,
 				count: String(cluster.nodes.length),
 				hint: cluster.project,
-			}), h.div.class("hidden md:block").children(DataTable(h, { ariaLabel: `${cluster.name} members` }, head(h), Arr.map(cluster.nodes, (node) => row(h, node, now))), ...(isLast ? [legend(h, "px-4 py-2 hidden @min-[744px]/page:flex")] : [])), VStack(h, { gap: "3", className: "md:hidden" }).children(...(isFirst ? [legend(h, "")] : []), ...Arr.map(cluster.nodes, (node) => card(h, node, now))))
+			}),
+			h.div.class("hidden md:block").children(
+				DataTable(
+					h,
+					{ ariaLabel: `${cluster.name} members` },
+					head(h),
+					Arr.map(cluster.nodes, (node) => row(h, node, now)),
+				),
+				...(isLast ? [legend(h, "px-4 py-2 hidden @min-[744px]/page:flex")] : []),
+			),
+			VStack(h, { gap: "3", className: "md:hidden" }).children(
+				...(isFirst ? [legend(h, "")] : []),
+				...Arr.map(cluster.nodes, (node) => card(h, node, now)),
+			),
+		)
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
@@ -573,22 +761,37 @@ export const atlasLoadingBody = <M>(h: Html.H<M>): ReadonlyArray<View.Content<M>
 	StatRailLoading(h, 5, 5, "overflow-hidden"),
 	DataTable(h, { ariaLabel: "Atlas clusters", isWaiting: true }, clusterHead(h), clusterSkeleton(h)),
 	// A table from `md` up, as when loaded; a bar per lane, so the loading rows keep the head's shape.
-	h.div.class("hidden md:block").children(DataTable(h, { ariaLabel: "Cluster members", isWaiting: true }, head(h), SkeletonRows(h, 3, () => [
-					Skeleton(h, { className: cn("h-4", COLS.name) }),
-					Skeleton(h, { className: cn("h-3", COLS.role) }),
-					Skeleton(h, { className: cn("h-3", COLS.zone) }),
-					Skeleton(h, { className: cn("h-2", COLS.conns) }),
-					Skeleton(h, { className: cn("h-5", COLS.spark) }),
-					Skeleton(h, { className: cn("h-3", COLS.ops) }),
-					Skeleton(h, { className: cn("h-2", COLS.mix) }),
-					Skeleton(h, { className: cn("h-2", COLS.mem) }),
-					Skeleton(h, { className: cn("h-1", COLS.oplog) }),
-					Skeleton(h, { className: cn("h-3", COLS.asserts) }),
-				]))),
+	h.div.class("hidden md:block").children(
+		DataTable(
+			h,
+			{ ariaLabel: "Cluster members", isWaiting: true },
+			head(h),
+			SkeletonRows(h, 3, () => [
+				Skeleton(h, { className: cn("h-4", COLS.name) }),
+				Skeleton(h, { className: cn("h-3", COLS.role) }),
+				Skeleton(h, { className: cn("h-3", COLS.zone) }),
+				Skeleton(h, { className: cn("h-2", COLS.conns) }),
+				Skeleton(h, { className: cn("h-5", COLS.spark) }),
+				Skeleton(h, { className: cn("h-3", COLS.ops) }),
+				Skeleton(h, { className: cn("h-2", COLS.mix) }),
+				Skeleton(h, { className: cn("h-2", COLS.mem) }),
+				Skeleton(h, { className: cn("h-1", COLS.oplog) }),
+				Skeleton(h, { className: cn("h-3", COLS.asserts) }),
+			]),
+		),
+	),
 ]
 
 export const atlasEmptyBody = <M>(h: Html.H<M>): ReadonlyArray<View.Content<M>> => [
-	Empty(h).children(EmptyHeader(h).children(EmptyMedia(h, { variant: "icon" }).children(Icon(h, "DatabaseIcon")), EmptyTitle(h).children("No MongoDB Atlas metrics in the last hour"), EmptyDescription(h).children("Turn on Atlas's Prometheus integration (Project → Integrations → Prometheus) and scrape it into this Maple's OTLP ingest. Members appear within a minute of the first scrape."))),
+	Empty(h).children(
+		EmptyHeader(h).children(
+			EmptyMedia(h, { variant: "icon" }).children(Icon(h, "DatabaseIcon")),
+			EmptyTitle(h).children("No MongoDB Atlas metrics in the last hour"),
+			EmptyDescription(h).children(
+				"Turn on Atlas's Prometheus integration (Project → Integrations → Prometheus) and scrape it into this Maple's OTLP ingest. Members appear within a minute of the first scrape.",
+			),
+		),
+	),
 ]
 
 const PAGE: PushPlatformPage<AtlasSnapshot, PushPlatformMessage> = {

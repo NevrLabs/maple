@@ -55,8 +55,7 @@ export const PushPlatformView = <S, M>(
 	result: AsyncResult.AsyncResult<S, LoadFailure>,
 ) => {
 	const shown = shownOf(result)
-	const state: Shown =
-		shown._tag === "data" ? (page.isEmpty(shown.data) ? "empty" : "live") : shown._tag
+	const state: Shown = shown._tag === "data" ? (page.isEmpty(shown.data) ? "empty" : "live") : shown._tag
 	const body =
 		shown._tag === "loading"
 			? page.loading(h)
@@ -77,7 +76,8 @@ export const PushPlatformView = <S, M>(
 			gap: "lg",
 			title: page.title,
 			description: shown._tag === "data" ? page.describe(shown.data) : page.description,
-			actions: shown._tag === "data" && page.actions !== undefined ? page.actions(h, shown.data) : undefined,
+			actions:
+				shown._tag === "data" && page.actions !== undefined ? page.actions(h, shown.data) : undefined,
 		},
 		[h.div.attrs({ class: "flex flex-col gap-8", [`data-${page.slug}-state`]: state }).children(...body)],
 	)

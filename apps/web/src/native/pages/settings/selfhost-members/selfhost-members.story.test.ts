@@ -68,11 +68,17 @@ describe("selfhost members tab", () => {
 		expect(
 			scene(
 				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(SelfhostMembersTab, { isAdmin: true, nowMs: NOW, timeZone: "UTC" })
+					const s = yield* HtmlScene.make(SelfhostMembersTab, {
+						isAdmin: true,
+						nowMs: NOW,
+						timeZone: "UTC",
+					})
 					s.loaded("users", LIST)
 					s.expect(Locator.text("Break-glass · always on"))
 						.toExist()
-						.expect(Locator.inside(Locator.attr("data-user-row", "oidc:admin"), Locator.text("You")))
+						.expect(
+							Locator.inside(Locator.attr("data-user-row", "oidc:admin"), Locator.text("You")),
+						)
 						.toExist()
 						.expect(disableBob)
 						.toExist()
@@ -86,10 +92,18 @@ describe("selfhost members tab", () => {
 		expect(
 			scene(
 				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(SelfhostMembersTab, { isAdmin: true, nowMs: NOW, timeZone: "UTC" })
+					const s = yield* HtmlScene.make(SelfhostMembersTab, {
+						isAdmin: true,
+						nowMs: NOW,
+						timeZone: "UTC",
+					})
 					s.loaded("users", LIST)
 					s.click(disableBob).expectExact(RunSelfhostUserAction)
-					expect(s.pending[0]?.command.args).toEqual({ sub: "oidc:viewer", action: "disable", label: "Bob" })
+					expect(s.pending[0]?.command.args).toEqual({
+						sub: "oidc:viewer",
+						action: "disable",
+						label: "Bob",
+					})
 					s.resolve(
 						RunSelfhostUserAction,
 						SelfhostMembersMessage.SucceededAction({ action: "disable", label: "Bob" }),
@@ -103,8 +117,16 @@ describe("selfhost members tab", () => {
 		expect(
 			scene(
 				Effect.gen(function* () {
-					const s = yield* HtmlScene.make(SelfhostMembersTab, { isAdmin: false, nowMs: NOW, timeZone: "UTC" })
-					s.expect(Locator.text("Only admins can see and manage Maple users. Roles are managed in your identity provider."))
+					const s = yield* HtmlScene.make(SelfhostMembersTab, {
+						isAdmin: false,
+						nowMs: NOW,
+						timeZone: "UTC",
+					})
+					s.expect(
+						Locator.text(
+							"Only admins can see and manage Maple users. Roles are managed in your identity provider.",
+						),
+					)
 						.toExist()
 						.expect(Locator.attr("data-user-row"))
 						.toBeAbsent()

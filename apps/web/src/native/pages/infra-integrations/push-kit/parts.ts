@@ -33,10 +33,16 @@ export const TwoLine = <M>(
 	subTone: "soft" | "error" = "soft",
 ) =>
 	VStack(h, { gap: "0", className: cn("items-end", className) }).children(
-		Typography(h, { size: "xs", mono: true, numeric: true, className: "whitespace-nowrap" }).children(value),
-		Typography(h, { size: "2xs", tone: subTone, mono: true, numeric: true, className: "whitespace-nowrap" }).children(
-			sub,
+		Typography(h, { size: "xs", mono: true, numeric: true, className: "whitespace-nowrap" }).children(
+			value,
 		),
+		Typography(h, {
+			size: "2xs",
+			tone: subTone,
+			mono: true,
+			numeric: true,
+			className: "whitespace-nowrap",
+		}).children(sub),
 	)
 
 /** Relative bars over a range (a flat series has none: it reads "steady"). */

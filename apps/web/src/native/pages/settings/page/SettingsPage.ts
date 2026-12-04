@@ -219,7 +219,11 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 					isBound("members") &&
 					Component.child(tabs.selfhostMembers, {
 						key: "selfhost-members",
-						props: { isAdmin: Policy.can(grants, "members:manage"), nowMs: model.nowMs, timeZone },
+						props: {
+							isAdmin: Policy.can(grants, "members:manage"),
+							nowMs: model.nowMs,
+							timeZone,
+						},
 					}),
 				members:
 					visibility.isClerk &&

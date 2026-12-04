@@ -1235,7 +1235,11 @@ describe("informational tier", () => {
 			makeSnapshot({
 				components: [
 					makeComponent(0, { name: "Postgres", group: "Databases" }),
-					makeComponent(1, { name: "Jellyfin", group: "Informational · Media", status: "degraded" }),
+					makeComponent(1, {
+						name: "Jellyfin",
+						group: "Informational · Media",
+						status: "degraded",
+					}),
 					makeComponent(2, { name: "Printer", group: "Informational · Home", status: "degraded" }),
 				],
 			}),

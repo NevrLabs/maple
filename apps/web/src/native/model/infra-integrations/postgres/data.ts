@@ -58,7 +58,16 @@ GROUP BY host`
 
 const RATE_METRICS = Arr.join(
 	Arr.map(
-		["commits", "rollbacks", "blks_hit", "blks_read", "deadlocks", "tup_inserted", "tup_updated", "tup_deleted"],
+		[
+			"commits",
+			"rollbacks",
+			"blks_hit",
+			"blks_read",
+			"deadlocks",
+			"tup_inserted",
+			"tup_updated",
+			"tup_deleted",
+		],
 		(m) => `'postgresql.${m}'`,
 	),
 	", ",
@@ -190,7 +199,8 @@ export const assembleSnapshot = (rows: SnapshotRows): PostgresSnapshot => {
 /** The page's one read: five queries in parallel. Only the receiver's own rows must answer. */
 export const loadPostgresSnapshot = (nowMs: number) => {
 	const window = windowEndingAt(nowMs)
-	const optional = (sql: string) => runSql(sql, window).pipe(Effect.orElseSucceed((): ReadonlyArray<Row> => []))
+	const optional = (sql: string) =>
+		runSql(sql, window).pipe(Effect.orElseSucceed((): ReadonlyArray<Row> => []))
 	return Effect.all(
 		{
 			nodes: runSql(NODES_SQL, window),
@@ -201,7 +211,10 @@ export const loadPostgresSnapshot = (nowMs: number) => {
 		},
 		{ concurrency: "unbounded" },
 	).pipe(
-		Effect.mapBoth({ onSuccess: (rows) => assembleSnapshot({ ...rows, nowMs }), onFailure: toLoadFailure }),
+		Effect.mapBoth({
+			onSuccess: (rows) => assembleSnapshot({ ...rows, nowMs }),
+			onFailure: toLoadFailure,
+		}),
 	)
 }
 

@@ -413,13 +413,13 @@ const nativeSpanProfiles = (warehouse: Pick<WarehouseAuditInputs, "spanShape" | 
 	})
 }
 const hasNativeSpans = (warehouse: object, serviceName: string) =>
-	(warehouse as { readonly nativeSpanShape?: WarehouseAuditInputs["nativeSpanShape"] }).nativeSpanShape?.find(
-		(s) => s.serviceName === serviceName,
-	)?.spanCount !== 0
+	(
+		warehouse as { readonly nativeSpanShape?: WarehouseAuditInputs["nativeSpanShape"] }
+	).nativeSpanShape?.find((s) => s.serviceName === serviceName)?.spanCount !== 0
 const nativeAuditPass = (warehouse: object): AuditEvaluation =>
-	(warehouse as { readonly nativeSpanShape?: WarehouseAuditInputs["nativeSpanShape"] }).nativeSpanShape?.some(
-		(s) => s.spanCount === 0,
-	)
+	(
+		warehouse as { readonly nativeSpanShape?: WarehouseAuditInputs["nativeSpanShape"] }
+	).nativeSpanShape?.some((s) => s.spanCount === 0)
 		? {
 				status: "pass",
 				detail: "Synthetic uptime spans do not establish native application tracing; only native spans are checked.",
@@ -1715,7 +1715,10 @@ export const classifyLogCorrelation = (
 } => {
 	const traced = new Set(
 		Arr.map(
-			Arr.filter(warehouse.serviceUsage, (s) => s.traceCount > 0 && hasNativeSpans(warehouse, s.serviceName)),
+			Arr.filter(
+				warehouse.serviceUsage,
+				(s) => s.traceCount > 0 && hasNativeSpans(warehouse, s.serviceName),
+			),
 			(s) => s.serviceName,
 		),
 	)

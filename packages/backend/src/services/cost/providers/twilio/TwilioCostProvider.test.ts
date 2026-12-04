@@ -140,7 +140,10 @@ describe("TwilioCostProvider", () => {
 			Effect.gen(function* () {
 				const connectionRef = yield* saveCredential(testDb, world)
 				// A new source's first pull: from the previous month's first day to yesterday.
-				const pulled = yield* pull(ORG, connectionRef, { startDay: "2026-10-01", endDay: "2026-11-27" })
+				const pulled = yield* pull(ORG, connectionRef, {
+					startDay: "2026-10-01",
+					endDay: "2026-11-27",
+				})
 				assert.deepStrictEqual(
 					Arr.map(world.urls, (url) => Str.replace(`${usage}?`, "")(url)),
 					[

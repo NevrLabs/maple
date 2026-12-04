@@ -768,7 +768,9 @@ describe("informational tier", () => {
 	})
 
 	it("never shows a green row icon next to a day with failed checks", () => {
-		const degradedToday = component({ days: [{ day: "2026-10-28", checks: 100, failures: 1, downChecks: 0 }] })
+		const degradedToday = component({
+			days: [{ day: "2026-10-28", checks: 100, failures: 1, downChecks: 0 }],
+		})
 		expect(rowStatus(degradedToday)).toBe("degraded")
 		expect(rowStatus(component({}))).toBe("operational")
 		expect(rowStatus(component({ ...degradedToday, status: "major_outage" }))).toBe("major_outage")

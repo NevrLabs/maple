@@ -64,7 +64,8 @@ export const previewSnapshot = (input: {
 			const baseStatus = deriveComponentStatus({
 				monitorStatus: component.monitorStatus,
 				manualStatus: component.manualStatus,
-				informational: isInformationalGroup(component.group),				incidentStatuses: [],
+				informational: isInformationalGroup(component.group),
+				incidentStatuses: [],
 			})
 			return {
 				id: component.id,

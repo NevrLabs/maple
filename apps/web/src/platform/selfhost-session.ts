@@ -8,7 +8,13 @@
 import { readSessionTokenSync } from "./auth-api"
 
 export type SessionRole = "admin" | "viewer"
-export type SelfhostIdentity = Readonly<{ sub: string; name: string; email: string | null; role: SessionRole; isBreakGlass: boolean }>
+export type SelfhostIdentity = Readonly<{
+	sub: string
+	name: string
+	email: string | null
+	role: SessionRole
+	isBreakGlass: boolean
+}>
 
 const ROOT: SelfhostIdentity = { sub: "root", name: "Root", email: null, role: "admin", isBreakGlass: true }
 
@@ -30,11 +36,22 @@ export const identityOfToken = (token: string | null): SelfhostIdentity => {
 	const payload = token?.split(".")[1]
 	const claims = payload === undefined ? null : decode(payload)
 	if (claims === null || typeof claims.sub !== "string") return ROOT
-	const roles = Array.isArray(claims.roles) ? claims.roles.filter((r): r is string => typeof r === "string") : []
+	const roles = Array.isArray(claims.roles)
+		? claims.roles.filter((r): r is string => typeof r === "string")
+		: []
 	const isAdmin = roles.length === 0 || roles.includes("root") || roles.includes("org:admin")
 	const email = typeof claims.email === "string" && claims.email !== "" ? claims.email : null
-	const name = typeof claims.name === "string" && claims.name !== "" ? claims.name : (email ?? (claims.sub === "root" ? "Root" : claims.sub))
-	return { sub: claims.sub, name, email, role: isAdmin ? "admin" : "viewer", isBreakGlass: !claims.sub.startsWith("oidc:") }
+	const name =
+		typeof claims.name === "string" && claims.name !== ""
+			? claims.name
+			: (email ?? (claims.sub === "root" ? "Root" : claims.sub))
+	return {
+		sub: claims.sub,
+		name,
+		email,
+		role: isAdmin ? "admin" : "viewer",
+		isBreakGlass: !claims.sub.startsWith("oidc:"),
+	}
 }
 
 /** The signed-in identity of this tab (self-hosted mode). */

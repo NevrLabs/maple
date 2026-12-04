@@ -76,26 +76,32 @@ const PasswordField = (h: Html.H<SignInMessage>, model: SignInView) => {
  * with the 302 to the identity provider and sets the flow cookie), and the router takes same-origin links.
  */
 const OidcSection = (h: Html.H<SignInMessage>, provider: string, oidcError: string | undefined) =>
-	h.div.class("space-y-6").children(
-		oidcError === undefined
-			? null
-			: Alert(h, { variant: "crit" })
-					.attr("data-oidc-error", "")
-					.children(AlertDescription(h).children(oidcError)),
-		h.form
-			.attrs({ method: "get", action: `${apiBaseUrl}/api/auth/oidc/start`, "data-oidc-form": provider })
-			.children(
-				Button(h, { type: "submit", className: "w-full" }, [`Sign in with ${provider}`]).attr(
-					"data-oidc-start",
-					provider,
+	h.div
+		.class("space-y-6")
+		.children(
+			oidcError === undefined
+				? null
+				: Alert(h, { variant: "crit" })
+						.attr("data-oidc-error", "")
+						.children(AlertDescription(h).children(oidcError)),
+			h.form
+				.attrs({
+					method: "get",
+					action: `${apiBaseUrl}/api/auth/oidc/start`,
+					"data-oidc-form": provider,
+				})
+				.children(
+					Button(h, { type: "submit", className: "w-full" }, [`Sign in with ${provider}`]).attr(
+						"data-oidc-start",
+						provider,
+					),
 				),
+			HStack(h, { gap: "3" }).children(
+				FillRule(h),
+				Typography(h, { size: "xs", tone: "muted", mono: true }).children("or use the root password"),
+				FillRule(h),
 			),
-		HStack(h, { gap: "3" }).children(
-			FillRule(h),
-			Typography(h, { size: "xs", tone: "muted", mono: true }).children("or use the root password"),
-			FillRule(h),
-		),
-	)
+		)
 
 /** The account frame around the heading, the password field and the submit button. */
 export const SignInForm = (

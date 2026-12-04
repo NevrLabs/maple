@@ -33,7 +33,10 @@ describe("service liveness (PATCHES #14)", () => {
 	it("hides dead rows unless asked, and hides nothing while liveness is unknown", () => {
 		const rows = [row("zitadel"), row("odoo"), row("crucix")]
 		const liveness = { zitadel: NOW - MIN, crucix: NOW - 2 * 60 * MIN }
-		expect(withoutDead(rows, liveness, NOW, false).map((r) => r.serviceName)).toEqual(["zitadel", "crucix"])
+		expect(withoutDead(rows, liveness, NOW, false).map((r) => r.serviceName)).toEqual([
+			"zitadel",
+			"crucix",
+		])
 		expect(withoutDead(rows, liveness, NOW, true)).toHaveLength(3)
 		expect(withoutDead(rows, undefined, NOW, false)).toHaveLength(3)
 		expect(countDead(rows, liveness, NOW)).toBe(1)
@@ -41,7 +44,13 @@ describe("service liveness (PATCHES #14)", () => {
 	})
 
 	it("decodes the query rows and drops blanks", () => {
-		expect(toLiveness([{ service: "a", lastSeenMs: "1793703599000" }, { service: "", lastSeenMs: 5 }, { service: "b", lastSeenMs: 0 }])).toEqual({
+		expect(
+			toLiveness([
+				{ service: "a", lastSeenMs: "1793703599000" },
+				{ service: "", lastSeenMs: 5 },
+				{ service: "b", lastSeenMs: 0 },
+			]),
+		).toEqual({
 			a: 1793703599000,
 		})
 	})

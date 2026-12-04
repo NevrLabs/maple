@@ -94,7 +94,16 @@ describe("Twilio usage records as cost rows", () => {
 			["2026-10-21", "Total SMS", "sms", 1, 75, "messages", "USD", false],
 			["2026-10-21", "Studio Engagements", "studio-engagements", 0.3, 2, "messages", "USD", false],
 			["2026-11-10", "sms", "sms", 0.035, 72, "messages", "USD", true],
-			["2026-11-10", "A2P Registration Fees", "a2p-registration-fees", -0.2, 1, "messages", "USD", true],
+			[
+				"2026-11-10",
+				"A2P Registration Fees",
+				"a2p-registration-fees",
+				-0.2,
+				1,
+				"messages",
+				"USD",
+				true,
+			],
 		])
 	})
 

@@ -74,8 +74,14 @@ export const withoutDead = (
 		? services
 		: Arr.filter(services, (service) => stateOf(liveness, service, nowMs) !== "dead")
 
-export const countDead = (services: ReadonlyArray<ServiceRow>, liveness: Liveness | undefined, nowMs: number) =>
-	liveness === undefined ? 0 : Arr.filter(services, (service) => stateOf(liveness, service, nowMs) === "dead").length
+export const countDead = (
+	services: ReadonlyArray<ServiceRow>,
+	liveness: Liveness | undefined,
+	nowMs: number,
+) =>
+	liveness === undefined
+		? 0
+		: Arr.filter(services, (service) => stateOf(liveness, service, nowMs) === "dead").length
 
 export const toLiveness = (rows: ReadonlyArray<Readonly<Record<string, unknown>>>): Liveness =>
 	Object.fromEntries(
@@ -101,11 +107,14 @@ export const loadLiveness = (nowMs: number) =>
 		return toLiveness(response.data as ReadonlyArray<Readonly<Record<string, unknown>>>)
 	}).pipe(Effect.mapError(toLoadFailure))
 /** The page's liveness read, keyed on the window's end so a reload re-reads it. */
-export class ReadServicesLiveness extends Query.Service<ReadServicesLiveness>()("maple/ReadServicesLiveness", {
-	args: { orgId: Schema.String, nowMs: Schema.Number },
-	success: Liveness,
-	error: LoadFailure,
-	staleTime: "1 minute",
-}) {
+export class ReadServicesLiveness extends Query.Service<ReadServicesLiveness>()(
+	"maple/ReadServicesLiveness",
+	{
+		args: { orgId: Schema.String, nowMs: Schema.Number },
+		success: Liveness,
+		error: LoadFailure,
+		staleTime: "1 minute",
+	},
+) {
 	static readonly layer = this.toLayer(({ nowMs }) => loadLiveness(nowMs))
 }

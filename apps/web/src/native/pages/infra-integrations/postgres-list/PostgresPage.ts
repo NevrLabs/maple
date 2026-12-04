@@ -60,7 +60,12 @@ export const roleOf = (node: PgInstance): Role =>
 			: node.patroni.replica === 1
 				? "replica"
 				: "unknown"
-const ROLE_LABEL = { leader: "Leader", replica: "Replica", standalone: "Standalone", unknown: "No role" } as const
+const ROLE_LABEL = {
+	leader: "Leader",
+	replica: "Replica",
+	standalone: "Standalone",
+	unknown: "No role",
+} as const
 /** A down member's role is its last report, so it reads as history: "was leader". */
 const DOWN_LABEL = {
 	leader: "Down · was leader",
@@ -144,7 +149,9 @@ const connectionsText = (node: PgInstance) =>
 const ConnMeter = (h: H, node: PgInstance) => {
 	const used = ratio(node.connections, node.maxConnections)
 	return VStack(h, { gap: "1", className: "w-full" }).children(
-		Typography(h, { size: "xs", mono: true, numeric: true, className: "text-right" }).children(connectionsText(node)),
+		Typography(h, { size: "xs", mono: true, numeric: true, className: "text-right" }).children(
+			connectionsText(node),
+		),
 		Meter(h, {
 			value: used,
 			className: "h-1 w-full",
@@ -186,7 +193,9 @@ const Rail = (h: H, data: PostgresSnapshot) => {
 	)
 	const worstLag = Arr.isReadonlyArrayNonEmpty(lags) ? Arr.max(lags, Order.Number) : null
 	const used = (node: PgInstance) => ratio(node.connections, node.maxConnections)
-	const busiest = Arr.isReadonlyArrayNonEmpty(live) ? Arr.max(live, Order.mapInput(Order.Number, used)) : undefined
+	const busiest = Arr.isReadonlyArrayNonEmpty(live)
+		? Arr.max(live, Order.mapInput(Order.Number, used))
+		: undefined
 	const busiestRatio = busiest === undefined ? 0 : used(busiest)
 	const tps = Arr.reduce(live, 0, (sum, node) => sum + node.tps)
 	const hits = Arr.filterMap(live, (node) =>
@@ -201,7 +210,10 @@ const Rail = (h: H, data: PostgresSnapshot) => {
 			subline:
 				badScopes.length > 0
 					? Arr.join(
-							Arr.map(badScopes, ([scope, n]) => `${scope}: ${n === 0 ? "no leader" : `${n} leaders`}`),
+							Arr.map(
+								badScopes,
+								([scope, n]) => `${scope}: ${n === 0 ? "no leader" : `${n} leaders`}`,
+							),
 							", ",
 						)
 					: down.length > 0
@@ -224,7 +236,11 @@ const Rail = (h: H, data: PostgresSnapshot) => {
 			tone: busiestRatio >= 0.85 ? "crit" : busiestRatio >= 0.7 ? "warn" : "ok",
 			subline: busiest === undefined ? "" : `busiest: ${busiest.host}`,
 		}),
-		StatRailItem(h, { eyebrow: "Transactions", value: `${rate(tps)}/s`, subline: "live instances, 15 min" }),
+		StatRailItem(h, {
+			eyebrow: "Transactions",
+			value: `${rate(tps)}/s`,
+			subline: "live instances, 15 min",
+		}),
 		StatRailItem(h, {
 			eyebrow: "Cache hit",
 			value: worstHit === null ? "—" : pct(worstHit),
@@ -285,8 +301,13 @@ const Row = (h: H, node: PgInstance, now: number) => {
 			HStack(h, { gap: "2.5", className: COLS.name }).children(
 				StateDot(h, down),
 				VStack(h, { gap: "0", className: "min-w-0" }).children(
-					Typography(h, { size: "xs", weight: "medium", mono: true, truncate: true }).children(node.host),
-					down && Typography(h, { size: "2xs", tone: "error", mono: true }).children(silentFor(node, now)),
+					Typography(h, { size: "xs", weight: "medium", mono: true, truncate: true }).children(
+						node.host,
+					),
+					down &&
+						Typography(h, { size: "2xs", tone: "error", mono: true }).children(
+							silentFor(node, now),
+						),
 				),
 			),
 			h.div.class(COLS.role).children(RoleBadge(h, role, down)),
@@ -295,12 +316,18 @@ const Row = (h: H, node: PgInstance, now: number) => {
 			),
 			h.div.class(COLS.conns).children(ConnMeter(h, node)),
 			h.div.class(COLS.spark).children(ConnSpark(h, node, "h-5 w-14 shrink-0")),
-			Typography(h, { size: "xs", mono: true, numeric: true, className: cn("text-right", COLS.tps) }).children(
-				down ? "—" : rate(node.tps),
-			),
-			Typography(h, { size: "xs", mono: true, numeric: true, className: cn("text-right", COLS.cache) }).children(
-				down || node.cacheHit === null ? "—" : pct(node.cacheHit),
-			),
+			Typography(h, {
+				size: "xs",
+				mono: true,
+				numeric: true,
+				className: cn("text-right", COLS.tps),
+			}).children(down ? "—" : rate(node.tps)),
+			Typography(h, {
+				size: "xs",
+				mono: true,
+				numeric: true,
+				className: cn("text-right", COLS.cache),
+			}).children(down || node.cacheHit === null ? "—" : pct(node.cacheHit)),
 			TwoLine(
 				h,
 				replicationText(node),
@@ -314,18 +341,26 @@ const Row = (h: H, node: PgInstance, now: number) => {
 
 const Card = (h: H, node: PgInstance, now: number) => {
 	const down = isDown(node, now)
-	return VStack(h, { gap: "3", className: cn("min-w-0 rounded-md border bg-card p-3", down && "opacity-50") })
+	return VStack(h, {
+		gap: "3",
+		className: cn("min-w-0 rounded-md border bg-card p-3", down && "opacity-50"),
+	})
 		.key(node.host)
 		.attrs({ "data-pg-card": node.host })
 		.children(
 			HStack(h, { gap: "2", justify: "between" }).children(
 				HStack(h, { gap: "2", shrink: true }).children(
 					StateDot(h, down),
-					Typography(h, { size: "xs", weight: "medium", mono: true, truncate: true }).children(node.host),
+					Typography(h, { size: "xs", weight: "medium", mono: true, truncate: true }).children(
+						node.host,
+					),
 					down &&
-						Typography(h, { size: "2xs", tone: "error", mono: true, className: "whitespace-nowrap" }).children(
-							silentFor(node, now),
-						),
+						Typography(h, {
+							size: "2xs",
+							tone: "error",
+							mono: true,
+							className: "whitespace-nowrap",
+						}).children(silentFor(node, now)),
 				),
 				RoleBadge(h, roleOf(node), down),
 			),
@@ -364,7 +399,9 @@ const Instances = (h: H, data: PostgresSnapshot) => {
 						: Arr.map(nodes, (node) => Row(h, node, now)),
 				),
 			),
-		VStack(h, { gap: "3", className: "md:hidden" }).children(...Arr.map(nodes, (node) => Card(h, node, now))),
+		VStack(h, { gap: "3", className: "md:hidden" }).children(
+			...Arr.map(nodes, (node) => Card(h, node, now)),
+		),
 	)
 }
 

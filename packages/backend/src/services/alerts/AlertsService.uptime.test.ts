@@ -332,12 +332,20 @@ describe("AlertsService uptime rules", () => {
 			const alerts = yield* alertServices
 			const orgId = asOrgId("org_uptime_tiers")
 			const core = yield* seedUptimeMonitor(testDb, {
-				orgId, name: "Postgres", serviceName: "postgresql", destinationIds: [],
-				config: httpMonitorConfig, status: "down",
+				orgId,
+				name: "Postgres",
+				serviceName: "postgresql",
+				destinationIds: [],
+				config: httpMonitorConfig,
+				status: "down",
 			})
 			const info = yield* seedUptimeMonitor(testDb, {
-				orgId, name: "Printer", serviceName: "printer", destinationIds: [],
-				config: httpMonitorConfig, status: "down",
+				orgId,
+				name: "Printer",
+				serviceName: "printer",
+				destinationIds: [],
+				config: httpMonitorConfig,
+				status: "down",
 			})
 			const pageId = crypto.randomUUID()
 			yield* Effect.promise(() =>
@@ -384,8 +392,14 @@ describe("AlertsService uptime rules", () => {
 			const orgId = asOrgId("org_uptime_tier_rules")
 			const seed = (name: string, tier: "core" | "info") =>
 				seedUptimeMonitor(testDb, {
-					orgId, name, serviceName: name.toLowerCase(), destinationIds: [],
-					config: httpMonitorConfig, status: "down", error: "Connection refused", tier,
+					orgId,
+					name,
+					serviceName: name.toLowerCase(),
+					destinationIds: [],
+					config: httpMonitorConfig,
+					status: "down",
+					error: "Connection refused",
+					tier,
 				})
 			const core = yield* seed("Postgres", "core")
 			yield* seed("Printer", "info")

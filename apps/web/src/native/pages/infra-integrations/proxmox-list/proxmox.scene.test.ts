@@ -14,14 +14,13 @@ import { RefreshPushPlatforms } from "../../../queries/push-platforms"
 import { ProxmoxMessage, ProxmoxPageNoDeps, type ProxmoxProps, shownGuests } from "./ProxmoxPage"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
-const props = (search: typeof ProxmoxProps.Type["search"] = {}) => ({
+const props = (search: (typeof ProxmoxProps.Type)["search"] = {}) => ({
 	search,
 	context: fixtureNativeContext({ orgId: "org_acme", timeZone: "UTC" }),
 	media: DESKTOP_MEDIA,
 })
 
 const NOW = 1_793_600_000_000
-
 
 const nodeRow = (name: string, lastSeenMs = NOW - 5_000) => ({
 	name,
@@ -69,16 +68,45 @@ const snapshot = (overrides: Partial<Parameters<typeof assembleSnapshot>[0]> = {
 			guestRow("130", "maple", "akasha", 2000, 0.4),
 			guestRow("105", "nocodb", "thinkcentre-01", 0),
 		],
-		storage: [{ name: "DeepVault", nodes: ["akasha", "thinkcentre-01"], shared: 1, used: 8e11, total: 1e12 }],
+		storage: [
+			{ name: "DeepVault", nodes: ["akasha", "thinkcentre-01"], shared: 1, used: 8e11, total: 1e12 },
+		],
 		storageMeta: [{ name: "DeepVault", type: "nfs", shared: 1, snapshotMs: NOW - 60_000 }],
 		backups: [
-			{ vmid: "130", storage: "DeepVault", ctime: (NOW - 3_600_000) / 1000, size: 1.8e9, sizeKnown: 1, format: "lxc", protected: 0, snapshotMs: NOW - 60_000 },
-			{ vmid: "999", storage: "DeepVault", ctime: (NOW - 90 * 86_400_000) / 1000, size: 0, sizeKnown: 0, format: "qemu", protected: 0, snapshotMs: NOW - 60_000 },
+			{
+				vmid: "130",
+				storage: "DeepVault",
+				ctime: (NOW - 3_600_000) / 1000,
+				size: 1.8e9,
+				sizeKnown: 1,
+				format: "lxc",
+				protected: 0,
+				snapshotMs: NOW - 60_000,
+			},
+			{
+				vmid: "999",
+				storage: "DeepVault",
+				ctime: (NOW - 90 * 86_400_000) / 1000,
+				size: 0,
+				sizeKnown: 0,
+				format: "qemu",
+				protected: 0,
+				snapshotMs: NOW - 60_000,
+			},
 		],
-		jobs: [{ id: "backup-maple130", schedule: "01:45", storage: "DeepVault", vmids: "130", enabled: 1, comment: "", snapshotMs: NOW - 60_000 }],
+		jobs: [
+			{
+				id: "backup-maple130",
+				schedule: "01:45",
+				storage: "DeepVault",
+				vmids: "130",
+				enabled: 1,
+				comment: "",
+				snapshotMs: NOW - 60_000,
+			},
+		],
 		...overrides,
 	})
-
 
 describe("proxmox route", () => {
 	it("raw-SQL rows assemble into the snapshot the view draws", () => {
@@ -116,10 +144,30 @@ describe("proxmox route", () => {
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(ProxmoxPageNoDeps, props({}))
 					s.loaded("snapshot", snapshot())
-					s.expect(Locator.inside(HtmlLocator.role("button", { name: /akasha/ }), Locator.text("2 / 8 cores"))).toExist()
-					s.expect(Locator.inside(HtmlLocator.role("button", { name: /akasha/ }), Locator.text("26.1 GB / 44.7 GB"))).toExist()
-					s.expect(Locator.inside(HtmlLocator.role("button", { name: /akasha/ }), Locator.text("18.6 GB / 279 GB"))).toExist()
-					s.expect(Locator.inside(HtmlLocator.role("button", { name: /akasha/ }), Locator.text("954 MB / 7.5 GB"))).toExist()
+					s.expect(
+						Locator.inside(
+							HtmlLocator.role("button", { name: /akasha/ }),
+							Locator.text("2 / 8 cores"),
+						),
+					).toExist()
+					s.expect(
+						Locator.inside(
+							HtmlLocator.role("button", { name: /akasha/ }),
+							Locator.text("26.1 GB / 44.7 GB"),
+						),
+					).toExist()
+					s.expect(
+						Locator.inside(
+							HtmlLocator.role("button", { name: /akasha/ }),
+							Locator.text("18.6 GB / 279 GB"),
+						),
+					).toExist()
+					s.expect(
+						Locator.inside(
+							HtmlLocator.role("button", { name: /akasha/ }),
+							Locator.text("954 MB / 7.5 GB"),
+						),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -129,26 +177,46 @@ describe("proxmox route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(ProxmoxPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({
-						nodes: [
-							{
-								...nodeRow("akasha"),
-								cpus: 0,
-								memUsed: 0,
-								arc: 0,
-								memTotal: 0,
-								rootUsed: 0,
-								rootTotal: 0,
-								swapUsed: 0,
-								swapTotal: 0,
-							},
-							{ ...nodeRow("thinkcentre-01"), memUsed: 2e9, arc: 2e9 },
-						],
-					}))
-					s.expect(Locator.inside(HtmlLocator.role("button", { name: /akasha/ }), Locator.text("25%"))).toExist()
-					s.expect(Locator.inside(HtmlLocator.role("button", { name: /akasha/ }), Locator.attr("title", "0 cores"))).toBeAbsent()
-					s.expect(Locator.inside(HtmlLocator.role("button", { name: /akasha/ }), Locator.attr("title", "0 B"))).toBeAbsent()
-					s.expect(Locator.inside(HtmlLocator.role("button", { name: /thinkcentre-01/ }), Locator.attr("title", "0 B / 44.7 GB"))).toExist()
+					s.loaded(
+						"snapshot",
+						snapshot({
+							nodes: [
+								{
+									...nodeRow("akasha"),
+									cpus: 0,
+									memUsed: 0,
+									arc: 0,
+									memTotal: 0,
+									rootUsed: 0,
+									rootTotal: 0,
+									swapUsed: 0,
+									swapTotal: 0,
+								},
+								{ ...nodeRow("thinkcentre-01"), memUsed: 2e9, arc: 2e9 },
+							],
+						}),
+					)
+					s.expect(
+						Locator.inside(HtmlLocator.role("button", { name: /akasha/ }), Locator.text("25%")),
+					).toExist()
+					s.expect(
+						Locator.inside(
+							HtmlLocator.role("button", { name: /akasha/ }),
+							Locator.attr("title", "0 cores"),
+						),
+					).toBeAbsent()
+					s.expect(
+						Locator.inside(
+							HtmlLocator.role("button", { name: /akasha/ }),
+							Locator.attr("title", "0 B"),
+						),
+					).toBeAbsent()
+					s.expect(
+						Locator.inside(
+							HtmlLocator.role("button", { name: /thinkcentre-01/ }),
+							Locator.attr("title", "0 B / 44.7 GB"),
+						),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -201,7 +269,11 @@ describe("proxmox route", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-		expect(shownGuests({ tab: "overview", query: "", guestScope: undefined, nodeFilter: undefined }, data).filter((row) => row.state === "unknown").map((row) => row.guest.vmid)).toEqual(["101", "130"])
+		expect(
+			shownGuests({ tab: "overview", query: "", guestScope: undefined, nodeFilter: undefined }, data)
+				.filter((row) => row.state === "unknown")
+				.map((row) => row.guest.vmid),
+		).toEqual(["101", "130"])
 	})
 
 	test("no node in the window shows the setup state, not an empty table", () =>
@@ -222,7 +294,11 @@ describe("proxmox route", () => {
 					const s = yield* HtmlScene.make(ProxmoxPageNoDeps, props({ tab: "backups" }))
 					s.loaded("snapshot", snapshot())
 					s.expect(Locator.text("Deleted guests (999)")).toExist()
-					s.expect(Locator.text("≥ marks a sum that leaves out unknown sizes (—): 1 archive is older than PVE's task history.")).toExist()
+					s.expect(
+						Locator.text(
+							"≥ marks a sum that leaves out unknown sizes (—): 1 archive is older than PVE's task history.",
+						),
+					).toExist()
 					s.expect(Locator.text(/backup data as of 1m ago/)).toExist()
 				}),
 			),
@@ -259,10 +335,16 @@ describe("proxmox route", () => {
 					const s = yield* HtmlScene.make(ProxmoxPageNoDeps, props({ node: "akasha" }))
 					s.loaded("snapshot", snapshot())
 					s.send(ProxmoxMessage.ClickedTab({ tab: "storage" })).expectExact(Navigate)
-					expect(s.pending[0]?.command.args).toEqual({ url: "/infra/proxmox?tab=storage&node=akasha", isReplace: false })
+					expect(s.pending[0]?.command.args).toEqual({
+						url: "/infra/proxmox?tab=storage&node=akasha",
+						isReplace: false,
+					})
 					s.resolve(Navigate, Component.noop)
 					s.send(ProxmoxMessage.ChangedQuery({ value: "map" })).expectExact(Navigate)
-					expect(s.pending[0]?.command.args).toEqual({ url: "/infra/proxmox?node=akasha&q=map", isReplace: true })
+					expect(s.pending[0]?.command.args).toEqual({
+						url: "/infra/proxmox?node=akasha&q=map",
+						isReplace: true,
+					})
 					s.resolve(Navigate, Component.noop)
 					s.send(ProxmoxMessage.ClickedNode({ node: "akasha" })).expectExact(Navigate)
 					expect(s.pending[0]?.command.args).toEqual({ url: "/infra/proxmox", isReplace: false })

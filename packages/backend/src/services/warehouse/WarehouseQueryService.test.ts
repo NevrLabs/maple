@@ -1244,16 +1244,22 @@ describe("createClickHouseSqlClient.insert selfhost wire framing", () => {
 			})
 			return new Response("", { status: 200 })
 		}) as typeof fetch
-		const client = makeClickHouseTestClient({
-			kind: "clickhouse",
-			url: "https://ch.example.com",
-			username: "write-test",
-			password: "test-only",
-			database: "maple",
-		}, requestFetch)
+		const client = makeClickHouseTestClient(
+			{
+				kind: "clickhouse",
+				url: "https://ch.example.com",
+				username: "write-test",
+				password: "test-only",
+				database: "maple",
+			},
+			requestFetch,
+		)
 		await Effect.runPromise(client.insert("traces", [{ OrgId: "org_test", trace_id: "a" }]))
 		assert.lengthOf(captured, 1)
-		assert.strictEqual(new URL(captured[0]!.url).searchParams.get("query"), "INSERT INTO `maple`.`traces` FORMAT JSONEachRow")
+		assert.strictEqual(
+			new URL(captured[0]!.url).searchParams.get("query"),
+			"INSERT INTO `maple`.`traces` FORMAT JSONEachRow",
+		)
 		assert.strictEqual(captured[0]!.user, "write-test")
 		assert.deepEqual(JSON.parse(captured[0]!.body), { OrgId: "org_test", trace_id: "a" })
 	})

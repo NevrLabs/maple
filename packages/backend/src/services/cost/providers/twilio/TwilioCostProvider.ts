@@ -109,7 +109,11 @@ export class TwilioCostProvider extends Context.Service<TwilioCostProvider, Cost
 					const openDay = addDays(utcToday(now), -OPEN_DAYS)
 					const held: Array<Twilio.UsageRecord> = []
 					let pages = 0
-					for (let from = window.startDay; from <= window.endDay; from = addDays(from, MAX_QUERY_DAYS)) {
+					for (
+						let from = window.startDay;
+						from <= window.endDay;
+						from = addDays(from, MAX_QUERY_DAYS)
+					) {
 						const query: Twilio.UsageQuery = {
 							startDate: from,
 							endDate: minDay(addDays(from, MAX_QUERY_DAYS - 1), window.endDay),
@@ -123,7 +127,9 @@ export class TwilioCostProvider extends Context.Service<TwilioCostProvider, Cost
 									`Twilio's usage records for ${days} take more than ${MAX_PULL_PAGES} pages.`,
 								)
 							}
-							const answer = yield* mapTwilio(Twilio.usagePage(httpClient, account, query, page))
+							const answer = yield* mapTwilio(
+								Twilio.usagePage(httpClient, account, query, page),
+							)
 							held.push(...answer.usage_records)
 							// The last page has no next one; a full one is followed by the next.
 							if (answer.next_page_uri === null || answer.next_page_uri === undefined) break

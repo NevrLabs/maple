@@ -157,69 +157,83 @@ const profileForbidsWrites = (client: ClickHouseHttp.Client) =>
 const createClickHouseSqlClient = (
 	config: ClickHouseProtocolBackendConfig,
 ): Effect.Effect<WarehouseSqlClient, WarehouseDriverError, HttpClient.HttpClient> =>
-	Effect.flatMap(HttpClient.HttpClient, (insertHttp: HttpClient.HttpClient) => ClickHouseHttp.make({
-		url: config.url,
-		username: config.username,
-		password: Redacted.make(config.password),
-		database: config.database,
-		headers: Rec.map(config.headers ?? {}, (value) => Redacted.make(value)),
-		// Sent as per-query URL params, so the compiled SQL text (and its fingerprint)
-		// is untouched. See `BackendDialect` for why each one is there.
-		settings: clickHouseSessionSettings(config.kind),
-	}).pipe(
-		Effect.mapError(
-			(error) => new WarehouseDriverError({ reason: "config", message: error.message, cause: error }),
-		),
-		Effect.zipWith(Ref.make(false), (client, profileIsReadOnly): WarehouseSqlClient => ({
-			// `wireFormat: "out-of-band"` for every ClickHouse-protocol backend: the
-			// executor has already stripped any FORMAT clause and the client appends
-			// its own.
-			// Trusted queries pass no limits, so the client's 16 MiB `maxRowBytes`
-			// default still applies: it bounds the buffer a single unfinished row can
-			// take and is far above anything a Maple query returns.
-			sql: (statement, options) => {
-				const run = (settings?: Readonly<Record<string, number>>) =>
-					client.query({
-						sql: statement.text,
-						...(options?.responseLimits ? { limits: options.responseLimits } : undefined),
-						...(settings === undefined ? undefined : { settings }),
-					})
-				const limits = options?.readOnly?.settings
-				const query =
-					limits === undefined
-						? run()
-						: Effect.flatMap(Ref.get(profileIsReadOnly), (known) =>
-								known
-									? run(limits)
-									: run({ ...limits, readonly: 1 }).pipe(
-											Effect.catchIf(refusesReadOnlyChange, (error) =>
-												Effect.flatMap(profileForbidsWrites(client), (forbids) =>
-													forbids
-														? Effect.andThen(
-																Ref.set(profileIsReadOnly, true),
-																run(limits),
-															)
-														: Effect.fail(error),
+	Effect.flatMap(HttpClient.HttpClient, (insertHttp: HttpClient.HttpClient) =>
+		ClickHouseHttp.make({
+			url: config.url,
+			username: config.username,
+			password: Redacted.make(config.password),
+			database: config.database,
+			headers: Rec.map(config.headers ?? {}, (value) => Redacted.make(value)),
+			// Sent as per-query URL params, so the compiled SQL text (and its fingerprint)
+			// is untouched. See `BackendDialect` for why each one is there.
+			settings: clickHouseSessionSettings(config.kind),
+		}).pipe(
+			Effect.mapError(
+				(error) =>
+					new WarehouseDriverError({ reason: "config", message: error.message, cause: error }),
+			),
+			Effect.zipWith(Ref.make(false), (client, profileIsReadOnly): WarehouseSqlClient => ({
+				// `wireFormat: "out-of-band"` for every ClickHouse-protocol backend: the
+				// executor has already stripped any FORMAT clause and the client appends
+				// its own.
+				// Trusted queries pass no limits, so the client's 16 MiB `maxRowBytes`
+				// default still applies: it bounds the buffer a single unfinished row can
+				// take and is far above anything a Maple query returns.
+				sql: (statement, options) => {
+					const run = (settings?: Readonly<Record<string, number>>) =>
+						client.query({
+							sql: statement.text,
+							...(options?.responseLimits ? { limits: options.responseLimits } : undefined),
+							...(settings === undefined ? undefined : { settings }),
+						})
+					const limits = options?.readOnly?.settings
+					const query =
+						limits === undefined
+							? run()
+							: Effect.flatMap(Ref.get(profileIsReadOnly), (known) =>
+									known
+										? run(limits)
+										: run({ ...limits, readonly: 1 }).pipe(
+												Effect.catchIf(refusesReadOnlyChange, (error) =>
+													Effect.flatMap(profileForbidsWrites(client), (forbids) =>
+														forbids
+															? Effect.andThen(
+																	Ref.set(profileIsReadOnly, true),
+																	run(limits),
+																)
+															: Effect.fail(error),
+													),
 												),
 											),
-										),
-							)
-				return query.pipe(
-					Effect.mapBoth({
-						onSuccess: ({ data }) => ({ data }),
-						onFailure: clickHouseDriverError,
-					}),
-				)
-			},
+								)
+					return query.pipe(
+						Effect.mapBoth({
+							onSuccess: ({ data }) => ({ data }),
+							onFailure: clickHouseDriverError,
+						}),
+					)
+				},
 				// NevrLabs selfhost (PATCHES #1): a vanilla `kind=clickhouse` backend resolved with the
 				// opt-in write credential accepts inserts (JSONEachRow over HTTP). The managed gateway
 				// (`kind: "managed"`) and credentialess configs still fail loudly — ingest is Tinybird
 				// upstream, and this branch is only reachable through the selfhost write route.
-				insert: (datasource, rows) => config.kind === "clickhouse"
-					? insertJsonEachRow(insertHttp, config, datasource, rows as ReadonlyArray<Record<string, unknown>>)
-					: Effect.fail(new WarehouseDriverError({ reason: "config", message: "ClickHouse is read-only for Maple — ingest must use Tinybird" })),
+				insert: (datasource, rows) =>
+					config.kind === "clickhouse"
+						? insertJsonEachRow(
+								insertHttp,
+								config,
+								datasource,
+								rows as ReadonlyArray<Record<string, unknown>>,
+							)
+						: Effect.fail(
+								new WarehouseDriverError({
+									reason: "config",
+									message: "ClickHouse is read-only for Maple — ingest must use Tinybird",
+								}),
+							),
 			})),
-	))
+		),
+	)
 
 /** NevrLabs selfhost patch: `INSERT INTO <db>.<table> FORMAT JSONEachRow` over the HTTP interface. */
 const insertJsonEachRow = (
@@ -230,11 +244,17 @@ const insertJsonEachRow = (
 ): Effect.Effect<void, WarehouseDriverError> =>
 	Effect.gen(function* () {
 		if (!/^[A-Za-z0-9_]+$/.test(datasource)) {
-			return yield* new WarehouseDriverError({ reason: "config", message: `invalid datasource ${datasource}` })
+			return yield* new WarehouseDriverError({
+				reason: "config",
+				message: `invalid datasource ${datasource}`,
+			})
 		}
 		if (rows.length === 0) return
 		const url = new URL(config.url)
-		url.searchParams.set("query", `INSERT INTO \`${config.database}\`.\`${datasource}\` FORMAT JSONEachRow`)
+		url.searchParams.set(
+			"query",
+			`INSERT INTO \`${config.database}\`.\`${datasource}\` FORMAT JSONEachRow`,
+		)
 		url.searchParams.set("date_time_input_format", "best_effort")
 		url.searchParams.set("input_format_skip_unknown_fields", "1")
 		const body = rows.map((row) => JSON.stringify(row)).join("\n")
@@ -248,7 +268,8 @@ const insertJsonEachRow = (
 			)
 			.pipe(
 				Effect.mapError(
-					(cause) => new WarehouseDriverError({ reason: "transport", message: cause.message, cause }),
+					(cause) =>
+						new WarehouseDriverError({ reason: "transport", message: cause.message, cause }),
 				),
 			)
 		if (response.status >= 300) {
@@ -477,11 +498,16 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 				Effect.orElseSucceed(() => Option.none<Redacted.Redacted<string>>()),
 			)
 			const selfhostWrite =
-				env.CLICKHOUSE_PROVIDER === "clickhouse" && Option.isSome(env.CLICKHOUSE_URL) && Option.isSome(writeUser)
+				env.CLICKHOUSE_PROVIDER === "clickhouse" &&
+				Option.isSome(env.CLICKHOUSE_URL) &&
+				Option.isSome(writeUser)
 					? {
 							url: env.CLICKHOUSE_URL.value.replace(/\/$/, ""),
 							username: writeUser.value,
-							password: Option.match(writePassword, { onNone: () => "", onSome: Redacted.value }),
+							password: Option.match(writePassword, {
+								onNone: () => "",
+								onSome: Redacted.value,
+							}),
 							database: env.CLICKHOUSE_DATABASE,
 						}
 					: undefined

@@ -45,12 +45,15 @@ export class ReadAtlasSnapshot extends Query.Service<ReadAtlasSnapshot>()("maple
 	static readonly layer = this.toLayer(() => Effect.flatMap(Clock.currentTimeMillis, loadAtlasSnapshot))
 }
 
-export class ReadPostgresSnapshot extends Query.Service<ReadPostgresSnapshot>()("maple/ReadPostgresSnapshot", {
-	args: Args,
-	success: PostgresSnapshot,
-	error: LoadFailure,
-	staleTime: "20 seconds",
-	tags: [PushPlatformsTag],
-}) {
+export class ReadPostgresSnapshot extends Query.Service<ReadPostgresSnapshot>()(
+	"maple/ReadPostgresSnapshot",
+	{
+		args: Args,
+		success: PostgresSnapshot,
+		error: LoadFailure,
+		staleTime: "20 seconds",
+		tags: [PushPlatformsTag],
+	},
+) {
 	static readonly layer = this.toLayer(() => Effect.flatMap(Clock.currentTimeMillis, loadPostgresSnapshot))
 }

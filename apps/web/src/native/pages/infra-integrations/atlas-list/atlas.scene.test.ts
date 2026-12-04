@@ -7,7 +7,13 @@ import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { describe, expect, it, test } from "vitest"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { rawSqlIssue } from "@maple/domain/raw-sql"
-import { assembleSnapshot, NODES_SQL, PRESENCE_SQL, RATES_SQL, SPARK_SQL } from "../../../model/infra-integrations/atlas/data"
+import {
+	assembleSnapshot,
+	NODES_SQL,
+	PRESENCE_SQL,
+	RATES_SQL,
+	SPARK_SQL,
+} from "../../../model/infra-integrations/atlas/data"
 import type { AtlasSnapshot } from "../../../model/infra-integrations/atlas/model"
 import { AtlasPageNoDeps, clusterSubline, clustersOf, isDown, orderedNodes, shortName } from "./AtlasPage"
 
@@ -19,7 +25,6 @@ const props = (search: Record<string, never> = {}) => ({
 })
 
 const NOW = 1_794_560_000_000
-
 
 const host = (n: number) => `cluster0-shard-00-0${n}-pri.abcde1.mongodb.net:27018`
 const qaHost = (n: number) => `cluster-qa-shard-00-0${n}-pri.fghij2.mongodb.net:27018`
@@ -84,8 +89,10 @@ const snapshot = (overrides: Partial<Parameters<typeof assembleSnapshot>[0]> = {
 		...overrides,
 	})
 
-
-const liveRow = Locator.inside(Locator.attr("data-atlas-section", "clusters"), Locator.attr("data-atlas-cluster", "cluster0"))
+const liveRow = Locator.inside(
+	Locator.attr("data-atlas-section", "clusters"),
+	Locator.attr("data-atlas-cluster", "cluster0"),
+)
 
 describe("atlas route", () => {
 	it("every query passes the raw-SQL validator the warehouse applies", () => {
@@ -176,18 +183,45 @@ describe("atlas route", () => {
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
 					s.loaded("snapshot", snapshot())
-					s.expect(text("production · cluster0 · 3 members · Prometheus integration, every 30 s"),).toExist()
+					s.expect(
+						text("production · cluster0 · 3 members · Prometheus integration, every 30 s"),
+					).toExist()
 					s.expect(liveRow).toHaveAttribute("data-atlas-cluster-state", "ok")
 					s.expect(Locator.text("atlas-6fng94-shard-0")).toExist()
 					s.expect(Locator.text("7d31e9b4c0a5f286d1e3b9a7")).toExist()
 					s.expect(Locator.text("AWS ap-southeast-1")).toExist()
 					s.expect(Locator.text("Primaries")).toExist()
 					s.expect(Locator.text("1 primary")).toExist()
-					s.expect(Locator.inside(Locator.attr("data-atlas-section", "members"), Locator.text("production"))).toExist()
-					s.expect(Locator.inside(Locator.attr("data-atlas-section", "members"), Locator.text("shard-00-01"))).toExist()
-					s.expect(Locator.inside(Locator.attr("data-atlas-section", "members"), Locator.text("shard-00-00"))).toExist()
-					s.expect(Locator.inside(Locator.attr("data-atlas-node", "shard-00-01"), Locator.text("Primary"))).toExist()
-					s.expect(Locator.inside(Locator.attr("data-atlas-node", "shard-00-00"), Locator.text("Secondary"))).toExist()
+					s.expect(
+						Locator.inside(
+							Locator.attr("data-atlas-section", "members"),
+							Locator.text("production"),
+						),
+					).toExist()
+					s.expect(
+						Locator.inside(
+							Locator.attr("data-atlas-section", "members"),
+							Locator.text("shard-00-01"),
+						),
+					).toExist()
+					s.expect(
+						Locator.inside(
+							Locator.attr("data-atlas-section", "members"),
+							Locator.text("shard-00-00"),
+						),
+					).toExist()
+					s.expect(
+						Locator.inside(
+							Locator.attr("data-atlas-node", "shard-00-01"),
+							Locator.text("Primary"),
+						),
+					).toExist()
+					s.expect(
+						Locator.inside(
+							Locator.attr("data-atlas-node", "shard-00-00"),
+							Locator.text("Secondary"),
+						),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -197,12 +231,33 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({ nodes: [nodeRow(1, "1"), nodeRow(2, "2"), qaRow(0, "1")] }))
-					s.expect(text("2 projects · 2 clusters · 3 members · Prometheus integration, every 30 s"),).toExist()
+					s.loaded(
+						"snapshot",
+						snapshot({ nodes: [nodeRow(1, "1"), nodeRow(2, "2"), qaRow(0, "1")] }),
+					)
+					s.expect(
+						text("2 projects · 2 clusters · 3 members · Prometheus integration, every 30 s"),
+					).toExist()
 					s.expect(Locator.text("5b1d0c73a2f4e67890123456")).toExist()
 					s.expect(Locator.text("2 clusters, every replica set with a primary")).toExist()
-					s.expect(Locator.inside(Locator.and(Locator.attr("data-atlas-section", "members"), Locator.attr("data-atlas-cluster", "cluster-qa")), Locator.text("qa"))).toExist()
-					s.expect(Locator.inside(Locator.and(Locator.attr("data-atlas-section", "members"), Locator.attr("data-atlas-cluster", "cluster0")), Locator.text("production"))).toExist()
+					s.expect(
+						Locator.inside(
+							Locator.and(
+								Locator.attr("data-atlas-section", "members"),
+								Locator.attr("data-atlas-cluster", "cluster-qa"),
+							),
+							Locator.text("qa"),
+						),
+					).toExist()
+					s.expect(
+						Locator.inside(
+							Locator.and(
+								Locator.attr("data-atlas-section", "members"),
+								Locator.attr("data-atlas-cluster", "cluster0"),
+							),
+							Locator.text("production"),
+						),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -237,7 +292,9 @@ describe("atlas route", () => {
 					s.expect(Locator.text("2/3")).toExist()
 					s.expect(Locator.text("1/2")).toExist()
 					s.expect(liveRow).toHaveAttribute("data-atlas-cluster-state", "ok")
-					s.expect(selector('[data-atlas-section="clusters"] [data-atlas-cluster="cluster-qa"]'),).toHaveAttribute("data-atlas-cluster-state", "crit")
+					s.expect(
+						selector('[data-atlas-section="clusters"] [data-atlas-cluster="cluster-qa"]'),
+					).toHaveAttribute("data-atlas-cluster-state", "crit")
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -248,11 +305,19 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({ nodes: [nodeRow(0, "2"), nodeRow(1, "2"), nodeRow(2, "2")] }))
+					s.loaded(
+						"snapshot",
+						snapshot({ nodes: [nodeRow(0, "2"), nodeRow(1, "2"), nodeRow(2, "2")] }),
+					)
 					s.expect(Locator.text("3/3")).toExist()
 					s.expect(Locator.text("no primary")).toExist()
 					s.expect(liveRow).toHaveAttribute("data-atlas-cluster-state", "crit")
-					s.expect(Locator.inside(Locator.attr("data-atlas-section", "clusters"), Locator.attr("aria-label", "degraded"))).toExist()
+					s.expect(
+						Locator.inside(
+							Locator.attr("data-atlas-section", "clusters"),
+							Locator.attr("aria-label", "degraded"),
+						),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -262,7 +327,10 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({ nodes: [nodeRow(0, "1"), nodeRow(1, "1"), nodeRow(2, "2")] }))
+					s.loaded(
+						"snapshot",
+						snapshot({ nodes: [nodeRow(0, "1"), nodeRow(1, "1"), nodeRow(2, "2")] }),
+					)
 					s.expect(Locator.text("2 report primary")).toExist()
 					s.expect(liveRow).toHaveAttribute("data-atlas-cluster-state", "crit")
 				}),
@@ -274,15 +342,24 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({
-						nodes: [
-							nodeRow(0, "2"),
-							nodeRow(1, "1"),
-							{ ...nodeRow(0, "1"), host: shardOneHost, replicaSet: "atlas-6fng94-shard-1" },
-						],
-					}))
+					s.loaded(
+						"snapshot",
+						snapshot({
+							nodes: [
+								nodeRow(0, "2"),
+								nodeRow(1, "1"),
+								{
+									...nodeRow(0, "1"),
+									host: shardOneHost,
+									replicaSet: "atlas-6fng94-shard-1",
+								},
+							],
+						}),
+					)
 					s.expect(Locator.text("2 primaries")).toExist()
-					s.expect(Locator.text("2 replica sets: atlas-6fng94-shard-0, atlas-6fng94-shard-1")).toExist()
+					s.expect(
+						Locator.text("2 replica sets: atlas-6fng94-shard-0, atlas-6fng94-shard-1"),
+					).toExist()
 					s.expect(liveRow).toHaveAttribute("data-atlas-cluster-state", "ok")
 				}),
 			),
@@ -293,13 +370,20 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({
-						nodes: [
-							nodeRow(0, "1"),
-							nodeRow(1, "1"),
-							{ ...nodeRow(0, "2"), host: shardOneHost, replicaSet: "atlas-6fng94-shard-1" },
-						],
-					}))
+					s.loaded(
+						"snapshot",
+						snapshot({
+							nodes: [
+								nodeRow(0, "1"),
+								nodeRow(1, "1"),
+								{
+									...nodeRow(0, "2"),
+									host: shardOneHost,
+									replicaSet: "atlas-6fng94-shard-1",
+								},
+							],
+						}),
+					)
 					s.expect(Locator.text("1 replica set without a primary")).toExist()
 					s.expect(liveRow).toHaveAttribute("data-atlas-cluster-state", "crit")
 				}),
@@ -311,12 +395,28 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({ nodes: [nodeRow(0, "3"), nodeRow(1, "1"), nodeRow(2, "2")] }))
+					s.loaded(
+						"snapshot",
+						snapshot({ nodes: [nodeRow(0, "3"), nodeRow(1, "1"), nodeRow(2, "2")] }),
+					)
 					s.expect(Locator.text("3/3")).toExist()
-					s.expect(Locator.text("a member not primary or secondary")).toHaveAttribute("title", "a member not primary or secondary")
+					s.expect(Locator.text("a member not primary or secondary")).toHaveAttribute(
+						"title",
+						"a member not primary or secondary",
+					)
 					s.expect(liveRow).toHaveAttribute("data-atlas-cluster-state", "crit")
-					s.expect(Locator.inside(Locator.attr("data-atlas-section", "clusters"), Locator.attr("aria-label", "degraded"))).toExist()
-					s.expect(Locator.inside(Locator.attr("data-atlas-node", "shard-00-00"), Locator.text("Other state"))).toExist()
+					s.expect(
+						Locator.inside(
+							Locator.attr("data-atlas-section", "clusters"),
+							Locator.attr("aria-label", "degraded"),
+						),
+					).toExist()
+					s.expect(
+						Locator.inside(
+							Locator.attr("data-atlas-node", "shard-00-00"),
+							Locator.text("Other state"),
+						),
+					).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())
@@ -326,7 +426,10 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({ nodes: [nodeRow(0, "2"), nodeRow(1, "2"), qaRow(0, "1")] }))
+					s.loaded(
+						"snapshot",
+						snapshot({ nodes: [nodeRow(0, "2"), nodeRow(1, "2"), qaRow(0, "1")] }),
+					)
 					s.expect(Locator.text("1 cluster with a replica set missing its primary")).toExist()
 				}),
 			),
@@ -336,14 +439,21 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({
-						nodes: [
-							nodeRow(1, "1"),
-							nodeRow(2, "2"),
-							{ ...nodeRow(0, "1"), host: shardOneHost, replicaSet: "atlas-6fng94-shard-1" },
-							qaRow(0, "1"),
-						],
-					}))
+					s.loaded(
+						"snapshot",
+						snapshot({
+							nodes: [
+								nodeRow(1, "1"),
+								nodeRow(2, "2"),
+								{
+									...nodeRow(0, "1"),
+									host: shardOneHost,
+									replicaSet: "atlas-6fng94-shard-1",
+								},
+								qaRow(0, "1"),
+							],
+						}),
+					)
 					s.expect(Locator.text("2 clusters, every replica set with a primary")).toExist()
 				}),
 			),
@@ -352,14 +462,21 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({
-						nodes: [
-							nodeRow(1, "1"),
-							nodeRow(2, "2"),
-							{ ...nodeRow(0, "2"), host: shardOneHost, replicaSet: "atlas-6fng94-shard-1" },
-							qaRow(0, "1"),
-						],
-					}))
+					s.loaded(
+						"snapshot",
+						snapshot({
+							nodes: [
+								nodeRow(1, "1"),
+								nodeRow(2, "2"),
+								{
+									...nodeRow(0, "2"),
+									host: shardOneHost,
+									replicaSet: "atlas-6fng94-shard-1",
+								},
+								qaRow(0, "1"),
+							],
+						}),
+					)
 					s.expect(Locator.text("1 cluster with a replica set missing its primary")).toExist()
 				}),
 			),
@@ -368,7 +485,10 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({ nodes: [nodeRow(0, "3"), nodeRow(1, "1"), qaRow(0, "1")] }))
+					s.loaded(
+						"snapshot",
+						snapshot({ nodes: [nodeRow(0, "3"), nodeRow(1, "1"), qaRow(0, "1")] }),
+					)
 					s.expect(Locator.text("1 cluster not healthy")).toExist()
 				}),
 			),
@@ -405,18 +525,25 @@ describe("atlas route", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(AtlasPageNoDeps, props({}))
-					s.loaded("snapshot", snapshot({
-						nodes: [
-							nodeRow(1, "1"),
-							nodeRow(0, "2"),
-							{ ...nodeRow(0, "2"), host: shardOneHost, replicaSet: "atlas-6fng94-shard-1" },
-							{
-								...nodeRow(0, "2"),
-								host: "cluster0-shard-02-00-pri.abcde1.mongodb.net:27018",
-								replicaSet: "atlas-6fng94-shard-2",
-							},
-						],
-					}))
+					s.loaded(
+						"snapshot",
+						snapshot({
+							nodes: [
+								nodeRow(1, "1"),
+								nodeRow(0, "2"),
+								{
+									...nodeRow(0, "2"),
+									host: shardOneHost,
+									replicaSet: "atlas-6fng94-shard-1",
+								},
+								{
+									...nodeRow(0, "2"),
+									host: "cluster0-shard-02-00-pri.abcde1.mongodb.net:27018",
+									replicaSet: "atlas-6fng94-shard-2",
+								},
+							],
+						}),
+					)
 					s.expect(Locator.text("2 replica sets without a primary")).toExist()
 					s.expect(liveRow).toHaveAttribute("data-atlas-cluster-state", "crit")
 				}),

@@ -3,7 +3,14 @@ import { formatWarehouseDateTime } from "@maple/query-engine"
 import { Effect } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
-import type { ProxmoxBackup, ProxmoxBackupJob, ProxmoxGuest, ProxmoxNode, ProxmoxSnapshot, ProxmoxStorage } from "./model"
+import type {
+	ProxmoxBackup,
+	ProxmoxBackupJob,
+	ProxmoxGuest,
+	ProxmoxNode,
+	ProxmoxSnapshot,
+	ProxmoxStorage,
+} from "./model"
 
 // `/infra/proxmox` reads: raw SQL through the query engine's `executeRawSql` (the dashboard widgets' path:
 // `$__orgFilter` scoping, the same limits and validator), so no new backend endpoint. Nodes, guests and
@@ -100,7 +107,12 @@ export const JOBS_SQL = latestSnapshot(
 	"JobId AS id, Schedule AS schedule, Storage AS storage, Vmids AS vmids, Enabled AS enabled, Comment AS comment",
 	"JobId",
 )
-export const STORAGE_META_SQL = latestSnapshot("proxmox_storage", "s", "Storage AS name, Type AS type, Shared AS shared", "Storage")
+export const STORAGE_META_SQL = latestSnapshot(
+	"proxmox_storage",
+	"s",
+	"Storage AS name, Type AS type, Shared AS shared",
+	"Storage",
+)
 
 /** The sidebar's presence check: one PVE node sample in the window, nothing more. */
 export const PRESENCE_SQL = `SELECT 1 AS present FROM metrics_gauge m
@@ -175,7 +187,10 @@ export const toStorage = (row: Row, meta: ReadonlyMap<string, Row>): ProxmoxStor
  * PATCHES #14: shared storages (Ceph, NFS) report the same pool from every node: one entry listing every node.
  * Non-shared ones stay one entry per node (`nodes` = [that node]). Fullest first.
  */
-export const assembleStorage = (rows: ReadonlyArray<Row>, meta: ReadonlyMap<string, Row>): ReadonlyArray<ProxmoxStorage> => {
+export const assembleStorage = (
+	rows: ReadonlyArray<Row>,
+	meta: ReadonlyMap<string, Row>,
+): ReadonlyArray<ProxmoxStorage> => {
 	const stores = rows.map((row) => toStorage(row, meta))
 	const shared = new Map<string, ProxmoxStorage>()
 	const local: Array<ProxmoxStorage> = []
@@ -189,7 +204,12 @@ export const assembleStorage = (rows: ReadonlyArray<Row>, meta: ReadonlyMap<stri
 			store.name,
 			seen === undefined
 				? store
-				: { ...seen, nodes: [...new Set([...seen.nodes, ...store.nodes])].sort(), used: Math.max(seen.used, store.used), total: Math.max(seen.total, store.total) },
+				: {
+						...seen,
+						nodes: [...new Set([...seen.nodes, ...store.nodes])].sort(),
+						used: Math.max(seen.used, store.used),
+						total: Math.max(seen.total, store.total),
+					},
 		)
 	})
 	const fill = (store: ProxmoxStorage) => (store.total > 0 ? store.used / store.total : 0)
@@ -268,7 +288,8 @@ export const windowEndingAt = (nowMs: number) => ({
  */
 export const loadProxmoxSnapshot = (nowMs: number) => {
 	const window = windowEndingAt(nowMs)
-	const optional = (sql: string) => runSql(sql, window).pipe(Effect.orElseSucceed((): ReadonlyArray<Row> => []))
+	const optional = (sql: string) =>
+		runSql(sql, window).pipe(Effect.orElseSucceed((): ReadonlyArray<Row> => []))
 	return Effect.all(
 		{
 			nodes: runSql(NODES_SQL, window),

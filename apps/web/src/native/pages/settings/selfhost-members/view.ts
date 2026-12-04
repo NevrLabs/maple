@@ -89,7 +89,10 @@ const UserTableRow = (
 				HStack(h, { gap: "3", className: "min-w-0" }).children(
 					AvatarFallback(
 						h,
-						{ className: "size-6 shrink-0", fallbackClassName: `font-medium ${warmAvatarTone(labelOf(user))}` },
+						{
+							className: "size-6 shrink-0",
+							fallbackClassName: `font-medium ${warmAvatarTone(labelOf(user))}`,
+						},
 						user.isBreakGlass ? "RT" : initialsFrom(labelOf(user)),
 					),
 					h.div.class("min-w-0").children(
@@ -115,7 +118,11 @@ const UserTableRow = (
 			TableCell(h, cn(COLUMN.seen, "text-xs text-muted-foreground")).children(
 				user.lastSeen === null
 					? "—"
-					: ListRelativeTime(h, { value: user.lastSeen, nowMs: props.nowMs, timeZone: props.timeZone }),
+					: ListRelativeTime(h, {
+							value: user.lastSeen,
+							nowMs: props.nowMs,
+							timeZone: props.timeZone,
+						}),
 			),
 			TableCell(h, cn(COLUMN.idp, "truncate font-mono text-2xs text-muted-foreground")).children(
 				user.isBreakGlass ? "Maple" : hostOf(user.idp),
@@ -155,34 +162,40 @@ export const selfhostMembersView = (
 	const failure =
 		AsyncResult.isFailure(users) && list === null ? Option.getOrNull(AsyncResult.error(users)) : null
 	return SettingsSections(h, [
-		SettingsSection(h, { id: "settings-selfhost-members", title: "Members", isLead: true, padded: false }, [
-			Table(h, { className: "min-w-4xl table-fixed" }).children(
-				TableHeader(h).children(
-					TableRow(h).children(
-						TableHead(h, ["Member"]),
-						TableHead(h, ["Role"], COLUMN.role),
-						TableHead(h, ["Last seen"], COLUMN.seen),
-						TableHead(h, ["Identity provider"], COLUMN.idp),
-						TableHead(h, [h.span.class("sr-only").children("Actions")], COLUMN.actions),
+		SettingsSection(
+			h,
+			{ id: "settings-selfhost-members", title: "Members", isLead: true, padded: false },
+			[
+				Table(h, { className: "min-w-4xl table-fixed" }).children(
+					TableHeader(h).children(
+						TableRow(h).children(
+							TableHead(h, ["Member"]),
+							TableHead(h, ["Role"], COLUMN.role),
+							TableHead(h, ["Last seen"], COLUMN.seen),
+							TableHead(h, ["Identity provider"], COLUMN.idp),
+							TableHead(h, [h.span.class("sr-only").children("Actions")], COLUMN.actions),
+						),
+					),
+					TableBody(h).children(
+						...(list === null && failure === null ? SkeletonRows(h) : []),
+						...Arr.map(list?.users ?? [], (user) =>
+							UserTableRow(h, model, props, user, list?.you ?? ""),
+						),
 					),
 				),
-				TableBody(h).children(
-					...(list === null && failure === null ? SkeletonRows(h) : []),
-					...Arr.map(list?.users ?? [], (user) => UserTableRow(h, model, props, user, list?.you ?? "")),
-				),
-			),
-			...(failure === null
-				? []
-				: [
-						HStack(h, { gap: "3", justify: "between", className: "px-4 py-3" }).children(
-							SectionNote(h, failure.message),
-							Button(h, { size: "xs", variant: "outline" }, ["Retry"]).on(
-								"click",
-								SelfhostMembersMessage.ClickedRetry(),
+				...(failure === null
+					? []
+					: [
+							HStack(h, { gap: "3", justify: "between", className: "px-4 py-3" }).children(
+								SectionNote(h, failure.message),
+								Button(h, { size: "xs", variant: "outline" }, ["Retry"]).on(
+									"click",
+									SelfhostMembersMessage.ClickedRetry(),
+								),
 							),
-						),
-					]),
-		]),
+						]),
+			],
+		),
 		AdminOnlyNote(h, [ROLES_NOTE]),
 	])
 }

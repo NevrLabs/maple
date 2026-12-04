@@ -88,5 +88,6 @@ jobs:
                   bun test apps/selfhost/src
                   MAPLE_STATUS_BUNDLE="$RUNNER_TEMP/maple-build/ctx/selfhost/app/status.js" bun test apps/selfhost/src/status.test.ts
 
+            # Upstream's Effect UI pages (run 21): the fork's web patches live under src/native.
             - name: Suite — web merge surfaces
-              run: bun run --cwd apps/web test src/page/services/list src/page/alerts/hub src/page/sign-in src/page/settings src/page/status-pages src/page/sources/kit src/page/cost src/page/infra src/page/infra-integrations src/native src/lab src/shell src/route src/platform src/view.lazy.test.ts
+              run: bun run --cwd apps/web test src/native src/lab src/route src/platform

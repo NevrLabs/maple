@@ -580,7 +580,10 @@ describe("services list sparkline hover", () => {
 						)
 					expect(tableText(s)).toMatch(shown(2, 9))
 					s.given(modelWith(hovered("thr-/production/payments--production")))
-					s.keepPending("presence").keepPending("baseline").keepPending("liveness").expectMount(MountServicesTable())
+					s.keepPending("presence")
+						.keepPending("baseline")
+						.keepPending("liveness")
+						.expectMount(MountServicesTable())
 					expect(tableText(s)).toMatch(shown(7, 2))
 				}),
 			),

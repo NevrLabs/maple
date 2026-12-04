@@ -39,7 +39,11 @@ const stub = makeWarehouseStub({
 	),
 })
 
-const createRule = (alerts: AlertsServiceApi, orgId: ReturnType<typeof asOrgId>, userId: ReturnType<typeof asUserId>) =>
+const createRule = (
+	alerts: AlertsServiceApi,
+	orgId: ReturnType<typeof asOrgId>,
+	userId: ReturnType<typeof asUserId>,
+) =>
 	createWebhookDestination(alerts, orgId, userId).pipe(
 		Effect.flatMap((destination) =>
 			alerts.createRule(
@@ -83,9 +87,11 @@ describe("AlertsService state fence at the driver's timestamp precision", () => 
 			// A raw-SQL edit path stamps updated_at with now(): the same value at the precision the
 			// driver holds, a different timestamp in Postgres.
 			yield* Effect.promise(() =>
-				executeSql(testDb, "update alert_rules set updated_at = updated_at + interval '917 microseconds' where id = $1", [
-					rule.id,
-				]),
+				executeSql(
+					testDb,
+					"update alert_rules set updated_at = updated_at + interval '917 microseconds' where id = $1",
+					[rule.id],
+				),
 			)
 			yield* alerts.runSchedulerTick()
 
@@ -93,45 +99,53 @@ describe("AlertsService state fence at the driver's timestamp precision", () => 
 		}).pipe(Effect.provide(makeLayer(testDb, stub, { fetch: okFetch })))
 	})
 
-	it.effect("a claim whose last_scheduled_at carries microseconds still fences for the tick that holds it", () => {
-		const testDb = createTestDb(trackedDbs)
-		// The rule to touch on the next warehouse read: set once the first tick is done, cleared by the touch.
-		const pendingTouch = Ref.makeUnsafe<string | null>(null)
-		const touchClaim = Ref.getAndSet(pendingTouch, null).pipe(
-			Effect.flatMap((ruleId) =>
-				ruleId === null
-					? Effect.void
-					: Effect.promise(() =>
-							queryFirstRow(
-								testDb,
-								"update alert_rule_claims set last_scheduled_at = last_scheduled_at + interval '500 microseconds' where rule_id = $1 returning rule_id",
-								[ruleId],
+	it.effect(
+		"a claim whose last_scheduled_at carries microseconds still fences for the tick that holds it",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			// The rule to touch on the next warehouse read: set once the first tick is done, cleared by the touch.
+			const pendingTouch = Ref.makeUnsafe<string | null>(null)
+			const touchClaim = Ref.getAndSet(pendingTouch, null).pipe(
+				Effect.flatMap((ruleId) =>
+					ruleId === null
+						? Effect.void
+						: Effect.promise(() =>
+								queryFirstRow(
+									testDb,
+									"update alert_rule_claims set last_scheduled_at = last_scheduled_at + interval '500 microseconds' where rule_id = $1 returning rule_id",
+									[ruleId],
+								),
 							),
-						),
-			),
-		)
-		// An operator's raw-SQL reset script touches the claim row after the tick claimed the rule and
-		// before its state rows are flushed: the same claim at the driver's precision.
-		const touched: WarehouseQueryServiceApi = {
-			...stub,
-			compiledQuery: (tenant, compiled) => touchClaim.pipe(Effect.andThen(stub.compiledQuery(tenant, compiled))),
-			compiledQueryWithCapabilities: (tenant, compile) =>
-				touchClaim.pipe(Effect.andThen(stub.compiledQueryWithCapabilities(tenant, compile))),
-		}
-		return Effect.gen(function* () {
-			yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
-			const alerts = yield* alertServices
-			const rule = yield* createRule(alerts, asOrgId("org_fence_claim"), asUserId("user_fence_claim"))
-			yield* alerts.runSchedulerTick()
-			const first = yield* lastEvaluatedAt(testDb, rule.id)
-			assert.isNotNull(first)
+				),
+			)
+			// An operator's raw-SQL reset script touches the claim row after the tick claimed the rule and
+			// before its state rows are flushed: the same claim at the driver's precision.
+			const touched: WarehouseQueryServiceApi = {
+				...stub,
+				compiledQuery: (tenant, compiled) =>
+					touchClaim.pipe(Effect.andThen(stub.compiledQuery(tenant, compiled))),
+				compiledQueryWithCapabilities: (tenant, compile) =>
+					touchClaim.pipe(Effect.andThen(stub.compiledQueryWithCapabilities(tenant, compile))),
+			}
+			return Effect.gen(function* () {
+				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
+				const alerts = yield* alertServices
+				const rule = yield* createRule(
+					alerts,
+					asOrgId("org_fence_claim"),
+					asUserId("user_fence_claim"),
+				)
+				yield* alerts.runSchedulerTick()
+				const first = yield* lastEvaluatedAt(testDb, rule.id)
+				assert.isNotNull(first)
 
-			yield* Ref.set(pendingTouch, rule.id)
-			yield* TestClock.adjust(60_000)
-			yield* alerts.runSchedulerTick()
+				yield* Ref.set(pendingTouch, rule.id)
+				yield* TestClock.adjust(60_000)
+				yield* alerts.runSchedulerTick()
 
-			// The second tick's flush went in under the touched claim.
-			assert.isTrue((yield* lastEvaluatedAt(testDb, rule.id))! > first!)
-		}).pipe(Effect.provide(makeLayer(testDb, touched, { fetch: okFetch })))
-	})
+				// The second tick's flush went in under the touched claim.
+				assert.isTrue((yield* lastEvaluatedAt(testDb, rule.id))! > first!)
+			}).pipe(Effect.provide(makeLayer(testDb, touched, { fetch: okFetch })))
+		},
+	)
 })

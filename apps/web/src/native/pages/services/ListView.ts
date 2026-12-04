@@ -1269,7 +1269,11 @@ export const ServicesTable = (
 		services,
 		(overlayKey) => [
 			hasNamespaces || deadCount > 0 || isShowingDead
-				? HStack(h, { align: "center", justify: "end", gap: deadCount > 0 || isShowingDead ? "3" : undefined }).children(
+				? HStack(h, {
+						align: "center",
+						justify: "end",
+						gap: deadCount > 0 || isShowingDead ? "3" : undefined,
+					}).children(
 						deadCount > 0 || isShowingDead ? DeadToggle(h, isShowingDead, deadCount) : null,
 						hasNamespaces
 							? SegmentedSelect<"namespace" | "environment", Msg>(h, {

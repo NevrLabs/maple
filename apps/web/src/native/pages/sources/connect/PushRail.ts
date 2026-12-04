@@ -42,13 +42,21 @@ const LANDS_IN = {
 	kubernetes: { icon: "ServerIcon", title: "Infrastructure", detail: "Nodes, pods and containers" },
 	docker: { icon: "ServerIcon", title: "Infrastructure", detail: "Containers on each host" },
 	host: { icon: "ServerIcon", title: "Infrastructure", detail: "CPU, memory, disk and network" },
-	proxmox: { icon: "StackPerspectiveIcon", title: "Infrastructure → Proxmox", detail: "Nodes, guests and storage" },
+	proxmox: {
+		icon: "StackPerspectiveIcon",
+		title: "Infrastructure → Proxmox",
+		detail: "Nodes, guests and storage",
+	},
 	mongodb_atlas: {
 		icon: "MongodbIcon",
 		title: "Infrastructure → MongoDB Atlas",
 		detail: "Projects, clusters and their members",
 	},
-	twilio: { icon: "TwilioIcon", title: "Errors → Twilio", detail: "Every SMS and call; failures as errors" },
+	twilio: {
+		icon: "TwilioIcon",
+		title: "Errors → Twilio",
+		detail: "Every SMS and call; failures as errors",
+	},
 	postgresql: {
 		icon: "PostgresIcon",
 		title: "Infrastructure → PostgreSQL",
