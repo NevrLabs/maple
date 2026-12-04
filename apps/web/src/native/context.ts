@@ -10,6 +10,8 @@ import { InfraSurfaceLiteral } from "@maple/domain/http"
 import { Schema } from "effect"
 import { INTEGRATION_IDS } from "../data/infra-surfaces"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
+// NevrLabs selfhost (PATCHES #5): a viewer's permissions come from the session, which holds none for it.
+import { isViewerSession } from "../platform/selfhost-session"
 import type { PageContext } from "./page-context"
 import { NavAudience, NavSurface } from "./root/shell/nav"
 
@@ -34,7 +36,10 @@ export const NativePageContext = Schema.Struct({
 	/** The org is in the `securityPosture` rollout (All findings, Compliance, repository scans). */
 	hasSecurityPosture: Schema.Boolean,
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
-	/** Permissions come from the session (Clerk); self-hosted mode has none and holds every permission. */
+	/**
+	 * Permissions come from the session (Clerk; NevrLabs selfhost: a viewer too, which holds none). A self-hosted
+	 * operator has no session and holds every permission.
+	 */
 	requiresSession: Schema.Boolean,
 })
 export type NativePageContext = typeof NativePageContext.Type
@@ -91,7 +96,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	hasLlmEvals: context.hasLlmEvals ?? false,
 	hasSecurityPosture: context.hasSecurityPosture ?? false,
 	aiCardGate: context.aiCardGate ?? null,
-	requiresSession: isClerkAuthEnabled,
+	requiresSession: isClerkAuthEnabled || isViewerSession(),
 })
 
 /** A desktop viewport: what tests, labs and parity renders draw at. */

@@ -90,7 +90,7 @@ const OidcSection = (h: Html.H<SignInMessage>, provider: string, oidcError: stri
 					provider,
 				),
 			),
-		HStack(h, { gap: 3 }).children(
+		HStack(h, { gap: "3" }).children(
 			FillRule(h),
 			Typography(h, { size: "xs", tone: "muted", mono: true }).children("or use the root password"),
 			FillRule(h),

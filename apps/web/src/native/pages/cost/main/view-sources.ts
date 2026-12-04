@@ -110,7 +110,9 @@ const Actions = (h: H, source: CostSourceSummary, options: RowOptions) => {
 		case "cloudflare":
 		case "anthropic":
 		case "openai":
-		case "morph": {
+		case "morph":
+		case "mongodb":
+		case "twilio": {
 			const { label } = CREDENTIAL_COPY[source.provider].replace
 			return [
 				RowButton(

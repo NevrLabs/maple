@@ -117,6 +117,8 @@ export const removalCallOf = (source: CostSourceSummary): Option.Option<RemovalC
 		case "anthropic":
 		case "openai":
 		case "morph":
+		case "mongodb":
+		case "twilio":
 			return Option.some({ _tag: "Credential", provider: source.provider })
 		case "github":
 			return Option.map(decodeInstallationId(source.connectionRef), (installationId) => ({
@@ -154,6 +156,10 @@ const credentialRemoval = (
 			return written(client.openaiCost.remove())
 		case "morph":
 			return written(client.morphCost.remove())
+		case "mongodb":
+			return written(client.mongodbCost.remove())
+		case "twilio":
+			return written(client.twilioCost.remove())
 	}
 }
 

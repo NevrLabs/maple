@@ -8,6 +8,9 @@ import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-engine"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Array as Arr, Clock, Effect, Option, Record as Rec } from "effect"
 import { lastHourWindow } from "../../../data/infra-surfaces"
+import { loadAtlasPresence } from "../../model/infra-integrations/atlas/data"
+import { loadPostgresPresence } from "../../model/infra-integrations/postgres/data"
+import { loadProxmoxPresence } from "../../model/infra-integrations/proxmox/data"
 import { loadServicesFacets } from "../../queries/overview"
 import { SessionTenant } from "../../../data/session-tenant"
 import { listOnCallSchedules } from "../../model/alerts/shared/oncall-schedules"
@@ -42,10 +45,27 @@ export const loadInfraSurfaces = (orgId: string) =>
 		const response = yield* (yield* MapleInternalApiClient).integrations.infraSurfaces({
 			payload: new InfraPresenceRequest({ startTime: window.startTime, endTime: window.endTime }),
 		})
+		// NevrLabs selfhost: Proxmox, Atlas and Postgres have no connect flow; one sample in the last hour
+		// (raw SQL) shows their nav row.
+		const present = (probe: Effect.Effect<boolean, unknown, MapleInternalApiClient>) =>
+			Effect.orElseSucceed(probe, () => false)
+		const [proxmox, atlas, postgres] = yield* Effect.all(
+			[
+				present(loadProxmoxPresence(nowMs)),
+				present(loadAtlasPresence(nowMs)),
+				present(loadPostgresPresence(nowMs)),
+			],
+			{ concurrency: "unbounded" },
+		)
 		return ShellMessage.SucceededLoadInfraSurfaces({
 			orgId,
 			maybeSurfaces: Option.fromNullOr(response.surfaces),
-			integrations: Rec.map(response.integrations, (isConnected) => isConnected === true),
+			integrations: {
+				...Rec.map(response.integrations, (isConnected) => isConnected === true),
+				proxmox,
+				atlas,
+				postgres,
+			},
 		})
 	}).pipe(failed(ShellMessage.FailedLoadInfraSurfaces({ orgId })))
 

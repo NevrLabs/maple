@@ -10,9 +10,11 @@ import { Html } from "effect/ui/html"
 import {
 	AnthropicCostKeyRequest,
 	CloudflareCostTokenRequest,
+	MongodbCostCredentialRequest,
 	MorphCostKeyRequest,
 	OpenAiCostKeyRequest,
 	OpenRouterKeyUpdateRequest,
+	TwilioCostCredentialRequest,
 } from "@maple/domain/http"
 import { failureMessage, type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
@@ -80,6 +82,15 @@ const save = (provider: CredentialProvider, secret: string) =>
 				)
 			case "morph":
 				return written(client.morphCost.set({ payload: new MorphCostKeyRequest({ apiKey: secret }) }))
+			// NevrLabs selfhost (PATCHES #23, #25): service account / Account SID + auth token pasted as one field.
+			case "mongodb":
+				return written(
+					client.mongodbCost.set({ payload: new MongodbCostCredentialRequest({ credential: secret }) }),
+				)
+			case "twilio":
+				return written(
+					client.twilioCost.set({ payload: new TwilioCostCredentialRequest({ credential: secret }) }),
+				)
 		}
 	})
 

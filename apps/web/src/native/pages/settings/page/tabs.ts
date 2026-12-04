@@ -5,6 +5,9 @@ import type { SettingsTab } from "./nav"
 import type { GeneralTab } from "../general/GeneralTab"
 import type { KeysTab } from "../keys/KeysTab"
 import type { MembersTab } from "../members/MembersTab"
+import type { SelfhostMembersTab } from "../selfhost-members/SelfhostMembersTab"
+import { SELFHOST_MEMBERS_DESCRIPTION } from "../selfhost-members/view"
+import { isClerkAuthEnabled } from "../../../../platform/auth-mode"
 import type { RolesTab } from "../roles/RolesTab"
 import type { DomainsTab } from "../domains/DomainsTab"
 import { DOMAINS_DESCRIPTION } from "../domains/view"
@@ -33,6 +36,8 @@ import type { SettingsReads } from "./state"
 export type SettingsTabs = Readonly<{
 	general: typeof GeneralTab
 	members: typeof MembersTab
+	/** NevrLabs selfhost (PATCHES #5): Members off Clerk. */
+	selfhostMembers: typeof SelfhostMembersTab
 	roles: typeof RolesTab
 	domains: typeof DomainsTab
 	keys: typeof KeysTab
@@ -63,7 +68,7 @@ export const tabDescription = <M>(
 ): View.Content<M> | string | undefined => {
 	switch (active) {
 		case "members":
-			return MEMBERS_DESCRIPTION
+			return isClerkAuthEnabled ? MEMBERS_DESCRIPTION : SELFHOST_MEMBERS_DESCRIPTION
 		case "roles":
 			return RolesDescription(h)
 		case "domains":

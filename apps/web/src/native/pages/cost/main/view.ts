@@ -116,6 +116,15 @@ const FIRST_SYNC = {
 		alone: "It reads this month's spend so far, and every hour from here on.",
 		named: "Morph reads this month's spend so far, and every hour from here on.",
 	},
+	// NevrLabs selfhost (PATCHES #23, #25).
+	mongodb: {
+		alone: "It brings in this month's invoice and the last, then the ten months before.",
+		named: "MongoDB Atlas brings in this month's invoice and the last, then the ten months before.",
+	},
+	twilio: {
+		alone: "It brings in this month's usage records and the last, then the ten months before.",
+		named: "Twilio brings in this month's usage records and the last, then the ten months before.",
+	},
 	gcp: {
 		alone: "It brings in this month and the last, and older months the export holds fill in after that.",
 		named: "Google Cloud brings in this month and the last, and older months the export holds fill in after that.",
@@ -347,6 +356,8 @@ const removeCopy = (target: CostSourceSummary | null): Readonly<{ title: string;
 		case "anthropic":
 		case "openai":
 		case "morph":
+		case "mongodb":
+		case "twilio":
 			return CREDENTIAL_COPY[target.provider].remove
 		// An AWS source has no Remove: it leaves with its connection's Cost module.
 		default:

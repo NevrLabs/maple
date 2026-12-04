@@ -59,6 +59,12 @@ import {
 	TrackMemberInvited,
 } from "../members/commands"
 import { seededMembersTab } from "../members/MembersTab"
+import {
+	ListSelfhostUsers,
+	RetrySelfhostUsers,
+	RunSelfhostUserAction,
+	SelfhostMembersTab,
+} from "../selfhost-members/SelfhostMembersTab"
 import type { MembersTabModel } from "../members/model"
 import { CreateRole, DeleteRole, RetryRoles } from "../roles/commands"
 import type { RolesTabModel } from "../roles/model"
@@ -373,6 +379,10 @@ const fixtureData = (answers: SettingsAnswers) =>
 		TrackMemberInvited.toLayer(() => Effect.void),
 		SetMemberRole.toLayer(() => Effect.never),
 		RemoveMember.toLayer(() => Effect.never),
+		// NevrLabs selfhost: the Members tab off Clerk (never mounted on a Clerk fixture).
+		ListSelfhostUsers.toLayer(() => Effect.never),
+		RunSelfhostUserAction.toLayer(() => Effect.never),
+		RetrySelfhostUsers.toLayer(() => Effect.void),
 		RevokeInvitation.toLayer(() => Effect.never),
 		ResendInvitation.toLayer(() => Effect.never),
 		ListRoleHolders.toLayer(() => answers.holders ?? Effect.never),
@@ -543,6 +553,7 @@ export const seededSettingsPage = (seeds: SettingsSeeds = {}) =>
 		{
 			general: seededGeneralTab(seeds.general ?? {}),
 			members: seededMembersTab(seeds.members ?? {}),
+			selfhostMembers: SelfhostMembersTab,
 			roles: seededRolesTab(seeds.roles ?? {}),
 			domains: seededDomainsTab(seeds.domains ?? {}),
 			keys: seededKeysTab(seeds.keys ?? {}),

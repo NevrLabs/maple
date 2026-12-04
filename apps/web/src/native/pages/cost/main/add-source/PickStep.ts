@@ -70,6 +70,9 @@ const PICK_GROUP = {
 	anthropic: "ai",
 	openai: "ai",
 	morph: "ai",
+	// NevrLabs selfhost (PATCHES #23, #25).
+	mongodb: "cloud",
+	twilio: "cloud",
 } as const satisfies Record<CostProvider, PickGroup>
 
 const PICKS: ReadonlyArray<CostProvider> = Struct.keys(PICK_GROUP)
@@ -126,6 +129,8 @@ const pickOf = (provider: CostProvider, sources: ReadonlyArray<CostSourceSummary
 		case "anthropic":
 		case "openai":
 		case "morph":
+		case "mongodb":
+		case "twilio":
 			return once(
 				CREDENTIAL_COPY[provider].pick.meta,
 				provider,

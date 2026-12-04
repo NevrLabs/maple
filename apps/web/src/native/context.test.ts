@@ -4,7 +4,7 @@
 // runs and reads the viewer as no grants instead of the every-permission default of a self-hosted operator.
 import { OrgId } from "@maple/domain"
 import { afterEach, describe, expect, test, vi } from "vitest"
-import type { PageContext } from "../page/contract"
+import type { PageContext } from "./page-context"
 import { toNativeContext } from "./context"
 
 const context: PageContext = { orgId: OrgId.make("org_acme"), pinnedNamespace: null, timeZone: "UTC" }

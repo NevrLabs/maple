@@ -35,6 +35,10 @@ const statuses = (connected: Partial<Record<string, boolean>> = {}) => ({
 	gcp: false,
 	supabase: false,
 	aws: false,
+	// NevrLabs selfhost: the push platforms' presence flags.
+	proxmox: false,
+	atlas: false,
+	postgres: false,
 	...connected,
 })
 

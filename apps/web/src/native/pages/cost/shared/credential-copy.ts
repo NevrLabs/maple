@@ -1,9 +1,11 @@
 import {
 	ANTHROPIC_COST_KEY_MAX_LENGTH,
 	CLOUDFLARE_COST_TOKEN_MAX_LENGTH,
+	MONGODB_COST_CREDENTIAL_MAX_LENGTH,
 	MORPH_COST_KEY_MAX_LENGTH,
 	OPENAI_COST_KEY_MAX_LENGTH,
 	OPENROUTER_KEY_MAX_LENGTH,
+	TWILIO_COST_CREDENTIAL_MAX_LENGTH,
 } from "@maple/domain/http"
 import type { CredentialProvider } from "./providers"
 
@@ -216,6 +218,79 @@ export const CREDENTIAL_COPY = {
 			title: "Remove the Morph source?",
 			description:
 				"Maple deletes the key and the spend it has read, and its cost leaves this page. Morph keeps no history, so adding it again starts from that day. Revoke the key in Morph too if nothing else uses it.",
+		},
+	},
+	// NevrLabs selfhost (PATCHES #23, #25).
+	mongodb: {
+		pick: {
+			meta: "Daily charges by cluster and project",
+			addedMeta: "Replace its service account in the Sources panel",
+		},
+		field: {
+			label: "Service account",
+			placeholder: "client ID and secret, separated by a space",
+			maxLength: MONGODB_COST_CREDENTIAL_MAX_LENGTH,
+			tooLong: "That is too long to be a service account's client ID and secret.",
+			help: {
+				before: "Create one under ",
+				link: "Organization Service Accounts",
+				href: "https://cloud.mongodb.com/v2#/org/settings/serviceAccounts",
+				after: " in MongoDB Atlas with the Organization Billing Viewer role, and add Maple's address to its API access list. Copy its client ID and secret into this field, separated by a space. Maple checks the account with MongoDB Atlas, then stores it encrypted.",
+			},
+		},
+		add: {
+			title: "Add MongoDB Atlas",
+			description:
+				"Maple reads this month's invoice and the last, then the ten months before, and every day from here on.",
+			toast: "MongoDB Atlas added",
+		},
+		replace: {
+			title: "Replace the MongoDB Atlas service account",
+			description:
+				"The source and its history stay. Use a service account of the same MongoDB Atlas organization.",
+			label: "Replace service account",
+			toast: "MongoDB Atlas service account replaced",
+		},
+		remove: {
+			title: "Remove the MongoDB Atlas source?",
+			description:
+				"Maple deletes the service account and stops reading the organization's charges, and its cost leaves this page. Adding MongoDB Atlas again brings back the last twelve months only. Revoke the service account in MongoDB Atlas too if nothing else uses it.",
+		},
+	},
+	twilio: {
+		pick: {
+			meta: "Daily charges by product category",
+			addedMeta: "Replace its credentials in the Sources panel",
+		},
+		field: {
+			label: "Account SID and auth token",
+			placeholder: "Account SID and auth token, separated by a space",
+			maxLength: TWILIO_COST_CREDENTIAL_MAX_LENGTH,
+			tooLong: "That is too long to be an Account SID and auth token.",
+			help: {
+				before: "Copy both from the Account Info box of the ",
+				link: "Twilio Console",
+				href: "https://console.twilio.com/",
+				after: " into this field, Account SID first, separated by a space. Maple checks the account and reads one day of its usage records, then stores the credential encrypted.",
+			},
+		},
+		add: {
+			title: "Add Twilio",
+			description:
+				"Maple reads this month's usage records and the last, then the ten months before, and every day from here on.",
+			toast: "Twilio added",
+		},
+		replace: {
+			title: "Replace the Twilio credential",
+			description:
+				"The source and its history stay. Use the Account SID and auth token of the same Twilio account.",
+			label: "Replace credential",
+			toast: "Twilio credential replaced",
+		},
+		remove: {
+			title: "Remove the Twilio source?",
+			description:
+				"Maple deletes the credential and stops reading the account's usage records, and its cost leaves this page. Adding Twilio again brings back the last twelve months only.",
 		},
 	},
 } satisfies Record<CredentialProvider, CredentialSource>
