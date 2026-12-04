@@ -1775,3 +1775,31 @@ top of `PATCHES.md` maps each patch's old paths to the new ones.
 - Collector image: upstream #3183 bumped the exporter's `go.mod` to collector v1.70/v0.164 while `otel/builder-config.yaml`
   stays on ocb v0.151, so `Build collector` fails (it already failed on run 47098474069 at `880c268f`). The deployed
   collector (`57032169` / `up-593f6100`) does not change; the selfhost, web and ingest images build.
+- Found on the CT130 cutover (`up-991b3177`, 04:10Z): the selfhost runtime did not provide upstream's new
+  `RepoScanQueueProducer` port, so the API route graph failed to build and every routed path answered 503/504 (health
+  stayed 200). Rolled back in ~1 min to the previous pins (migrations kept: additive), fixed in `42ce82ed4a` (a dropping
+  queue, like the other undeployed consumers; `ports.test.ts` resolves it), smoke-booted the candidate api beside the live
+  one on CT130 (401 on gated routes, 0 graph failures), then cut over again. Gate gap: no suite builds the API route graph
+  under `selfhostPorts`; a port upstream adds is only caught at boot.
+- `cost.parity.test.ts` was not upstream's: the 21 failing states differ only by the fork's MongoDB Atlas source row and
+  `$552` vs `$552.0` (compact currency with the default minimum fraction digits, clamped by newer ICU). Fixed in
+  `e3eb4fd8ce` (`minimumFractionDigits: 0`) and the baselines regenerated; each regenerated file equals its old one with
+  the Atlas row removed. Worth upstreaming.
+
+## Deploy — 2026-12-04 — run 21 on CT130 and Noovoleum (owner go: "ok go then, dont stop") — COMPLETE
+
+- Gates: Actions 47281504791 green at `e3eb4fd8ce` (first fully green web suite since the Effect UI move). Images:
+  47282553371, selfhost `e3eb4fd8@sha256:b7a0fea5…`, web `e3eb4fd8-noovoleum@sha256:30308246…`, ingest built (not
+  pinned); collector legs fail (above).
+- CT130: `up-42ce82ed` (MacBook build, stream hashes equal, IDs equal), PBS snapshot `vzdump 130` ok, rehearsal 250 -> 258,
+  cutover 04:29-04:33Z (writers down ~75 s), api/alerting/scraper/electric-sync/web on `up-42ce82ed`, status/ingest/
+  collector unchanged, restarts 0, Setup Health 36/10 same IDs (LOG-01 7 -> 6), 3 `traefik` incidents from the stop
+  window. The run's `e3eb4fd8` is a web-only cost formatting change on top; CT130 stays on `up-42ce82ed` until the next
+  rollout. Rollback: `/opt/maple/backups/sync21-991b3177-20261204T040033Z/compose.override.pre-42ce.yaml`.
+- Noovoleum: infra-deploy-docker #173 (squash, head `7f0c460f`), selfhost x7 + web -> `e3eb4fd8`, ingest `70b4bda4` and
+  collector `57032169` kept. Pre-deploy dump `20261204T070148Z` rehearsed on the MacBook with the pinned digest: PG 250 ->
+  258, secret envelopes unchanged, CH 77 -> 77, `migrate-gate: PASS`, retention assert ok. api on the new digest at
+  07:09:40Z; acceptance 07:11Z: every pin == running image, restarts 0, PG 258, `migrate-gate: PASS (no pending)`,
+  ch-retention readback ok, api 0 errors, `/api/selfhost/users` 401 / control 404, the new pages in the web bundle.
+  Alerting's `Dropped alert_checks audit rows` WARN is the known baseline. Pre-existing, not ours: the collector has 97
+  restarts (memory limiter refusing data under its 512 MB limit) and a `backup-run-*` one-off still Up since 11-27.
