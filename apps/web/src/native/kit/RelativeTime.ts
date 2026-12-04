@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import type { TimeInput } from "@maple/ui/lib/time-format"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import type { TriggerAttributes } from "@maple/views/kit/TooltipTrigger"
@@ -36,3 +36,7 @@ export const ListRelativeTime = <M>(
 		className?: string | undefined
 	}>,
 ) => RelativeTime(h, options)
+
+/** A relative time in the quiet xs type, beside a row's other details. */
+export const MutedRelativeTime = <M>(h: Html.H<M>, options: Omit<RelativeTimeOptions, "className">) =>
+	RelativeTime(h, { ...options, className: "text-xs text-muted-foreground" })

@@ -1,11 +1,11 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { Command, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Command, UiSchema } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, Effect, Record as Rec, Schema } from "effect"
-import { afterCopyStatusHold, CopyStatus } from "../ui/copy-button"
+import { afterCopyStatusHold, CopyStatus } from "../ui/copy-button.helpers"
 import {
 	copyButtonStatusStyles,
 	copyButtonStyles,
@@ -30,7 +30,7 @@ import { tooltipTrigger } from "./TooltipTrigger"
 // stateless face for a parent that owns the status; `CopyButton` owns it: a click writes the
 // clipboard, holds `copied`/`error` for 2s, then reads idle. A newer copy drops an older hold.
 
-export { CopyStatus } from "../ui/copy-button"
+export { CopyStatus } from "../ui/copy-button.helpers"
 
 const CHECK_PATH = "M4.5 12.5L9.5 17.5L19.5 6.5"
 

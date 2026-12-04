@@ -4,9 +4,9 @@
 import * as Policy from "@maple/domain/policy"
 import { encodePublicId, PublicIdPrefixes, V2Recommendation } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Component } from "@effect/ui"
+import { Component } from "effect/ui"
 import { Effect, Layer, Schema } from "effect"
-import { appRequestsLayer, Navigate, ShowToast } from "../../app-requests"
+import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Outbox } from "../../outbox"
 import { ListRecommendations } from "../../queries/recommendations"
@@ -37,6 +37,7 @@ export const recommendationFixtureLayer = (list: FixtureList) =>
 		fixtureData(list),
 		ShowToast.toLayer(() => Effect.void),
 		Navigate.toLayer(() => Effect.void),
+		CloseRailSheet.toLayer(() => Effect.void),
 		Outbox.silent,
 	)
 

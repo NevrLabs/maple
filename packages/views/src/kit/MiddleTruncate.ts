@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
-import type { MiddleTruncateOptions } from "../ui/middle-truncate"
+import type { MiddleTruncateOptions } from "../ui/middle-truncate.helpers"
 import {
 	middleTruncateHeadStyles,
 	middleTruncateMonoStyles,
@@ -14,7 +14,7 @@ import {
 // `MiddleTruncate` (Effect UI): keeps the last `tail` characters visible and ellipsizes the
 // middle, as `../ui/middle-truncate`. Pure CSS; the full value is always in `title`.
 
-export type { MiddleTruncateOptions } from "../ui/middle-truncate"
+export type { MiddleTruncateOptions } from "../ui/middle-truncate.helpers"
 
 export const MiddleTruncate = <M>(h: Html.H<M>, options: MiddleTruncateOptions) => {
 	const tail = options.tail ?? 12

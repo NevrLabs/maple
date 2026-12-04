@@ -1,7 +1,7 @@
 // @effect-diagnostics experimentalApiUsage:off
-import { Html, HtmlCommand } from "@effect/ui/html"
-import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing"
-import { Locator } from "@effect/ui/testing"
+import { Html, HtmlCommand } from "effect/ui/html"
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
+import { Locator } from "effect/ui/testing"
 import { Effect, Option, type Scope } from "effect"
 import { assert, describe, it } from "vitest"
 import {
@@ -387,4 +387,34 @@ describe("typeahead", () => {
 		assert.deepStrictEqual(typeaheadMatch(labels, 1, "ex", "d"), { buffer: "d", index: Option.some(2) })
 		assert.deepStrictEqual(typeaheadMatch(labels, 2, "d", "u"), { buffer: "du", index: Option.some(3) })
 	})
+})
+
+describe("menu scene: reportsOpen", () => {
+	const reporting = HtmlScene.make(
+		Menu,
+		{ id: "m", reportsOpen: true },
+		{
+			elements: Html,
+			view: (menu, h) =>
+				MenuView(h, menu, {
+					entries: ENTRIES,
+					toView: ({ trigger, withTrigger }) =>
+						h.div.children(withTrigger(trigger(h.button.children("Actions")))),
+				}),
+		},
+	)
+
+	it("reports each open and close, however it closes", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* reporting
+				s.click(trigger)
+					.emitted(MenuEvents.ChangedOpen({ open: true }))
+					.expectMount(MOUNT)
+					.resolve(HtmlCommand.WaitForPaint, undefined)
+					.keydown(menu, "Escape")
+					.emitted(MenuEvents.ChangedOpen({ open: false }))
+					.resolve(HtmlCommand.WaitForAnimations, FOCUSED)
+			}),
+		))
 })

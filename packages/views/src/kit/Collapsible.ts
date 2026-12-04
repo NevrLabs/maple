@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { UiSchema, type View } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { UiSchema, type View } from "effect/ui"
+import { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Schema } from "effect"
 import { collapsiblePanelStyles } from "../ui/collapsible.styles"
@@ -45,8 +45,9 @@ const Panel = <M>(h: Html.H<M>, panelId: string, className: string | undefined) 
 		style: PANEL_STYLE,
 	})
 
-const Root = <M>(h: Html.H<M>, isOpen: boolean) =>
+const Root = <M>(h: Html.H<M>, isOpen: boolean, className?: string) =>
 	h.div.attrs({
+		class: className,
 		"data-open": isOpen ? "" : undefined,
 		"data-closed": isOpen ? undefined : "",
 		"data-slot": "collapsible",
@@ -59,6 +60,8 @@ export type CollapsibleViewOptions<M> = Readonly<{
 	trigger: ReadonlyArray<View.Content<M> | string>
 	triggerClassName?: string | undefined
 	panelClassName?: string | undefined
+	/** The root's classes: a frame around trigger and panel. */
+	className?: string | undefined
 }>
 
 /** The controlled collapsible: the parent's Model owns `isOpen`, `onToggle` flips it. */
@@ -67,7 +70,7 @@ export const CollapsibleView = <M, const C extends View.Children<M>>(
 	options: CollapsibleViewOptions<M>,
 	panel: C,
 ) =>
-	Root(h, options.isOpen).children(
+	Root(h, options.isOpen, options.className).children(
 		CollapsibleTrigger(h, {
 			isOpen: options.isOpen,
 			panelId: options.panelId,

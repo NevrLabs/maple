@@ -281,7 +281,7 @@ const podListRow = (sql: string, p: Pod) => {
 		...stats,
 		cpuRequestPct: stats.cpuLimitPct * 2,
 		memoryRequestPct: stats.memoryLimitPct * 1.5,
-		// PATCHES #28: the working-set curve's peak, limited or not, over the limit that curve uses.
+		// The working-set curve's peak, limited or not, over the limit that curve uses.
 		memoryBytesPeak: peakOf(workingSet(p)),
 		memoryLimitBytes: p.unbounded ? 0 : memoryLimitOf(p),
 		cpuLimitCores: p.cpuLimitCores,
@@ -642,7 +642,7 @@ const containerRow = (sql: string, c: (typeof CONTAINERS)[number]) => ({
 	cpuLimitCores: c.cpuLimitCores,
 	uptimeSeconds: 5_400,
 	saturation: Math.max(peakOf(c.cpu), peakOf(c.memory)),
-	// PATCHES #28: the limit the detail counters report; the bytes are its share.
+	// The limit the detail counters report; the bytes are its share.
 	memoryBytesPeak: peakOf(c.memory) * CONTAINER_MEMORY_LIMIT_BYTES,
 	memoryLimitBytes: CONTAINER_MEMORY_LIMIT_BYTES,
 })

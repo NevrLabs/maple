@@ -168,7 +168,7 @@ const argMaxIf = <T>(value: CH.Expr<T>, orderBy: CH.Expr<unknown>, cond: CH.Cond
  * Headline disk %: the fullest real mount per host, at its latest reading. Each mount keeps
  * only its newest reading across both metrics, so the cost stays at hosts × mounts however
  * wide the window, and mounts that stopped reporting before the host's last scrape drop out.
- * That mount's used and total bytes ride along (PATCHES #28): total is used + free, the base of
+ * That mount's used and total bytes ride along: total is used + free, the base of
  * the percent (reserved root blocks left out, as `df` Use%), and both are 0 for a host that sends
  * only `system.filesystem.utilization`, which carries no bytes.
  */

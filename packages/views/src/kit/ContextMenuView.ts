@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import {
@@ -15,9 +15,9 @@ import {
 	contextMenuTriggerStyles,
 } from "../ui/context-menu.styles"
 import { ChevronRightIcon } from "../ui/control-icons"
-import { popupId, portalId } from "../ui/overlay/popup-state"
+import { popupId, portalId } from "../ui/overlay/popup-state.helpers"
 import { type ContextMenuKeyEntry, type ContextMenuParts, itemId, subItemId, subPopupId } from "./ContextMenu"
-import { IconTree } from "./Icon"
+import { IconTree } from "./IconTree"
 import { FocusGuard, type Content } from "./MenuView"
 import { stateAttributes } from "./presence"
 import { styleText } from "./style-text"

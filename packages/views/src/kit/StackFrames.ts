@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import type { StackFrame, StackFrameContext } from "@maple/domain/errors/js-stack"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
@@ -12,7 +12,7 @@ import {
 	STACK_ROW_CLASS,
 	STACK_TOGGLE_CLASS,
 	stackFrameRows,
-} from "../ui/stack-frames"
+} from "../ui/stack-frames.helpers"
 import { Icon } from "./Icon"
 import { Typography } from "./Typography"
 

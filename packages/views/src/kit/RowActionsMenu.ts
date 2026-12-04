@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { rowActionsMenuContentStyles, rowActionsMenuIconStyles } from "../ui/row-actions-menu.styles"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
@@ -15,7 +15,7 @@ export type RowActionsMenuOptions<M> = Readonly<{
 	id: string
 	entries: ReadonlyArray<MenuEntry<M>>
 	/** What a pick tells the parent. */
-	onEmit: (event: MenuEvents) => M
+	onEmit: (event: MenuEvents) => M | undefined
 	/** Trigger aria-label. */
 	label?: string | undefined
 	align?: "start" | "center" | "end" | undefined

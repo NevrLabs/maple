@@ -30,7 +30,7 @@ import {
 } from "@maple/query-model"
 import { TOOL_METRICS, TOOL_PERCENTILES } from "@maple/web-data/lib/tool-analytics"
 import { VARIABLE_PARAM_PREFIX } from "./dashboard-controls"
-import { HUB_SORTS, HUB_VIEWS, LEGACY_HUB_VIEWS, SEVERITY_FILTERS } from "../page/errors/hub/hub-params"
+import { HUB_SORTS, HUB_VIEWS, LEGACY_HUB_VIEWS, SEVERITY_FILTERS } from "../native/pages/errors/hub-params"
 
 /**
  * A string as a link wrote it. The search format reads an unquoted `404`, `true` or `null` as
@@ -1202,6 +1202,31 @@ export const SecurityRunsSearch = Schema.Struct({
 	target: StringParam,
 })
 /** One repository's breakdown on the Dependencies tab; absent shows them all. */
+/**
+ * `/security/findings`, the All findings page. Plain strings, so an old code audit link to this path
+ * still parses and `flaggedRouteRedirect` can carry what fits over to `/security/code/findings`.
+ */
+export const SecurityAllFindingsSearch = Schema.Struct({
+	/** One source (`code`, `dependencies`, `cloud`, ...); absent shows every source. */
+	source: StringParam,
+	/** A severity floor: this severity or worse. */
+	severity: StringParam,
+	/** A triage state, or `all`; absent shows open findings. */
+	status: StringParam,
+	q: StringParam,
+	/** `mine`, `unassigned` or a member's user id; absent is anyone. */
+	owner: StringParam,
+	/** `1` shows only findings past their due date. */
+	overdue: StringParam,
+})
+export type SecurityAllFindingsSearch = typeof SecurityAllFindingsSearch.Type
+
+/** The Compliance page's framework; absent or unknown shows SOC 2. */
+export const SecurityComplianceSearch = Schema.Struct({
+	framework: Schema.optional(Schema.Literals(["soc2", "iso27001", "cis_aws"])),
+})
+export type SecurityComplianceSearch = typeof SecurityComplianceSearch.Type
+
 export const SecurityDependenciesSearch = Schema.Struct({
 	repo: StringParam,
 	/** The repositories or advisories table; absent shows the matrix, or a repository's upgrade plan. */

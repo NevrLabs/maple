@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import {
@@ -11,8 +11,8 @@ import {
 	SEGMENT_LABEL,
 	SEGMENT_PILL,
 	XS_ITEM,
-} from "../ui/segmented-select"
-import { segmentItemHeight } from "../ui/toggle"
+} from "../ui/segmented-select.helpers"
+import { segmentItemHeight } from "../ui/toggle.helpers"
 import {
 	toggleGroupHorizontalStyles,
 	toggleGroupStandaloneStyles,

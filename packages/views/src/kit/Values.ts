@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
 import { EMPTY_VALUE } from "@maple/ui/lib/empty-value"
 import { ERROR_RATE_TEXT, errorRateLevel } from "@maple/ui/lib/error-rate"
@@ -21,13 +21,13 @@ import {
 	SERVICE_DOT_SIZE,
 	type ServiceDotSize,
 	UNIT_AFTER_DIGIT,
-} from "../ui/values"
+} from "../ui/values.helpers"
 import { styleText } from "./style-text"
 
 // Small value components (Effect UI): latency, error rate and the service dot, as `../ui/values`,
 // and `RollingNumber` (`../ui/rolling-number`), which the rolling error rate draws.
 
-export { NIL_VALUE, type ServiceDotSize } from "../ui/values"
+export { NIL_VALUE, type ServiceDotSize } from "../ui/values.helpers"
 
 /** The `—` placeholder for a missing value, in the nil grey. */
 export const EmptyValue = <M>(h: Html.H<M>, className?: string) =>

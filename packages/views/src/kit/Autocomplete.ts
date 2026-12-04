@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import * as A from "../ui/autocomplete.styles"
 import { MagnifierIcon, XmarkIcon } from "../ui/control-icons"
@@ -13,7 +13,7 @@ import {
 } from "../ui/input.styles"
 import { type ComboboxViewParts, inputId } from "./Combobox"
 import { ComboboxHiddenInput, ComboboxListPopup, DismissButton } from "./ComboboxView"
-import { IconTree } from "./Icon"
+import { IconTree } from "./IconTree"
 import { isPopupMounted, isPopupOpen } from "./presence"
 
 // Base UI `Autocomplete` (Effect UI), drawn as `../ui/autocomplete` draws it: a `Combobox` in

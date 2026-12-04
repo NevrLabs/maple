@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import {
 	avatarCornerStyles,
@@ -11,14 +11,14 @@ import {
 	avatarSizeStyles,
 	avatarStyles,
 } from "../ui/avatar.styles"
-import { badgeClass, type BadgeOptions as FoldkitBadgeOptions } from "../ui/display"
+import { badgeClass, type BadgeBaseOptions } from "../ui/display.helpers"
 import { kbdGroupStyles, kbdStyles } from "../ui/kbd.styles"
 import { separatorStyles } from "../ui/separator.styles"
 
 // Small display pieces (Effect UI): keyboard keys, badges, separators and avatars, as `../ui/display`.
 // Each returns its root builder: the caller adds attributes, handlers and children.
 
-export { badgeClass } from "../ui/display"
+export { badgeClass } from "../ui/display.helpers"
 
 /** A keyboard key. */
 export const Kbd = <M>(h: Html.H<M>, className?: string) =>
@@ -27,7 +27,7 @@ export const Kbd = <M>(h: Html.H<M>, className?: string) =>
 export const KbdGroup = <M>(h: Html.H<M>, className?: string) =>
 	h.kbd.attrs({ class: cn(kbdGroupStyles, className), "data-slot": "kbd-group" })
 
-export type BadgeOptions = Omit<FoldkitBadgeOptions, "attributes" | "onClick" | "clickOptions" | "href">
+export type BadgeOptions = Omit<BadgeBaseOptions, "href">
 
 /** `badgeClass` on a span. */
 export const Badge = <M>(h: Html.H<M>, options: BadgeOptions = {}) =>

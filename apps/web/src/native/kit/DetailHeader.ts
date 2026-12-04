@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { PageDescription, PageTitle } from "@maple/views/kit/PageLayout"
@@ -15,7 +15,7 @@ import { Array as Arr } from "effect"
 type Segment<M> = View.Content<M> | string
 
 /** The kind segments joined by a quiet dot; `null` when none is left. */
-const DetailEyebrow = <M>(h: Html.H<M>, segments: ReadonlyArray<Segment<M> | null>) => {
+export const DetailEyebrow = <M>(h: Html.H<M>, segments: ReadonlyArray<Segment<M> | null>) => {
 	const shown = Arr.filter(segments, (segment): segment is Segment<M> => segment !== null && segment !== "")
 	return shown.length === 0
 		? null
@@ -139,3 +139,6 @@ export const DetailTitleSkeleton = <M>(h: Html.H<M>, hasMeta = true) =>
 			Skeleton(h, { className: "h-7 w-3/4" }),
 			hasMeta && Skeleton(h, { className: "h-5 w-48" }),
 		)
+
+/** The header's action row: buttons and menus, centred, a small gap apart. */
+export const DetailActions = <M>(h: Html.H<M>) => h.div.class("flex items-center gap-2")

@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import type { View } from "effect/ui"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr } from "effect"
 import {
@@ -10,7 +10,7 @@ import {
 	SKELETON_METER_WIDTHS,
 	skeletonMeterClass,
 	skeletonSwitchClass,
-} from "../ui/skeleton"
+} from "../ui/skeleton.helpers"
 import {
 	skeletonListGapStyles,
 	skeletonListRowDefaultStyles,
@@ -46,6 +46,10 @@ export const SkeletonSlowNote = <M>(h: Html.H<M>, className?: string) =>
 			"data-slot": "skeleton-slow-note",
 		})
 		.children("Still loading. This is taking longer than usual.")
+
+/** The slow-load note in the gap under a busy block, so it takes no space until it shows. */
+export const SkeletonSlowNoteBelow = <M>(h: Html.H<M>) =>
+	SkeletonSlowNote(h, "absolute inset-x-0 top-full mt-1")
 
 export type SkeletonListOptions<M> = Readonly<{
 	rows?: number | undefined

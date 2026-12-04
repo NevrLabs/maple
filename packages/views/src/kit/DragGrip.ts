@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { PRESSABLE_BASE } from "../ui/pressable"
+import { PRESSABLE_BASE } from "../ui/pressable.helpers"
 import { Icon } from "./Icon"
 
 // `DragGrip` (Effect UI): the handle at the start of a reorderable row, as `../ui/drag-grip`.

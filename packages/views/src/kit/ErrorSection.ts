@@ -1,13 +1,18 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { JSON_TOKEN_COLOR, splitErrorText, tokenizeJson } from "@maple/ui/lib/error-body"
 import { cn } from "@maple/ui/lib/utils"
 import { Array as Arr, String as Str } from "effect"
 import { capForDisplay, headLines, PREVIEW_MAX_CHARS } from "../lib/display-text"
-import type { CopyStatus } from "../ui/copy-button"
-import { COLLAPSED_LINES, LINE_HEIGHT, parsedErrorBody, TOKENIZE_MAX_CHARS } from "../ui/error-section"
-import { TRUNCATION_NOTE_CLASS, truncationNoteText } from "../ui/logs/log-message"
+import type { CopyStatus } from "../ui/copy-button.helpers"
+import {
+	COLLAPSED_LINES,
+	LINE_HEIGHT,
+	parsedErrorBody,
+	TOKENIZE_MAX_CHARS,
+} from "../ui/error-section.helpers"
+import { TRUNCATION_NOTE_CLASS, truncationNoteText } from "../ui/logs/log-message.helpers"
 import { Alert } from "./Alert"
 import { CopyButtonView } from "./CopyButton"
 import { Eyebrow } from "./Eyebrow"
@@ -35,9 +40,13 @@ export type ErrorSectionOptions<M> = Readonly<{
 				onCopy: M
 				tooltipId?: string | undefined
 				trigger?: TriggerAttributes | undefined
+				/** A live Tooltip's trigger part, applied to the button (`tooltip.trigger(b, id)`). */
+				asTrigger?: ((button: PromptButton<M>) => PromptButton<M>) | undefined
 		  }>
 		| undefined
 }>
+
+type PromptButton<M> = ReturnType<typeof CopyButtonView<M>>
 
 /** Says how much of a capped value the view left out: `../ui/logs/log-message`'s note, same words and look. */
 const TruncationNote = <M>(h: Html.H<M>, shown: number, total: number) =>
@@ -75,18 +84,22 @@ export const ErrorSection = <M>(h: Html.H<M>, options: ErrorSectionOptions<M>) =
 					})
 					.children(Icon(h, "BracketsCurlyIcon", { size: 9 }), "json"),
 			prompt !== undefined &&
-				CopyButtonView(h, {
-					status: prompt.status,
-					label: "error as an AI prompt",
-					iconSize: 12,
-					idleIcon: "SparkleIcon",
-					className:
-						"ml-auto size-5 shrink-0 rounded-sm text-severity-error hover:bg-severity-error-a2 active:bg-severity-error-a2 hover:text-severity-error active:text-severity-error sm:size-5",
-					slot:
-						prompt.tooltipId === undefined && prompt.trigger === undefined
-							? undefined
-							: "tooltip-trigger",
-				})
+				(prompt.asTrigger ?? ((button: PromptButton<M>) => button))(
+					CopyButtonView(h, {
+						status: prompt.status,
+						label: "error as an AI prompt",
+						iconSize: 12,
+						idleIcon: "SparkleIcon",
+						className:
+							"ml-auto size-5 shrink-0 rounded-sm text-severity-error hover:bg-severity-error-a2 active:bg-severity-error-a2 hover:text-severity-error active:text-severity-error sm:size-5",
+						slot:
+							prompt.tooltipId === undefined &&
+							prompt.trigger === undefined &&
+							prompt.asTrigger === undefined
+								? undefined
+								: "tooltip-trigger",
+					}),
+				)
 					.attrs(
 						prompt.trigger ??
 							(prompt.tooltipId === undefined

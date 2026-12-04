@@ -2425,7 +2425,7 @@ export class ListHostsRequest extends Schema.Class<ListHostsRequest>("ListHostsR
 	offset: Schema.optional(RowOffset),
 }) {}
 
-/* PATCHES #28: the figure fields are optional keys, so a web image built with them still decodes a
+/* The figure fields are optional keys, so a web image built with them still decodes a
  * response from an API image built without them (the two images are tagged separately). */
 const HostRow = Schema.Struct({
 	hostName: Schema.String,
@@ -2625,7 +2625,7 @@ const PodRow = Schema.Struct({
 	memoryLimitPctPeak: Schema.Number,
 	saturation: Schema.Number,
 	/**
-	 * PATCHES #28 figures, optional keys (an older API image sends none): peak memory bytes and the
+	 * Figures, optional keys (an older API image sends none): peak memory bytes and the
 	 * limits the two percents divide by. 0 or absent = not sent / no limit.
 	 */
 	memoryBytesPeak: Schema.optionalKey(Schema.Number),
@@ -2723,7 +2723,7 @@ const ContainerRow = Schema.Struct({
 	cpuLimitCores: Schema.Number,
 	uptimeSeconds: Schema.Number,
 	saturation: Schema.Number,
-	/** PATCHES #28: peak memory bytes and the limit `memoryPct` divides by (optional keys, as on pods). */
+	/** Peak memory bytes and the limit `memoryPct` divides by (optional keys, as on pods). */
 	memoryBytesPeak: Schema.optionalKey(Schema.Number),
 	memoryLimitBytes: Schema.optionalKey(Schema.Number),
 })

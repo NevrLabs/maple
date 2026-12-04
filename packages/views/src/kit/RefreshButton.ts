@@ -1,8 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import type { Html } from "@effect/ui/html"
+import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import type { RefreshButtonOptions as FoldkitRefreshButtonOptions } from "../ui/refresh-button"
+import type { RefreshButtonOptions as RefreshButtonBaseOptions } from "../ui/refresh-button.helpers"
 import { refreshButtonIconPendingStyles, refreshButtonIconStyles } from "../ui/refresh-button.styles"
 import { Button } from "./Button"
 import { Icon } from "./Icon"
@@ -11,7 +11,7 @@ import { tooltipTrigger } from "./TooltipTrigger"
 // `RefreshButton` (Effect UI): its icon spins and it disables while the reload is pending, as
 // `../ui/refresh-button`. `onRefresh` is the click's message.
 
-export type RefreshButtonOptions<M> = FoldkitRefreshButtonOptions<M>
+export type RefreshButtonOptions<M> = RefreshButtonBaseOptions<M>
 
 export const RefreshButton = <M>(h: Html.H<M>, options: RefreshButtonOptions<M>) => {
 	const isPending = options.isPending ?? false
