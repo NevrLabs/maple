@@ -21,6 +21,7 @@ import { newMonitorHref } from "../../../model/kit/uptime/commands"
 import type { AlertsTab } from "../../../../route/search"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { GatedControl, GatedLinkButton } from "../../../kit/GatedControl"
+import { isViewerSession } from "../../../../platform/selfhost-session"
 import { isFirstRun } from "./derive"
 import { HubMessage as Msg } from "./messages"
 import { canManageAlerts, type HubState, listOf } from "./state"
@@ -184,6 +185,8 @@ const headerActions = (h: H, s: HubState): View.Content<Msg> | undefined => {
 	const tab = s.props.tab
 	// An analyst follows incidents and sets nothing up.
 	if (s.props.context.audience === "analyst") return undefined
+	// NevrLabs selfhost (PATCHES #5): a self-hosted viewer session never sees the create actions.
+	if (isViewerSession()) return undefined
 	if (tab === "inbox" || tab === "rules")
 		// The first-run empty state offers the templates and "Start from scratch" to who can create.
 		return canManageAlerts(s) &&

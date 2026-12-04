@@ -16,6 +16,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Array as Arr, String as Str } from "effect"
+import { isViewerSession } from "../../../../platform/selfhost-session"
 import { GatedControl } from "../../../kit/GatedControl"
 import type { ListDashboard } from "./data"
 import { IMPORT_INPUT_ID, ListMessage } from "./messages"
@@ -79,7 +80,10 @@ export const Actions = (
 	reason: string | null,
 	hasRows: boolean,
 ) =>
-	HStack(h, { gap: "1", align: "center", wrap: true }).children(
+	// NevrLabs selfhost (PATCHES #5): a viewer cannot create or import (the API gate answers 403).
+	isViewerSession()
+		? undefined
+		: HStack(h, { gap: "1", align: "center", wrap: true }).children(
 		Button(h, { variant: "outline", size: "sm" }, [inlineStart(h, "GridIcon"), "Browse templates"]).on(
 			"click",
 			ListMessage.ClickedBrowseTemplates(),
