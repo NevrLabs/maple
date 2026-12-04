@@ -1833,8 +1833,10 @@ Reviewed `85faad3150` against upstream `d08e18cba4`. Fixed in `2362f1d688` + `96
   the api tsconfig 14 errors, all pre-existing (Bun globals, `as any` sites), none new.
 - CT130: `up-9634b776` (smoke boot beside the live api first: 401 on gated routes, 0 graph failures), cutover
   16:49–16:51Z, migrations 258 (none new), restarts 0, health 37 pass / 9 fail after the CFG-INTEG-02 blip from the writer
-  stop cleared (same IDs as the baseline, counts at or below it). Noovoleum NOT redeployed (pending: a pin PR to
-  `9634b776` through the normal gated path).
+  stop cleared (same IDs as the baseline, counts at or below it).
+- Noovoleum: infra-deploy-docker #174 (squash, head `58f6b80c`, checks green, no window open), selfhost x7
+  `9634b776@sha256:5c18dd1d…` + web `9634b776-noovoleum@sha256:9e6e96f1…`; api on the digest 17:12:29Z, restarts 0, PG 258,
+  `migrate-gate: PASS`, api 0 errors, 401/404 probes; one audited raw-SQL call took `maple.audit_log` 0 → 2.
 - Deferred (MINOR, not started): #5 the five rate limiters `apiPorts` binds and the selfhost does not (fail open);
   #7 push pages and liveness poll through audited raw SQL (now that audit works, ~700 rows/h per open Proxmox tab:
   move them to query-engine queries); #8 cost baselines dropped `data-starting-style` on dialogs; #9 the Proxmox lab
