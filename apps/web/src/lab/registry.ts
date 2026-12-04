@@ -29,6 +29,31 @@ export interface LabEntry {
 }
 
 export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
+	// NevrLabs selfhost: the push platforms' pages.
+	{
+		path: "/lab/proxmox",
+		title: "Proxmox",
+		description:
+			"The /infra/proxmox page (Effect UI) inside the real shell over a real FxCluster snapshot: live, the storage and backups tabs, a node offline, loading and no data (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/atlas",
+		title: "MongoDB Atlas",
+		description:
+			"The /infra/atlas page (Effect UI) inside the real shell over a live Atlas snapshot (ids replaced): live, two projects, the primary offline, a member recovering, empty and loading (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/postgres",
+		title: "PostgreSQL",
+		description:
+			"The /infra/postgres page (Effect UI) inside the real shell over a homelab Patroni cluster mid-failover (pg2 silent): live, healthy with a standalone, loading and empty (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
 	{
 		path: "/lab/infra-vercel-project",
 		title: "Infra Vercel project",
