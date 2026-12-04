@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { CancellationReviewQueueProducer, ShareLinkRateLimit, VcsBackfillQueueProducer, VcsSyncQueueProducer } from "@maple/backend/platform/bindings"
+import { CancellationReviewQueueProducer, RepoScanQueueProducer, ShareLinkRateLimit, VcsBackfillQueueProducer, VcsSyncQueueProducer } from "@maple/backend/platform/bindings"
 import { SourceMapBucket, SourceMapReadBucket } from "@maple/backend/platform/bindings"
 import { Effect, Option, Result } from "effect"
 import { selfhostPorts } from "./ports"
@@ -16,6 +16,8 @@ test("upstream backfill shares the durable VCS producer and new ports resolve", 
 		expect(sent).toBe(1)
 		const cancellation = yield* CancellationReviewQueueProducer
 		yield* cancellation.sendBatch([])
+		const repoScans = yield* RepoScanQueueProducer
+		yield* repoScans.sendBatch([{ body: { kind: "scan" } }])
 		const limiter = yield* ShareLinkRateLimit
 		expect(yield* limiter.limit("link")).toEqual({ success: true })
 		const sourceMaps = yield* SourceMapBucket

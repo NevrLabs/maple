@@ -21,6 +21,7 @@ import {
 	type QueueProducer,
 	type RateLimiter,
 	ReplayBlobBucket,
+	RepoScanQueueProducer,
 	SchemaApplyWorkflow,
 	ShareLinkRateLimit,
 	sourceMapBucketLayer,
@@ -120,6 +121,8 @@ export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProdu
 		Layer.succeed(VcsSyncQueueProducer, vcsSync ?? droppingQueue("vcs-sync")),
 		// Both upstream VCS lanes use the durable selfhost consumer.
 		Layer.succeed(VcsBackfillQueueProducer, vcsSync ?? droppingQueue("vcs-backfill")),
+		// Repository secret scans run in Cloudflare's sandbox; self-host has no scanner to hand them to.
+		Layer.succeed(RepoScanQueueProducer, droppingQueue("repo-scans")),
 		Layer.succeed(PlanetScaleWebhookQueueProducer, droppingQueue("planetscale-webhooks")),
 		Layer.succeed(AuditEventsQueueProducer, droppingQueue("audit-events")),
 		Layer.succeed(CancellationReviewQueueProducer, droppingQueue("cancellation-reviews")),

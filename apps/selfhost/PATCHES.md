@@ -2,6 +2,31 @@
 
 Keep this list minimal; every entry is a merge conflict risk.
 
+## Upstream merge reconciliation — run 21 (2026-12-04): the dashboard moved to Effect UI
+
+Merge onto upstream `d08e18cba4` (fork base `ab65c72088`). Upstream #3232 replaced the Foldkit dashboard
+(`apps/web/src/page/**`, `apps/web/src/shell/**`) with Effect UI (`apps/web/src/native/**`). Every web path in the
+entries below that names `apps/web/src/page/<x>` or `apps/web/src/shell/<x>` now lives at its native equivalent:
+
+| Patch | Was (Foldkit) | Now (Effect UI) |
+|---|---|---|
+| #3/#18/#26 push-platform pages | `page/infra-integrations/{proxmox,atlas,postgres}/` | data/model: `native/model/infra-integrations/<x>/`; pages: `native/pages/infra-integrations/{proxmox,atlas,postgres}-list/` on one shell `push-kit/` (30 s poll, last snapshot kept on a failed refresh); reads `native/queries/push-platforms.ts`; registry `native/root/registry.ts` |
+| #3/#18/#26 shell presence | `shell/data.ts` | `native/root/shell/effects.ts` (each loader `orElseSucceed(false)`) |
+| #3/#18/#26 labs | `lab/proxmox-lab/`, `lab/entries/{atlas,postgres}.ts` (Foldkit) | `lab/entries/{proxmox,atlas,postgres}.ts` on `nativeShellLab`; fixture `lab/proxmox-fixture.generated.ts` |
+| #4 OIDC sign-in | `page/sign-in/`, `main.ts` | `native/pages/sign-in/`, `platform/oauth-return-boot.ts`, `native/root/view.ts` |
+| #5 viewer rule | `native/context.ts` + Foldkit pages | `native/context.ts` (`requiresSession` true for a viewer); settings `isClerk = requiresSession && !isViewerSession()`; Members tab `native/pages/settings/selfhost-members/`; alerts hub `headerActions`, dashboards list `Actions` hide create for a viewer |
+| #11 status tiers | `page/status-pages/shared/derive.ts` | `native/model/status-pages/shared/derive.ts` |
+| #14 services liveness | `page/services/list/` | `native/pages/services/{liveness,list-derive,ServicesListPage,ListView}.ts` (`dead` search param; nothing hidden while liveness is unknown) |
+| #15 rate formatter cache | `packages/ui/src/lib/format.ts` | adopted upstream as `rateFormats`; the fork's `format-rate-cache.test.ts` still covers it. `lab/entries/bench/ui-lag.ts` dropped: upstream's `/lab/services` covers the same render |
+| #23/#25 Atlas/Twilio cost | `page/cost/` | `native/pages/cost/{main/add-source,main/messages,main/view-sources,shared/credential-copy}.ts` |
+| #26 Push rail | `page/sources/connect/` | `native/pages/sources/connect/PushRail.ts` |
+| #28 absolute figures | `page/infra/**` | `native/pages/infra/**` + `native/kit/InfraRowParts.ts` (upstream PR #3239's port) |
+
+Parity snapshots changed only where a fork patch draws: status-pages 99.86% (#11), the shell nav's three push-platform
+rows, the cost add-source states (Atlas + Twilio), the `/sources/new` picker (29 sources). Upstream's own
+`cost.parity.test.ts` fails 22 tests at `d08e18cba4` too; not ours. oxlint under upstream's tightened
+`.oxlintrc.effect.json` reports 250 findings on the fork-ported files: debt, not gated by `gates.yml`.
+
 ## Upstream merge reconciliation (2026-11-11)
 
 Merge `374d54caf`: fork input `fd23f5f06`, upstream `1e96be8a1b` (98 commits since `e231894bc`).

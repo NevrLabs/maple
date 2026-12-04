@@ -1750,3 +1750,28 @@ changes to be able to selfhost it".
   host memory total per scrape, totals cache revision. Live SQL: 20/20 hosts within 0.5 pt, 78 pods 0 off. CT130
   `up-880c268f` 11:50Z (CT130 images pruned to in-use + two rollbacks: 87% -> 66% disk); Noovoleum #170
   (`7312fabb87`) selfhost `880c268f@sha256:47741303...`, web `880c268f-noovoleum@sha256:20553d66...`.
+
+## Run 21 — 2026-12-03/04 — upstream ab65c72088 → d08e18cba4 (the dashboard moved to Effect UI)
+
+Branch `selfhost-up-20261203`. Not a merge but a port: upstream #3232 replaced the Foldkit dashboard with Effect UI,
+so every fork patch on a Foldkit page was re-done on the native page, one commit per patch. The PATCHES table at the
+top of `PATCHES.md` maps each patch's old paths to the new ones.
+
+- Merge: took upstream for every Foldkit-dead file, kept the fork's data/model readers (moved to
+  `native/model/infra-integrations/<x>/`), re-applied #11's derive and #28 (upstream PR #3239's port, `644e1c57b5`).
+- Ports (commits `5c07ef96a4` … `991b317722`): #4 OIDC sign-in; #5 viewer rule (`context.ts`), settings Members tab,
+  viewer gating on the alerts hub and dashboards list; shell presence for the push platforms; #23/#25 cost
+  providers; #26 Push rail; #14 services liveness (`dead` search param); #3/#18/#26 Proxmox, Atlas and Postgres
+  pages on one shared `push-kit` shell; their `/lab/*` entries on `nativeShellLab`. `ui-lag.ts` bench dropped
+  (upstream's `/lab/services` covers it). #15's rate cache was adopted upstream as `rateFormats`.
+- Gates (MacBook `~/ci/sync21`): typecheck of the 7 packages 0 errors; full web suite 9476 passed / 22 failed, the 22 being
+  upstream's own `cost.parity.test.ts` (fails the same way at `d08e18cba4`). Parity snapshots regenerated only for
+  fork-touched surfaces and each diff explained (status-pages 99.86% = #11; three shell nav rows; cost add-source
+  states; picker 29 sources). `gates.yml` web suite now runs `src/native src/lab src/route src/platform`.
+- oxlint (upstream's tightened `.oxlintrc.effect.json`): 250 findings on fork-ported files. Debt, not gated.
+- Postgres migrations from the deployed `880c268f`: 8, all additive (`CREATE TABLE/INDEX IF NOT EXISTS`, `ADD COLUMN
+  IF NOT EXISTS`) plus one `UPDATE cloud_security_service_states SET cursor_at = NULL WHERE source = 'securityhub'`
+  (a re-sync cursor reset; the fork has no Security Hub source, so it touches no rows). No ClickHouse migrations.
+- Collector image: upstream #3183 bumped the exporter's `go.mod` to collector v1.70/v0.164 while `otel/builder-config.yaml`
+  stays on ocb v0.151, so `Build collector` fails (it already failed on run 47098474069 at `880c268f`). The deployed
+  collector (`57032169` / `up-593f6100`) does not change; the selfhost, web and ingest images build.
