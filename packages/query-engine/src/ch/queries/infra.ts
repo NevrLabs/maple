@@ -184,24 +184,24 @@ function hostDiskPctQuery(hosts: HostFilter) {
 		.groupBy("hostName", "mountpoint", "device", "state")
 
 	const fromUsage = fromQuery(latestUsage, "latest_usage")
-		.select(($) => {
-			// Used and free from one scrape: both states present, at one time (a state that stopped
-			// reporting leaves a pair of two readings, or no pair at all).
-			const paired = CH.min_($.sampleTime)
-				.eq(CH.max_($.sampleTime))
-				.and(CH.count().eq(FILESYSTEM_USAGE_STATES.length))
-			const pairedBytes = (value: CH.Expr<number>) => CH.if_(paired, finiteOrZero(value), CH.lit(0))
-			return {
-				hostName: $.hostName,
-				mountpoint: $.mountpoint,
-				device: $.device,
-				sampleTime: CH.max_($.sampleTime),
-				usedFraction: finiteOrZero(CH.sumIf($.bytes, $.state.eq("used")).div(CH.sum($.bytes))),
-				usedBytes: pairedBytes(CH.sumIf($.bytes, $.state.eq("used"))),
-				totalBytes: pairedBytes(CH.sum($.bytes)),
-			}
-		})
+		.select(($) => ({
+			hostName: $.hostName,
+			mountpoint: $.mountpoint,
+			device: $.device,
+			sampleTime: CH.max_($.sampleTime),
+			usedFraction: finiteOrZero(CH.sumIf($.bytes, $.state.eq("used")).div(CH.sum($.bytes))),
+			usedBytes: finiteOrZero(CH.sumIf($.bytes, $.state.eq("used"))),
+			totalBytes: finiteOrZero(CH.sum($.bytes)),
+		}))
 		.groupBy("hostName", "mountpoint", "device")
+		// Used and free from one scrape, else no reading: a state that stopped reporting leaves a pair
+		// of two scrapes or one state alone, whose fraction (used alone reads 100%) is not the disk's.
+		// The mount then reads from `system.filesystem.utilization`, if the host sends it.
+		.having(($) => [
+			CH.min_($.sampleTime)
+				.eq(CH.max_($.sampleTime))
+				.and(CH.count().eq(FILESYSTEM_USAGE_STATES.length)),
+		])
 
 	const fromUtilization = from(Datasources.metricsGauge)
 		.select(($) => ({
@@ -272,7 +272,8 @@ const HOST_ABSOLUTE_METRIC_NAMES = [
 
 /**
  * Per host, as window averages: the logical CPU count, `used` memory bytes, and the memory total as
- * used bytes ÷ used share within each scrape (both from one reading), 0 where the host sent none. The sender's datapoint type decides the table (the hostmetrics receiver's sums land
+ * used bytes ÷ used share within each scrape (both from one reading), given only while it held still;
+ * 0 where the host sent none. The sender's datapoint type decides the table (the hostmetrics receiver's sums land
  * in metrics_sum; a Prometheus-shaped shipper's gauges in metrics_gauge), so both are read. Each table
  * is averaged first; a host that wrote one metric to both tables (no known sender does) would read
  * the mean of those two averages, not a sample-weighted one. The list groups every host in the org, not
@@ -319,11 +320,21 @@ function hostAbsoluteQuery(hosts?: HostFilter) {
 		.select(($) => ({
 			hostName: $.hostName,
 			cpuCores: avgIfOrZero($.cpuCores, $.cpuCores.gt(0)),
-			memoryUsedBytes: avgIfOrZero($.memoryUsedBytes, $.memoryUsedBytes.gt(0)),
-			memoryTotalBytes: avgIfOrZero(
-				finiteOrZero($.memoryUsedBytes.div($.memoryUsedShare)),
-				$.memoryUsedBytes.gt(0).and($.memoryUsedShare.gt(0)),
+			// Averaged over the scrapes the memory percent averages, so only while every scrape carried
+			// both the bytes and the share: one without the other would set the figure apart from it.
+			memoryUsedBytes: CH.if_(
+				CH.countIf(
+					$.memoryUsedBytes
+						.gt(0)
+						.and($.memoryUsedShare.lte(0))
+						.or($.memoryUsedShare.gt(0).and($.memoryUsedBytes.lte(0))),
+				).eq(0),
+				avgIfOrZero($.memoryUsedBytes, $.memoryUsedBytes.gt(0)),
+				CH.lit(0),
 			),
+			// A resized host has no one total to turn its window's percents into bytes. The share arrives
+			// rounded (a 2 GiB host's total reads back ±3e-9 apart), so steady is within 1 KiB per GiB.
+			memoryTotalBytes: steadyDivisor($.memoryUsedBytes, $.memoryUsedShare, 1e-6),
 		}))
 		.groupBy("hostName")
 }
@@ -346,9 +357,9 @@ export interface ListHostsOutput {
 	readonly load15: number
 	/** Logical CPUs, window average; 0 when the host sent no `system.cpu.logical.count`. */
 	readonly cpuCores: number
-	/** `system.memory.usage` state=used, window average; 0 when the host sent none. */
+	/** `system.memory.usage` state=used, window average; 0 unless every scrape carried it with its share. */
 	readonly memoryUsedBytes: number
-	/** Used bytes ÷ used share within each scrape, window average; 0 when no scrape carried both. */
+	/** Used bytes ÷ used share within each scrape, while every scrape agreed (`steadyDivisor`); else 0. */
 	readonly memoryTotalBytes: number
 	/** The `diskPct` mount's used bytes and used + free; 0 when the host sent no filesystem bytes. */
 	readonly diskUsedBytes: number
@@ -567,7 +578,8 @@ export interface HostFilesystemTotalsOutput {
 /**
  * Each mount's used + free bytes, the base of the chart's percent, given only while it held still:
  * a resized volume (or a filesystem whose size moves, as btrfs's does) gets 0, no figure. A scrape
- * stored twice reads once, and a scrape missing a state is not a total.
+ * stored twice reads once, a scrape missing a state is not a total, and a mount with a
+ * `system.filesystem.utilization` point at a time with no usage scrape (a percent with no size) gets none.
  */
 export function hostFilesystemTotalsQuery(opts: HostFilesystemTimeseriesOpts) {
 	const states = from(Datasources.metricsSum)
@@ -579,13 +591,34 @@ export function hostFilesystemTotalsQuery(opts: HostFilesystemTimeseriesOpts) {
 		}))
 		.where(($) => usageFilters($, (hostName) => hostName.eq(opts.hostName)))
 		.groupBy("hostName", "mountpoint", "device", "state", "sampleTime")
-	const scrapes = fromQuery(states, "states")
+	const usageScrapes = fromQuery(states, "states")
 		.select(($) => ({
 			mountpoint: $.mountpoint,
 			device: $.device,
 			sampleTime: $.sampleTime,
 			totalBytes: CH.sum($.bytes),
 			stateCount: CH.count(),
+		}))
+		.groupBy("mountpoint", "device", "sampleTime")
+	// `system.filesystem.utilization` points carry no size (`stateCount` 0). Matched to the usage scrape
+	// of the same time, a host sending both keeps its figure; a point with no usage scrape beside it is
+	// a percent taken against an unknown size, so the mount gets none.
+	const utilizationPoints = from(Datasources.metricsGauge)
+		.select(($) => ({
+			mountpoint: filesystemAttr($.Attributes, "mountpoint"),
+			device: filesystemDevice($.Attributes),
+			sampleTime: $.TimeUnix,
+			totalBytes: CH.lit(0),
+			stateCount: CH.lit(0),
+		}))
+		.where(($) => utilizationFilters($, (hostName) => hostName.eq(opts.hostName)))
+	const scrapes = fromUnion(unionAll(usageScrapes, utilizationPoints), "readings")
+		.select(($) => ({
+			mountpoint: $.mountpoint,
+			device: $.device,
+			sampleTime: $.sampleTime,
+			totalBytes: CH.max_($.totalBytes),
+			stateCount: CH.max_($.stateCount),
 		}))
 		.groupBy("mountpoint", "device", "sampleTime")
 	return fromQuery(scrapes, "scrapes")
@@ -595,7 +628,9 @@ export function hostFilesystemTotalsQuery(opts: HostFilesystemTimeseriesOpts) {
 			return {
 				mountpoint: $.mountpoint,
 				totalBytes: CH.if_(
-					highest.eq(CH.ifNotFinite(CH.minIf($.totalBytes, whole), 0)),
+					highest
+						.eq(CH.ifNotFinite(CH.minIf($.totalBytes, whole), 0))
+						.and(CH.countIf($.stateCount.eq(0)).eq(0)),
 					highest,
 					CH.lit(0),
 				),
@@ -916,7 +951,7 @@ type PodSample = { readonly [K in keyof ReturnType<typeof podSampleColumns>]: CH
  * limit beside one with, a share that stopped reporting) give 0, no figure, rather than a limit no
  * sample had.
  */
-const steadyDivisor = (usage: CH.Expr<number>, share: CH.Expr<number>) => {
+const steadyDivisor = (usage: CH.Expr<number>, share: CH.Expr<number>, tolerance = 1e-9) => {
 	const paired = usage.gt(0).and(share.gt(0))
 	const highest = CH.ifNotFinite(CH.maxIf(usage.div(share), paired), 0)
 	const lowest = CH.ifNotFinite(CH.minIf(usage.div(share), paired), 0)
@@ -925,7 +960,7 @@ const steadyDivisor = (usage: CH.Expr<number>, share: CH.Expr<number>) => {
 	return CH.if_(
 		highest
 			.gt(0)
-			.and(highest.lte(lowest.mul(1 + 1e-9)))
+			.and(highest.lte(lowest.mul(1 + tolerance)))
 			.and(unpaired.eq(0)),
 		highest,
 		CH.lit(0),

@@ -88,8 +88,16 @@ describe("listHostsQuery", () => {
 			"maxIf(metrics_sum.Value, (metrics_sum.MetricName = 'system.memory.utilization' AND metrics_sum.Attributes['state'] = 'used'))",
 		)
 		expect(sql).toContain("GROUP BY hostName, sampleTime")
+		// The total only while every scrape gave the same one; the used figure only while every scrape
+		// carried both the bytes and the share, so it averages the scrapes the percent does.
 		expect(sql).toContain(
-			"host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, 0), 0), (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0))",
+			"maxIf(host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0))",
+		)
+		expect(sql).toContain(
+			"minIf(host_absolute.memoryUsedBytes / host_absolute.memoryUsedShare, (host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare > 0))",
+		)
+		expect(sql).toContain(
+			"countIf(((host_absolute.memoryUsedBytes > 0 AND host_absolute.memoryUsedShare <= 0) OR (host_absolute.memoryUsedShare > 0 AND host_absolute.memoryUsedBytes <= 0))) = 0",
 		)
 		expect(sql).toContain("ifNull(ifNotFinite(absolute.memoryTotalBytes, 0), 0) AS memoryTotalBytes")
 	})
@@ -120,8 +128,10 @@ describe("listHostsQuery", () => {
 				`if(current_mounts.bytesTime = current_mounts.sampleTime, current_mounts.${column}, 0)`,
 			)
 		}
+		// A used/free pair from two scrapes, or one state alone, is no reading at all: its fraction would
+		// read 100% (used alone) beside complete mounts.
 		expect(sql).toContain(
-			"if((min(latest_usage.sampleTime) = max(latest_usage.sampleTime) AND count() = 2), ifNull(ifNotFinite(sum(latest_usage.bytes), 0), 0), 0) AS totalBytes",
+			"HAVING (min(latest_usage.sampleTime) = max(latest_usage.sampleTime) AND count() = 2)",
 		)
 		expect(sql).toContain(
 			"argMax(mount_readings.usedFraction, tuple(mount_readings.sampleTime, mount_readings.totalBytes)) AS usedFraction",
@@ -138,8 +148,10 @@ describe("hostFilesystemTotalsQuery", () => {
 		expect(sql).toContain("GROUP BY hostName, mountpoint, device, state, sampleTime")
 		expect(sql).toContain("metrics_sum.ResourceAttributes['host.name'] = 'h1'")
 		expect(sql).toContain(
-			"if(ifNotFinite(maxIf(scrapes.totalBytes, scrapes.stateCount = 2), 0) = ifNotFinite(minIf(scrapes.totalBytes, scrapes.stateCount = 2), 0), ifNotFinite(maxIf(scrapes.totalBytes, scrapes.stateCount = 2), 0), 0) AS totalBytes",
+			"if((ifNotFinite(maxIf(scrapes.totalBytes, scrapes.stateCount = 2), 0) = ifNotFinite(minIf(scrapes.totalBytes, scrapes.stateCount = 2), 0) AND countIf(scrapes.stateCount = 0) = 0), ifNotFinite(maxIf(scrapes.totalBytes, scrapes.stateCount = 2), 0), 0) AS totalBytes",
 		)
+		// Utilization points (a percent with no size) leave the mount without a figure.
+		expect(sql).toContain("metrics_gauge.MetricName = 'system.filesystem.utilization'")
 	})
 })
 
