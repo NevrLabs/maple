@@ -147,9 +147,6 @@ const ROWS = {
 type Row = (typeof ROWS)["nodes"][number]
 type Rate = (typeof ROWS)["rates"][number]
 
-type Row = (typeof ROWS)["nodes"][number]
-type Rate = (typeof ROWS)["rates"][number]
-
 /** Not real: a second project under the same organization, so the page has more than one cluster to group. */
 const QA_HOST = (n: number) => `cluster-qa-shard-00-0${n}-pri.fghij2.mongodb.net:27018`
 const qa = (n: number, over: Partial<Row>): Row => ({
