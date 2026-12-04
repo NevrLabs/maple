@@ -1813,3 +1813,30 @@ top of `PATCHES.md` maps each patch's old paths to the new ones.
 - 250 oxlint findings under upstream's `.oxlintrc.effect.json` on the fork-ported web files (not gated by `gates.yml`).
   Fix by rule bucket, then add lint to `gates.yml`.
 - Noovoleum collector restarts (97, memory limiter, 512 MB cap): Noovoleum Kaneo IT-81 (`o8zykksfwi115uyesap7e3d3`).
+
+## Review — 2026-12-04 — run-21 ports, independent (GLM via T3 delegate): SHIP-WITH-FIXES → fixed, CT130 redeployed
+
+Reviewed `85faad3150` against upstream `d08e18cba4`. Fixed in `2362f1d688` + `9634b7761f`:
+- #1 MAJOR: the selfhost bound `AuditEventsQueueProducer` to a dropping queue, so every audit entry was discarded
+  (`maple.audit_log` held 0 rows on CT130). Unbound now: `AuditLogService` writes direct. Proven on CT130: one audited
+  raw-SQL call → `audit_log` 0 → 2.
+- #2 MAJOR: the viewer rule (`requiresSession` for a selfhost viewer) sat only in `toNativeContext`, which production
+  does not use; the root's `pageContextOf` built the context with `isClerkAuthEnabled` alone, so a viewer held every
+  permission on every grants-reading page. Both builders now read `sessionRequired()`; the sites that meant "Clerk"
+  (settings ingestion key, triage availability, audit-log/billing tabs, MCP settings nav, the overview setup checklist)
+  read Clerk explicitly.
+- #3 MAJOR: inline schema apply dropped the claim's `runId`; it now passes it (`runClickHouseSchemaApply({ orgId, runId })`).
+  The inline step's retry schedule also used `Schedule.both`/`linear`, which effect 4 lacks (caught by type-checking
+  `apps/selfhost`, which `gates.yml` skips): `Schedule.max([…, recurs])`.
+- #4: boot now warms both route graphs and logs a graph that fails to build. #6: no test chat fake bound. #13: README.
+- Gates: Actions 47376556960 green at `9634b7761f`; `apps/selfhost` bun tests 77/77; `apps/selfhost` type-check through
+  the api tsconfig 14 errors, all pre-existing (Bun globals, `as any` sites), none new.
+- CT130: `up-9634b776` (smoke boot beside the live api first: 401 on gated routes, 0 graph failures), cutover
+  16:49–16:51Z, migrations 258 (none new), restarts 0, health 37 pass / 9 fail after the CFG-INTEG-02 blip from the writer
+  stop cleared (same IDs as the baseline, counts at or below it). Noovoleum NOT redeployed (pending: a pin PR to
+  `9634b776` through the normal gated path).
+- Deferred (MINOR, not started): #5 the five rate limiters `apiPorts` binds and the selfhost does not (fail open);
+  #7 push pages and liveness poll through audited raw SQL (now that audit works, ~700 rows/h per open Proxmox tab:
+  move them to query-engine queries); #8 cost baselines dropped `data-starting-style` on dialogs; #9 the Proxmox lab
+  fixture is the real FxCluster inventory (anonymise in the generator); #10 client IP from the first
+  `x-forwarded-for` hop; #11 Proxmox guest `stopped` scope from metrics; #12 lab nits.
