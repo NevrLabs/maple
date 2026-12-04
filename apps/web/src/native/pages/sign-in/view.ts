@@ -2,9 +2,15 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The self-hosted sign-in form, drawn from its Model. */
 import type { Html } from "effect/ui/html"
+import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { Button } from "@maple/views/kit/Button"
+import { FillRule } from "@maple/views/kit/Rule"
+import { HStack } from "@maple/views/kit/Stack"
+import { Typography } from "@maple/views/kit/Typography"
 import { Field, FieldError, type FieldIds, FieldInput, type FieldState } from "@maple/views/kit/Field"
 import { Option, Redacted } from "effect"
+import { apiBaseUrl } from "../../../platform/api-base-url"
+import { oidcProvider } from "../../../platform/auth-mode"
 import { AccountFieldLabel, AccountIntro, AccountLayout } from "../../kit/AccountLayout"
 import { SignInFailure, SignInMessage, Submission } from "./messages"
 
@@ -64,14 +70,49 @@ const PasswordField = (h: Html.H<SignInMessage>, model: SignInView) => {
 	)
 }
 
+/**
+ * NevrLabs selfhost (PATCHES #4): "Sign in with <provider>" above the root password, and the callback's
+ * refusal. A GET form, not a link: `/_api/api/auth/oidc/start` must be a real page load (the API answers
+ * with the 302 to the identity provider and sets the flow cookie), and the router takes same-origin links.
+ */
+const OidcSection = (h: Html.H<SignInMessage>, provider: string, oidcError: string | undefined) =>
+	h.div.class("space-y-6").children(
+		oidcError === undefined
+			? null
+			: Alert(h, { variant: "crit" })
+					.attr("data-oidc-error", "")
+					.children(AlertDescription(h).children(oidcError)),
+		h.form
+			.attrs({ method: "get", action: `${apiBaseUrl}/api/auth/oidc/start`, "data-oidc-form": provider })
+			.children(
+				Button(h, { type: "submit", className: "w-full" }, [`Sign in with ${provider}`]).attr(
+					"data-oidc-start",
+					provider,
+				),
+			),
+		HStack(h, { gap: 3 }).children(
+			FillRule(h),
+			Typography(h, { size: "xs", tone: "muted", mono: true }).children("or use the root password"),
+			FillRule(h),
+		),
+	)
+
 /** The account frame around the heading, the password field and the submit button. */
-export const SignInForm = (h: Html.H<SignInMessage>, model: SignInView) =>
+export const SignInForm = (
+	h: Html.H<SignInMessage>,
+	model: SignInView,
+	oidc: Readonly<{ provider: string | null; error?: string | undefined }> = { provider: oidcProvider },
+) =>
 	AccountLayout(h, [
 		h.div.class("space-y-8").children(
 			AccountIntro(h, {
 				title: "Sign in to Maple",
-				lede: "This deployment is self-hosted. Enter the root password to continue.",
+				lede:
+					oidc.provider === null
+						? "This deployment is self-hosted. Enter the root password to continue."
+						: `Sign in with your ${oidc.provider} account, or use the root password.`,
 			}),
+			oidc.provider === null ? null : OidcSection(h, oidc.provider, oidc.error),
 			h.form
 				.class("space-y-6")
 				.on("submit", SignInMessage.SubmittedSignIn())

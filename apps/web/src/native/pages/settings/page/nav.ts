@@ -1,5 +1,5 @@
 import * as Policy from "@maple/domain/policy"
-import { oidcProvider } from "../../platform/auth-mode"
+import { oidcProvider } from "../../../../platform/auth-mode"
 import { Array, Option } from "effect"
 import type { NavShellRow, NavShellSection } from "../../../kit/NavShell"
 import type { settingsTabValues } from "../../../../route/search"

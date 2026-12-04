@@ -159,6 +159,7 @@ const RouteView = (h: H, model: RootModel, pages: Pages) => {
 		return [
 			SignInPage(h, {
 				key: `sign-in-${model.signInVisit}`,
+				props: model.route.search.oidc_error === undefined ? {} : { oidcError: model.route.search.oidc_error },
 				onEmit: (event) => RootMessage.SignedIn({ token: Redacted.value(event.token) }),
 			}),
 		]

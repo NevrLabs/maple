@@ -8,6 +8,7 @@ import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Redacted, Schema } from "effect"
 import { SignInEvents, SignInMessage, SignInWithRootPassword, Submission } from "./messages"
+import { oidcProvider } from "../../../platform/auth-mode"
 import { SignInForm } from "./view"
 
 export const SignInModel = Schema.Struct({
@@ -26,8 +27,16 @@ export const initialSignIn: SignInModel = {
 	submission: Submission.NotSubmitted(),
 }
 
+/** NevrLabs selfhost (PATCHES #4): why the OIDC callback refused the sign-in (`/sign-in?oidc_error=`). */
+export const SignInProps = Schema.Struct({
+	oidcError: Schema.optionalKey(Schema.String),
+	/** The OIDC button's provider label; defaults to the build's `VITE_MAPLE_OIDC` (tests set it). */
+	oidcProvider: Schema.optionalKey(Schema.NullOr(Schema.String)),
+})
+
 const SignInDef = Html.component({
 	name: "SignInPage",
+	props: SignInProps,
 	model: SignInModel,
 	message: SignInMessage,
 	events: SignInEvents,
@@ -51,7 +60,11 @@ export const SignInPageNoDeps = SignInDef.make({
 		FailedSignInWithRootPassword: ($, { failure }) =>
 			$.evolve({ submission: Submission.Failed({ failure }) }),
 	},
-	view: (h, model) => SignInForm(h, model),
+	view: (h, model) =>
+		SignInForm(h, model, {
+			provider: h.props.oidcProvider === undefined ? oidcProvider : h.props.oidcProvider,
+			error: h.props.oidcError,
+		}),
 })
 
 /** The form with the real login (`MapleAuthApi`, which the root's `Resources` provide). */
