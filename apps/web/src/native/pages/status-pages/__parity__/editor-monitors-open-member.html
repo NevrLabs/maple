@@ -73,6 +73,9 @@ section.list{margin-top:32px}
 .pager svg path,.cal-panel svg path{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 button:focus-visible,a:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .group+.group{border-top:1px solid var(--line)}
+.tier-head{border-top:1px solid var(--line);padding:16px 16px 4px;font-size:13px;font-weight:600;color:var(--fg);text-transform:uppercase;letter-spacing:.04em}
+.tier-head span{font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted)}
+.tier-head+.group .group-head{padding-top:8px}
 .group-head{padding:12px 16px 0;font-weight:500;font-size:13px;color:var(--muted)}
 .group-head .ico{width:14px;height:14px}
 .component{padding:14px 16px}
@@ -183,7 +186,7 @@ var src=document.getElementById(&quot;sp-data&quot;);if(!src)return;var D=JSON.p
 function mk(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
 function nav(n,pos,max){document.querySelectorAll('[data-nav=&quot;'+n+'&quot;]').forEach(function(a){a.hidden=false;a.disabled=a.getAttribute(&quot;data-dir&quot;)===&quot;older&quot;?pos>=max-1:pos&lt;=0})}
 function drawWindow(){var r=bounds(D.len,W),first=shift(D.end,r.from-D.len+1),last=shift(D.end,r.to-D.len),l=document.getElementById(&quot;window-label&quot;);if(l)l.textContent=mlabel(first)+&quot; - &quot;+mlabel(last);
-document.querySelectorAll(&quot;[data-component]&quot;).forEach(function(row){var id=row.getAttribute(&quot;data-component&quot;),bars=D.bars[id],ls=D.states[id]||&quot;&quot;,ms=D.marks[id]||{},ol=row.querySelector(&quot;.bars&quot;);if(!bars||!ol)return;ol.textContent=&quot;&quot;;var ch=0,dn=0;for(var i=r.from;i&lt;r.to;i++){var c=i>=0?bars[i]:0,d=shift(D.end,i-D.len+1),st=state(ls.charAt(i)),e=i>=0&amp;&amp;i in ms?D.entries[ms[i]]:null,li=mk(&quot;li&quot;,&quot;d-&quot;+st);li.setAttribute(&quot;data-day&quot;,d);li.setAttribute(&quot;data-state&quot;,st);li.title=tip(d,c,e);ol.appendChild(li);if(c){ch+=c[0];dn+=c[2]}}
+document.querySelectorAll(&quot;[data-component]&quot;).forEach(function(row){var id=row.getAttribute(&quot;data-component&quot;),bars=D.bars[id],ls=D.states[id]||&quot;&quot;,ms=D.marks[id]||{},ol=row.querySelector(&quot;.bars&quot;);if(!bars||!ol)return;ol.textContent=&quot;&quot;;var ch=0,dn=0;for(var i=r.from;i&lt;r.to;i++){var c=i>=0?bars[i]:0,d=shift(D.end,i-D.len+1),st=state(ls.charAt(i)),e=i>=0&amp;&amp;i in ms?D.entries[ms[i]]:null,li=mk(&quot;li&quot;,&quot;d-&quot;+st);li.setAttribute(&quot;data-day&quot;,d);li.setAttribute(&quot;data-state&quot;,st);li.title=tip(d,c,e);ol.appendChild(li);if(c){ch+=c[0];dn+=c[1]}}
 ol.setAttribute(&quot;aria-label&quot;,&quot;Uptime, &quot;+fday(first)+&quot; to &quot;+fday(last));var up=row.querySelector(&quot;.uptime&quot;);if(up)up.textContent=ch?pct((ch-dn)/ch*100)+&quot; uptime&quot;:&quot;No data&quot;});nav(&quot;window&quot;,W,D.windows)}
 function closePanel(){var p=document.getElementById(&quot;cal-panel&quot;);if(p){p.hidden=true;p.textContent=&quot;&quot;}document.querySelectorAll('#cal-body [aria-expanded=&quot;true&quot;]').forEach(function(a){a.setAttribute(&quot;aria-expanded&quot;,&quot;false&quot;)})}
 function dayNode(day,n){var k=D.days[day],e;if(k){e=mk(&quot;button&quot;,&quot;day t-&quot;+k[0],String(n));e.type=&quot;button&quot;;e.setAttribute(&quot;data-day&quot;,day);e.setAttribute(&quot;aria-label&quot;,k[2]);e.title=k[2];e.setAttribute(&quot;aria-expanded&quot;,&quot;false&quot;);e.setAttribute(&quot;aria-controls&quot;,&quot;cal-panel&quot;)}else e=mk(&quot;span&quot;,&quot;day&quot;,String(n));if(day===D.today){e.className+=&quot; today&quot;;e.setAttribute(&quot;aria-current&quot;,&quot;date&quot;)}return e}

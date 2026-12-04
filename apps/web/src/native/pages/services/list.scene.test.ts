@@ -306,7 +306,7 @@ describe("services list table", () => {
 					expect(tableText(s)).not.toMatch(/legacy/)
 					s.expect(Locator.attr("data-liveness", "stale")).toExist()
 					s.expect(Locator.text("Show dead (1)")).toExist()
-					s.click(HtmlLocator.role("checkbox")).expectExact(Navigate)
+					s.click(HtmlLocator.role("checkbox", { name: "Show dead (1)" })).expectExact(Navigate)
 					expect(navigations(s)[0]?.url).toMatch(/dead=true/)
 					s.resolve(Navigate, Component.noop)
 				}),
@@ -332,7 +332,7 @@ describe("services list table", () => {
 					s.loaded("overview", Arr.copy(RICH_ROWS))
 					assert.notStrictEqual(tableText(s), shown)
 					s.loaded("sparklines", {}).loaded("facets", facetsResponse(PRODUCTION))
-					s.keepPending("commitSummaries")
+					s.keepPending("commitSummaries").keepPending("liveness")
 					s.resolve(CompleteServicesReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
 				}),
 			),
