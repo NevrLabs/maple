@@ -76,6 +76,8 @@ import * as InfraSupabase from "../pages/infra-integrations/supabase-list"
 import * as InfraSupabaseProject from "../pages/infra-integrations/supabase-project"
 // NevrLabs selfhost: the push platforms' pages.
 import * as InfraPostgres from "../pages/infra-integrations/postgres-list"
+import * as InfraAtlas from "../pages/infra-integrations/atlas-list"
+import * as InfraProxmox from "../pages/infra-integrations/proxmox-list"
 import * as Integrations from "../pages/integrations"
 import * as InvestigationDetail from "../pages/investigations/detail"
 import * as InvestigationsList from "../pages/investigations/list"
@@ -151,6 +153,8 @@ export const nativeEntries: ReadonlyArray<NativePageEntry> = [
 	InfraRailway.page.native,
 	InfraRailwayService.page.native,
 	InfraPostgres.page.native,
+	InfraAtlas.page.native,
+	InfraProxmox.page.native,
 	InfraVercel.page.native,
 	InfraVercelProject.page.native,
 	InfraSupabase.page.native,
