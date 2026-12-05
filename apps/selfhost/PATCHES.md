@@ -20,7 +20,7 @@ entries below that names `apps/web/src/page/<x>` or `apps/web/src/shell/<x>` now
 | #15 rate formatter cache | `packages/ui/src/lib/format.ts` | adopted upstream as `rateFormats`; the fork's `format-rate-cache.test.ts` still covers it. `lab/entries/bench/ui-lag.ts` dropped: upstream's `/lab/services` covers the same render |
 | #23/#25 Atlas/Twilio cost | `page/cost/` | `native/pages/cost/{main/add-source,main/messages,main/view-sources,shared/credential-copy}.ts` |
 | #26 Push rail | `page/sources/connect/` | `native/pages/sources/connect/PushRail.ts` |
-| #28 absolute figures | `page/infra/**` | `native/pages/infra/**` + `native/kit/InfraRowParts.ts` (upstream PR #3239's port) |
+| #28 absolute figures | `page/infra/**` | `native/pages/infra/**` + `native/kit/InfraRowParts.ts` (upstream PR #3239's port) — **absorbed upstream as #3280 in run 22**; entry below shrunk |
 
 Parity snapshots changed only where a fork patch draws: status-pages 99.86% (#11), the shell nav's three push-platform
 rows, the cost add-source states (Atlas + Twilio), the `/sources/new` picker (29 sources). Upstream's own
@@ -727,141 +727,33 @@ Upstream fix candidate (`pr/` branch off upstream/main carrying only the fix and
 
 ## #28 — Figures beside the percents: every infra percent — tables, cards and charts (web + query)
 
-**Why:** the owner's ask (2026-12-02): "A lot of infra/host metrics doesn't show actual CPU and memory use
-and instead only show memory/cpu %. We want direct numbers to show too." The hosts list and the host detail
-page showed `system.cpu.utilization` and `system.memory.utilization` as bare percents, the overview's host
-findings read "memory 54%" with nothing to multiply, and on a phone the hosts list showed no meter value at
-all (the Usage lane sat past the table's scroll edge).
+**Upstreamed and absorbed (run 22).** The feature merged upstream as MapleTechLabs/maple#3280
+(`8595a64e48`, "#3239 + review fixes", 2026-12-05) together with #3275 (`f038356b11`, hosts, pods and
+workloads read from the new `infra_metrics_hourly` rollup). On every file the feature touched the fork now
+carries upstream's bytes: `packages/query-engine/src/ch/queries/{infra,containers}.ts` and their tests,
+`packages/backend/src/queries/registry.ts`, `packages/domain/src/http/query-engine.ts`, the `apps/ai` eval
+world, `native/pages/infra/**`, `native/kit/{InfraCells,InfraRowParts,InfraCharts}.ts`,
+`native/pages/infra/kit/format.ts`, `views/lib/infra-chart-units.ts`, the Supabase health readers and the infra
+parity snapshots. The fork's own take on the same review round (`b88b649ed4`: per-scrape memory total, the
+filesystem totals under `hostInfraTimeseries` revision 2) gave way to upstream's (avg used ÷ avg share; the
+totals query under its own cache id `hostInfraFilesystemTotals`), which is the version the owner reviewed and
+landed.
 
-**Data:** the hostmetrics receiver also sends `system.cpu.logical.count` and `system.memory.usage` (bytes by
-state). It sends no memory total, and its states do not sum to one (`cached` includes `slab_reclaimable`), so
-the total is used bytes ÷ the used share of the same window. On the homelab both metrics land in
-`metrics_sum` (its agent emits them as sums); a Prometheus-shaped shipper's gauges land in `metrics_gauge`,
-so both tables are read. A host that sends neither keeps percents only; one that sends only memory bytes
-shows the memory figure and no core figure (the homelab's `fxk3s-*`, `adguard` send no core count).
-Nothing is invented for a host that sent no figure. Disk bytes are the fullest mount's (the one `diskPct`
-already reads): used and used + free from `system.filesystem.usage`, the percent's own base (reserved root
-blocks left out, as `df` Use%); a host that sends only `system.filesystem.utilization` (a share) has none.
+**Why (2026-12-02, kept for the record):** the owner's ask — "A lot of infra/host metrics doesn't show actual
+CPU and memory use and instead only show memory/cpu %. We want direct numbers to show too." Hosts, pods,
+workloads, containers, nodes, Supabase and the detail charts now show the figure beside each percent from
+metrics the collectors already send (`system.cpu.logical.count`, `system.memory.usage` bytes, the kubelet's
+limit shares, docker_stats limits); a figure is shown only where the data gives one.
 
-**Change:**
+**Still fork-side:** only consumers of upstream's formatters — the #3/#18/#26 push pages draw node figures with
+upstream's `kit/format.ts` and `InfraCells.ts` — and `gates.yml`, which keeps running the infra query,
+containers and chart-unit suites (now upstream's tests). Earlier rounds' history: upstream #3239 (v1 merged
+before run 21, `6794ee4f7e`/`644e1c57b5`), review rounds 1–3 as fork commits `b6c986bdd0`, `880c268fcc`,
+`fbcd319f0c`, `ed39d51733`, `b88b649ed4`.
 
-- `packages/query-engine/src/ch/queries/infra.ts` (upstream file) — `listHostsQuery` and
-  `hostDetailSummaryQuery` left-join `hostAbsoluteQuery()`: per host, window averages of the core count and
-  `used` bytes from both metric tables, every host in the org (the metric names decide the rows read; a host
-  filter would only re-embed the page subquery per branch). `memoryTotalBytes` is used bytes ÷ the row's
-  `memoryPct`, 0 when either is absent, so used / total agrees with the percent. Cost on the homelab
-  warehouse (18 hosts, 1 h, 3 runs each): rows_read 5.03 M → 6.83 M, elapsed 0.33–0.51 s → 0.37–0.39 s;
-  `talos` total 16,769,507,328 B = its `MemTotal` from `/proc/meminfo`. `hostDiskPctQuery` carries the
-  fullest mount's `diskUsedBytes` / `diskTotalBytes` (`argMaxIf` on the same mount and freshness rule as
-  `diskPct`) at no extra scan: homelab 19 hosts, 1 h, rows_read 3,769,981 before and after; used / total =
-  `diskPct` on every host.
-- `packages/domain/src/http/query-engine.ts` — `HostRow` and `HostDetailSummaryResponse.data` gain
-  `cpuCores`, `memoryUsedBytes`, `memoryTotalBytes`, `diskUsedBytes`, `diskTotalBytes` as optional keys (0 or
-  absent = not sent): a web image
-  built with them decodes a response from an API image built without them and shows percents only. The API
-  decodes query rows straight into these (`serve.rows` / `serve.first`), so no route changes; `apps/ai`'s
-  eval world fills them.
-- `apps/web` — `meterRows` (`page/infra/kit/meter-rows.ts`) takes an optional `detail` per row: a fixed
-  112 px figure lane right of the percent. Every row of a group with any figure keeps that lane (empty where
-  it has none), and `figureLane: true` keeps it for a group with no figure at all, so a table or card grid
-  draws every bar at one length and every percent in one column (the hosts table and node cards set it).
-  Hosts list: the Usage lane is 328 px and reads "CPU 94% 7.52 / 8 cores", "MEM 62% 9.9 GB / 16.0 GB",
-  "DSK 41% 41.0 GB / 100 GB". Its lanes key on the page column (`@min-[N]/page`, which the sidebar narrows),
-  not the viewport: Usage from 800 px, Load from 896, Last seen from 456 (each the lanes' sum plus 56 of
-  slack); without the Usage lane the same meters render under the host name. The two lab frames that
-  render the table declare `@container/page` as `dashboardPage` does. Host detail: the CPU, Memory and Disk
-  tiles' subline is the figure; "warn ≥ 80%" stays where none was sent. Overview findings: "CPU 94%
-  (7.52 / 8 cores), memory 62% (9.9 GB / 16.0 GB), disk 41% (41.0 GB / 100 GB)". `formatMemoryOfTotal` is
-  `formatBytesUsedOfTotal` (memory and disk).
-- `apps/web/src/page/infra-integrations/proxmox/view-parts.ts` (#3's page) — node cards show "2.37 / 8 cores"
-  and "35.0 GB / 45.0 GB" (ZFS ARC left out, as the bar); the footer drops its memory total. A node whose
-  core count or memory bytes were not collected shows the percent alone, never "0 cores" or "0 B" (used
-  memory that is all ZFS ARC is collected, and reads "0 B / <total>"). Root disk and swap carry their
-  sizes too ("23.9 GB / 297 GB", "2.6 GB / 11.2 GB"), wherever a size was collected.
-- Pods and containers (`kubernetes/pod-table.ts`, `containers/list/view-table.ts`): the peak-saturation meters
-  carry the peaks their percents divide, "0.022 / 2.1 cores", "1.8 GB / 2.1 GB" for a pod with limits, the
-  usage alone ("0.39 cores", "256 MB") without one; a container's memory reads "219 MB / 384 MB" (the limit,
-  or the host's memory when none is set). Docker's CPU percent is not a share of a core count, so container
-  CPU has no figure. Data: the kubelet sends limit SHARES, not limits, so `listPodsQuery` derives each limit
-  as avg usage ÷ avg share (`k8s.pod.memory.usage` joins the scan; live it equals the summed
-  `k8s.container.memory_limit` byte for byte, and `cpu.usage ÷ cpu_limit_utilization` equals
-  `k8s.container.cpu_limit`); `listContainersQuery` left-joins the docker_stats `container.memory.usage.total`
-  / `.limit` sums per (name, host), whose ratio equals `container.memory.percent` on all 17 live containers.
-  `ListPodsResponse` / `ListContainersResponse` rows gain `memoryBytesPeak`, `memoryLimitBytes` (+ pods'
-  `cpuLimitCores`) as optional keys. Both tables' lanes key on the page column like the hosts table (Peak
-  saturation 328 px from 800, CPU from 944, Mem from 1088; below 800 the meters read under the name), so a
-  phone now sees them. Cost (homelab, 1 h): pods 1.07 M rows / 0.17 s, containers 1.51 M rows / 0.30 s.
-- Upstream review (MapleTechLabs/maple#3239), ported as filed: host detail reads the absolute figures for
-  its one host (`hostAbsoluteQuery(hosts?)`; homelab 3.60 M → 3.44 M rows); disk bytes keep their own reading
-  time (`bytesTime`) and are dropped when older than the percent; a pod or container limit is given only
-  while it held still (pods: peak-sample ratio == window-average ratio within 1%; containers: max limit ≤
-  min × 1.01), so peak ÷ limit is the peak percent and a resized limit shows usage alone (homelab: all 63
-  pod and 17 container limits unchanged); `listPodsSummaryQuery` reads the list's metric set
-  (`POD_LIST_METRIC_NAMES`); the meter figure is `typography`; the eval world's pod and container limits
-  match its curves and detail counters. Query tests in `infra.test.ts` / `containers.test.ts` pin each.
-- Whole surface (owner 2026-12-03: "a lot of places are still missing the absolute value. graphs, number
-  card, etc. go through the whole surface and ensure it's all shown"), ported as filed upstream
-  (MapleTechLabs/maple#3239 round 2), with CodeRabbit's second review folded in:
-  - Charts: `InfraMetric` specs take an optional `absolute` (`{ unit: cores|bytes, totals }` by series, `*` for
-    all); `formatSeriesValue` (`views/lib/infra-chart-units.ts`) adds "· 7.2 GB" to a share in legends and
-    tooltips; the axis stays percent. Host detail: CPU states as cores of `cpuCores`, memory states as bytes of
-    `memoryTotalBytes`, each mount as bytes of its size (`hostFilesystemTotalsQuery`: used + free per mount from
-    one value per state per scrape, both states present, only while it held still — the homelab's
-    `eternus:/home/rpw` btrfs moves and gets none; `hostInfraTimeseries` returns it as optional `totals` for the
-    filesystem metric). Pods, peek, workloads: limit/request charts as cores/bytes of the divisor; nodes:
-    utilization charts as cores/bytes of allocatable; containers: the memory-percent chart as bytes of the limit.
-  - Cards: pod detail and peek carry "used / limit" and "used / request" under all four share cards;
-    workload detail under its two average cards; container detail under "Memory vs limit". Workloads list:
-    each peak meter carries cores/bytes of the one limit every pod shares (none when they differ).
-  - Divisors (CodeRabbit: pair usage and share per sample): `podDivisorsQuery` groups by (key, pod, sample
-    time), takes usage ÷ share within each sample and gives it only when every sample agrees within 1e-9
-    (the kubelet divides one float by another). Replaces the 1% peak-vs-average rule, which CodeRabbit showed
-    accepts (90,100), (100,1000), (10,12.5) as a limit of 111. Pod list, pod detail (limit and request,
-    cores and bytes), workload detail and workload list (keyed name/namespace/cluster) share it. Containers:
-    exact steady limit (max == min). Live (78 pods / 69 deployments, 1 h): 43 memory and 21 CPU limits, 44/43
-    requests; every peak and average ÷ divisor equals its percent within 0.005; inline-values check of the
-    compiled SQL: the three-sample case gives no limit, a mixed-limit workload gives none.
-  - Disk bytes (CodeRabbit): from the very reading the percent comes from (`bytesTime == sampleTime`), and a
-    used/free pair from two scrapes gives none (`min(sampleTime) == max(sampleTime)` per mount). Live: 20/20
-    hosts keep bytes, used / total == diskPct.
-  - Container bytes (CodeRabbit): the byte subquery takes the list's own filters (an image filter keeps a
-    reused name's old image out).
-  - Eval world: an unbounded pod's `memoryBytesPeak` is its working-set peak, not 0.
-  - Share-of-limit figures are share × divisor (`formatShareOfLimit`, `kit/format.ts`), usage alone only without
-    a limit: on Noovoleum a pod name reused across the prod and QA clusters (`valkey-ha-0..2`) folds into one row,
-    whose usage peak came from prod and whose share and limit came from QA, and read "36 MB / 768 MB" beside 3%.
-  - Review round 3 (upstream `58d6a3baa0`): pod samples key by `k8s.pod.uid` (else namespace/name); a divisor
-    needs every sample with usage to carry the share; disk bytes need both states, and a tie gives the percent to
-    the reading with bytes; a one-state usage scrape is no fraction (it read 100%); the host memory total is
-    used ÷ used share within each scrape; the filesystem totals have their own cache revision.
-  - Supabase: memory and disk cells, the degraded reason and the overview finding carry bytes of the size.
-  - Still percent only, by the data: container CPU (docker's percent is not of a core count), Supabase CPU (an
-    idle share; no core count), AWS CloudWatch utilization (percent only), GCP shares, the Kubernetes lens
-    rail and service strip (their source rows carry shares only).
-- Formatters stay the kit's: `formatCores` ("7.52", "0.4") and `formatBytes` (1024-based, labelled "GB"/"MB"
-  — the kit writes no GiB), so a host table and a nodes table read on one base.
-- Fixtures follow the schema: `lab/infra-fixture.ts` (one host sends no figures), `lab/worst-case-fixture.ts`.
-- Tests, each red when the figure is removed: `hosts/list/view-table.scene.test.ts`,
-  `hosts/detail/host-detail.scene.test.ts`, `overview/summaries.test.ts`,
-  `infra-integrations/proxmox/list/proxmox.scene.test.ts` (figures; none for a node without capacity
-  metrics; a real "0 B / <total>" when the used memory is all ARC), `page/infra/kit/format.test.ts`
-  (absent fields give no figure),
-  `query-engine/src/ch/queries/infra.test.ts` (both tables, the total, the decode incl. disk bytes). The hosts
-  list test also decodes a response that lacks the figure keys, as an older API image sends, and asserts
-  that a host without figures keeps the figure lane (its bars match its neighbours').
-  `kubernetes/pod-table.scene.test.ts` and `containers/list/view-table.scene.test.ts`: the figures, the
-  no-limit usage, no figure where none was sent, and an older API's response. The gate runs
-  `src/page/infra` and the query-engine infra suite.
-
-**Not shown:** the k8s nodes table on phones (its capacity captions sit in `lg` lanes); Proxmox guest rows keep
-their bytes in the hover title (an 80 px lane); the MCP host readout and the SQL baseline `catalog.sql` stay
-as before (the fork's baseline is upstream's, as for #12/#22).
-
-**Verify after rebase:** `bun run --cwd packages/query-engine test src/ch/queries/infra.test.ts`;
-`bun run --cwd apps/web test src/page/infra src/page/infra-integrations/proxmox src/lab`; `/lab/infra` at
-1440, 1142, 1024, 860, 768, 640 and 390 px (no table scroll, one bar width and one percent edge at each);
-live: a host row reads "N / M cores" and "X GB / Y GB" for memory and disk where the agent sends the
-metrics; a host that sends none of them stays percent-only, on the same bar length.
+**Verify after rebase:** `git diff upstream/main -- packages/query-engine/src/ch/queries/infra.ts
+packages/backend/src/queries/registry.ts packages/domain/src/http/query-engine.ts apps/web/src/native/pages/infra
+apps/web/src/native/kit` stays empty; the gate's infra, containers and chart-unit suites stay green.
 
 ## Noovoleum images
 
