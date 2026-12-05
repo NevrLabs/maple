@@ -217,6 +217,22 @@ const alertsItem: NavItem = {
 	],
 }
 
+const flowsSubItem: NavSubItem = {
+	title: "Flows",
+	href: "/alerts/flows",
+	icon: "SitemapIcon",
+	paletteTitle: "Alert flows",
+	badge: "Beta",
+}
+
+/** The Alerts row; `alertFlows` adds Flows after Rules. */
+const alertsItemFor = (flags: Pick<NavFlags, "alertFlows">): NavItem => ({
+	...alertsItem,
+	subItems: Arr.flatMap(alertsItem.subItems ?? [], (sub) =>
+		sub.href === "/alerts/rules" && flags.alertFlows ? [sub, flowsSubItem] : [sub],
+	),
+})
+
 /** The analyst's Alerts: what is wrong now and how reliable things are, without the setup pages. */
 const analystIncidentsItem: NavItem = {
 	title: "Incidents",
@@ -249,6 +265,8 @@ export type NavAudience = typeof NavAudience.Type
 export type NavFlags = Readonly<{
 	/** The reader may open the Security hub (`security:manage`). */
 	security: boolean
+	/** Multi-step alert flows: the Flows row under Alerts. */
+	alertFlows: boolean
 }>
 
 const analystNavGroups = (): ReadonlyArray<NavGroup> => [
@@ -322,7 +340,7 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 		label: "Triage",
 		items: [
 			{ title: "Errors", href: "/errors", icon: "CircleWarningIcon" },
-			alertsItem,
+			alertsItemFor(flags),
 			{
 				title: "Review & CI",
 				href: "/code-review",
@@ -344,8 +362,8 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 ]
 
 /**
- * `navGroups(flags, audience)`; `security` gates the Security row, an analyst gets
- * {@link analystNavGroups} and a role limited to namespaces {@link scopedNavGroups}.
+ * `navGroups(flags, audience)`; `security` gates the Security row and `alertFlows` the Flows row,
+ * an analyst gets {@link analystNavGroups} and a role limited to namespaces {@link scopedNavGroups}.
  */
 export const navGroups = (flags: NavFlags, audience: NavAudience = "operator"): ReadonlyArray<NavGroup> =>
 	audience === "operator"

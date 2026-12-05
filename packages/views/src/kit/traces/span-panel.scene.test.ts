@@ -152,6 +152,72 @@ describe("span panel", () => {
 			}),
 		))
 
+	it("a value the sender hid shows as redacted, its removed keys as rows, with nothing to filter by", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const redacted = {
+					"http.request.method": "GET",
+					"url.full": "https://api.github.com/[REDACTED]?q=[REDACTED]",
+					"user.email": "[REDACTED:email]",
+					"maple.redacted.keys": '["url.path","url.query","maple_org_id"]',
+				}
+				const s = yield* pending({
+					...PROPS,
+					span: { ...SPAN, spanName: "GET", spanKind: "Client", spanAttributes: redacted },
+				})
+				s.expect(text("path redacted"))
+					.toExist()
+					.loaded(
+						"detail",
+						Option.some({
+							...DETAIL,
+							spanAttributes: redacted,
+							events: [
+								{
+									name: "exception",
+									timestamp: "2026-01-01 00:00:00.002",
+									offsetMs: 2,
+									attributes: {
+										"exception.type": "Error",
+										"exception.message": "no account for [REDACTED:email]",
+										"exception.stacktrace": "at load (/srv/[REDACTED]/accounts.ts:1)",
+									},
+								},
+								{
+									name: "cache.miss",
+									timestamp: "2026-01-01 00:00:00.001",
+									offsetMs: 1,
+									attributes: {
+										"cache.key": "[REDACTED]",
+										"maple.redacted.keys": "db.statement",
+									},
+								},
+							],
+						}),
+					)
+					.expect(Locator.attr("data-slot", "redacted-value"))
+					.toHaveCount(8)
+					// The stack trace's marker shows as a chip once it is opened.
+					.click(text("Stack trace"))
+					.expect(Locator.attr("data-slot", "redacted-value"))
+					.toHaveCount(9)
+					.expect(text("Removed before sending"))
+					.toHaveCount(3)
+					.expect(text("url.query"))
+					.toExist()
+					.expect(text("maple.redacted.keys"))
+					.toBeAbsent()
+					.expect(role("button", { name: /^Filter by user\.email/ }))
+					.toBeAbsent()
+					// A removed `maple_*` key waits under Maple internal, as in the logs panel.
+					.expect(text("maple_org_id"))
+					.toBeAbsent()
+					.click(role("button", { name: /^Maple internal \(1\)/ }))
+					.expect(text("maple_org_id"))
+					.toExist()
+			}),
+		))
+
 	it("copying the span id marks it copied, then idle once the hold ends", () =>
 		expectSteps(
 			Effect.gen(function* () {
@@ -238,4 +304,176 @@ describe("span reads", () => {
 			"fetched",
 		])
 	})
+})
+
+describe("span panel Effect UI spans", () => {
+	it("a Command shows what issued it, where in the tree it ran and its args", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending({
+					...PROPS,
+					span: spanNode("cmd", 1, [], {
+						spanName: "SaveOrder",
+						spanKind: "Internal",
+						spanAttributes: {
+							"maple.effect_ui.command.mode": "switch",
+							"maple.effect_ui.message": "ClickedSave",
+							"maple.effect_ui.path": "/OrdersPage/OrderRow",
+							"maple.effect_ui.arg.orderId": "ord_42",
+						},
+					}),
+				})
+				s.expect(text("Effect UI command"))
+					.toExist()
+					.expect(text("Issued by"))
+					.toExist()
+					.expect(text("OrderRow"))
+					.toExist()
+					.expect(text("Arg · orderId"))
+					.toExist()
+			}),
+		))
+
+	const message = (tag: string, offsetMs: number, source: string, sourceName: string) => ({
+		name: tag,
+		timestamp: FIXTURE_START,
+		offsetMs,
+		attributes: {
+			"maple.effect_ui.event": "message",
+			"maple.effect_ui.message": tag,
+			"maple.effect_ui.source": source,
+			"maple.effect_ui.source_name": sourceName,
+			"maple.effect_ui.component": "OrderForm",
+		},
+	})
+	const COMMAND = {
+		"maple.effect_ui.command.mode": "switch",
+		"maple.effect_ui.message": "ClickedSave",
+		"maple.effect_ui.path": "/OrdersPage/OrderForm",
+		"maple.effect_ui.source": "DomEvent",
+		"maple.effect_ui.source_name": "click",
+	}
+	const commandPanel = (attrs: Record<string, string>) =>
+		pending({
+			...PROPS,
+			span: spanNode("cmd", 1, [], {
+				spanName: "SaveOrder",
+				spanKind: "Internal",
+				spanAttributes: { ...COMMAND, ...attrs },
+			}),
+		})
+	const flow = role("group", { name: "How this Command came about" })
+
+	it("a completed Command tells its story: the click, its result and the refetch it waited for", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const attrs = {
+					"maple.effect_ui.command.outcome": "Completed",
+					"maple.effect_ui.command.result": "SavedOrder",
+					"maple.effect_ui.command.wait": "settled",
+				}
+				const s = yield* commandPanel(attrs)
+				s.expect(flow)
+					.toHaveText(/click.*ClickedSave.*SaveOrder.*SavedOrder/)
+					.expect(text("Waited for refetch"))
+					.toExist()
+					.expect(text("Settled"))
+					.toExist()
+					.expect(text("Superseded by a newer run"))
+					.toBeAbsent()
+					.loaded(
+						"detail",
+						Option.some({
+							spanAttributes: { ...COMMAND, ...attrs },
+							resourceAttributes: {},
+							events: [
+								message("SavedOrder", 47, "Command", "SaveOrder"),
+								message("ValidatedOrder", 4, "Command", "SaveOrder"),
+								{
+									name: "cache.flush",
+									timestamp: FIXTURE_START,
+									offsetMs: 9,
+									attributes: {},
+								},
+							],
+						}),
+					)
+					.expect(text("Sent by this Command"))
+					.toExist()
+					.expect(text("ValidatedOrder"))
+					.toExist()
+					.expect(text("result"))
+					.toExist()
+					// The two messages moved to the story; the Events list keeps the other one.
+					.expect(text("cache.flush"))
+					.toExist()
+					.expect(role("listitem"))
+					.toHaveCount(3)
+			}),
+		))
+
+	it("a superseded Command and one whose refetch never came say so in the block's badge", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const superseded = yield* commandPanel({
+					"maple.effect_ui.command.outcome": "Interrupted",
+					"maple.effect_ui.command.interrupt_reason": "switch",
+				})
+				superseded
+					.expect(text("Superseded by a newer run"))
+					.toExist()
+					.expect(flow)
+					.toHaveText(/SaveOrder.*superseded/)
+				const unmounted = yield* commandPanel({
+					"maple.effect_ui.command.outcome": "Interrupted",
+					"maple.effect_ui.command.interrupt_reason": "unmount",
+				})
+				unmounted.expect(text("Stopped: component unmounted")).toExist()
+				const gaveUp = yield* commandPanel({
+					"maple.effect_ui.command.outcome": "Completed",
+					"maple.effect_ui.command.wait": "budget",
+					"maple.effect_ui.command.outstanding": '["orders","order-totals"]',
+				})
+				gaveUp
+					.expect(text("Gave up waiting for refetch"))
+					.toExist()
+					.expect(text("orders, order-totals"))
+					.toExist()
+			}),
+		))
+
+	it("a navigation lists the messages no Command sent, each with its source and component", () =>
+		expectSteps(
+			Effect.gen(function* () {
+				const s = yield* pending({
+					...PROPS,
+					span: spanNode("nav", 0, [], {
+						spanName: "pageload OrderDetail",
+						spanKind: "Internal",
+						spanAttributes: { "url.path": "/orders/1" },
+					}),
+				})
+				s.loaded(
+					"detail",
+					Option.some({
+						spanAttributes: { "url.path": "/orders/1" },
+						resourceAttributes: {},
+						events: [
+							message("ClickedSave", 12, "DomEvent", "click"),
+							message("GotOrders", 5, "Query", "orders"),
+						],
+					}),
+				)
+					.expect(text("Messages (2)"))
+					.toExist()
+					.expect(text("Sent outside a Command"))
+					.toExist()
+					.expect(text("orders · OrderForm"))
+					.toExist()
+					.expect(Locator.attr("aria-label", "DOM event · click"))
+					.toExist()
+					.expect(text("Events ("))
+					.toBeAbsent()
+			}),
+		))
 })

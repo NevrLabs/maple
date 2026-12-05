@@ -35,6 +35,8 @@ export const NativePageContext = Schema.Struct({
 	hasLlmEvals: Schema.Boolean,
 	/** The org is in the `securityPosture` rollout (All findings, Compliance, repository scans). */
 	hasSecurityPosture: Schema.Boolean,
+	/** The org is in the `alertFlows` rollout: rule pages show the flow that routes a rule. */
+	hasAlertFlows: Schema.Boolean,
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
 	/**
 	 * Permissions come from the session (Clerk; NevrLabs selfhost: a viewer too, which holds none). A self-hosted
@@ -98,6 +100,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	hasProfiling: context.hasProfiling ?? false,
 	hasLlmEvals: context.hasLlmEvals ?? false,
 	hasSecurityPosture: context.hasSecurityPosture ?? false,
+	hasAlertFlows: context.hasAlertFlows ?? false,
 	aiCardGate: context.aiCardGate ?? null,
 	requiresSession: sessionRequired(),
 })
@@ -111,6 +114,7 @@ export const fixtureNativeContext = (fields: {
 	readonly timeZone: string
 	readonly requiresSession?: boolean
 	readonly hasSecurityPosture?: boolean
+	readonly hasAlertFlows?: boolean
 }): NativePageContext => ({
 	orgId: OrgId.make(fields.orgId),
 	pinnedNamespace: null,
@@ -120,6 +124,7 @@ export const fixtureNativeContext = (fields: {
 	hasProfiling: false,
 	hasLlmEvals: false,
 	hasSecurityPosture: fields.hasSecurityPosture ?? false,
+	hasAlertFlows: fields.hasAlertFlows ?? false,
 	aiCardGate: null,
 	requiresSession: fields.requiresSession ?? false,
 })

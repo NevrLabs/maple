@@ -237,6 +237,8 @@ export interface ClerkGlobal extends ClerkResources {
 	readonly unmountTaskSetupMFA: (element: HTMLDivElement) => void
 	readonly setActive: (params: { readonly organization: string | null }) => Promise<void>
 	readonly signOut: () => Promise<void>
+	/** Adds the development instance's browser token to a cross-origin URL; production returns it as is. */
+	readonly buildUrlWithAuth?: (url: string) => string
 	/** Clerk's re-verification modal, what `useReverification` opens (absent on a stub). */
 	readonly __internal_openReverification?: (props: {
 		readonly afterVerification: () => void
@@ -263,6 +265,7 @@ export const ClerkOrganization = Schema.Struct({
 	isRegionOpen: Schema.Boolean,
 	flags: Schema.Struct({
 		aiAutoTriage: Schema.Boolean,
+		alertFlows: Schema.Boolean,
 		dataSources: Schema.Boolean,
 		llmEvals: Schema.Boolean,
 		profiling: Schema.Boolean,

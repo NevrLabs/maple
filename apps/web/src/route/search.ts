@@ -400,6 +400,12 @@ export const AlertsScheduleSearch = Schema.Struct({})
 /** `/alerts/escalation-chains/new` and `/:chainId`. */
 export const AlertsEscalationChainSearch = Schema.Struct({})
 
+/** `/alerts/flows/new`: `template` opens a template's graph; `fromRule` seeds it from one rule. */
+export const AlertFlowNewSearch = Schema.Struct({
+	template: StringParam,
+	fromRule: StringParam,
+})
+
 /** `/settings/ingestion/rules/new`: `template` prefills the editor from an empty-state template. */
 export const IngestRuleNewSearch = Schema.Struct({
 	template: StringParam,
@@ -798,6 +804,14 @@ export const UsersSearch = Schema.Struct({
 	groups: OptionalStringArrayParam,
 	/** `group`: one row per `identify()` group instead of per user. */
 	groupBy: Schema.optional(Schema.Literal("group")),
+	/** The services the analytics view is narrowed to, under the namespaces in effect. */
+	services: OptionalStringArrayParam,
+	/** `analytics`: active users, retention and engagement instead of the directory. */
+	view: Schema.optional(Schema.Literal("analytics")),
+	/** The retention grid's cohort interval on the analytics view; absent is `week`. */
+	retention: Schema.optional(Schema.Literals(["day", "week", "month"])),
+	/** The lifecycle chart's bucket on the analytics view; absent is `day`. */
+	lifecycle: Schema.optional(Schema.Literals(["day", "week", "month"])),
 	...TimeRangeSearchFields,
 })
 

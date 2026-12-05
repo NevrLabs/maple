@@ -13,6 +13,7 @@ const NANOS_PER_MS = 1_000_000n
 const QUIET_MS = 150
 const START_GRACE_MS = 1_000
 const MAX_MS = 30_000
+const MAX_EVENTS = 50
 
 interface Navigation {
 	readonly kind: "pageload" | "navigate"
@@ -22,6 +23,7 @@ interface Navigation {
 	readonly attributes: Readonly<Record<string, number>>
 	span: Tracer.Span | undefined
 	pending: number
+	events: number
 	lastEnd: bigint
 	isOpen: boolean
 	quietTimer: ReturnType<typeof setTimeout> | undefined
@@ -36,11 +38,14 @@ export interface NavigationInput {
 	readonly attributes?: Readonly<Record<string, number>> | undefined
 }
 
-/** How a navigation's child lets go of it without being exported, by span. */
-const discarders = new WeakMap<Tracer.Span, () => void>()
+/** How a navigation's child lets go of it before it ends, by span. */
+const releasers = new WeakMap<Tracer.Span, () => void>()
 
-/** A span that finished as UI work (never exported) stops holding its navigation open. */
-export const discardSpan = (span: Tracer.Span): void => discarders.get(span)?.()
+/**
+ * A child stops holding its navigation open: UI work that is never exported, or a stream query
+ * whose first value reached the page (its span lasts as long as the stream, and still exports).
+ */
+export const releaseSpan = (span: Tracer.Span): void => releasers.get(span)?.()
 
 export const makeNavigations = () => {
 	let inner: Tracer.Tracer | undefined
@@ -91,6 +96,7 @@ export const makeNavigations = () => {
 			attributes: input.attributes ?? {},
 			span: undefined,
 			pending: 0,
+			events: 0,
 			lastEnd: input.startTime,
 			isOpen: true,
 			quietTimer: undefined,
@@ -108,7 +114,7 @@ export const makeNavigations = () => {
 		if (navigation.pending <= 0 && navigation.isOpen) armQuiet(navigation, QUIET_MS)
 	}
 
-	/** A child span: ends (or is dropped, `discard`) through its navigation's count. */
+	/** A child span: ends (or lets go early, `releaseSpan`) through its navigation's count. */
 	class ChildSpan implements Tracer.Span {
 		readonly _tag = "Span"
 		private isSettled = false
@@ -116,7 +122,7 @@ export const makeNavigations = () => {
 			private readonly real: Tracer.Span,
 			private readonly navigation: Navigation,
 		) {
-			discarders.set(this, () => this.settle(nowNanos()))
+			releasers.set(this, () => this.settle(nowNanos()))
 		}
 		get name() {
 			return this.real.name
@@ -190,6 +196,18 @@ export const makeNavigations = () => {
 		})
 	}
 
+	/** An event on the navigation open now (at most `MAX_EVENTS`); false when none is open. */
+	const event = (name: string, time: bigint, attributes: Record<string, unknown>): boolean => {
+		const navigation = current
+		if (navigation === undefined || inner === undefined || !navigation.isOpen) return false
+		// The navigation ends at its last child or message, so its span covers its events.
+		if (time > navigation.lastEnd) navigation.lastEnd = time
+		if (navigation.events >= MAX_EVENTS) return true
+		navigation.events += 1
+		spanOf(navigation, inner).event(name, time, attributes)
+		return true
+	}
+
 	/** The page load's span, for records about the whole document (web vitals) to link to. */
 	const pageloadLink = (): SpanLink | undefined => {
 		if (pageload === undefined || inner === undefined) return undefined
@@ -198,7 +216,7 @@ export const makeNavigations = () => {
 		return { traceId: span.traceId, spanId: span.spanId, traceFlags: span.sampled ? 1 : 0 }
 	}
 
-	return { start, wrap, pageloadLink }
+	return { start, wrap, pageloadLink, event }
 }
 
 export type Navigations = ReturnType<typeof makeNavigations>
