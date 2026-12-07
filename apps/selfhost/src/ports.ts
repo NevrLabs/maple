@@ -85,7 +85,7 @@ const memoryLimiter = (limit: number, periodSeconds: number): RateLimiter => {
 					// Keys are per credential, and MCP OAuth access tokens rotate hourly with a fresh id,
 					// so stale windows must leave the map. Swept only when it grows past the cap; a burst
 					// of more distinct live keys than the cap clears the map (one window of generous
-					// budgets) instead of unbounded memory. ponytail: per process, one replica.
+					// budgets) instead of unbounded memory. Per process: one replica serves the budgets.
 					if (windows.size >= LIMITER_MAX_KEYS) {
 						for (const [k, v] of windows) if (now - v.start >= periodMs) windows.delete(k)
 						if (windows.size >= LIMITER_MAX_KEYS) windows.clear()

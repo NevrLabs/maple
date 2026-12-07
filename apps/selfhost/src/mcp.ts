@@ -22,7 +22,6 @@ import { AiWorkerFetcher } from "@maple/backend/platform/bindings"
 import { AfterResponse } from "@maple/backend/platform/after-response"
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
-import { IsolateAge } from "@maple/infra/isolate-age"
 import { waitUntilOfEvent, WorkerPlatformLive } from "@maple/infra/worker-http"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { buildIsolateHandler } from "../../ai/src/worker/http"
@@ -86,7 +85,7 @@ const buildServe = (env: Record<string, unknown>) =>
 			// Built once here; api.ts hoists its own request layer the same way.
 			runLayer: Layer.mergeAll(ports, workerEnvLayer(env)),
 		}
-	}).pipe(Effect.provide(IsolateAge.layer))
+	})
 
 type Ready = Effect.Success<ReturnType<typeof buildServe>>
 
@@ -143,4 +142,4 @@ export const makeMcpFetcher = (env: Record<string, unknown>): InProcessFetcher =
  * is Cloudflare's `Fetcher`, and a service-binding request only ever calls `fetch`.
  */
 export const aiWorkerPort = (fetcher: InProcessFetcher): Layer.Layer<AiWorkerFetcher> =>
-	Layer.succeed(AiWorkerFetcher, Option.some(fetcher) as unknown as never)
+	Layer.succeed(AiWorkerFetcher, Option.some(fetcher as never))

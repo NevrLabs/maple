@@ -773,7 +773,7 @@ not build a live classifier client). Api's own forward, its
 `apps/selfhost/src/ports.ts` adds the `McpToolsRateLimit` port at the Worker binding's budget (120
 requests / 10 s, in-memory per process, stale windows swept past 10 000 keys) and makes an empty
 `MAPLE_PG_URL` mean "no database" instead of a parse failure. The transport's tenant resolution is
-upstream's: an API key (`maple_sk_…`), an MCP OAuth bearer minted by this deployment's own
+upstream's: an API key (`maple_ak_…`), an MCP OAuth bearer minted by this deployment's own
 `/_api/oauth/*` + `/_api/register` endpoints, or a session. A `tools/call` stops at 85 s
 (`McpToolCallDeadline`), under Cloudflare's 100 s origin read timeout, so an expensive query returns
 the transport's own JSON-RPC answer rather than a bodyless 524.
@@ -782,9 +782,10 @@ the transport's own JSON-RPC answer rather than a bodyless 524.
 `<origin>/_api`), so RFC 8414 §3.1 / RFC 9728 §3.1 place the well-known document *above* that path: a
 client asks for `/.well-known/oauth-authorization-server/_api` and
 `/.well-known/oauth-protected-resource/_api/mcp`. Those two paths are rewritten to the api's own
-`/.well-known/…` routes. A client that follows only the 401's `resource_metadata` needs no rewrite
-(that URL is `/<origin>/_api/.well-known/oauth-protected-resource/mcp` and already works); the rewrite
-is for spec-strict discovery.
+`/.well-known/…` routes. Following the 401's `resource_metadata` URL
+(`<origin>/_api/.well-known/oauth-protected-resource/mcp`) skips only the *protected-resource*
+rewrite; that document still names `authorization_servers: ["<origin>/_api"]`, so an RFC 8414 client
+needs the authorization-server rewrite either way.
 
 Chat, triage, `/internal/*` and the security-audit writes stay unavailable: they need maple-ai's
 Durable Object and model bindings, and the same fetcher answers them with the existing 503. The tool
@@ -814,7 +815,7 @@ Postgres (MacBook, 2026-12-07, `apps/selfhost` run from source): `POST /mcp` `in
 credential → `401` and `www-authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp",
 scope="mcp:tools"`; with a root session → `200` and the `maple-observability` initialize result;
 `tools/list` → 137 tools; `tools/call list_dashboards` → `{dashboards, total}`; `OPTIONS /mcp` → `204`
-with the transport's CORS headers; a bad `maple_sk_…` credential → `401` (not 500); `/api/chat/*` is
+with the transport's CORS headers; a bad `maple_ak_…` credential → `401` (not 500); `/api/chat/*` is
 still `503 maple-ai is unavailable`.
 
 ## Noovoleum images
