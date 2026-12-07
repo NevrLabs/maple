@@ -14,6 +14,7 @@ import {
 	EmailSender,
 	MapleDbConnection,
 	McpOAuthRateLimit,
+	McpToolsRateLimit,
 	ObjectStoreError,
 	PlanetScaleWebhookQueueProducer,
 	type QueueProducer,
@@ -29,12 +30,26 @@ import {
 	WorkflowStartError,
 } from "@maple/backend/platform/bindings"
 import { Effect, Layer, Option } from "effect"
+import {
+	MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS,
+	MCP_TOOLS_RATE_LIMIT_REQUESTS,
+} from "@maple/backend/services/auth/McpToolRateLimiter"
 import { pgStatusBindings, statusDb } from "./status-store"
+
+/**
+ * The application database URL, or `None`. An empty value is "not configured", not a URL to parse:
+ * `new URL("")` throws, and a host that exported the name with no value must still boot.
+ */
+export const pgUrlOf = (env: Record<string, unknown>): Option.Option<string> =>
+	Option.filter(
+		Option.fromNullishOr(env.MAPLE_PG_URL ?? process.env.MAPLE_PG_URL),
+		(value): value is string => typeof value === "string" && value.length > 0,
+	)
 
 /** Process env as the Worker env record; `MAPLE_DB` is synthesised from `MAPLE_PG_URL`. */
 export const selfhostEnv = (): Record<string, unknown> => {
 	const env: Record<string, unknown> = { ...process.env }
-	const pg = process.env.MAPLE_PG_URL
+	const pg = Option.getOrUndefined(pgUrlOf(env))
 	if (pg) {
 		const u = new URL(pg)
 		// The shape `readMapleDbBinding` checks (packages/infra/src/cloudflare/maple-db.ts).
@@ -54,15 +69,27 @@ const droppingQueue = (name: string): QueueProducer => ({
 		Effect.logDebug(`selfhost: ${name} queue disabled, dropped ${messages.length} message(s)`),
 })
 
+/** A burst of distinct credentials beyond this resets the budgets rather than growing without bound. */
+const LIMITER_MAX_KEYS = 10_000
+
 /** Fixed-window in-memory limiter (single replica). */
 const memoryLimiter = (limit: number, periodSeconds: number): RateLimiter => {
 	const windows = new Map<string, { start: number; count: number }>()
+	const periodMs = periodSeconds * 1000
 	return {
 		limit: (key) =>
 			Effect.sync(() => {
 				const now = Date.now()
 				const w = windows.get(key)
-				if (!w || now - w.start >= periodSeconds * 1000) {
+				if (!w || now - w.start >= periodMs) {
+					// Keys are per credential, and MCP OAuth access tokens rotate hourly with a fresh id,
+					// so stale windows must leave the map. Swept only when it grows past the cap; a burst
+					// of more distinct live keys than the cap clears the map (one window of generous
+					// budgets) instead of unbounded memory. Per process: one replica serves the budgets.
+					if (windows.size >= LIMITER_MAX_KEYS) {
+						for (const [k, v] of windows) if (now - v.start >= periodMs) windows.delete(k)
+						if (windows.size >= LIMITER_MAX_KEYS) windows.clear()
+					}
 					windows.set(key, { start: now, count: 1 })
 					return { success: true }
 				}
@@ -128,6 +155,11 @@ export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProdu
 		Layer.succeed(ApiV2RateLimit, memoryLimiter(600, 60)),
 		Layer.succeed(CliAuthRateLimit, memoryLimiter(30, 60)),
 		Layer.succeed(McpOAuthRateLimit, memoryLimiter(60, 60)),
+		// `/mcp`'s per-credential limiter (PATCHES #29): the budget the Worker binding carries upstream.
+		Layer.succeed(
+			McpToolsRateLimit,
+			memoryLimiter(MCP_TOOLS_RATE_LIMIT_REQUESTS, MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS),
+		),
 		Layer.succeed(ReplayBlobBucket, { getBytes: () => Effect.succeed(Option.none()) }),
 		// Keep the graph usable without silently accepting uploads into volatile storage.
 		sourceMapBucketLayer({
@@ -142,7 +174,7 @@ export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProdu
 		Layer.succeed(SchemaApplyWorkflow, schemaApplyStarter),
 		Layer.succeed(
 			MapleDbConnection,
-			Option.map(Option.fromNullishOr(process.env.MAPLE_PG_URL), (connectionString) => {
+			Option.map(pgUrlOf(env), (connectionString) => {
 				const u = new URL(connectionString)
 				return {
 					connectionString,

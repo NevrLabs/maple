@@ -16,6 +16,20 @@
 		reverse_proxy api:3472
 	}
 
+	# MCP OAuth discovery (PATCHES #29). The issuer carries a path (MAPLE_API_BASE_URL = <origin>/_api),
+	# so RFC 8414 §3.1 / RFC 9728 §3.1 put the well-known document ABOVE that path: a client asks for
+	# /.well-known/oauth-authorization-server/_api, not /_api/.well-known/…. Serve both spellings from
+	# the api — the transport's 401 advertises the /_api/… resource metadata, spec-strict clients guess
+	# the root one, and without this they landed on the SPA (200 text/html) or a 404.
+	handle /.well-known/oauth-authorization-server/_api {
+		rewrite * /.well-known/oauth-authorization-server
+		reverse_proxy api:3472
+	}
+	handle /.well-known/oauth-protected-resource/_api/mcp {
+		rewrite * /.well-known/oauth-protected-resource/mcp
+		reverse_proxy api:3472
+	}
+
 	# OAuth provider callbacks (Cloudflare, GitHub, Linear, ...): the api builds redirect_uri as <browser origin>/api/integrations/<p>/callback
 	# (upstream serves the api on its own origin, so there is no /_api in it). Without this they fell through to the SPA ->
 	# "Page not found / The link may be out of date" after approving in Cloudflare (BRIEF-perf C). Prefix NOT stripped.

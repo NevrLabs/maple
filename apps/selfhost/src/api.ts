@@ -8,6 +8,7 @@ import { IsolateAge } from "@maple/infra/isolate-age"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { makeAppGraphs, makeFetch } from "../../api/src/worker/http"
 import { gate } from "./gate"
+import { makeMcpFetcher, aiWorkerPort } from "./mcp"
 import { handleOidc, OidcRejection, oidcConfigFromEnv } from "./oidc"
 import { mintSession, sessionKey } from "./session"
 import { makeUsersStore, pgSql } from "./users"
@@ -21,6 +22,10 @@ const env = selfhostEnv()
 const vcsStore = process.env.MAPLE_PG_URL ? pgQueueStore(process.env.MAPLE_PG_URL) : null
 if (vcsStore !== null) await vcsStore.ensureSchema()
 const ports = selfhostPorts(env, vcsStore === null ? undefined : storeProducer(vcsStore))
+// NevrLabs selfhost (PATCHES #29): `/mcp` is answered in-process (mcp.ts) and published to api's
+// forward path only. The route graph keeps `AiWorkerFetcher` unbound: bound there, an incident open
+// would build a live classifier client against a /internal/triage path this process answers 503.
+const forwardPorts = Layer.merge(ports, aiWorkerPort(makeMcpFetcher(env)))
 const port = Number(process.env.PORT ?? 3472)
 
 setSchemaApplyRunner((orgId, runId) => runSchemaApplyInline(orgId, runId, env))
@@ -28,11 +33,11 @@ setSchemaApplyRunner((orgId, runId) => runSchemaApplyInline(orgId, runId, env))
 const { fetchEffect, graphs } = await Effect.runPromise(
 	Effect.gen(function* () {
 		const graphs = yield* makeAppGraphs(Context.empty(), ports)
-		return { fetchEffect: yield* makeFetch(graphs.app, ports, graphs.queryApp), graphs }
+		return { fetchEffect: yield* makeFetch(graphs.app, forwardPorts, graphs.queryApp), graphs }
 	}).pipe(Effect.provide(IsolateAge.layer)),
 )
 const serve = Cloudflare.Workers.makeRequestHandler(fetchEffect)
-const requestLayer = Layer.mergeAll(ports, workerEnvLayer(env))
+const requestLayer = Layer.mergeAll(forwardPorts, workerEnvLayer(env))
 
 // NevrLabs selfhost (PATCHES #4, #5): OIDC sign-in for any provider, the users table, and the gate that
 // enforces instant revoke + the read-only viewer role in front of the unmodified route graph.
