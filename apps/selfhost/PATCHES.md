@@ -766,14 +766,25 @@ self-host image rather than on Cloudflare.
 **Change:** new `apps/selfhost/src/mcp.ts` builds upstream's `/mcp` graph — `McpRoutes`
 (`apps/ai/src/runtime/mcp-http-graph`), `AiAuthLive` and `McpToolExecutorLoader`, over
 `WorkerPlatformLive`, `DatabasePgLive` and the self-hosted ports — once per process on the first
-`/mcp` request, and publishes it as the env's `AI_WORKER` binding. `apps/selfhost/src/api.ts` sets that
-binding, so api's own forward path, its `/.well-known/oauth-protected-resource/mcp` discovery, its
-CORS and its spans stay upstream's bytes. `apps/selfhost/src/ports.ts` adds the `McpToolsRateLimit`
-port at the Worker binding's budget (120 requests / 10 s, in-memory per process). The transport
-resolves its tenant itself: an API key (`maple_sk_…`), an MCP OAuth bearer minted by this deployment's
-own `/_api/oauth/*` + `/_api/register` endpoints, or a session. The OAuth resource is
-`<MAPLE_API_BASE_URL>/mcp` — the origin and path Caddy already routes to api (`/_api/*` is
-prefix-stripped), so no route, tunnel or Access change is needed for the endpoint itself.
+`/mcp` request, and publishes it as the `AI_WORKER` port of api's forward path only (`api.ts` merges
+it into the layer `makeFetch` runs; the route graph keeps the binding unbound, so an incident open does
+not build a live classifier client). Api's own forward, its
+`/.well-known/oauth-protected-resource/mcp` discovery, its CORS and its spans stay upstream's.
+`apps/selfhost/src/ports.ts` adds the `McpToolsRateLimit` port at the Worker binding's budget (120
+requests / 10 s, in-memory per process, stale windows swept past 10 000 keys) and makes an empty
+`MAPLE_PG_URL` mean "no database" instead of a parse failure. The transport's tenant resolution is
+upstream's: an API key (`maple_sk_…`), an MCP OAuth bearer minted by this deployment's own
+`/_api/oauth/*` + `/_api/register` endpoints, or a session. A `tools/call` stops at 85 s
+(`McpToolCallDeadline`), under Cloudflare's 100 s origin read timeout, so an expensive query returns
+the transport's own JSON-RPC answer rather than a bodyless 524.
+
+**Routing (compose `Caddyfile`):** the OAuth issuer carries a path (`MAPLE_API_BASE_URL` is
+`<origin>/_api`), so RFC 8414 §3.1 / RFC 9728 §3.1 place the well-known document *above* that path: a
+client asks for `/.well-known/oauth-authorization-server/_api` and
+`/.well-known/oauth-protected-resource/_api/mcp`. Those two paths are rewritten to the api's own
+`/.well-known/…` routes. A client that follows only the 401's `resource_metadata` needs no rewrite
+(that URL is `/<origin>/_api/.well-known/oauth-protected-resource/mcp` and already works); the rewrite
+is for spec-strict discovery.
 
 Chat, triage, `/internal/*` and the security-audit writes stay unavailable: they need maple-ai's
 Durable Object and model bindings, and the same fetcher answers them with the existing 503. The tool
@@ -782,10 +793,18 @@ executor also stays lazy, as upstream: `initialize` and `tools/list` do not buil
 
 **Deployment boundary:** on a host behind Cloudflare Access a non-browser MCP client is still stopped
 at the edge (a `302` to the Access login, and the protected-resource metadata advertises only the
-`cloudflared` CLI method — no OAuth). Reaching `/mcp` from a client needs either a path-scoped Access
-policy that exempts `/_api/mcp`, `/_api/.well-known/oauth-*`, `/_api/oauth/*` and `/_api/register`
-(Maple's own OAuth/API key still governs access), or a service token presented in the client's
-headers. That is Cloudflare configuration, not part of this patch.
+`cloudflared` CLI method — no OAuth). Reaching `/mcp` from a client needs a path-scoped Access policy
+that exempts `/_api/mcp`, `/_api/mcp/*`, `/_api/.well-known/oauth-*`, `/_api/oauth/*`,
+`/_api/register` **and** the two root discovery paths above (`/.well-known/oauth-authorization-server/_api`,
+`/.well-known/oauth-protected-resource/_api/mcp`); Maple's own OAuth/API key still governs access. A
+service token in the client's headers is the alternative. That is Cloudflare configuration, not part of
+this patch.
+
+**Known boundary (pre-existing self-host gap, not introduced here):** `apps/selfhost/src/users.ts`
+`setDisabled`/`signOutEverywhere` revoke sessions only. An MCP OAuth grant issued to a disabled user
+keeps working until its refresh family expires (30 days), exactly as an unchecked `maple_ak_` API key
+already did. Disabling a user in Members must be paired with revoking their connections under Settings
+→ MCP connections until that is wired into the users store.
 
 **Verify after rebase:** `bun test apps/selfhost/src` (`mcp.test.ts`: the chat and internal paths 503
 without building the MCP graph, `/mcp-x` is not the transport) and the gates' image-parity step

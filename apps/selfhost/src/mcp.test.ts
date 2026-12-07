@@ -21,6 +21,15 @@ test("the chat and internal routes stay unavailable, without building the MCP gr
 test("a neighbour of /mcp is not the transport", async () => {
 	const fetcher = makeMcpFetcher({})
 	expect((await post(fetcher, "/mcp-x")).status).toBe(503)
-	// A GET on a path the transport does not own is not routed to it either.
+	// The router registers `/mcp` alone, so `/mcp/extra` is not routed to it either.
+	expect((await post(fetcher, "/mcp/extra")).status).toBe(503)
 	expect((await fetcher.fetch(new Request("https://monitoring.example/mcp.json"))).status).toBe(503)
+})
+
+test("a graph that cannot build answers the 503 instead of rejecting the forward", async () => {
+	// An unparseable database URL fails `selfhostPorts` inside the build. The forward must answer
+	// what api's own forward answers, not surface a rejected service-binding call as a 500.
+	const response = await post(makeMcpFetcher({ MAPLE_PG_URL: "not a url" }), "/mcp")
+	expect(response.status).toBe(503)
+	expect(await response.text()).toBe("maple-ai is unavailable")
 })
