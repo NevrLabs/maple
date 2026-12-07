@@ -755,6 +755,49 @@ before run 21, `6794ee4f7e`/`644e1c57b5`), review rounds 1–3 as fork commits `
 packages/backend/src/queries/registry.ts packages/domain/src/http/query-engine.ts apps/web/src/native/pages/infra
 apps/web/src/native/kit` stays empty; the gate's infra, containers and chart-unit suites stay green.
 
+## #29 — `/mcp` served in-process: the MCP transport on the self-hosted ports
+
+**Why:** upstream, maple-ai (a Cloudflare Worker) serves `/mcp`, and api forwards to it over the
+`AI_WORKER` service binding. Self-host runs no Worker, so api's forward answered `503 maple-ai is
+unavailable` for every MCP client: the deployment has never had a working MCP endpoint, and the client
+facing it saw only Cloudflare Access's login redirect. The owner's ask is for MCP to run with the
+self-host image rather than on Cloudflare.
+
+**Change:** new `apps/selfhost/src/mcp.ts` builds upstream's `/mcp` graph — `McpRoutes`
+(`apps/ai/src/runtime/mcp-http-graph`), `AiAuthLive` and `McpToolExecutorLoader`, over
+`WorkerPlatformLive`, `DatabasePgLive` and the self-hosted ports — once per process on the first
+`/mcp` request, and publishes it as the env's `AI_WORKER` binding. `apps/selfhost/src/api.ts` sets that
+binding, so api's own forward path, its `/.well-known/oauth-protected-resource/mcp` discovery, its
+CORS and its spans stay upstream's bytes. `apps/selfhost/src/ports.ts` adds the `McpToolsRateLimit`
+port at the Worker binding's budget (120 requests / 10 s, in-memory per process). The transport
+resolves its tenant itself: an API key (`maple_sk_…`), an MCP OAuth bearer minted by this deployment's
+own `/_api/oauth/*` + `/_api/register` endpoints, or a session. The OAuth resource is
+`<MAPLE_API_BASE_URL>/mcp` — the origin and path Caddy already routes to api (`/_api/*` is
+prefix-stripped), so no route, tunnel or Access change is needed for the endpoint itself.
+
+Chat, triage, `/internal/*` and the security-audit writes stay unavailable: they need maple-ai's
+Durable Object and model bindings, and the same fetcher answers them with the existing 503. The tool
+executor also stays lazy, as upstream: `initialize` and `tools/list` do not build it, the first
+`tools/call` does.
+
+**Deployment boundary:** on a host behind Cloudflare Access a non-browser MCP client is still stopped
+at the edge (a `302` to the Access login, and the protected-resource metadata advertises only the
+`cloudflared` CLI method — no OAuth). Reaching `/mcp` from a client needs either a path-scoped Access
+policy that exempts `/_api/mcp`, `/_api/.well-known/oauth-*`, `/_api/oauth/*` and `/_api/register`
+(Maple's own OAuth/API key still governs access), or a service token presented in the client's
+headers. That is Cloudflare configuration, not part of this patch.
+
+**Verify after rebase:** `bun test apps/selfhost/src` (`mcp.test.ts`: the chat and internal paths 503
+without building the MCP graph, `/mcp-x` is not the transport) and the gates' image-parity step
+(`bash apps/selfhost/dev/build-images.sh bundles`), which is what proves the `apps/ai` imports resolve
+inside the selfhost bundle — the workspace typecheck does not cover `apps/selfhost`. Live on a scratch
+Postgres (MacBook, 2026-12-07, `apps/selfhost` run from source): `POST /mcp` `initialize` with no
+credential → `401` and `www-authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp",
+scope="mcp:tools"`; with a root session → `200` and the `maple-observability` initialize result;
+`tools/list` → 137 tools; `tools/call list_dashboards` → `{dashboards, total}`; `OPTIONS /mcp` → `204`
+with the transport's CORS headers; a bad `maple_sk_…` credential → `401` (not 500); `/api/chat/*` is
+still `503 maple-ai is unavailable`.
+
 ## Noovoleum images
 
 **Why:** the Noovoleum host `clickhouse-monitoring-prod-1` is arm64; `apps/selfhost/dev/build-images.sh` builds

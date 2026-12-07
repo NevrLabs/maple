@@ -14,6 +14,7 @@ import {
 	EmailSender,
 	MapleDbConnection,
 	McpOAuthRateLimit,
+	McpToolsRateLimit,
 	ObjectStoreError,
 	PlanetScaleWebhookQueueProducer,
 	type QueueProducer,
@@ -29,6 +30,10 @@ import {
 	WorkflowStartError,
 } from "@maple/backend/platform/bindings"
 import { Effect, Layer, Option } from "effect"
+import {
+	MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS,
+	MCP_TOOLS_RATE_LIMIT_REQUESTS,
+} from "@maple/backend/services/auth/McpToolRateLimiter"
 import { pgStatusBindings, statusDb } from "./status-store"
 
 /** Process env as the Worker env record; `MAPLE_DB` is synthesised from `MAPLE_PG_URL`. */
@@ -128,6 +133,11 @@ export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProdu
 		Layer.succeed(ApiV2RateLimit, memoryLimiter(600, 60)),
 		Layer.succeed(CliAuthRateLimit, memoryLimiter(30, 60)),
 		Layer.succeed(McpOAuthRateLimit, memoryLimiter(60, 60)),
+		// `/mcp`'s per-credential limiter (PATCHES #29): the budget the Worker binding carries upstream.
+		Layer.succeed(
+			McpToolsRateLimit,
+			memoryLimiter(MCP_TOOLS_RATE_LIMIT_REQUESTS, MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS),
+		),
 		Layer.succeed(ReplayBlobBucket, { getBytes: () => Effect.succeed(Option.none()) }),
 		// Keep the graph usable without silently accepting uploads into volatile storage.
 		sourceMapBucketLayer({

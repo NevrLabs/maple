@@ -8,6 +8,7 @@ import { IsolateAge } from "@maple/infra/isolate-age"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { makeAppGraphs, makeFetch } from "../../api/src/worker/http"
 import { gate } from "./gate"
+import { makeMcpFetcher } from "./mcp"
 import { handleOidc, OidcRejection, oidcConfigFromEnv } from "./oidc"
 import { mintSession, sessionKey } from "./session"
 import { makeUsersStore, pgSql } from "./users"
@@ -17,6 +18,10 @@ import { runSchemaApplyInline } from "./schema-apply"
 import { pgQueueStore, startVcsQueue, storeProducer } from "./vcs-queue"
 
 const env = selfhostEnv()
+// NevrLabs selfhost (PATCHES #29): `/mcp` is served in-process (mcp.ts) instead of maple-ai's Worker.
+// Publishing it as the env's service binding leaves api's own forward path — and so `/mcp`'s OAuth
+// discovery, its spans and its CORS — exactly as upstream ships it.
+env.AI_WORKER = makeMcpFetcher(env)
 // NevrLabs selfhost (PATCHES #6): VCS sync jobs (GitHub backfill + webhooks) go to a Postgres queue consumed below.
 const vcsStore = process.env.MAPLE_PG_URL ? pgQueueStore(process.env.MAPLE_PG_URL) : null
 if (vcsStore !== null) await vcsStore.ensureSchema()
