@@ -771,7 +771,11 @@ it into the layer `makeFetch` runs; the route graph keeps the binding unbound, s
 not build a live classifier client). Api's own forward, its
 `/.well-known/oauth-protected-resource/mcp` discovery, its CORS and its spans stay upstream's.
 `apps/selfhost/src/ports.ts` adds the `McpToolsRateLimit` port at the Worker binding's budget (120
-requests / 10 s, in-memory per process, stale windows swept past 10 000 keys) and makes an empty
+requests / 10 s, in-memory per process, stale windows swept past 10 000 keys), binds the three
+connected-data-source budgets (`DataSourceProductionCallLimit`, `DataSourceDevelopmentCallLimit`,
+`DataSourceSqlQueryLimit`) at upstream's sizes so `query_data_source` cannot spend past a source's
+ration, gives every limiter one process-wide instance (api's graph and the MCP graph each build
+`selfhostPorts`, and two instances of one budget would silently double it), and makes an empty
 `MAPLE_PG_URL` mean "no database" instead of a parse failure. The transport's tenant resolution is
 upstream's: an API key (`maple_ak_…`), an MCP OAuth bearer minted by this deployment's own
 `/_api/oauth/*` + `/_api/register` endpoints, or a session. A `tools/call` stops at 85 s
@@ -806,6 +810,11 @@ this patch.
 keeps working until its refresh family expires (30 days), exactly as an unchecked `maple_ak_` API key
 already did. Disabling a user in Members must be paired with revoking their connections under Settings
 → MCP connections until that is wired into the users store.
+
+**Browser clients are not supported.** The transport answers the wildcard preflight but refuses a
+`POST /mcp` that carries an `Origin` (upstream behaviour: no origin allowlist is configured), so this
+serves CLI and agent clients, not a web page. A browser client would need the app origin allowed at
+the transport — an upstream change.
 
 **Verify after rebase:** `bun test apps/selfhost/src` (`mcp.test.ts`: the chat and internal paths 503
 without building the MCP graph, `/mcp-x` is not the transport) and the gates' image-parity step

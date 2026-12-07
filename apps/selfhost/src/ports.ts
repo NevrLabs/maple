@@ -11,6 +11,9 @@ import {
 	ApiV2RateLimit,
 	CancellationReviewQueueProducer,
 	CliAuthRateLimit,
+	DataSourceDevelopmentCallLimit,
+	DataSourceProductionCallLimit,
+	DataSourceSqlQueryLimit,
 	EmailSender,
 	MapleDbConnection,
 	McpOAuthRateLimit,
@@ -34,6 +37,10 @@ import {
 	MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS,
 	MCP_TOOLS_RATE_LIMIT_REQUESTS,
 } from "@maple/backend/services/auth/McpToolRateLimiter"
+import {
+	DATA_SOURCE_CALL_LIMITS,
+	DATA_SOURCE_SQL_QUERY_LIMIT,
+} from "@maple/backend/services/data-sources/DataSourceCallBudgetLive"
 import { pgStatusBindings, statusDb } from "./status-store"
 
 /**
@@ -140,6 +147,23 @@ const sourceMapsUnavailable = () => Effect.fail(new ObjectStoreError({
 	cause: undefined,
 }))
 
+/**
+ * Every in-memory limiter, created once for the process: the api graph and the MCP graph each build
+ * `selfhostPorts`, and two instances of one budget would silently double it. One replica serves them.
+ */
+const limiters = {
+	shareLink: memoryLimiter(6000, 60),
+	apiV2: memoryLimiter(600, 60),
+	cliAuth: memoryLimiter(30, 60),
+	mcpOAuth: memoryLimiter(60, 60),
+	mcpTools: memoryLimiter(MCP_TOOLS_RATE_LIMIT_REQUESTS, MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS),
+	// The connected-data-source budgets the api and the MCP tools share, at upstream's own sizes:
+	// without them `query_data_source` fails open on a source every other caller is rationing.
+	dataSourceProduction: memoryLimiter(DATA_SOURCE_CALL_LIMITS.production.limit, DATA_SOURCE_CALL_LIMITS.production.period),
+	dataSourceDevelopment: memoryLimiter(DATA_SOURCE_CALL_LIMITS.development.limit, DATA_SOURCE_CALL_LIMITS.development.period),
+	dataSourceSqlQuery: memoryLimiter(DATA_SOURCE_SQL_QUERY_LIMIT.limit, DATA_SOURCE_SQL_QUERY_LIMIT.period),
+}
+
 /** : the Postgres-backed queue (vcs-queue.ts, PATCHES #6); without it VCS jobs are dropped as before. */
 export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProducer) =>
 	Layer.mergeAll(
@@ -151,15 +175,15 @@ export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProdu
 		Layer.succeed(PlanetScaleWebhookQueueProducer, droppingQueue("planetscale-webhooks")),
 		// No AuditEventsQueueProducer: AuditLogService then writes each entry straight to the warehouse.
 		Layer.succeed(CancellationReviewQueueProducer, droppingQueue("cancellation-reviews")),
-		Layer.succeed(ShareLinkRateLimit, memoryLimiter(6000, 60)),
-		Layer.succeed(ApiV2RateLimit, memoryLimiter(600, 60)),
-		Layer.succeed(CliAuthRateLimit, memoryLimiter(30, 60)),
-		Layer.succeed(McpOAuthRateLimit, memoryLimiter(60, 60)),
+		Layer.succeed(ShareLinkRateLimit, limiters.shareLink),
+		Layer.succeed(ApiV2RateLimit, limiters.apiV2),
+		Layer.succeed(CliAuthRateLimit, limiters.cliAuth),
+		Layer.succeed(McpOAuthRateLimit, limiters.mcpOAuth),
+		Layer.succeed(DataSourceProductionCallLimit, limiters.dataSourceProduction),
+		Layer.succeed(DataSourceDevelopmentCallLimit, limiters.dataSourceDevelopment),
+		Layer.succeed(DataSourceSqlQueryLimit, limiters.dataSourceSqlQuery),
 		// `/mcp`'s per-credential limiter (PATCHES #29): the budget the Worker binding carries upstream.
-		Layer.succeed(
-			McpToolsRateLimit,
-			memoryLimiter(MCP_TOOLS_RATE_LIMIT_REQUESTS, MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS),
-		),
+		Layer.succeed(McpToolsRateLimit, limiters.mcpTools),
 		Layer.succeed(ReplayBlobBucket, { getBytes: () => Effect.succeed(Option.none()) }),
 		// Keep the graph usable without silently accepting uploads into volatile storage.
 		sourceMapBucketLayer({

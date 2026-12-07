@@ -32,8 +32,9 @@ import { McpRoutes } from "../../ai/src/runtime/mcp-http-graph"
 import { selfhostPorts } from "./ports"
 import { withRequestContext } from "./request-context"
 
-/** The one path this process serves; the MCP router registers exactly this. */
+/** The one path this process serves; the MCP router registers `/mcp` and Effect's router also answers `/mcp/`. */
 const MCP_PATH = "/mcp"
+const servesMcp = (path: string): boolean => path === MCP_PATH || path === `${MCP_PATH}/`
 
 /**
  * A `tools/call` stops at 85 s, under Cloudflare's 100 s origin read timeout and Bun's 120 s
@@ -110,7 +111,7 @@ export const makeMcpFetcher = (env: Record<string, unknown>): InProcessFetcher =
 	return {
 		fetch: async (input, init) => {
 			const request = input instanceof Request && init === undefined ? input : new Request(input, init)
-			if (new URL(request.url).pathname !== MCP_PATH) return unavailable()
+			if (!servesMcp(new URL(request.url).pathname)) return unavailable()
 			ready ??= Effect.runPromise(buildServe(graphEnv)).catch((cause) => {
 				// Reject this request and build again on the next one: a port that
 				// only fails at boot (no database yet) must not latch.
