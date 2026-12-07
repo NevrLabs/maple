@@ -21,7 +21,7 @@ test("the chat and internal routes stay unavailable, without building the MCP gr
 test("a neighbour of /mcp is not the transport", async () => {
 	const fetcher = makeMcpFetcher({})
 	expect((await post(fetcher, "/mcp-x")).status).toBe(503)
-	// The router registers `/mcp` alone, so `/mcp/extra` is not routed to it either.
+	// The router registers `/mcp` (and answers `/mcp/`); a descendant is not routed to it.
 	expect((await post(fetcher, "/mcp/extra")).status).toBe(503)
 	expect((await fetcher.fetch(new Request("https://monitoring.example/mcp.json"))).status).toBe(503)
 })
