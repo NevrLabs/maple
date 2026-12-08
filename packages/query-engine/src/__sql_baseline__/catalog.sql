@@ -4080,7 +4080,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:default  [263d54df]
+-- builder:infra:listPodsQuery:default  [aa7f2191]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -4155,7 +4155,7 @@ SELECT
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
         GROUP BY MetricName, Resource, Point
 ) AS pod_partials
@@ -4251,7 +4251,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:scopedFiltered  [becfce90]
+-- builder:infra:listPodsQuery:scopedFiltered  [627566e2]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -4326,7 +4326,7 @@ SELECT
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND positionCaseInsensitive(infra_metrics_hourly.Resource['k8s.pod.name'], 'checkout') > 0
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] IN ('prod')
@@ -4341,7 +4341,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsSummaryQuery:filtered  [b835d16e]
+-- builder:infra:listPodsSummaryQuery:filtered  [ae6a32c4]
 SELECT
           countIf(pods.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS livePods,
           countIf(pods.lastSeen < '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS endedPods,
@@ -4376,7 +4376,7 @@ SELECT
           AND infra_metrics_hourly.MetricType IN ('gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.usage')
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] IN ('prod')
           AND infra_metrics_hourly.Resource['k8s.cluster.name'] IN ('eu-1')
@@ -4880,7 +4880,7 @@ SELECT
         GROUP BY podName
         FORMAT JSON
 
--- builder:infra:podFacetsQuery:default  [f6c88ce0]
+-- builder:infra:podFacetsQuery:default  [ec93033c]
 SELECT
           infra_metrics_hourly.Resource['k8s.pod.name'] AS name,
           uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
@@ -4891,7 +4891,7 @@ SELECT
           AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
         GROUP BY name
         ORDER BY count DESC
@@ -4907,7 +4907,7 @@ SELECT
           AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] != ''
         GROUP BY name
         ORDER BY count DESC
@@ -4923,7 +4923,7 @@ SELECT
           AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.node.name'] != ''
         GROUP BY name
         ORDER BY count DESC
@@ -4939,7 +4939,7 @@ SELECT
           AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.cluster.name'] != ''
         GROUP BY name
         ORDER BY count DESC
@@ -4955,7 +4955,7 @@ SELECT
           AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.deployment.name'] != ''
         GROUP BY name
         ORDER BY count DESC
@@ -4971,7 +4971,7 @@ SELECT
           AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.statefulset.name'] != ''
         GROUP BY name
         ORDER BY count DESC
@@ -4987,7 +4987,7 @@ SELECT
           AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.daemonset.name'] != ''
         GROUP BY name
         ORDER BY count DESC
@@ -5003,7 +5003,7 @@ SELECT
           AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.job.name'] != ''
         GROUP BY name
         ORDER BY count DESC
@@ -5019,7 +5019,7 @@ SELECT
           AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND coalesce(nullIf(infra_metrics_hourly.Resource['deployment.environment.name'], ''), infra_metrics_hourly.Resource['deployment.environment']) != ''
         GROUP BY name
         ORDER BY count DESC
@@ -5035,7 +5035,7 @@ SELECT
           AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND (infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00')) OR (infra_metrics_hourly.Hour = toStartOfHour(toDateTime('2026-01-03 14:15:00')) AND toDateTime('2026-01-03 14:15:00') >= now() - INTERVAL 1 HOUR))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type'] != ''
         GROUP BY name
         ORDER BY count DESC
