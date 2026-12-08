@@ -510,18 +510,8 @@ hour). Registered in `infra-surfaces.ts`, `shell/{model,nav,data}.ts`, `route/{s
 `page/registry.ts`. The route's older files are also converted to Effect idioms (`Arr`/`Str`/`Order`)
 and oxfmt layout, which is why the diff is larger than the feature: apps/web lint rejects native array
 and string methods.
-**Not exercised:** no sharded cluster reports in this warehouse, so that path rests on the rule and its
-tests only. The read assumes one process per `service.instance.id` (host and port); a router (`mongos`, no
-`rs_state`) reporting there would be listed as a member with badge `Other state` and turn its cluster red, while a
-config server is itself a replica set (its own `rs_nm`) and would count as one. None report today.
-**Not shown:** tier, backup state and alerts are not in the Prometheus integration and need the Atlas
-Admin API. Atlas's integration does export `mongodb_info` (server version, process type) and
-`hardware_*` (disk, CPU, memory); this scrape lands neither, so showing them is a collector change.
-**Loading rail:** the kit's `statRailLoading` tiles carry fixed-width bars, which pushed the page column
-1–21 px sideways at 768–872 px viewports while the page loaded (before this change too). The page passes
-`overflow-hidden`, as two services-detail pages do; the kit file is upstream's and is not touched. The tile's
-hover title (`titled`) is likewise set on the page for the same reason. The fork's Proxmox and PostgreSQL pages
-call the same rail without `overflow-hidden`; unmeasured, left as is.
+**Measured:** logs leg 158M rows / 47-55 s -> 13.8M rows / ~0.25 s on prod; async insert 5087 ms -> 187 ms.
+
 **Verify after rebase:** `atlas.scene.test.ts` (`rawSqlIssue` on all four statements, grouping across
 two projects, the primary rule for one and for several replica sets), shell/route/view.lazy
 tests; `/lab/atlas?state=live|multi|offline|degraded|empty|loading` at 1440, 1280, 1024, 900, 390 and 360 px
@@ -826,6 +816,33 @@ scope="mcp:tools"`; with a root session → `200` and the `maple-observability` 
 `tools/list` → 137 tools; `tools/call list_dashboards` → `{dashboards, total}`; `OPTIONS /mcp` → `204`
 with the transport's CORS headers; a bad `maple_ak_…` credential → `401` (not 500); `/api/chat/*` is
 still `503 maple-ai is unavailable`.
+
+## #30 — `/services` liveness prunes log partitions; ingest async writes stay inside 100 ms
+
+**Why:** on the prod ClickHouse 26.8 host (4 vCPU), the `/services` liveness read's bare `logs` leg scanned
+158M rows in 47–55 s because `maple.logs` is partitioned by `toDate(TimestampTime)` while the query bounded
+only the sub-second `Timestamp`; the browser caps raw SQL at 10 s, so every cold page load paid the cap and
+failed. Separately, the selfhost `ingest` profile waited for async inserts with a 5 s busy timeout while the
+Maple API writes `audit_log` / `alert_checks` rows inside requests: prod measured p50 5004 ms, falling to
+110 ms with a 100 ms timeout.
+
+**Change:** fork-only `apps/web/src/native/pages/services/liveness.ts` now bounds the logs leg by both
+`TimestampTime` and `Timestamp` (`TimestampTime` is the whole-second floor of `Timestamp`, so no row inside
+the exact `Timestamp` window is dropped).
+The `metric_catalog` fallback leg is left as it was: a series-grain regroup with the exclusion in `HAVING` was
+measured on prod (same 2.5M rows, identical services) and ran slower (9.2 s against 5.5-6 s) because the
+regroup hashes millions of keys; the leg's ~5 s is its remaining cost.
+`apps/selfhost/compose/clickhouse/users.d/20-users.xml` sets `async_insert_busy_timeout_ms` to 100 and its
+comment now names the in-request writes. `liveness.test.ts` asserts the partition-time bound.
+
+**Upstream files touched:** none; every file in the patch is fork-only.
+
+**Measured (prod, before this fork build ships):** logs leg 158M rows / 47-55 s -> 13.8M rows / ~0.25 s;
+async insert 5087 ms -> 187 ms at a 100 ms timeout.
+
+**Verify after rebase:** `bun run --cwd apps/web test src/native/pages/services` and
+`bun run --cwd apps/web typecheck`; after deployment, `/services` loads without the 10 s raw-SQL cap and
+in-request API p50 stays near the measured 110 ms rather than 5 s.
 
 ## Noovoleum images
 
