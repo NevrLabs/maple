@@ -835,13 +835,14 @@ than time, so those edge reads paid for millions of wide resource-map rows on th
 although `infra_metrics_hourly` already carries every resource key the pod surface uses.
 
 **Change:** `infraPartials` gains a `wholeHours` option, used only by the pod list and pod count/summary.
-On the hourly tier it reads `infra_metrics_hourly` alone: the start rounds down to its hour, and the end hour
-is included only when the window ends inside the current hour, so a historical window never admits rollup
-rows after its end. Raw edges remain the exact fallback on a cluster without migration 0078. `podFacets` has
+On the hourly tier it reads `infra_metrics_hourly` alone, over every hour the window touches: both ends round to
+the hour (start down, end inclusive), so a historical or sub-hour window never selects an empty range and a pod
+running at the window end keeps `lastSeen >= end - 300 s`. Raw edges remain the exact fallback on a cluster without migration 0078. `podFacets` has
 the same hourly/raw pair and the API route now falls back to it the same way `listPods` does. Hosts, nodes,
 workloads, containers and pod detail keep their existing splice.
 
-**Ceiling:** the pod window starts up to 59 minutes early at hour grain; restoring the raw edges is the
+**Ceiling:** the pod window is hour-rounded at both ends: it starts up to 59 minutes early and a historical
+window may include pods whose only samples fall in its end hour (up to 59 minutes past it); restoring the raw edges is the
 upgrade path if that approximation ever matters. `lastSeen` stays exact because the rollup keeps the raw
 points' `max(LastSeen)` state.
 
