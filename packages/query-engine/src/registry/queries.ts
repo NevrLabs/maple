@@ -1079,7 +1079,17 @@ export const podFacets = defineQuery({
 	settings: { maxThreads: 4 },
 	cache: 60,
 	compile: (payload: PodFacetsRequest, orgId: OrgId) =>
-		CH.compileUnion(CH.podFacetsQuery(payload), windowParams(payload, orgId)),
+		CH.compileUnion(CH.podFacetsQuery({ ...payload, tier: "hourly" }), windowParams(payload, orgId)),
+})
+
+export const podFacetsRaw = defineQuery({
+	id: "podFacetsRaw",
+	profile: "discovery",
+	// Bound Map-column decompression memory across the UNION fan-out.
+	settings: { maxThreads: 4 },
+	cache: 60,
+	compile: (payload: PodFacetsRequest, orgId: OrgId) =>
+		CH.compileUnion(CH.podFacetsQuery({ ...payload, tier: "raw" }), windowParams(payload, orgId)),
 })
 
 export const nodeFacets = defineQuery({

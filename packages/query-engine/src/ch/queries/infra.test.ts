@@ -282,10 +282,10 @@ describe("listPodsQuery", () => {
 			baseParams,
 		)
 		expect(sql).toContain(
-			"positionCaseInsensitive(metrics_gauge.ResourceAttributes['k8s.pod.name'], 'auth') > 0",
+			"positionCaseInsensitive(infra_metrics_hourly.Resource['k8s.pod.name'], 'auth') > 0",
 		)
-		expect(sql).toContain("ResourceAttributes['k8s.namespace.name'] IN ('prod')")
-		expect(sql).toContain("ResourceAttributes['k8s.node.name'] IN ('node-7')")
+		expect(sql).toContain("Resource['k8s.namespace.name'] IN ('prod')")
+		expect(sql).toContain("Resource['k8s.node.name'] IN ('node-7')")
 	})
 
 	it("applies multi-value array filters with IN clauses", () => {
@@ -299,12 +299,12 @@ describe("listPodsQuery", () => {
 			}),
 			baseParams,
 		)
-		expect(sql).toContain("ResourceAttributes['k8s.namespace.name'] IN ('prod', 'stage')")
-		expect(sql).toContain("ResourceAttributes['k8s.node.name'] IN ('node-1', 'node-2')")
-		expect(sql).toContain("ResourceAttributes['k8s.cluster.name'] IN ('c1')")
-		expect(sql).toContain("ResourceAttributes['k8s.deployment.name'] IN ('api', 'web')")
+		expect(sql).toContain("Resource['k8s.namespace.name'] IN ('prod', 'stage')")
+		expect(sql).toContain("Resource['k8s.node.name'] IN ('node-1', 'node-2')")
+		expect(sql).toContain("Resource['k8s.cluster.name'] IN ('c1')")
+		expect(sql).toContain("Resource['k8s.deployment.name'] IN ('api', 'web')")
 		expect(sql).toContain(
-			"coalesce(nullIf(metrics_gauge.ResourceAttributes['deployment.environment.name'], ''), metrics_gauge.ResourceAttributes['deployment.environment']) IN ('production')",
+			"coalesce(nullIf(infra_metrics_hourly.Resource['deployment.environment.name'], ''), infra_metrics_hourly.Resource['deployment.environment']) IN ('production')",
 		)
 	})
 
@@ -318,10 +318,10 @@ describe("listPodsQuery", () => {
 			}),
 			baseParams,
 		)
-		expect(sql).toContain("ResourceAttributes['k8s.pod.name'] IN")
-		expect(sql).toContain("ResourceAttributes['k8s.statefulset.name'] IN")
-		expect(sql).toContain("ResourceAttributes['k8s.daemonset.name'] IN")
-		expect(sql).toContain("ResourceAttributes['k8s.job.name'] IN")
+		expect(sql).toContain("Resource['k8s.pod.name'] IN")
+		expect(sql).toContain("Resource['k8s.statefulset.name'] IN")
+		expect(sql).toContain("Resource['k8s.daemonset.name'] IN")
+		expect(sql).toContain("Resource['k8s.job.name'] IN")
 	})
 
 	it("applies workload filter when both kind+name supplied (legacy)", () => {
@@ -332,7 +332,7 @@ describe("listPodsQuery", () => {
 			}),
 			baseParams,
 		)
-		expect(sql).toContain("ResourceAttributes['k8s.deployment.name'] = 'checkout'")
+		expect(sql).toContain("Resource['k8s.deployment.name'] = 'checkout'")
 	})
 
 	it("respects custom limit/offset", () => {
@@ -428,18 +428,28 @@ describe("listPodsSummaryQuery", () => {
 			listPodsSummaryQuery({ namespaces: ["payments"], search: "api" }),
 			baseParams,
 		)
-		expect(sql).toContain("ResourceAttributes['k8s.namespace.name'] IN ('payments')")
+		expect(sql).toContain("Resource['k8s.namespace.name'] IN ('payments')")
 		expect(sql).toContain(
-			"positionCaseInsensitive(metrics_gauge.ResourceAttributes['k8s.pod.name'], 'api') > 0",
+			"positionCaseInsensitive(infra_metrics_hourly.Resource['k8s.pod.name'], 'api') > 0",
 		)
 		expect(sql).toContain("OrgId = 'org_1'")
 	})
 })
 
 describe("podFacetsQuery", () => {
+	it("reads the hourly rollup by default, with raw points only on the raw tier", () => {
+		const { sql } = compileUnionUnsafe(podFacetsQuery({}), baseParams)
+		expect(sql).toContain("FROM infra_metrics_hourly")
+		expect(sql).not.toContain("FROM metrics_gauge")
+
+		const { sql: raw } = compileUnionUnsafe(podFacetsQuery({ tier: "raw" }), baseParams)
+		expect(raw).toContain("FROM metrics_gauge")
+		expect(raw).not.toContain("infra_metrics_hourly")
+	})
+
 	it("propagates active filters into facet counts", () => {
 		const { sql } = compileUnionUnsafe(podFacetsQuery({ namespaces: ["prod"] }), baseParams)
-		expect(sql).toContain("ResourceAttributes['k8s.namespace.name'] IN ('prod')")
+		expect(sql).toContain("Resource['k8s.namespace.name'] IN ('prod')")
 	})
 
 	it("scans only the single probe metric, not the full pod metric set", () => {
@@ -825,7 +835,13 @@ describe("infra rollup routing", () => {
 		it(`${name} reads whole hours from infra_metrics_hourly, and raw points only on the raw tier`, () => {
 			const hourly = build(undefined)
 			expect(hourly).toContain("FROM infra_metrics_hourly")
-			expect(hourly).toContain("TimeUnix < if(")
+			if (name === "listPodsQuery" || name === "listPodsSummaryQuery") {
+				expect(hourly).not.toContain("FROM metrics_gauge")
+				expect(hourly).not.toContain("TimeUnix < if(")
+				expect(hourly).toContain("now() - INTERVAL 1 HOUR")
+			} else {
+				expect(hourly).toContain("TimeUnix < if(")
+			}
 			const raw = build("raw")
 			expect(raw).not.toContain("infra_metrics_hourly")
 			expect(raw).not.toContain("TimeUnix < if(")

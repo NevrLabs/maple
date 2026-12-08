@@ -89,6 +89,24 @@ export function interiorBounds(grain: SpliceGrain = hourGrain): {
 }
 
 /**
+ * The rollup's bounds when it is the only tier: every hour the window touches at the start, and
+ * the end hour only for a window ending inside the current hour. A historical window stops before
+ * its end hour rather than admitting rollup rows past its end.
+ */
+export function wholeHourConditions(
+	bucketColumn: CH.Expr<DateTime.Utc>,
+	grain: SpliceGrain = hourGrain,
+): readonly [CH.Condition, CH.Condition] {
+	const endFloor = CH.rawExpr(grain.endFloor, T.dateTime)
+	return [
+		bucketColumn.gte(CH.rawExpr(grain.startFloor, T.dateTime)),
+		bucketColumn
+			.lt(endFloor)
+			.or(bucketColumn.eq(endFloor).and(CH.rawCond(`${grain.endDt} >= now() - INTERVAL 1 HOUR`))),
+	]
+}
+
+/**
  * The aggregate tier's predicate on its bucket column — half-open, so it is the
  * exact complement of `edgeCondition` at the same grain.
  */
