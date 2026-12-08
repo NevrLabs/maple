@@ -27,6 +27,7 @@ import { from, fromQuery, fromUnion, type ColumnAccessor } from "@maple-dev/effe
 import { unionAll, type CHUnionQuery } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
+import { wholeHourConditions } from "./rollup-splice"
 import { containerRuntimeExpr, deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { avgIfOrZero, facetAttrExpr, maxIfOrZero, type FacetOutput } from "./query-helpers"
 import { finiteOrZero } from "./format"
@@ -1060,6 +1061,7 @@ const podPartials = <RK extends InfraResourceKey>(
 			metrics: POD_LIST_METRIC_NAMES,
 			resourceKeys,
 			pointKeys: [],
+			wholeHours: true,
 			where: (series) => [
 				series.resource.get("k8s.pod.name").neq(""),
 				...podFilterSeries(series, opts),
@@ -2048,7 +2050,7 @@ export function workloadGaugeTimeseriesQuery(opts: WorkloadGaugeTimeseriesOpts) 
 
 export type PodFacetsOutput = FacetOutput
 
-const makePodFacet = (opts: ListPodsOpts, attrKey: string, facetType: string, perFacetLimit: number) =>
+const makeRawPodFacet = (opts: ListPodsOpts, attrKey: string, facetType: string, perFacetLimit: number) =>
 	from(Datasources.metricsGauge)
 		.select(($) => ({
 			name: facetAttrExpr($.ResourceAttributes, attrKey),
@@ -2063,6 +2065,31 @@ const makePodFacet = (opts: ListPodsOpts, attrKey: string, facetType: string, pe
 		.groupBy("name")
 		.orderBy(["count", "desc"])
 		.limit(perFacetLimit)
+
+const makeHourlyPodFacet = (opts: ListPodsOpts, attrKey: string, facetType: string, perFacetLimit: number) =>
+	from(Datasources.infraMetricsHourly)
+		.select(($) => ({
+			name: facetAttrExpr($.Resource, attrKey),
+			count: CH.uniq($.Resource.get("k8s.pod.uid")),
+			facetType: CH.lit(facetType),
+		}))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.MetricType.eq("gauge"),
+			$.MetricName.eq(POD_FACET_PROBE_METRIC),
+			$.Resource.get("k8s.pod.name").neq(""),
+			...wholeHourConditions($.Hour),
+			...podFilterSeries({ metricName: $.MetricName, resource: $.Resource, point: $.Point }, opts),
+			facetAttrExpr($.Resource, attrKey).neq(""),
+		])
+		.groupBy("name")
+		.orderBy(["count", "desc"])
+		.limit(perFacetLimit)
+
+const makePodFacet = (opts: ListPodsOpts, attrKey: string, facetType: string, perFacetLimit: number) =>
+	(opts.tier ?? "hourly") === "raw"
+		? makeRawPodFacet(opts, attrKey, facetType, perFacetLimit)
+		: makeHourlyPodFacet(opts, attrKey, facetType, perFacetLimit)
 
 export function podFacetsQuery(opts: ListPodsOpts = {}): CHUnionQuery<PodFacetsOutput> {
 	return unionAll(

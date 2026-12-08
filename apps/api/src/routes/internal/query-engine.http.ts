@@ -2295,7 +2295,12 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("podFacets", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const rows = yield* runQuery(Queries.podFacets, tenant, payload)
+						const rows = yield* withInfraMetricsHourlyFallback(
+							(t, p: typeof payload) => runQuery(Queries.podFacets, t, p),
+							(t, p: typeof payload) => runQuery(Queries.podFacetsRaw, t, p),
+							tenant,
+							payload,
+						)
 						const buckets = {
 							pods: [] as Array<{ name: string; count: number }>,
 							namespaces: [] as Array<{ name: string; count: number }>,

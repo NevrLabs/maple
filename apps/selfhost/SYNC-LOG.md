@@ -30,6 +30,8 @@ When a PR merges upstream, the next sync absorbs it: drop or shrink the matching
 | #16 TRC-01 all-kind parents | pending pre-check | `pr/trc01-all-kind-parents` `b830a0cff` | first run caught a stale upstream SQL-text pin (fixed); re-check 43096320674 |
 | #28 figures beside the percents | https://github.com/MapleTechLabs/maple/pull/3239 superseded by https://github.com/MapleTechLabs/maple/pull/3280 — **merged** (`8595a64e48`, "#3239 + review fixes"), absorbed run 22; the fork's parallel take on the review round (`b88b649ed4`) replaced by upstream's | `pr/infra-absolute-figures` `644e1c57b5` | pre-check 47075892860 / 47087627021 / 47098467886; the Effect UI port's own MacBook gate (see run 21) |
 | #30 services liveness partition pruning + ingest async-insert latency | not filed — selfhost-only page/deployment tuning, not an upstream candidate | `selfhost-perf-20261208` | MacBook targeted web vitest + typecheck for this change, not the upstream pre-check |
+| #31 services liveness inside the dead line | not filed — selfhost-only page/warehouse tuning, not an upstream candidate | `selfhost-perf2-20261208` | MacBook targeted web services tests + typecheck for this change, not the upstream pre-check |
+| #32 pod inventory whole-hour rollup reads | not filed — selfhost-only hour-grain performance trade-off, not an upstream candidate | `selfhost-perf2-20261208` | MacBook query-engine/API typechecks + targeted tests for this change, not the upstream pre-check |
 
 ## Run 1 — 2026-11-11 — upstream e231894bc → current upstream/main
 

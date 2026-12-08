@@ -844,6 +844,58 @@ async insert 5087 ms -> 187 ms at a 100 ms timeout.
 `bun run --cwd apps/web typecheck`; after deployment, `/services` loads without the 10 s raw-SQL cap and
 in-request API p50 stays near the measured 110 ms rather than 5 s.
 
+## #31 — `/services` liveness reads the traces rollup inside the dead line
+
+**Why:** the services page treats a service as dead once its newest sign of life is more than 24 h old, but
+the liveness query still read the raw traces table for a day and the metric/usage rollups for 30 days. On the
+Noovoleum prod warehouse that made the metric-catalog leg scan 2.5M rows and the raw-traces leg 13M rows even
+though rows older than a day cannot change the page's state.
+
+**Change:** fork-only `apps/web/src/native/pages/services/liveness.ts` now reads exact raw traces for the
+last 20 minutes, then non-uptime trace series from `traces_aggregates_hourly` over a 25-hour window. The
+rollup answer is capped at the start of the raw edge so the in-progress hour cannot claim life at the hour's
+future end; `max(LastSeen)` precision is not involved because this rollup is hour-grained. Successful uptime
+probes still count as life and failed probes still do not: the rollup has no probe-result attribute, so the
+uptime-ok leg reads raw traces for one day. Logs and the 30-minute metric points are unchanged, while
+`metric_catalog` and `service_usage` look back 25 hours rather than 30 days. The raw-SQL validator was checked
+beforehand: `traces_aggregates_hourly` is an ordinary tenant table there, `$__orgFilter(a)` binds its alias,
+and the table carries `OrgId`; no validator widening was needed.
+
+**Upstream files touched:** `apps/web/src/native/pages/services/liveness.ts` and its test, inside the fork's
+existing `/services` liveness patch. Not an upstream candidate: the windows are tuned to this fork's selfhost
+liveness rule and warehouse shape.
+
+**Verify after rebase:** `bun run --cwd apps/web test src/native/pages/services` and
+`bun run --cwd apps/web typecheck`; after deployment, `/services` keeps the same alive/stale/dead classes
+while the six-leg read stays under the raw-SQL cap.
+
+## #32 — pod inventory reads whole hours from the infra rollup
+
+**Why:** the pod list, its count and summary, and the pod filter facets read `metrics_gauge` for the two
+partial edge hours (the facets for the whole window). `metrics_gauge` is sorted by service and metric rather
+than time, so those edge reads paid for millions of wide resource-map rows on the Noovoleum prod warehouse
+although `infra_metrics_hourly` already carries every resource key the pod surface uses.
+
+**Change:** `infraPartials` gains a `wholeHours` option, used only by the pod list and pod count/summary.
+On the hourly tier it reads `infra_metrics_hourly` alone: the start rounds down to its hour, and the end hour
+is included only when the window ends inside the current hour, so a historical window never admits rollup
+rows after its end. Raw edges remain the exact fallback on a cluster without migration 0078. `podFacets` has
+the same hourly/raw pair and the API route now falls back to it the same way `listPods` does. Hosts, nodes,
+workloads, containers and pod detail keep their existing splice.
+
+**Ceiling:** the pod window starts up to 59 minutes early at hour grain; restoring the raw edges is the
+upgrade path if that approximation ever matters. `lastSeen` stays exact because the rollup keeps the raw
+points' `max(LastSeen)` state.
+
+**Upstream files touched:** `packages/query-engine` (`infra.ts`, `infra-partials.ts`, `rollup-splice.ts`,
+`registry/queries.ts`, tests and the SQL catalog baseline) and
+`apps/api/src/routes/internal/query-engine.http.ts`. Not an upstream candidate: the hour-grain ceiling is a
+selfhost performance trade-off for the fork's small warehouse, not a generally preferable semantic.
+
+**Verify after rebase:** `bun run --cwd packages/query-engine test`; `bun run --cwd packages/query-engine typecheck`;
+`bun run --cwd apps/api typecheck`; the query-http graph tests. Compare the checked-in old/new compiled SQL
+under the task evidence directory before measuring on production.
+
 ## Noovoleum images
 
 **Why:** the Noovoleum host `clickhouse-monitoring-prod-1` is arm64; `apps/selfhost/dev/build-images.sh` builds
