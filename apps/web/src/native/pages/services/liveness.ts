@@ -22,7 +22,8 @@ export const LIVENESS_SQL = `SELECT service, toUnixTimestamp(max(seen)) * 1000 A
   GROUP BY service
   UNION ALL
   SELECT ServiceName, max(Timestamp) FROM logs l
-  WHERE $__orgFilter(l) AND Timestamp >= $__endTime - INTERVAL 1 DAY AND Timestamp <= $__endTime GROUP BY ServiceName
+  WHERE $__orgFilter(l) AND Timestamp >= $__endTime - INTERVAL 1 DAY AND Timestamp <= $__endTime
+    AND TimestampTime >= $__endTime - INTERVAL 1 DAY AND TimestampTime <= $__endTime GROUP BY ServiceName
   UNION ALL
   SELECT ServiceName, max(TimeUnix) FROM metrics_gauge g
   WHERE $__orgFilter(g) AND TimeUnix >= $__endTime - INTERVAL 30 MINUTE AND TimeUnix <= $__endTime

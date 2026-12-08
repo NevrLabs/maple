@@ -60,4 +60,10 @@ describe("service liveness (PATCHES #14)", () => {
 		expect(LIVENESS_SQL).toContain("$__orgFilter(t)")
 		expect(LIVENESS_SQL).toMatch(/k8s\[\.\]\(deployment\|/)
 	})
+
+	it("bounds the logs leg by its partition timestamp", () => {
+		expect(LIVENESS_SQL).toContain(
+			"AND TimestampTime >= $__endTime - INTERVAL 1 DAY AND TimestampTime <= $__endTime",
+		)
+	})
 })
