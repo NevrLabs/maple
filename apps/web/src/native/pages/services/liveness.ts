@@ -8,18 +8,30 @@ import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import type { ServiceRow } from "./list-data"
 
-// NevrLabs selfhost (PATCHES #14): dead vs alive on /services. One raw-SQL read through the query engine's
+// NevrLabs selfhost (PATCHES #14/#31): dead vs alive on /services. One raw-SQL read through the query engine's
 // `executeRawSql` (the dashboard widgets' path: `$__orgFilter`, validator, limits), so no new backend.
 // Last seen per service = the newest trace, log or metric row. Uptime target spans (PATCHES #8, span name
 // `uptime …`) only count when the check passed, so a probe against a dead target never keeps it "alive".
-// Older than the raw windows, the hourly rollups answer (metric_catalog, service_usage logs) at hour grain.
-// k8s workload-state gauges (deployment.desired, …) are emitted for scaled-to-zero apps forever: excluded.
+// The page calls a service dead after 24 h, so the rollups look back 25 h: at hour grain that still covers
+// the whole 24 h boundary, and anything older was already dead. Raw traces cover the last 20 min exactly;
+// the traces rollup is capped there so the in-progress hour cannot claim life at the hour's future end.
+// Uptime spans cannot use that rollup (it keeps no probe result attribute), so successful probes read one
+// raw day. k8s workload-state gauges (deployment.desired, …) are emitted for scaled-to-zero apps forever:
+// excluded.
 
 export const LIVENESS_SQL = `SELECT service, toUnixTimestamp(max(seen)) * 1000 AS lastSeenMs FROM (
   SELECT ServiceName AS service, max(Timestamp) AS seen FROM traces t
-  WHERE $__orgFilter(t) AND Timestamp >= $__endTime - INTERVAL 1 DAY AND Timestamp <= $__endTime
+  WHERE $__orgFilter(t) AND Timestamp >= $__endTime - INTERVAL 20 MINUTE AND Timestamp <= $__endTime
     AND (NOT startsWith(SpanName, 'uptime ') OR SpanAttributes['maple.uptime.ok'] = 'true')
-  GROUP BY service
+  GROUP BY ServiceName
+  UNION ALL
+  SELECT ServiceName, least(max(Hour) + INTERVAL 3599 SECOND, $__endTime - INTERVAL 20 MINUTE) FROM traces_aggregates_hourly a
+  WHERE $__orgFilter(a) AND Hour >= $__endTime - INTERVAL 25 HOUR AND NOT startsWith(SpanName, 'uptime ') GROUP BY ServiceName
+  UNION ALL
+  SELECT ServiceName, max(Timestamp) FROM traces t
+  WHERE $__orgFilter(t) AND Timestamp >= $__endTime - INTERVAL 1 DAY AND Timestamp <= $__endTime
+    AND startsWith(SpanName, 'uptime ') AND SpanAttributes['maple.uptime.ok'] = 'true'
+  GROUP BY ServiceName
   UNION ALL
   SELECT ServiceName, max(Timestamp) FROM logs l
   WHERE $__orgFilter(l) AND Timestamp >= $__endTime - INTERVAL 1 DAY AND Timestamp <= $__endTime
@@ -33,11 +45,11 @@ export const LIVENESS_SQL = `SELECT service, toUnixTimestamp(max(seen)) * 1000 A
   WHERE $__orgFilter(s) AND TimeUnix >= $__endTime - INTERVAL 30 MINUTE AND TimeUnix <= $__endTime GROUP BY ServiceName
   UNION ALL
   SELECT ServiceName, least(max(Hour) + INTERVAL 3599 SECOND, $__endTime - INTERVAL 31 MINUTE) FROM metric_catalog c
-  WHERE $__orgFilter(c) AND Hour >= $__endTime - INTERVAL 30 DAY
+  WHERE $__orgFilter(c) AND Hour >= $__endTime - INTERVAL 25 HOUR
     AND NOT match(MetricName, '^k8s[.](deployment|replicaset|statefulset|daemonset|job|cronjob|hpa)[.]') GROUP BY ServiceName
   UNION ALL
   SELECT ServiceName, least(max(Hour) + INTERVAL 3599 SECOND, $__endTime - INTERVAL 1 DAY) FROM service_usage u
-  WHERE $__orgFilter(u) AND Hour >= $__endTime - INTERVAL 30 DAY AND LogCount > 0 GROUP BY ServiceName
+  WHERE $__orgFilter(u) AND Hour >= $__endTime - INTERVAL 25 HOUR AND LogCount > 0 GROUP BY ServiceName
 ) GROUP BY service`
 
 export const Liveness = Schema.Record(Schema.String, Schema.Number)
@@ -45,7 +57,7 @@ export type Liveness = typeof Liveness.Type
 
 export type LivenessState = "alive" | "stale" | "dead"
 
-/** Alive: data in the last 15 min. Stale: within 24 h. Dead: older, or nothing in 30 days. */
+/** Alive: data in the last 15 min. Stale: within 24 h. Dead: older, or nothing in the liveness windows. */
 export const ALIVE_MS = 15 * 60_000
 export const STALE_MS = 24 * 60 * 60_000
 
