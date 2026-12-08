@@ -838,7 +838,10 @@ describe("infra rollup routing", () => {
 			if (name === "listPodsQuery" || name === "listPodsSummaryQuery") {
 				expect(hourly).not.toContain("FROM metrics_gauge")
 				expect(hourly).not.toContain("TimeUnix < if(")
-				expect(hourly).toContain("now() - INTERVAL 1 HOUR")
+				// Both ends hour-rounded and inclusive: a historical or sub-hour window never selects an empty range.
+				expect(hourly).toMatch(/Hour >= toStartOfHour\(toDateTime\([^)]*\)\)/)
+				expect(hourly).toMatch(/Hour <= toStartOfHour\(toDateTime\([^)]*\)\)/)
+				expect(hourly).not.toContain("now()")
 			} else {
 				expect(hourly).toContain("TimeUnix < if(")
 			}

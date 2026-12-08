@@ -60,8 +60,8 @@ export interface InfraPartialsOpts<RK extends InfraResourceKey, PK extends Infra
 	readonly where: (series: InfraSeries) => ReadonlyArray<CH.Condition | undefined>
 	/**
 	 * Hourly tier only: read every hour the window touches from the rollup, with no raw edge.
-	 * ponytail: the window start is hour-rounded down and a historical end drops its partial hour;
-	 * the upgrade path is restoring the raw edges.
+	 * ponytail: both window ends are hour-rounded (see `wholeHourConditions`); the upgrade path is
+	 * restoring the raw edges.
 	 */
 	readonly wholeHours?: boolean | undefined
 }

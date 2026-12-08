@@ -89,20 +89,18 @@ export function interiorBounds(grain: SpliceGrain = hourGrain): {
 }
 
 /**
- * The rollup's bounds when it is the only tier: every hour the window touches at the start, and
- * the end hour only for a window ending inside the current hour. A historical window stops before
- * its end hour rather than admitting rollup rows past its end.
+ * The rollup's bounds when it is the only tier: every hour the window touches, both ends included
+ * (a window inside one hour still reads that hour, and `lastSeen` of a pod running at the end stays live).
+ * ponytail: rows can start up to 59 min before and run up to 59 min past the window, so a historical window
+ * may show a pod that only existed in its end hour; restoring raw edges is the exact upgrade path.
  */
 export function wholeHourConditions(
 	bucketColumn: CH.Expr<DateTime.Utc>,
 	grain: SpliceGrain = hourGrain,
 ): readonly [CH.Condition, CH.Condition] {
-	const endFloor = CH.rawExpr(grain.endFloor, T.dateTime)
 	return [
 		bucketColumn.gte(CH.rawExpr(grain.startFloor, T.dateTime)),
-		bucketColumn
-			.lt(endFloor)
-			.or(bucketColumn.eq(endFloor).and(CH.rawCond(`${grain.endDt} >= now() - INTERVAL 1 HOUR`))),
+		bucketColumn.lte(CH.rawExpr(grain.endFloor, T.dateTime)),
 	]
 }
 
