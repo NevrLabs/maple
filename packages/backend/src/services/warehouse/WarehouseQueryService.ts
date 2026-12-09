@@ -317,7 +317,7 @@ const createClickHouseSqlClient = (
 								}),
 							),
 			})),
-		),
+		)
 		})
 
 /** NevrLabs selfhost patch: `INSERT INTO <db>.<table> FORMAT JSONEachRow` over the HTTP interface. */
