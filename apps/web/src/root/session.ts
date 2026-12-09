@@ -162,7 +162,8 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	hasAlertFlows: flagOf(model, "alertFlows"),
 	aiCardGate:
 		isClerkAuthEnabled && !isLabMode() ? (getAiCardGate(customerOf(model.customer)) ?? null) : null,
-	requiresSession: isClerkAuthEnabled,
+	// NevrLabs selfhost (PATCHES #5): a viewer's grants come from the session too.
+	requiresSession: sessionRequired(),
 })
 
 export const pageContextOf = (model: RootModel): Option.Option<NativePageContext> => {
