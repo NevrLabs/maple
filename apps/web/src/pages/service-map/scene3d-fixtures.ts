@@ -35,6 +35,7 @@ export const TWO_SERVICES: Bundle = {
 		{
 			sourceService: "checkout",
 			targetService: "payments",
+			deploymentEnv: "production",
 			callCount: 120,
 			estimatedCallCount: 120,
 			errorCount: 0,

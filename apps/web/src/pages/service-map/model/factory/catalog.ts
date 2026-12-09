@@ -76,7 +76,7 @@ export type BuildingNode = Pick<Node3D, "id" | "kind"> & Partial<Pick<Node3D, "p
 /** The building a node gets until someone picks another; `factoryMachine` draws it too. */
 export const defaultBuilding = (node: BuildingNode): BuildingType => {
 	if (node.kind === "database") return "tank"
-	if (node.kind === "queue" || Str.endsWith("worker")(node.id)) return "loader"
+	if (node.kind === "queue" || Str.endsWith("worker")(Str.replace(/@.*$/, "")(node.id))) return "loader"
 	if (node.kind === "external") return "shed"
 	if (node.kind === "edge" || node.platform === "cloudflare") return "gateway"
 	return "processor"

@@ -8,6 +8,8 @@ export type ServicePlatform = "kubernetes" | "cloudflare" | "gcp" | "vercel" | "
 export interface ServiceMapEdgeRow {
 	sourceService: string
 	targetService: string
+	/** The deploy the edge was seen in; "" when the spans carry none. */
+	deploymentEnv?: string
 	callCount: number
 	estimatedCallCount: number
 	errorCount: number
@@ -24,6 +26,8 @@ export interface ServiceMapDbEdgeRow {
 	sourceService: string
 	dbSystem: string
 	dbNamespace: string
+	/** The deploy the calls were seen in; "" when the spans carry none. */
+	deploymentEnv?: string
 	callCount: number
 	estimatedCallCount: number
 	errorCount: number
@@ -40,6 +44,8 @@ export interface ServiceMapDbEdgeRow {
 /** The per-service stats a node renders (a subset of the services-list overview row). */
 export interface ServiceMapOverviewRow {
 	serviceName: string
+	/** The deploy this row belongs to; "" / "unknown" when the spans carry none. */
+	environment?: string
 	serviceNamespace: string
 	/** Requests per second, sampling-corrected when the data carries a weight. */
 	throughput: number

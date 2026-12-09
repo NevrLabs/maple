@@ -305,7 +305,14 @@ describe("assertKnownService", () => {
 })
 
 describe("serviceMap in local mode", () => {
-	const EDGE = { callCount: 3, errorCount: 0, avgDurationMs: 10, maxDurationMs: 20, estimatedSpanCount: 3 }
+	const EDGE = {
+		deploymentEnv: "prod",
+		callCount: 3,
+		errorCount: 0,
+		avgDurationMs: 10,
+		maxDurationMs: 20,
+		estimatedSpanCount: 3,
+	}
 	const STATS = { ...EDGE, p95DurationMs: 15 }
 
 	/** Answers each query by the rollup it reads; records every SQL the server receives. */

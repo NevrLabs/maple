@@ -251,17 +251,69 @@ export const NS_PADDING_Y = 24
 export const NS_LABEL_HEIGHT = 28
 const NS_CLUSTER_GAP = 80
 
+/**
+ * The one normalisation of "no environment": the warehouse writes `""`, the
+ * services overview coerces that to `"unknown"`, and both must key the same node.
+ */
+const envOf = (env?: string): string => (env === undefined || env === "" || env === "unknown" ? "" : env)
+
+/**
+ * Node identity: one node per (deploy, service) when the deploy is known.
+ *
+ * The same service name runs in prod, staging and dev (`ucoapp-be-api`), and a
+ * name-keyed node merged all three into one — one box, every environment's
+ * callers and databases hanging off it. Keying on the deploy gives each
+ * namespace its own copy. A service the spans never labelled keeps the bare
+ * name, so env-less data still collapses to a single node.
+ */
+export const serviceKey = (serviceName: string, deploymentEnv?: string): string => {
+	const env = envOf(deploymentEnv)
+	return env ? `${serviceName}@${env}` : serviceName
+}
+
+/** The bare service name behind a {@link serviceKey}. */
+export const serviceNameOf = (key: string): string => {
+	const at = key.lastIndexOf("@")
+	return at === -1 ? key : key.slice(0, at)
+}
+
+/**
+ * The identity resolver for one map: a service keeps its bare name unless the same
+ * name really runs in more than one deploy, in which case each deploy gets its own
+ * node. Splitting unconditionally would re-key every service and orphan the saved 3D
+ * layouts, links and selections keyed on the old ids, so the split is spent only where
+ * the collision is real.
+ */
+function keyResolver(
+	serviceOverviews: ReadonlyArray<ServiceMapOverviewRow>,
+): (serviceName: string, deploymentEnv?: string) => string {
+	const envsByName = new Map<string, Set<string>>()
+	for (const svc of serviceOverviews) {
+		const env = envOf(svc.environment)
+		if (env === "") continue
+		const seen = envsByName.get(svc.serviceName) ?? new Set<string>()
+		seen.add(env)
+		envsByName.set(svc.serviceName, seen)
+	}
+	return (serviceName, deploymentEnv) => {
+		const env = envOf(deploymentEnv)
+		const seen = envsByName.get(serviceName)
+		return env !== "" && seen !== undefined && seen.size > 1 ? `${serviceName}@${env}` : serviceName
+	}
+}
+
 function deriveServiceList(
 	edges: ReadonlyArray<ServiceMapEdgeRow>,
 	serviceOverviews: ReadonlyArray<ServiceMapOverviewRow>,
+	keyOf: (serviceName: string, deploymentEnv?: string) => string,
 ): string[] {
 	const services = new Set<string>()
 	for (const edge of edges) {
-		services.add(edge.sourceService)
-		services.add(edge.targetService)
+		services.add(keyOf(edge.sourceService, edge.deploymentEnv))
+		services.add(keyOf(edge.targetService, edge.deploymentEnv))
 	}
 	for (const svc of serviceOverviews) {
-		services.add(svc.serviceName)
+		services.add(keyOf(svc.serviceName, svc.environment))
 	}
 	return Array.from(services).sort()
 }
@@ -275,9 +327,10 @@ export function aggregateServiceOverviews<T extends ServiceMapOverviewRow & { p9
 ): Map<string, T> {
 	const groups = new Map<string, T[]>()
 	for (const row of rows) {
-		const group = groups.get(row.serviceName)
+		const key = serviceKey(row.serviceName, row.environment)
+		const group = groups.get(key)
 		if (group) group.push(row)
-		else groups.set(row.serviceName, [row])
+		else groups.set(key, [row])
 	}
 	const out = new Map<string, T>()
 	for (const [name, group] of groups) {
@@ -364,9 +417,16 @@ export function buildFlowElements({
 	planetscaleStats = [],
 	hyperdriveConfigs = [],
 }: BuildFlowElementsInput): { nodes: Node<ServiceNodeData>[]; edges: Edge<ServiceEdgeData>[] } {
-	const services = deriveServiceList(edges, serviceOverviews)
+	const keyOf = keyResolver(serviceOverviews)
+	const services = deriveServiceList(edges, serviceOverviews, keyOf)
 
-	const overviewMap = aggregateServiceOverviews(serviceOverviews)
+	// One row per node key. The overview already holds one row per (service, deploy),
+	// so this is the same fold `aggregateServiceOverviews` does under the split rule.
+	const overviewMap = new Map<string, ServiceMapOverviewRow>()
+	for (const row of serviceOverviews) {
+		const key = keyOf(row.serviceName, row.environment)
+		if (!overviewMap.has(key)) overviewMap.set(key, row)
+	}
 
 	// Aggregate per-service infra rollup. Pod / workload counts are summed
 	// across all (workloadKind, workloadName, namespace, cluster) rows that map
@@ -434,14 +494,15 @@ export function buildFlowElements({
 	const safeDuration = Math.max(durationSeconds, 1)
 
 	const flowNodes: Node<ServiceNodeData>[] = Arr.map(services, (service) => {
+		const name = serviceNameOf(service)
 		const overview = overviewMap.get(service)
-		const infra = infraMap.get(service)
+		const infra = infraMap.get(name)
 		return {
 			id: service,
 			type: "serviceNode",
 			position: { x: 0, y: 0 }, // will be set by layout
 			data: {
-				label: service,
+				label: name,
 				kind: "service",
 				throughput: overview?.throughput ?? 0,
 				tracedThroughput: overview?.tracedThroughput ?? 0,
@@ -451,10 +512,10 @@ export function buildFlowElements({
 				avgLatencyMs: overview?.p50LatencyMs ?? 0,
 				selected: false,
 				infra,
-				runsOn: serviceRunsOn?.get(service),
-				platform: platforms?.get(service),
-				runtime: runtimes?.get(service),
-				identity: identities?.get(service),
+				runsOn: serviceRunsOn?.get(name),
+				platform: platforms?.get(name),
+				runtime: runtimes?.get(name),
+				identity: identities?.get(name),
 				namespace: overview?.serviceNamespace || undefined,
 			},
 		}
@@ -528,15 +589,20 @@ export function buildFlowElements({
 	// Direct analytics decorate matching instrumented Workers; unmatched scripts
 	// do not create service-map nodes.
 	const nodeById = new Map(Arr.map(flowNodes, (n) => [n.id, n]))
-	const serviceNameSet = new Set(services)
+	// `services` holds composite ids; overlays arrive keyed by the bare name.
+	const keyByName = new Map(Arr.map(services, (key) => [serviceNameOf(key), key]))
 	const scriptToInstrumented = new Map<string, string>()
 	if (faasNames) {
 		for (const [serviceName, faasName] of faasNames) {
 			if (faasName) scriptToInstrumented.set(faasName, serviceName)
 		}
 	}
-	const matchInstrumented = (script: string): string | undefined =>
-		serviceNameSet.has(script) ? script : scriptToInstrumented.get(script)
+	const matchInstrumented = (script: string): string | undefined => {
+		const direct = keyByName.get(script)
+		if (direct !== undefined) return direct
+		const viaFaas = scriptToInstrumented.get(script)
+		return viaFaas === undefined ? undefined : keyByName.get(viaFaas)
+	}
 
 	for (const cf of cloudflareServices) {
 		const matchedService = matchInstrumented(cf.displayName)
@@ -551,28 +617,33 @@ export function buildFlowElements({
 		}
 	}
 
-	const flowEdges: Edge<ServiceEdgeData>[] = Arr.map(edges, (edge) => ({
-		id: edgeIdFor(edge.sourceService, edge.targetService),
-		source: edge.sourceService,
-		target: edge.targetService,
-		type: "serviceEdge",
-		data: {
-			callCount: edge.callCount,
-			callsPerSecond: edge.callCount / safeDuration,
-			estimatedCallsPerSecond: edge.estimatedCallCount / safeDuration,
-			errorCount: edge.errorCount,
-			errorRate: edge.errorRate,
-			avgDurationMs: edge.avgDurationMs,
-			maxDurationMs: edge.maxDurationMs,
-			hasSampling: edge.hasSampling,
-		},
-	}))
+	const flowEdges: Edge<ServiceEdgeData>[] = Arr.map(edges, (edge) => {
+		const source = keyOf(edge.sourceService, edge.deploymentEnv)
+		const target = keyOf(edge.targetService, edge.deploymentEnv)
+		return {
+			id: edgeIdFor(source, target),
+			source,
+			target,
+			type: "serviceEdge",
+			data: {
+				callCount: edge.callCount,
+				callsPerSecond: edge.callCount / safeDuration,
+				estimatedCallsPerSecond: edge.estimatedCallCount / safeDuration,
+				errorCount: edge.errorCount,
+				errorRate: edge.errorRate,
+				avgDurationMs: edge.avgDurationMs,
+				maxDurationMs: edge.maxDurationMs,
+				hasSampling: edge.hasSampling,
+			},
+		}
+	})
 
 	for (const e of dbEdges) {
 		if (!e.dbSystem || !e.sourceService) continue
+		const source = keyOf(e.sourceService, e.deploymentEnv)
 		flowEdges.push({
-			id: edgeIdFor(e.sourceService, dbNodeId(e.dbSystem, e.dbNamespace)),
-			source: e.sourceService,
+			id: edgeIdFor(source, dbNodeId(e.dbSystem, e.dbNamespace)),
+			source,
 			target: dbNodeId(e.dbSystem, e.dbNamespace),
 			type: "serviceEdge",
 			data: {
