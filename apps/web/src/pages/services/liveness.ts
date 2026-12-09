@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { RawSqlExecuteRequest } from "@maple/domain/http"
-import { formatWarehouseDateTime } from "@maple/query-engine"
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { Query } from "effect/ui"
 import { Array as Arr, Effect, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
