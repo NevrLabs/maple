@@ -31,9 +31,10 @@ const qaHost = (n: number) => `cluster-qa-shard-00-0${n}-pri.fghij2.mongodb.net:
 const shardOneHost = "cluster0-shard-01-00-pri.abcde1.mongodb.net:27018"
 
 /** The labels Atlas's Prometheus integration sends, shaped like a real cluster's (read off the warehouse,
- * 2026-11-26). The organization and project ids and the project name are made up: this repository is public. */
+ * 2026-11-26), keyed as the raw-SQL rows name them. The organization and project ids and the project name
+ * are made up: this repository is public. */
 const LIVE = {
-	orgId: "5f8a2c41d9e7b3601c4a7b2d",
+	atlasOrg: "5f8a2c41d9e7b3601c4a7b2d",
 	projectId: "7d31e9b4c0a5f286d1e3b9a7",
 	project: "production",
 	cluster: "cluster0",
@@ -104,7 +105,7 @@ describe("atlas route", () => {
 		const member = (hostOf: string) =>
 			Option.getOrUndefined(Arr.findFirst(data.nodes, (node) => node.host === hostOf))
 		expect(member(host(1))).toMatchObject({
-			orgId: "5f8a2c41d9e7b3601c4a7b2d",
+			orgId: LIVE.atlasOrg,
 			projectId: "7d31e9b4c0a5f286d1e3b9a7",
 			project: "production",
 			cluster: "cluster0",
