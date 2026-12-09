@@ -56,9 +56,23 @@ describe("service liveness (PATCHES #14)", () => {
 	})
 
 	it("a failed uptime probe never counts as a sign of life, and workload-state gauges are ignored", () => {
-		expect(LIVENESS_SQL).toContain("SpanAttributes['maple.uptime.ok'] = 'true'")
+		expect(LIVENESS_SQL.match(/SpanAttributes\['maple\.uptime\.ok'\] = 'true'/g)).toHaveLength(2)
 		expect(LIVENESS_SQL).toContain("$__orgFilter(t)")
 		expect(LIVENESS_SQL).toMatch(/k8s\[\.\]\(deployment\|/)
+	})
+
+	it("reads traces at the raw edge and from the hourly rollup behind it", () => {
+		expect(LIVENESS_SQL).toContain("FROM traces_aggregates_hourly a")
+		expect(LIVENESS_SQL).toContain("$__orgFilter(a)")
+		expect(LIVENESS_SQL).toContain("Hour >= $__endTime - INTERVAL 25 HOUR")
+		expect(LIVENESS_SQL).toContain("NOT startsWith(SpanName, 'uptime ')")
+		expect(LIVENESS_SQL).toContain("Timestamp >= $__endTime - INTERVAL 20 MINUTE")
+		expect(LIVENESS_SQL).toContain("least(max(Hour) + INTERVAL 3599 SECOND, $__endTime - INTERVAL 20 MINUTE)")
+	})
+
+	it("does not look the metric and usage rollups back beyond the dead line", () => {
+		expect(LIVENESS_SQL).not.toContain("INTERVAL 30 DAY")
+		expect(LIVENESS_SQL.match(/Hour >= \$__endTime - INTERVAL 25 HOUR/g)).toHaveLength(3)
 	})
 
 	it("bounds the logs leg by its partition timestamp", () => {
