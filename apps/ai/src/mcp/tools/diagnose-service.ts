@@ -43,7 +43,9 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 			environment: P.environment(),
 		}),
 		aliases: P.SERVICE_ALIASES,
+		untrustedOutput: true,
 		hints: { readOnly: true },
+		permission: "telemetry:read",
 		phrases: ["Diagnosing a service", "Checking a service's health"],
 		handler: Effect.fn("McpTool.diagnoseService")(function* (params) {
 			const { st, et } = yield* WINDOW.resolve(params, "diagnose_service")
@@ -63,7 +65,9 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 					diagnoseService({
 						serviceName: params.service,
 						timeRange: { startTime: st, endTime: et },
-						environment: params.environment,
+						...(params.environment === undefined
+							? undefined
+							: { environment: params.environment }),
 					}).pipe(
 						provideWarehouseExecutorFromTenant(tenant),
 						Effect.mapError(toMcpQueryError("service_overview")),

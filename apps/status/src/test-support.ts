@@ -6,10 +6,17 @@ import {
 	type StatusPagePublisherHeartbeat,
 	type StatusPageSnapshot,
 } from "@maple/domain/status-page"
+import type { StatusOgCard } from "@maple/status-page"
 import { FIXTURE_NOW, FIXTURE_PAGE_ID } from "@maple/status-page/fixtures"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { handleRequest, sharedHostMatcher } from "./handler"
-import { type CachedValue, type StatusEnv, type StatusStorage, StatusStorageError } from "./ports"
+import {
+	type CachedValue,
+	type StatusEnv,
+	StatusOgImageError,
+	type StatusStorage,
+	StatusStorageError,
+} from "./ports"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
@@ -80,7 +87,10 @@ export const makeFakeStorage = () => {
 	}
 	// Shared across requests, so two posts get distinct entry ids.
 	const ids = { next: 0 }
+	// Each card the handler asked to draw, under its key; `fail` makes the renderer error.
+	const og = { renders: new Array<{ key: string; card: StatusOgCard }>(), fail: false, complete: true }
 	return {
+		og,
 		storage,
 		kv,
 		kvReads,
@@ -98,6 +108,10 @@ export const makeFakeStorage = () => {
 
 export type FakeStorage = ReturnType<typeof makeFakeStorage>
 
+/** The `/s/` address the publisher routes a snapshot's page at. */
+export const addressOf = (snapshot: StatusPageSnapshot): string =>
+	`${snapshot.page.orgKey}/${snapshot.page.slug}`
+
 /** Publishes a snapshot the way the publisher does: host and slug keys, KV and R2 copies, heartbeat. */
 export const publish = (
 	fake: FakeStorage,
@@ -107,11 +121,11 @@ export const publish = (
 	const json = encodeJson(snapshot)
 	const host = options.host ?? "status.acme.example"
 	fake.kv.set(StatusPageKeys.host(host), snapshot.pageId)
-	fake.kv.set(StatusPageKeys.slug(snapshot.page.slug), snapshot.pageId)
+	fake.kv.set(StatusPageKeys.slug(addressOf(snapshot)), snapshot.pageId)
 	fake.kv.set(StatusPageKeys.snapshot(snapshot.pageId), json)
 	fake.r2.set(StatusPageKeys.snapshotObject(snapshot.pageId), json)
 	fake.r2.set(StatusPageKeys.hostObject(host), snapshot.pageId)
-	fake.r2.set(StatusPageKeys.slugObject(snapshot.page.slug), snapshot.pageId)
+	fake.r2.set(StatusPageKeys.slugObject(addressOf(snapshot)), snapshot.pageId)
 	const heartbeatAt = options.heartbeatAt === undefined ? FIXTURE_NOW : options.heartbeatAt
 	if (heartbeatAt !== null) {
 		const heartbeat: StatusPagePublisherHeartbeat = {
@@ -124,8 +138,8 @@ export const publish = (
 
 /** Takes a page off the edge the way the publisher does: KV keys gone, a tombstone in R2 for each. */
 export const takeOffEdge = (fake: FakeStorage, snapshot: StatusPageSnapshot) => {
-	fake.r2.set(StatusPageKeys.slugObject(snapshot.page.slug), STATUS_PAGE_TOMBSTONE)
-	fake.kv.delete(StatusPageKeys.slug(snapshot.page.slug))
+	fake.r2.set(StatusPageKeys.slugObject(addressOf(snapshot)), STATUS_PAGE_TOMBSTONE)
+	fake.kv.delete(StatusPageKeys.slug(addressOf(snapshot)))
 	fake.r2.set(StatusPageKeys.snapshotObject(snapshot.pageId), STATUS_PAGE_TOMBSTONE)
 	fake.kv.delete(StatusPageKeys.snapshot(snapshot.pageId))
 }
@@ -154,6 +168,13 @@ export const send = (
 		nowMs: options.nowMs ?? FIXTURE_NOW,
 		randomId: () => `id-${++fake.ids.next}`,
 		isSharedHost: sharedHostMatcher(null),
+		ogImage: (key, card) =>
+			fake.og.fail
+				? Effect.fail(new StatusOgImageError({ message: "renderer down" }))
+				: Effect.sync(() => {
+						fake.og.renders.push({ key, card })
+						return { png: new TextEncoder().encode(`png:${key}`), complete: fake.og.complete }
+					}),
 	}
 	return Effect.runPromise(handleRequest(typeof input === "string" ? new Request(input) : input, env))
 }

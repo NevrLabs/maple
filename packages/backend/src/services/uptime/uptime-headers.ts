@@ -11,7 +11,7 @@ import { uptimeMonitorHeadersSlot } from "@maple/backend/platform/secret-slots"
 
 const HeaderMap = Schema.Record(Schema.String, Schema.String)
 const SealedRequest = Schema.Struct({ headers: HeaderMap, body: Schema.optionalKey(Schema.String) })
-type SealedRequest = Schema.Schema.Type<typeof SealedRequest>
+type SealedRequest = typeof SealedRequest.Type
 /**
  * The sealed JSON: one entry per request, in step order (an HTTP check has one). `v` is a number,
  * which no header map holds, so this never reads as one of the older shapes below.
@@ -88,7 +88,9 @@ export const sealConfigSecrets = <E>(
 			: withoutSecrets(config)
 	return encodeRequests({ v: 2, requests: Arr.map(requests, secretsOf) }).pipe(
 		Effect.mapError(() => onError("Headers and body could not be encoded")),
-		Effect.flatMap((json) => sealSecret(keyring, uptimeMonitorHeadersSlot, ref, json, onError)),
+		Effect.flatMap((json) =>
+			sealSecret(keyring, uptimeMonitorHeadersSlot, { ...ref, config: configJson }, json, onError),
+		),
 		Effect.map((sealed) => ({
 			configJson,
 			headersCiphertext: sealed.ciphertext,
@@ -143,7 +145,7 @@ export const openConfigSecrets = <E>(
 	const opened = openSecret(
 		keyring,
 		uptimeMonitorHeadersSlot,
-		{ orgId: row.orgId, id: row.id },
+		{ orgId: row.orgId, id: row.id, config },
 		{ ciphertext: row.headersCiphertext, iv: row.headersIv, tag: row.headersTag },
 		onError,
 	)

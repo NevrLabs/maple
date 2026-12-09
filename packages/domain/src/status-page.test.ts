@@ -1,14 +1,16 @@
-import { Option, Result, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Option, Result, Schema, Array as Arr, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { StatusPageComponentId, StatusPageId } from "@maple/primitives"
 import {
 	applyOverlay,
+	incidentTransitionIssue,
 	isStatusPageImageDataUrl,
 	STATUS_PAGE_MAX_IMAGE_BYTES,
 	contrastRatio,
 	customDomainIssue,
 	isCustomDomainChallengeRecord,
 	normalizeCustomDomain,
+	slugFromName,
 	StatusPageCustomDomainHostname,
 	DEFAULT_STATUS_PAGE_THEME,
 	decodeStatusPageSnapshotJson,
@@ -16,7 +18,7 @@ import {
 	type StatusPageTheme,
 	themeContrastIssue,
 	isListedIncident,
-	dayState,
+	classifyDay,
 	deriveComponentStatus,
 	fillDays,
 	lastDays,
@@ -24,6 +26,8 @@ import {
 	overlayIncidentId,
 	pageFreshness,
 	sha256Base64Url,
+	statusPageAddress,
+	statusPageOrgKey,
 	STATUS_PAGE_STALE_AFTER_MS,
 	StatusPageThemePreset,
 	type StatusPageOverlayEntry,
@@ -42,6 +46,7 @@ const snapshot = (overrides: Partial<StatusPageSnapshot> = {}): StatusPageSnapsh
 	page: {
 		name: "Acme",
 		slug: "acme",
+		orgKey: "",
 		description: null,
 		websiteUrl: null,
 		logoUrl: null,
@@ -73,6 +78,23 @@ const snapshot = (overrides: Partial<StatusPageSnapshot> = {}): StatusPageSnapsh
 	incidents: [],
 	incidentHistory: [],
 	...overrides,
+})
+
+describe("statusPageOrgKey", () => {
+	// `printf %s <id> | shasum -a 256`, first 12 hex digits: hosted addresses must never move.
+	it.each([
+		["org_2abcDEF123", "18cf636952b0"],
+		["org_é", "448e40b16da8"],
+		["", "e3b0c44298fc"],
+	])("keys %j as the SHA-256 hex prefix", async (orgId, key) => {
+		expect(await Effect.runPromise(statusPageOrgKey(orgId))).toBe(key)
+	})
+
+	it("prefixes the slug with the org key", async () => {
+		expect(await Effect.runPromise(statusPageAddress("org_2abcDEF123", "status"))).toBe(
+			"18cf636952b0/status",
+		)
+	})
 })
 
 describe("isStatusPageImageDataUrl", () => {
@@ -124,10 +146,34 @@ describe("deriveComponentStatus", () => {
 })
 
 describe("bars", () => {
-	it("colours a day by its worst moment and reports uptime as the share of checks not down", () => {
-		expect(dayState({ day: "2026-10-28", checks: 0, failures: 0, downChecks: 0 })).toBe("none")
-		expect(dayState({ day: "2026-10-28", checks: 10, failures: 1, downChecks: 0 })).toBe("degraded")
-		expect(dayState({ day: "2026-10-28", checks: 10, failures: 3, downChecks: 2 })).toBe("down")
+	const bar = (checks: number, failures: number, downChecks: number) => ({
+		day: "2026-10-28",
+		checks,
+		failures,
+		downChecks,
+	})
+
+	it.each([
+		["no checks", bar(0, 0, 0), "operational", "none"],
+		["clean checks", bar(1440, 0, 0), "operational", "ok"],
+		["a few scattered failed checks", bar(1431, 4, 0), "operational", "ok"],
+		["failed checks short of 5%", bar(1000, 49, 0), "operational", "ok"],
+		["5% of checks failed without going down", bar(1000, 50, 0), "operational", "degraded"],
+		["a minute of downtime", bar(1424, 9, 1), "operational", "degraded"],
+		["downtime short of 1% of the day", bar(1000, 9, 9), "operational", "degraded"],
+		["downtime of 1% of the day", bar(1000, 10, 10), "operational", "down"],
+		["a minor incident on a clean day", bar(1440, 0, 0), "degraded", "degraded"],
+		["a minor incident with an outage's downtime", bar(1000, 50, 50), "degraded", "down"],
+		["a major incident on a clean day", bar(1440, 0, 0), "partial_outage", "down"],
+		["a critical incident on a day without checks", bar(0, 0, 0), "major_outage", "down"],
+		["maintenance on a clean day", bar(1440, 0, 0), "maintenance", "maintenance"],
+		["downtime during maintenance", bar(1000, 300, 300), "maintenance", "maintenance"],
+		["maintenance on a day without checks", bar(0, 0, 0), "maintenance", "maintenance"],
+	] as const)("classifies %s", (_, day, incident, expected) => {
+		expect(classifyDay(day, incident)).toBe(expected)
+	})
+
+	it("reports uptime as the share of checks not down", () => {
 		expect(
 			uptimePercent([
 				{ day: "2026-10-27", checks: 100, failures: 0, downChecks: 0 },
@@ -683,5 +729,43 @@ describe("custom domain hostnames", () => {
 			{ type: "CNAME", name: "status.acme.com" },
 		] as const)
 			assert.isFalse(isCustomDomainChallengeRecord(record), record.name)
+	})
+})
+
+describe("slugFromName", () => {
+	it("keeps accented letters as their base letter instead of splitting them with hyphens", () => {
+		expect(slugFromName("Crème Brûlée")).toBe("creme-brulee")
+		expect(slugFromName("Über Status")).toBe("uber-status")
+	})
+
+	it("collapses punctuation and trims hyphens at the ends", () => {
+		expect(slugFromName("  Acme Status! ")).toBe("acme-status")
+	})
+})
+
+describe("incidentTransitionIssue", () => {
+	const now = 1_000_000
+	const window = (start: number, end: number) => ({ scheduledStart: start, scheduledEnd: end, now })
+	const none = { scheduledStart: null, scheduledEnd: null, now }
+
+	it("lets an incident step back and reopen, but not take a maintenance status", () => {
+		assert.isNull(incidentTransitionIssue("incident", "monitoring", "investigating", none))
+		assert.isNull(incidentTransitionIssue("incident", "resolved", "identified", none))
+		assert.isNotNull(incidentTransitionIssue("incident", "investigating", "completed", none))
+	})
+
+	it("reopens maintenance only into a status its window still allows", () => {
+		const ended = window(now - 2000, now - 1000)
+		assert.isNotNull(incidentTransitionIssue("maintenance", "completed", "scheduled", ended))
+		assert.isNotNull(incidentTransitionIssue("maintenance", "completed", "in_progress", ended))
+		const running = window(now - 1000, now + 1000)
+		assert.isNotNull(incidentTransitionIssue("maintenance", "in_progress", "scheduled", running))
+		assert.isNull(incidentTransitionIssue("maintenance", "completed", "in_progress", running))
+		assert.isNull(
+			incidentTransitionIssue("maintenance", "completed", "scheduled", window(now + 1000, now + 2000)),
+		)
+		// Staying in progress past the end is fine when auto-complete is off.
+		assert.isNull(incidentTransitionIssue("maintenance", "in_progress", "in_progress", ended))
+		assert.isNull(incidentTransitionIssue("maintenance", "in_progress", "completed", ended))
 	})
 })

@@ -18,8 +18,9 @@ import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Clock, Effect } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import { HttpServerRequest, HttpServerResponse } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { handleRequest, sharedHostMatcher } from "./handler"
+import { nativeOgImage } from "./og-image"
 import { nativeStorage } from "./storage"
 
 /** `__ALCHEMY_RUNTIME__` folds to `true` in the bundle, so the stack-side branch is tree-shaken. */
@@ -30,14 +31,16 @@ const props = Effect.gen(function* () {
 	return {
 		main: import.meta.url,
 		...mapleWorkerProps("status", stack),
-		// The status domain serves `/s/<slug>`; every other host but workers.dev is a custom domain.
+		// The status domain serves `/s/<org key>/<slug>`; every other host but workers.dev is a custom domain.
 		env: {
 			...env,
 			...(stack.domains.status === undefined ? undefined : { MAPLE_STATUS_HOST: stack.domains.status }),
 		},
-		// Pages are served at `/s/<slug>`; prd and previews on their status domain, dev stages on workers.dev.
-		domain: stack.domains.status,
+		// Pages are served at `/s/<org key>/<slug>`; prd and previews on their status domain, dev stages on workers.dev.
+		...(stack.domains.status === undefined ? undefined : { domain: stack.domains.status }),
 		workersDev: true,
+		// The link preview's fonts, as Data modules: this Worker has no static assets.
+		rules: [{ globs: ["**/*.ttf"] }],
 	}
 })
 
@@ -57,10 +60,13 @@ export default class StatusWorker extends Cloudflare.Worker<StatusWorker>()(
 			namespaceId: 2026111702,
 			simple: { limit: 100, period: 60 },
 		})
+		// Fetches the page's logo for its link preview; nothing in Maple.
+		const httpClient = yield* HttpClient.HttpClient
 
 		return {
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
+				// oxlint-disable-next-line maple/no-effect-or-die -- converting the platform's own request back to a web Request cannot fail
 				const web = yield* HttpServerRequest.toWeb(request).pipe(Effect.orDie)
 				const [kvBinding, bucketBinding, limiterBinding, pageLimiterBinding] =
 					yield* dischargeRuntimeContext(
@@ -79,6 +85,7 @@ export default class StatusWorker extends Cloudflare.Worker<StatusWorker>()(
 					storage,
 					nowMs,
 					randomId: () => SecureRandom.uuidV4Unsafe(),
+					ogImage: nativeOgImage(caches.open("status-og"), httpClient),
 					isSharedHost: sharedHostMatcher(
 						typeof workerEnv.MAPLE_STATUS_HOST === "string" ? workerEnv.MAPLE_STATUS_HOST : null,
 					),
@@ -92,6 +99,7 @@ export default class StatusWorker extends Cloudflare.Worker<StatusWorker>()(
 			Cloudflare.KV.ReadWriteNamespaceBinding,
 			Cloudflare.R2.ReadBucketBinding,
 			Cloudflare.Workers.RateLimitBinding,
+			FetchHttpClient.layer,
 			WorkerTelemetry({ serviceName: "status" }),
 		]),
 	),
