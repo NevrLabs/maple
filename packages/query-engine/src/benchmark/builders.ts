@@ -3593,6 +3593,12 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "infra",
+		name: "podFacetsQuery",
+		label: "rawTier",
+		compile: () => CH.compileUnionUnsafe(CH.podFacetsQuery({ tier: "raw" }), window),
+	},
+	{
+		module: "infra",
 		name: "nodeFacetsQuery",
 		label: "default",
 		compile: () => CH.compileUnionUnsafe(CH.nodeFacetsQuery(), window),

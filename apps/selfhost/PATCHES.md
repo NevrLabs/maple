@@ -882,6 +882,34 @@ async insert 5087 ms -> 187 ms at a 100 ms timeout.
 `bun run --cwd apps/web typecheck`; after deployment, `/services` loads without the 10 s raw-SQL cap and
 in-request API p50 stays near the measured 110 ms rather than 5 s.
 
+## #32 — pod inventory reads whole hours from the infra rollup
+
+**Why:** the pod list, its count and summary, and the pod filter facets read `metrics_gauge` for the two
+partial edge hours (the facets for the whole window). `metrics_gauge` is sorted by service and metric rather
+than time, so those edge reads paid for millions of wide resource-map rows on the Noovoleum prod warehouse
+although `infra_metrics_hourly` already carries every resource key the pod surface uses.
+
+**Change:** `infraPartials` gains a `wholeHours` option, used only by the pod list and pod count/summary.
+On the hourly tier it reads `infra_metrics_hourly` alone, over every hour the window touches: both ends round to
+the hour (start down, end inclusive), so a historical or sub-hour window never selects an empty range and a pod
+running at the window end keeps `lastSeen >= end - 300 s`. Raw edges remain the exact fallback on a cluster without migration 0078. `podFacets` has
+the same hourly/raw pair and the API route now falls back to it the same way `listPods` does. Hosts, nodes,
+workloads, containers and pod detail keep their existing splice.
+
+**Ceiling:** the pod window is hour-rounded at both ends: it starts up to 59 minutes early and a historical
+window may include pods whose only samples fall in its end hour (up to 59 minutes past it); restoring the raw edges is the
+upgrade path if that approximation ever matters. `lastSeen` stays exact because the rollup keeps the raw
+points' `max(LastSeen)` state.
+
+**Upstream files touched:** `packages/query-engine` (`infra.ts`, `infra-partials.ts`, `rollup-splice.ts`,
+`registry/queries.ts`, tests and the SQL catalog baseline) and
+`apps/api/src/routes/internal/query-engine.http.ts`. Not an upstream candidate: the hour-grain ceiling is a
+selfhost performance trade-off for the fork's small warehouse, not a generally preferable semantic.
+
+**Verify after rebase:** `bun run --cwd packages/query-engine test`; `bun run --cwd packages/query-engine typecheck`;
+`bun run --cwd apps/api typecheck`; the query-http graph tests. Compare the checked-in old/new compiled SQL
+under the task evidence directory before measuring on production.
+
 ## Noovoleum images
 
 **Why:** the Noovoleum host `clickhouse-monitoring-prod-1` is arm64; `apps/selfhost/dev/build-images.sh` builds

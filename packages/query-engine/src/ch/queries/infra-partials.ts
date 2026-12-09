@@ -13,7 +13,7 @@ import {
 	type INFRA_ROLLUP_RESOURCE_KEYS,
 } from "@maple/domain/infra-rollup"
 import { orgIdParam } from "../tables"
-import { edgeCondition, hourGrain, utcInteriorConditions } from "./rollup-splice"
+import { edgeCondition, hourGrain, utcInteriorConditions, wholeHourConditions } from "./rollup-splice"
 import { finiteOrZero } from "./format"
 
 export type InfraMetric = (typeof INFRA_ROLLUP_METRICS)[number]
@@ -58,6 +58,12 @@ export interface InfraPartialsOpts<RK extends InfraResourceKey, PK extends Infra
 	readonly pointKeys: ReadonlyArray<PK>
 	/** Series filters, applied to raw points and rollup rows alike (any key the rollup keeps). */
 	readonly where: (series: InfraSeries) => ReadonlyArray<CH.Condition | undefined>
+	/**
+	 * Hourly tier only: read every hour the window touches from the rollup, with no raw edge.
+	 * ponytail: both window ends are hour-rounded (see `wholeHourConditions`); the upgrade path is
+	 * restoring the raw edges.
+	 */
+	readonly wholeHours?: boolean | undefined
 }
 
 const keyed = <K extends string>(map: { get: (key: string) => CH.Expr<string> }): KeyedMap<K> => ({
@@ -149,7 +155,7 @@ const hourlyPartials = <RK extends InfraResourceKey, PK extends InfraPointKey>(
 			$.OrgId.eq(orgIdParam),
 			CH.inList($.MetricType, opts.tables === "both" ? ["sum", "gauge"] : [opts.tables]),
 			CH.inList($.MetricName, opts.metrics),
-			...utcInteriorConditions($.Hour),
+			...(opts.wholeHours === true ? wholeHourConditions($.Hour) : utcInteriorConditions($.Hour)),
 			...opts.where({ metricName: $.MetricName, resource: keyed($.Resource), point: keyed($.Point) }),
 		])
 		.groupBy("MetricName", "Resource", "Point")
@@ -158,16 +164,28 @@ const unionOf = <RK extends InfraResourceKey, PK extends InfraPointKey>(
 	opts: InfraPartialsOpts<RK, PK>,
 	alias: string,
 ) => {
+	const hourlyOnly = opts.tier === "hourly" && opts.wholeHours === true
 	if (opts.tables === "both") {
 		const sum = rawPartials("sum", opts)
 		const gauge = rawPartials("gauge", opts)
 		return fromUnion(
-			opts.tier === "hourly" ? unionAll(hourlyPartials(opts), sum, gauge) : unionAll(sum, gauge),
+			hourlyOnly
+				? unionAll(hourlyPartials(opts))
+				: opts.tier === "hourly"
+					? unionAll(hourlyPartials(opts), sum, gauge)
+					: unionAll(sum, gauge),
 			alias,
 		)
 	}
 	const raw = rawPartials(opts.tables, opts)
-	return fromUnion(opts.tier === "hourly" ? unionAll(hourlyPartials(opts), raw) : unionAll(raw), alias)
+	return fromUnion(
+		hourlyOnly
+			? unionAll(hourlyPartials(opts))
+			: opts.tier === "hourly"
+				? unionAll(hourlyPartials(opts), raw)
+				: unionAll(raw),
+		alias,
+	)
 }
 
 /**
