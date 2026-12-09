@@ -18,6 +18,8 @@ import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-en
 export interface ServiceEdge {
 	sourceService: string
 	targetService: string
+	/** The deploy the edge was seen in; "" when the spans carry none. */
+	deploymentEnv?: string
 	callCount: number
 	estimatedCallCount: number
 	errorCount: number
@@ -34,6 +36,8 @@ export interface ServiceDbEdge {
 	dbSystem: string
 	/** Database identity (db.namespace → db.name → server.address → net.peer.name); "" = unknown. */
 	dbNamespace: string
+	/** The deploy the calls were seen in; "" when the spans carry none. */
+	deploymentEnv?: string
 	callCount: number
 	estimatedCallCount: number
 	errorCount: number
@@ -137,6 +141,7 @@ function transformEdge(row: Record<string, unknown>, durationSeconds: number): S
 	return {
 		sourceService: wireString(row.sourceService),
 		targetService: wireString(row.targetService),
+		deploymentEnv: wireString(row.deploymentEnv),
 		callCount,
 		estimatedCallCount,
 		errorCount,
@@ -205,6 +210,7 @@ function transformDbEdge(row: Record<string, unknown>, durationSeconds: number):
 		sourceService: wireString(row.sourceService),
 		dbSystem: wireString(row.dbSystem),
 		dbNamespace: wireString(row.dbNamespace),
+		deploymentEnv: wireString(row.deploymentEnv),
 		callCount,
 		estimatedCallCount,
 		errorCount,

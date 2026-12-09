@@ -64,6 +64,8 @@ export interface ServiceDependenciesOpts {
 const ServiceDependenciesOutputSchema = Schema.Struct({
 	sourceService: Schema.String,
 	targetService: Schema.String,
+	/** The deploy the edge was observed in; "" when the spans carry none. */
+	deploymentEnv: Schema.String,
 	callCount: CHNumber,
 	errorCount: CHNumber,
 	avgDurationMs: CHNumberOrZero,
@@ -329,6 +331,7 @@ export function serviceDependenciesQueryBase(opts: {
 		.select(($) => ({
 			sourceService: $.SourceService,
 			targetService: $.TargetService,
+			deploymentEnv: $.DeploymentEnv,
 			bucketCallCount: CH.sum($.CallCount),
 			bucketErrorCount: CH.sum($.ErrorCount),
 			bucketDurationSumMs: CH.sum($.DurationSumMs),
@@ -349,7 +352,7 @@ export function serviceDependenciesQueryBase(opts: {
 			...utcInteriorConditions($.Hour),
 			envFilterMv($.DeploymentEnv),
 		])
-		.groupBy("sourceService", "targetService")
+		.groupBy("sourceService", "targetService", "deploymentEnv")
 
 	// Raw topology JOIN for the two partial hours the rollup has not sealed into
 	// `service_map_edges_hourly`. Shares its join source with the rollup's own
@@ -372,6 +375,7 @@ export function serviceDependenciesQueryBase(opts: {
 			.select(($) => ({
 				sourceService: $.ServiceName,
 				targetService: $.c.ServiceName,
+				deploymentEnv: $.DeploymentEnv,
 				bucketCallCount: CH.count(),
 				bucketErrorCount: CH.countIf($.c.StatusCode.eq("Error")),
 				bucketDurationSumMs: CH.sum($.c.Duration.div(1000000)),
@@ -382,7 +386,7 @@ export function serviceDependenciesQueryBase(opts: {
 				$.ServiceName.neq($.c.ServiceName),
 				involving ? $.ServiceName.eq(involving).or($.c.ServiceName.eq(involving)) : undefined,
 			])
-			.groupBy("sourceService", "targetService")
+			.groupBy("sourceService", "targetService", "deploymentEnv")
 
 	// Outer wrap: re-aggregate across both branches so avg duration uses
 	// branch-summed numerators/denominators (avoids averaging averages). With
@@ -391,6 +395,7 @@ export function serviceDependenciesQueryBase(opts: {
 		.select(($) => ({
 			sourceService: $.sourceService,
 			targetService: $.targetService,
+			deploymentEnv: $.deploymentEnv,
 			callCount: CH.sum($.bucketCallCount),
 			errorCount: CH.sum($.bucketErrorCount),
 			avgDurationMs: finiteOrZero(
@@ -399,7 +404,7 @@ export function serviceDependenciesQueryBase(opts: {
 			maxDurationMs: CH.max_($.bucketMaxDurationMs),
 			estimatedSpanCount: CH.sum($.bucketEstimatedSpanCount),
 		}))
-		.groupBy("sourceService", "targetService")
+		.groupBy("sourceService", "targetService", "deploymentEnv")
 		.orderBy(["callCount", "desc"])
 		.limit(200)
 		.format("JSON")
@@ -445,6 +450,8 @@ const ServiceDbEdgesOutputSchema = Schema.Struct({
 	sourceService: Schema.String,
 	dbSystem: Schema.String,
 	dbNamespace: Schema.String,
+	/** The deploy the calls were observed in; "" when the spans carry none. */
+	deploymentEnv: Schema.String,
 	callCount: CHNumber,
 	errorCount: CHNumber,
 	avgDurationMs: CHNumberOrZero,
@@ -559,6 +566,7 @@ function serviceDbEdgesQueryBase(opts: {
 			// Collapse pre-migration sealed rows that still carry the raw Hyperdrive
 			// hex namespace, so they merge with the recent branch's collapsed value.
 			dbNamespace: collapseHyperdriveNs($.DbNamespace),
+			deploymentEnv: $.DeploymentEnv,
 			bucketCallCount: CH.sum($.CallCount),
 			bucketErrorCount: CH.sum($.ErrorCount),
 			bucketDurationSumMs: CH.sum($.DurationSumMs),
@@ -575,7 +583,7 @@ function serviceDbEdgesQueryBase(opts: {
 			$.DbSystem.neq(""),
 			opts.deploymentEnv ? $.DeploymentEnv.eq(opts.deploymentEnv) : undefined,
 		])
-		.groupBy("sourceService", "dbSystem", "dbNamespace")
+		.groupBy("sourceService", "dbSystem", "dbNamespace", "deploymentEnv")
 
 	// The two PARTIAL hours at the ends of the window, the exact complement of the
 	// hourly interior. Whole minutes inside them come from the minute rollup; raw
@@ -609,6 +617,7 @@ function serviceDbEdgesQueryBase(opts: {
 			sourceService: $.ServiceName,
 			dbSystem: $.DbSystem,
 			dbNamespace: $.DbNamespace,
+			deploymentEnv: $.DeploymentEnv,
 			bucketCallCount: CH.sum($.CallCount),
 			bucketErrorCount: CH.sum($.ErrorCount),
 			bucketDurationSumMs: CH.sum($.DurationSumMs),
@@ -625,7 +634,7 @@ function serviceDbEdgesQueryBase(opts: {
 			$.DbSystem.neq(""),
 			opts.deploymentEnv ? $.DeploymentEnv.eq(opts.deploymentEnv) : undefined,
 		])
-		.groupBy("sourceService", "dbSystem", "dbNamespace")
+		.groupBy("sourceService", "dbSystem", "dbNamespace", "deploymentEnv")
 
 	// Reads per-row `SampleRate` directly so no inline weight math is needed, and
 	// carries `bucketDurationSumMs` separately so the outer can do a
@@ -635,6 +644,7 @@ function serviceDbEdgesQueryBase(opts: {
 			sourceService: $.ServiceName,
 			dbSystem: dbSystemExpr($),
 			dbNamespace: dbNamespaceExpr($),
+			deploymentEnv: deploymentEnvExpr($.ResourceAttributes),
 			bucketCallCount: CH.count(),
 			bucketErrorCount: CH.countIf($.StatusCode.eq("Error")),
 			bucketDurationSumMs: CH.sum($.Duration.div(1000000)),
@@ -659,7 +669,7 @@ function serviceDbEdgesQueryBase(opts: {
 			dbSystemExpr($).neq(""),
 			opts.deploymentEnv ? deploymentEnvExpr($.ResourceAttributes).eq(opts.deploymentEnv) : undefined,
 		])
-		.groupBy("sourceService", "dbSystem", "dbNamespace")
+		.groupBy("sourceService", "dbSystem", "dbNamespace", "deploymentEnv")
 
 	const branches = minuteTier
 		? unionAll(hourlyBranch, minutelyBranch, recentBranch)
@@ -669,6 +679,7 @@ function serviceDbEdgesQueryBase(opts: {
 			sourceService: $.sourceService,
 			dbSystem: $.dbSystem,
 			dbNamespace: $.dbNamespace,
+			deploymentEnv: $.deploymentEnv,
 			callCount: CH.sum($.bucketCallCount),
 			errorCount: CH.sum($.bucketErrorCount),
 			avgDurationMs: finiteOrZero(
@@ -678,7 +689,7 @@ function serviceDbEdgesQueryBase(opts: {
 			p95DurationMs: edgeP95Expr,
 			estimatedSpanCount: CH.sum($.bucketEstimatedSpanCount),
 		}))
-		.groupBy("sourceService", "dbSystem", "dbNamespace")
+		.groupBy("sourceService", "dbSystem", "dbNamespace", "deploymentEnv")
 		.orderBy(["callCount", "desc"])
 		.limit(200)
 		.format("JSON")

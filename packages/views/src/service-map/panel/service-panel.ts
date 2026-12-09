@@ -4,6 +4,8 @@ import {
 	CLOUDFLARE_COLOR,
 	dbNodeId,
 	getServiceMapNodeColor,
+	serviceKey,
+	serviceNameOf,
 } from "../graph/service-map-utils"
 import type {
 	ServiceMapDbEdgeRow,
@@ -102,7 +104,7 @@ const header = <M>(
 			h.a(
 				[
 					h.Class(textLinkClass("primary", false, "text-3xs")),
-					h.Href(inputs.serviceHref(inputs.serviceId)),
+					h.Href(inputs.serviceHref(serviceNameOf(inputs.serviceId))),
 				],
 				["View service"],
 			),
@@ -241,9 +243,12 @@ const serviceTab = <M>(
 ): ReadonlyArray<Html> => {
 	const { serviceId, edges, durationSeconds, serviceHref } = inputs
 	const cloudflare = cloudflareOf(inputs)
-	const dependencies = Arr.filter(edges, (edge) => edge.sourceService === serviceId)
-	const calledBy = Arr.filter(edges, (edge) => edge.targetService === serviceId)
-	const databases = Arr.filter(inputs.dbEdges, (edge) => edge.sourceService === serviceId)
+	const dependencies = Arr.filter(edges, (edge) => serviceKey(edge.sourceService, edge.deploymentEnv) === serviceId)
+	const calledBy = Arr.filter(edges, (edge) => serviceKey(edge.targetService, edge.deploymentEnv) === serviceId)
+	const databases = Arr.filter(
+		inputs.dbEdges,
+		(edge) => serviceKey(edge.sourceService, edge.deploymentEnv) === serviceId,
+	)
 	return [
 		scrollArea(h, { idPrefix: "service-map-service-scroll", className: "h-full" }, [
 			h.div(
@@ -330,7 +335,7 @@ export const servicePanel = <M>(h: HtmlBuilder<M>, inputs: ServicePanelInputs<M>
 	const overview = aggregateServiceOverviews(inputs.overviews).get(inputs.serviceId)
 	const errorRate = overview?.errorRate ?? 0
 	const accentColor = getServiceMapNodeColor(
-		{ label: inputs.serviceId, kind: "service", errorRate, platform: inputs.platform },
+		{ label: serviceNameOf(inputs.serviceId), kind: "service", errorRate, platform: inputs.platform },
 		inputs.map.colorMode,
 	)
 	const infrastructure = inputs.infrastructure

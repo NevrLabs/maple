@@ -1,4 +1,4 @@
-import { DB_NODE_PREFIX, parseDbNodeId } from "@maple/views/service-map/graph/service-map-utils"
+import { DB_NODE_PREFIX, parseDbNodeId, serviceNameOf } from "@maple/views/service-map/graph/service-map-utils"
 import { Option, Array as Arr, String as Str } from "effect"
 import { AsyncData, Submodel } from "foldkit"
 import type { Html, HtmlBuilder } from "foldkit/html"
@@ -104,8 +104,9 @@ const serviceDetail = (
 	map: ServiceMap.Model,
 	serviceId: string,
 ): Html => {
-	const workloads = Arr.filter(rows.workloads, (workload) => workload.serviceName === serviceId)
-	const runtimes = Arr.filter(rows.runtimes, (runtime) => runtime.serviceName === serviceId)
+	const serviceName = serviceNameOf(serviceId)
+	const workloads = Arr.filter(rows.workloads, (workload) => workload.serviceName === serviceName)
+	const runtimes = Arr.filter(rows.runtimes, (runtime) => runtime.serviceName === serviceName)
 	return servicePanel(h, {
 		serviceId,
 		map,
@@ -113,15 +114,15 @@ const serviceDetail = (
 		edges: rows.edges,
 		platform: Option.getOrUndefined(
 			Option.map(
-				Arr.findFirst(rows.platforms, (row) => row.serviceName === serviceId),
+				Arr.findFirst(rows.platforms, (row) => row.serviceName === serviceName),
 				(row) => row.platform,
 			),
 		),
 		durationSeconds,
 		dbEdges: rows.dbEdges,
-		serviceHref: (serviceName) => hrefOf(AppRoute.Service({ serviceName, search: {} })),
+		serviceHref: (name) => hrefOf(AppRoute.Service({ serviceName: name, search: {} })),
 		// Span scope: most services never own a trace's root span.
-		tracesHref: hrefOf(AppRoute.Traces({ search: { services: [serviceId], rootOnly: false } })),
+		tracesHref: hrefOf(AppRoute.Traces({ search: { services: [serviceName], rootOnly: false } })),
 		toMapMessage: toMap,
 		infrastructure: {
 			tabs: model.serviceTabs,
