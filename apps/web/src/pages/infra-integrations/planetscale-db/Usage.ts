@@ -77,10 +77,16 @@ export const StorageRail = <M>(h: Html.H<M>, rows: ReadonlyArray<TimeseriesRow>)
 			eyebrow: "Storage used",
 			value: formatStorageBytes(used),
 			subline:
-				capacity > 0 ? `${formatPercent(used / capacity)} of ${formatStorageBytes(capacity)}` : undefined,
+				capacity > 0
+					? `${formatPercent(used / capacity)} of ${formatStorageBytes(capacity)}`
+					: undefined,
 		}),
 		StatRailItem(h, { compact: true, eyebrow: "Volume size", value: formatStorageBytes(capacity) }),
-		StatRailItem(h, { compact: true, eyebrow: "Free", value: formatStorageBytes(Math.max(capacity - used, 0)) }),
+		StatRailItem(h, {
+			compact: true,
+			eyebrow: "Free",
+			value: formatStorageBytes(Math.max(capacity - used, 0)),
+		}),
 		StatRailItem(h, {
 			compact: true,
 			eyebrow: "WAL",
