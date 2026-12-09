@@ -1,0 +1,55 @@
+name: Update SQL baseline
+
+# `packages/query-engine/src/__sql_baseline__/catalog.sql` is a verbatim record of every
+# SQL string the product emits; `catalog.baseline.test.ts` fails whenever a builder's
+# output changes. Its own header says to regenerate with `vitest -u` when the change is
+# intended — this runs exactly that, on the branch you name, and commits the result back
+# so the diff lands in the PR where it can be reviewed.
+#
+# Refuse to be clever: no matrix, no artifacts, one file.
+
+on:
+    workflow_dispatch:
+        inputs:
+            ref:
+                description: "Branch to regenerate on (the workflow pushes the updated baseline back to it)"
+                required: true
+                type: string
+
+permissions:
+    contents: write
+
+concurrency:
+    group: update-sql-baseline-${{ inputs.ref }}
+    cancel-in-progress: false
+
+jobs:
+    update:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              with:
+                  ref: ${{ inputs.ref }}
+                  fetch-depth: 0
+
+            - uses: ./.github/actions/setup
+
+            - name: Regenerate the baseline
+              run: bunx vitest run -u src/benchmark/catalog.baseline.test.ts
+              working-directory: packages/query-engine
+
+            - name: Commit back when it moved
+              env:
+                  REF: ${{ inputs.ref }}
+              run: |
+                  set -euo pipefail
+                  if git diff --quiet -- packages/query-engine/src/__sql_baseline__/catalog.sql; then
+                    echo "baseline already current"
+                    exit 0
+                  fi
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git add packages/query-engine/src/__sql_baseline__/catalog.sql
+                  git commit -m "chore(query-engine): regenerate the SQL baseline"
+                  git push origin "HEAD:${REF}"
