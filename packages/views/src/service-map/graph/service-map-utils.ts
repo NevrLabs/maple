@@ -277,17 +277,43 @@ export const serviceNameOf = (key: string): string => {
 	return at === -1 ? key : key.slice(0, at)
 }
 
+/**
+ * The identity resolver for one map: a service keeps its bare name unless the same
+ * name really runs in more than one deploy, in which case each deploy gets its own
+ * node. Splitting unconditionally would re-key every service and orphan the saved 3D
+ * layouts, links and selections keyed on the old ids, so the split is spent only where
+ * the collision is real.
+ */
+function keyResolver(
+	serviceOverviews: ReadonlyArray<ServiceMapOverviewRow>,
+): (serviceName: string, deploymentEnv?: string) => string {
+	const envsByName = new Map<string, Set<string>>()
+	for (const svc of serviceOverviews) {
+		const env = envOf(svc.environment)
+		if (env === "") continue
+		const seen = envsByName.get(svc.serviceName) ?? new Set<string>()
+		seen.add(env)
+		envsByName.set(svc.serviceName, seen)
+	}
+	return (serviceName, deploymentEnv) => {
+		const env = envOf(deploymentEnv)
+		const seen = envsByName.get(serviceName)
+		return env !== "" && seen !== undefined && seen.size > 1 ? `${serviceName}@${env}` : serviceName
+	}
+}
+
 function deriveServiceList(
 	edges: ReadonlyArray<ServiceMapEdgeRow>,
 	serviceOverviews: ReadonlyArray<ServiceMapOverviewRow>,
+	keyOf: (serviceName: string, deploymentEnv?: string) => string,
 ): string[] {
 	const services = new Set<string>()
 	for (const edge of edges) {
-		services.add(serviceKey(edge.sourceService, edge.deploymentEnv))
-		services.add(serviceKey(edge.targetService, edge.deploymentEnv))
+		services.add(keyOf(edge.sourceService, edge.deploymentEnv))
+		services.add(keyOf(edge.targetService, edge.deploymentEnv))
 	}
 	for (const svc of serviceOverviews) {
-		services.add(serviceKey(svc.serviceName, svc.environment))
+		services.add(keyOf(svc.serviceName, svc.environment))
 	}
 	return Array.from(services).sort()
 }
@@ -391,9 +417,16 @@ export function buildFlowElements({
 	planetscaleStats = [],
 	hyperdriveConfigs = [],
 }: BuildFlowElementsInput): { nodes: Node<ServiceNodeData>[]; edges: Edge<ServiceEdgeData>[] } {
-	const services = deriveServiceList(edges, serviceOverviews)
+	const keyOf = keyResolver(serviceOverviews)
+	const services = deriveServiceList(edges, serviceOverviews, keyOf)
 
-	const overviewMap = aggregateServiceOverviews(serviceOverviews)
+	// One row per node key. The overview already holds one row per (service, deploy),
+	// so this is the same fold `aggregateServiceOverviews` does under the split rule.
+	const overviewMap = new Map<string, ServiceMapOverviewRow>()
+	for (const row of serviceOverviews) {
+		const key = keyOf(row.serviceName, row.environment)
+		if (!overviewMap.has(key)) overviewMap.set(key, row)
+	}
 
 	// Aggregate per-service infra rollup. Pod / workload counts are summed
 	// across all (workloadKind, workloadName, namespace, cluster) rows that map
@@ -585,8 +618,8 @@ export function buildFlowElements({
 	}
 
 	const flowEdges: Edge<ServiceEdgeData>[] = Arr.map(edges, (edge) => {
-		const source = serviceKey(edge.sourceService, edge.deploymentEnv)
-		const target = serviceKey(edge.targetService, edge.deploymentEnv)
+		const source = keyOf(edge.sourceService, edge.deploymentEnv)
+		const target = keyOf(edge.targetService, edge.deploymentEnv)
 		return {
 			id: edgeIdFor(source, target),
 			source,
@@ -607,7 +640,7 @@ export function buildFlowElements({
 
 	for (const e of dbEdges) {
 		if (!e.dbSystem || !e.sourceService) continue
-		const source = serviceKey(e.sourceService, e.deploymentEnv)
+		const source = keyOf(e.sourceService, e.deploymentEnv)
 		flowEdges.push({
 			id: edgeIdFor(source, dbNodeId(e.dbSystem, e.dbNamespace)),
 			source,
