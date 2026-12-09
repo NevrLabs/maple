@@ -966,6 +966,20 @@ the earlier half of the skew.
 
 **Verify:** the images workflow's collector jobs and `manifest collector` are green.
 
+## #35 — The selfhost scheduler drives the pollers lanes too (upstream #3327)
+
+**Why:** upstream #3327 moved the third-party integration pollers (planetscale, cost_sync, cloudflare_analytics,
+gcp/aws security, vercel, railway, supabase, fleet, digests, secret_reseal, first_data) out of `apps/alerting`
+into a new `apps/pollers` Worker with its own `POLLERS_SCHEDULE`. The fork's Bun scheduler only drove
+`ALERTING_SCHEDULE`, so on 76dc3056 no poller ran (Noovoleum: PlanetScale rows stopped at deploy, 2026-12-09).
+
+**Change:** fork-only `apps/selfhost/src/alerting.ts` runs both schedules from one process: a `WORKERS` table of
+`{schedule, run}` for alerting and pollers, the same per-lane deadline/overlap guard, `/health` keyed by worker and
+cron, `/fire?worker=pollers&cron=…`. `@maple/pollers` added to the selfhost deps.
+
+**Verify:** the images workflow bundles `alerting.js`; after deploy `/health` lists `pollers */5 * * * *` lanes
+`ok`, and `maple-planetscale-api` rows resume.
+
 ## Noovoleum images
 
 **Why:** the Noovoleum host `clickhouse-monitoring-prod-1` is arm64; `apps/selfhost/dev/build-images.sh` builds

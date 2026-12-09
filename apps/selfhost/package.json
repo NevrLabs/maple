@@ -2,7 +2,7 @@
 	"name": "@maple/selfhost",
 	"private": true,
 	"type": "module",
-	"description": "NevrLabs fork: runs the api route graph and alerting ticks under Bun (no Cloudflare runtime).",
+	"description": "NevrLabs fork: runs the api route graph and the alerting and pollers ticks under Bun (no Cloudflare runtime).",
 	"scripts": {
 		"api": "bun run src/api.ts",
 		"alerting": "bun run src/alerting.ts",
@@ -16,6 +16,7 @@
 		"@maple/backend": "workspace:*",
 		"@maple/db": "workspace:*",
 		"@maple/domain": "workspace:*",
+		"@maple/pollers": "workspace:*",
 		"@maple/infra": "workspace:*",
 		"alchemy": "catalog:alchemy",
 		"effect": "catalog:effect"
