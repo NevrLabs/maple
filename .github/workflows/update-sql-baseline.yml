@@ -40,8 +40,9 @@ jobs:
             - uses: ./.github/actions/setup
 
             - name: Regenerate the baseline
-              run: bunx vitest run -u src/benchmark/catalog.baseline.test.ts
-              working-directory: packages/query-engine
+              # The repo runs one root vitest workspace, so the filter is a repo-relative path and
+              # must not be scoped to this package (that form still ran every sibling file).
+              run: bunx vitest run -u packages/query-engine/src/benchmark/catalog.baseline.test.ts
 
             - name: Commit back when it moved
               env:
@@ -57,4 +58,3 @@ jobs:
                   git add packages/query-engine/src/__sql_baseline__/catalog.sql
                   git commit -m "chore(query-engine): regenerate the SQL baseline"
                   git push origin "HEAD:${REF}"
-# trigger 1
