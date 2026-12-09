@@ -1054,6 +1054,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/settings-native-data-platform",
+		title: "Settings (Effect UI), Data platform",
+		description:
+			"The Effect UI /settings page on its Data platform tab inside the real shell (`?item=`): connected ClickHouse with schema diff and collector config, and not yet connected.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/settings-native-domains",
 		title: "Settings (Effect UI), Domains",
 		description:
@@ -1130,6 +1138,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Security cloud",
 		description:
 			"Security > Cloud (Effect UI) inside the real shell, over the answers its parity baselines are drawn from: AWS, Google Cloud and both, every setup and service state, all clear, a failed read and a finding of each cloud (`?item=`).",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/deployments",
+		title: "Deployments",
+		description:
+			"Deployments (Effect UI) inside the real shell, over a synthetic shop stack: a deploy that changed wiring, a failed one, the first one, a release-only record, none yet, a member's refusal and a failed read (`?item=`).",
 		kind: "lab",
 		session: "none",
 	},

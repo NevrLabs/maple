@@ -48,7 +48,7 @@ jobs:
             - name: Typecheck workspaces
               run: |
                   set -e
-                  for ws in packages/domain packages/status-page packages/query-engine packages/query-engine-integrations packages/backend packages/views apps/scraper apps/web; do
+                  for ws in packages/domain packages/status-page packages/query-engine packages/query-engine-integrations packages/backend packages/views packages/db packages/primitives apps/scraper apps/web apps/api apps/status apps/ai; do
                       echo "== typecheck $ws"
                       bun run --cwd "$ws" typecheck
                   done
@@ -88,6 +88,12 @@ jobs:
                   bun test apps/selfhost/src
                   MAPLE_STATUS_BUNDLE="$RUNNER_TEMP/maple-build/ctx/selfhost/app/status.js" bun test apps/selfhost/src/status.test.ts
 
-            # Upstream's Effect UI pages (run 21): the fork's web patches live under src/native.
-            - name: Suite — web merge surfaces
-              run: bun run --cwd apps/web test src/native src/lab src/route src/platform
+            # The whole web suite (run 23): upstream flattened src/native into the app root, so a
+            # directory list would be a list of places the fork's patches no longer live.
+            - name: Suite — web (every page, the fork's patches included)
+              run: bun run --cwd apps/web test
+
+            # The fork carries one migration of its own (PATCHES #13); upstream prunes old snapshots,
+            # so its head snapshot has to keep knowing the fork's column.
+            - name: Suite — db tables match the migrations and the head snapshot (PATCHES #13)
+              run: bun run --cwd packages/db test src/tables/parity.test.ts

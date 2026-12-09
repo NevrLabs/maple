@@ -27,10 +27,12 @@ import {
 } from "@maple-dev/effect-orm/clickhouse"
 import { table } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
+import { likeContains } from "../like"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { resolveMetricTable, metricsSelectExprs, timeseriesBucket, wholeRangeEnd } from "./query-helpers"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition } from "../../traces-shared"
+import { MAX_SPARKLINES_POINTS, MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { finalizeTimeseries } from "./series-cap"
 import { Array as Arr } from "effect"
 
@@ -937,6 +939,12 @@ export interface MetricExemplarsOpts extends MetricsFilterOpts {
 	 */
 	readonly coverBuckets?: boolean
 	/**
+	 * Optional coarser bucket size used only for ranking/sampling when the requested `bucketSeconds`
+	 * would produce more buckets than `coverLimit`. Returned rows still carry the requested `bucket`
+	 * so chart dots stay aligned with the chart's grid and baseline.
+	 */
+	readonly sampleBucketSeconds?: number | undefined
+	/**
 	 * One heatmap cell: its time bucket (the `cellBucket` param) and value range, (lower, upper];
 	 * a null edge is open, and 0 to 0 is the zero bucket.
 	 */
@@ -1015,6 +1023,25 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			serviceName: CH.any_($.serviceName),
 		}))
 		.groupBy("traceId", "spanId", "timestamp", "value")
+	const positiveInt = (value: number | undefined, fallback: number): number =>
+		value !== undefined && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : fallback
+	const sampleBucketSeconds =
+		opts.sampleBucketSeconds !== undefined &&
+		Number.isFinite(opts.sampleBucketSeconds) &&
+		opts.sampleBucketSeconds >= 1
+			? Math.floor(opts.sampleBucketSeconds)
+			: undefined
+	const partitionExpr =
+		sampleBucketSeconds === undefined
+			? "bucket"
+			: `toStartOfInterval(bucket, INTERVAL ${sampleBucketSeconds} SECOND)`
+	const perBucketLimit = positiveInt(opts.perBucket, METRIC_EXEMPLARS_PER_BUCKET)
+	const limit = positiveInt(opts.limit, METRIC_EXEMPLARS_LIMIT)
+	// Hard ceiling for coverBuckets: a chart with at most MAX_TIMESERIES_POINTS sample partitions
+	// keeps every partition winner (`exemplarRank = 1`) while preventing unbounded result sets even
+	// if a direct caller passes a large limit or a tiny bucketSeconds over a wide range.
+	const coverLimit = MAX_TIMESERIES_POINTS
+	const coverTarget = Math.min(limit, coverLimit)
 	const ranked = fromQuery(distinct, "distinct_exemplars")
 		.select(($) => ({
 			bucket: $.bucket,
@@ -1023,7 +1050,10 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			traceId: $.traceId,
 			spanId: $.spanId,
 			serviceName: $.serviceName,
-			exemplarRank: CH.rawExpr("row_number() OVER (PARTITION BY bucket ORDER BY value DESC)", T.uint64),
+			exemplarRank: CH.rawExpr(
+				`row_number() OVER (PARTITION BY ${partitionExpr} ORDER BY value DESC)`,
+				T.uint64,
+			),
 		}))
 		.where(($) => [
 			$.firstExportedAt.gte(param.dateTime("startTime")),
@@ -1039,32 +1069,37 @@ export function metricExemplarsQuery(opts: MetricExemplarsOpts) {
 			serviceName: $.serviceName,
 			exemplarRank: $.exemplarRank,
 		}))
-		.where(($) => [$.exemplarRank.lte(opts.perBucket ?? METRIC_EXEMPLARS_PER_BUCKET)])
-	const limit = opts.limit ?? METRIC_EXEMPLARS_LIMIT
-	// Bucket winners first, so the limit's share goes to them before any bucket's second.
-	const covered = fromQuery(perBucket, "per_bucket").select(($) => ({
-		bucket: $.bucket,
-		timestamp: $.timestamp,
-		value: $.value,
-		traceId: $.traceId,
-		spanId: $.spanId,
-		serviceName: $.serviceName,
-		exemplarRank: $.exemplarRank,
-		coverRank: CH.rawExpr("row_number() OVER (ORDER BY exemplarRank ASC, value DESC)", T.uint64),
-	}))
-	const kept =
-		opts.coverBuckets === true
-			? fromQuery(covered, "covered")
-					.select(($) => ({
-						bucket: $.bucket,
-						timestamp: $.timestamp,
-						value: $.value,
-						traceId: $.traceId,
-						spanId: $.spanId,
-						serviceName: $.serviceName,
-					}))
-					.where(() => [CH.rawCond(`exemplarRank = 1 OR coverRank <= ${Math.floor(limit)}`)])
-			: perBucket.orderBy(["value", "desc"]).limit(limit)
+		.where(($) => [$.exemplarRank.lte(perBucketLimit)])
+	const kept = (() => {
+		if (opts.coverBuckets !== true) {
+			return perBucket.orderBy(["value", "desc"]).limit(limit)
+		}
+		// Partition winners first, so the limit's share goes to them before any partition's second.
+		// When `sampleBucketSeconds` coarsens wide ranges to <= MAX_TIMESERIES_POINTS partitions,
+		// every partition winner fits inside `coverLimit` without dropping any region of the chart.
+		const covered = fromQuery(perBucket, "per_bucket").select(($) => ({
+			bucket: $.bucket,
+			timestamp: $.timestamp,
+			value: $.value,
+			traceId: $.traceId,
+			spanId: $.spanId,
+			serviceName: $.serviceName,
+			exemplarRank: $.exemplarRank,
+			coverRank: CH.rawExpr("row_number() OVER (ORDER BY exemplarRank ASC, value DESC)", T.uint64),
+		}))
+		return fromQuery(covered, "covered")
+			.select(($) => ({
+				bucket: $.bucket,
+				timestamp: $.timestamp,
+				value: $.value,
+				traceId: $.traceId,
+				spanId: $.spanId,
+				serviceName: $.serviceName,
+			}))
+			.where(() => [CH.rawCond(`exemplarRank = 1 OR coverRank <= ${coverTarget}`)])
+			.orderBy(($) => [[$.coverRank, "asc"]])
+			.limit(coverLimit)
+	})()
 	return fromQuery(kept, "kept")
 		.select(($) => ({
 			bucket: $.bucket,
@@ -1489,6 +1524,7 @@ export function metricsSparklinesQuery(
 			}))
 			.where(($) => [$.observations.gt(0)])
 			.orderBy(["bucket", "asc"])
+			.limit(MAX_SPARKLINES_POINTS)
 			.format("JSON")
 	}
 
@@ -1511,6 +1547,7 @@ export function metricsSparklinesQuery(
 		])
 		.groupBy("bucket", "metricName")
 		.orderBy(["bucket", "asc"])
+		.limit(MAX_SPARKLINES_POINTS)
 		.format("JSON")
 }
 
@@ -1693,7 +1730,7 @@ export function listMetricsQuery(opts: ListMetricsOpts) {
 			$.Hour.lte(utcSecondsParam("endTime")),
 			CH.when(opts.serviceName, (v: string) => $.ServiceName.eq(v)),
 			CH.when(opts.metricType, (v: string) => $.MetricType.eq(v)),
-			CH.when(opts.search, (v: string) => $.MetricName.ilike(`%${v}%`)),
+			CH.when(opts.search, (v: string) => $.MetricName.ilike(likeContains(v))),
 			CH.when(opts.exactName, (v: string) => $.MetricName.eq(v)),
 		])
 		.groupBy("metricName", "metricType", "serviceName")

@@ -189,6 +189,7 @@ const approveMcpAuthorization = Effect.fnUntraced(function* (
 	user: UserId,
 	org: OrgId,
 	roles: ReadonlyArray<RoleName> = [memberRole],
+	permissions: Policy.Grants = Policy.grantsOf(roles),
 ) {
 	const client = yield* oauth.register(
 		{ clientName: `Client ${user}`, redirectUris: [redirectUri] },
@@ -211,7 +212,7 @@ const approveMcpAuthorization = Effect.fnUntraced(function* (
 		orgId: org,
 		userId: user,
 		roles,
-		permissions: Policy.grantsOf(roles),
+		permissions,
 		userEmail: null,
 	})
 	return { clientId: client.client_id, code: new URL(approved.redirectUri).searchParams.get("code")! }
@@ -234,8 +235,9 @@ const issueMcpGrant = Effect.fnUntraced(function* (
 	user: UserId,
 	org: OrgId,
 	roles: ReadonlyArray<RoleName> = [memberRole],
+	permissions: Policy.Grants = Policy.grantsOf(roles),
 ) {
-	const approval = yield* approveMcpAuthorization(oauth, user, org, roles)
+	const approval = yield* approveMcpAuthorization(oauth, user, org, roles, permissions)
 	const tokens = yield* exchangeMcpCode(oauth, approval)
 	return { clientId: approval.clientId, tokens }
 })
@@ -696,6 +698,135 @@ describe("MembershipRevocationService", () => {
 		}).pipe(Effect.provide(makeLayer(db, cache.layer)))
 	})
 
+	it.effect(
+		"retires pinned keys whose namespaces exceed the new scope, narrows restricted keys, and spares CLI and MCP OAuth grants on namespace expansion",
+		() => {
+			const db = createTestDb(createdDbs)
+			const cache = recordingEdgeCache()
+			return Effect.gen(function* () {
+				const revocation = yield* MembershipRevocationService
+				const apiKeys = yield* ApiKeysService
+				const cli = yield* CliDeviceAuthService
+				const oauth = yield* McpOAuthService
+				const customRole = Schema.decodeSync(RoleName)(Policy.CUSTOM_ROLE_CLERK_KEY)
+				const scopedGrants = Policy.grantsOf(
+					[customRole],
+					[Policy.SCOPED_READ, "devices:connect", "status_page_incidents:post"],
+				)
+
+				// Real CLI and MCP OAuth grants pin scoped permission codes without storing namespaces.
+				const cliLogin = yield* cli.start("Scoped laptop", "127.0.0.1")
+				yield* cli.approve(cliLogin.userCode, {
+					orgId,
+					userId: stayerId,
+					roles: [customRole],
+					permissions: scopedGrants,
+					userEmail: null,
+				})
+				const cliToken = yield* cli.poll(cliLogin.deviceCode)
+				const mcpGrant = yield* issueMcpGrant(oauth, stayerId, orgId, [customRole], scopedGrants)
+				const mcpAccess = mcpGrant.tokens.access_token
+				const pendingMcp = yield* approveMcpAuthorization(
+					oauth,
+					stayerId,
+					orgId,
+					[customRole],
+					scopedGrants,
+				)
+
+				const mcpKey = yield* apiKeys.create(orgId, stayerId, {
+					name: "Scoped MCP",
+					kind: "mcp",
+					metadataJson: {
+						source: "maple_mcp",
+						...pinAuthority({
+							roles: [customRole],
+							permissions: scopedGrants,
+							namespaces: ["prod", "staging"],
+						}),
+					},
+				})
+				const restrictedKey = yield* apiKeys.create(orgId, stayerId, {
+					name: "Scoped status incidents",
+					scopes: ["status_page_incidents:write"],
+					metadataJson: {
+						source: "maple_api_key",
+						...pinAuthority({
+							roles: [customRole],
+							permissions: scopedGrants,
+							namespaces: ["prod", "staging"],
+						}),
+					},
+				})
+				const unscopedKey = yield* apiKeys.create(orgId, stayerId, {
+					name: "Unscoped MCP",
+					kind: "mcp",
+					metadataJson: {
+						source: "maple_mcp",
+						roles: [memberRole],
+					},
+				})
+
+				// Widening namespaces retires only the unscoped telemetry:read key; CLI, MCP OAuth,
+				// pending approvals, and explicit-allowlist scoped keys all remain valid.
+				const widened = yield* revocation.demoteMembership(orgId, stayerId, scopedGrants, [
+					"dev",
+					"prod",
+					"staging",
+				])
+				expect(widened.apiKeysRevoked).toBe(1)
+				expect(widened.mcpFamiliesRevoked).toBe(0)
+				expect(Option.isNone(yield* apiKeys.resolveByKey(unscopedKey.secret))).toBe(true)
+				expect(Option.isSome(yield* apiKeys.resolveByKey(mcpKey.secret))).toBe(true)
+				expect(Option.isSome(yield* apiKeys.resolveByKey(restrictedKey.secret))).toBe(true)
+				expect(cliToken.status).toBe("complete")
+				if (cliToken.status === "complete") {
+					expect(Option.isSome(yield* apiKeys.resolveByKey(cliToken.token))).toBe(true)
+				}
+				expect(Option.isSome(yield* apiKeys.resolveByKey(mcpAccess))).toBe(true)
+				expect((yield* exchangeMcpCode(oauth, pendingMcp)).token_type).toBe("Bearer")
+
+				// Narrowing namespaces from ["prod", "staging"] to ["staging"] revokes the MCP key
+				// and narrows the restricted key's pinned namespaces to ["staging"].
+				const narrowed = yield* revocation.demoteMembership(orgId, stayerId, scopedGrants, [
+					"staging",
+				])
+				expect(narrowed.apiKeysRevoked).toBe(1)
+				expect(Option.isNone(yield* apiKeys.resolveByKey(mcpKey.secret))).toBe(true)
+				const keptRestricted = yield* apiKeys.resolveByKey(restrictedKey.secret)
+				expect(Option.isSome(keptRestricted)).toBe(true)
+				if (Option.isSome(keptRestricted)) {
+					expect(keptRestricted.value.namespaces).toEqual(["staging"])
+				}
+				if (cliToken.status === "complete") {
+					expect(Option.isSome(yield* apiKeys.resolveByKey(cliToken.token))).toBe(true)
+				}
+				expect(Option.isSome(yield* apiKeys.resolveByKey(mcpAccess))).toBe(true)
+
+				// Lifting to unscoped telemetry:read does not revoke a still-narrower scoped key.
+				const stagingMcp = yield* apiKeys.create(orgId, stayerId, {
+					name: "Staging MCP",
+					kind: "mcp",
+					metadataJson: {
+						source: "maple_mcp",
+						...pinAuthority({
+							roles: [customRole],
+							permissions: scopedGrants,
+							namespaces: ["staging"],
+						}),
+					},
+				})
+				const unscoped = yield* revocation.demoteMembership(
+					orgId,
+					stayerId,
+					Policy.grantsOf([customRole], ["telemetry:read", ...scopedGrants]),
+				)
+				expect(unscoped.apiKeysRevoked).toBe(0)
+				expect(Option.isSome(yield* apiKeys.resolveByKey(stagingMcp.secret))).toBe(true)
+			}).pipe(Effect.provide(makeLayer(db, cache.layer)))
+		},
+	)
+
 	it.effect("kills the refresh family behind a demoted member's MCP grant", () => {
 		const db = createTestDb(createdDbs)
 		const cache = recordingEdgeCache()
@@ -976,5 +1107,44 @@ describe("MembershipRevocationService", () => {
 				}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
 			},
 		)
+	})
+
+	it.effect("locks email destinations FOR UPDATE and preserves other members across concurrent removals", () => {
+		const db = createTestDb(createdDbs)
+		const secondLeaver = Schema.decodeSync(UserId)("user_leaver_2")
+		const destId = "11111111-1111-4111-8111-111111111111"
+		const seenSql: Array<string> = []
+		const origQuery = db.pglite.query.bind(db.pglite)
+		db.pglite.query = ((sql: string, params?: Array<unknown>) => {
+			seenSql.push(sql)
+			return origQuery(sql, params)
+		}) as typeof db.pglite.query
+		return Effect.gen(function* () {
+			const revocation = yield* MembershipRevocationService
+			yield* seedEmailDestination(db, destId, orgId, [userId, secondLeaver, stayerId])
+
+			yield* Effect.all(
+				[
+					revocation.revokeMembership(orgId, userId),
+					revocation.revokeMembership(orgId, secondLeaver),
+				],
+				{ concurrency: 2 },
+			)
+
+			const row = yield* Effect.promise(() =>
+				queryFirstRow<{ config_json: { memberUserIds: Array<string> }; enabled: boolean }>(
+					db,
+					"select config_json, enabled from alert_destinations where id = $1 and org_id = $2",
+					[destId, orgId],
+				),
+			)
+			expect(row?.enabled).toBe(true)
+			expect(row?.config_json.memberUserIds).toEqual([stayerId])
+			// Pin that the per-destination read acquires a row-level FOR UPDATE lock so concurrent
+			// Postgres sessions cannot lose an update even outside single-connection PGlite.
+			expect(
+				Arr.some(seenSql, (sql) => /from\s+"?alert_destinations"?[\s\S]*\bfor\s+update\b/iu.test(sql)),
+			).toBe(true)
+		}).pipe(Effect.provide(makeLayer(db, recordingEdgeCache().layer)))
 	})
 })

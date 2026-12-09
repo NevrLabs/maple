@@ -2,12 +2,12 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer } from "effect"
-import { defineNativePage } from "../../native/island"
-import { appRequestsLayer } from "../../native/app-requests"
-import { assembleSnapshot } from "../../native/model/infra-integrations/postgres/data"
-import { postgresPageSpec } from "../../native/pages/infra-integrations/postgres-list"
-import { PostgresPageNoDeps } from "../../native/pages/infra-integrations/postgres-list/PostgresPage"
-import { ReadPostgresSnapshot, RefreshPushPlatforms } from "../../native/queries/push-platforms"
+import { defineNativePage } from "../../island"
+import { appRequestsLayer } from "../../app-requests"
+import { assembleSnapshot } from "../../pages/infra-integrations/model/postgres/data"
+import { postgresPageSpec } from "../../pages/infra-integrations/postgres-list"
+import { PostgresPageNoDeps } from "../../pages/infra-integrations/postgres-list/PostgresPage"
+import { ReadPostgresSnapshot, RefreshPushPlatforms } from "../../queries/push-platforms"
 import { AppRoute } from "../../route"
 import { nativeShellLab } from "../native-shell-lab"
 

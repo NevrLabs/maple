@@ -1,8 +1,9 @@
 ---
-title: "Source maps"
-description: "Upload your JavaScript source maps so browser error stacks show your original files, functions and code, and so one bug stays one issue across deploys."
+title: "Upload JavaScript source maps for errors"
+description: "Upload JavaScript source maps via Vite plugin, CLI, or API so browser error stacks show original files and lines and stay grouped across deploys."
 group: "Errors"
-order: 2
+order: 3
+navLabel: "Source maps"
 ---
 
 <section class="docs-banner" aria-labelledby="why-source-maps">
@@ -65,7 +66,7 @@ When the build finishes, the plugin:
 3. Moves the maps out of the deployed output into `.maple/sourcemaps/<name of the build's output folder>` beside your Vite config, so they are never served.
 4. Uploads them to Maple.
 
-In CI, set `MAPLE_API_KEY` for the build step. It is an API key with the **Source maps** write scope (`source_maps:write`), created by an engineer or admin under **Settings → Keys**. The plugin reads `MAPLE_API_KEY`, not the `MAPLE_API_TOKEN` the CLI reads.
+In CI, set `MAPLE_API_KEY` (or `MAPLE_API_TOKEN`) for the build step. It is an API key with the **Source maps** write scope (`source_maps:write`), created by an engineer or admin under **Settings → Keys**.
 
 ```yaml
 - run: npm run build
@@ -79,7 +80,7 @@ Without a key, or without `service`, the plugin logs a warning and keeps the map
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `service`      | The `service.name` your app reports. Required to upload.                                                                          |
 | `release`      | The `service.version` your app reports, such as a commit SHA. Required with `matchBy: "release"`. There is no default.            |
-| `apiKey`       | The API key. Defaults to `MAPLE_API_KEY`.                                                                                         |
+| `apiKey`       | The API key. Defaults to `MAPLE_API_KEY` (falls back to `MAPLE_API_TOKEN`).                                                          |
 | `apiUrl`       | The Maple API base URL. Defaults to `MAPLE_API_URL`, then `https://api.maple.dev`.                                                |
 | `urlPrefix`    | The path the files are served under, prepended to each file path. Set `static/` when `dist/app.js` is served as `/static/app.js`. |
 | `matchBy`      | `"debugId"` (default) for `@maple-dev/browser`. `"release"` uploads without debug ids, for telemetry that reports none.           |
@@ -195,6 +196,7 @@ On the first deploy with the plugin, a chunk whose hashed name did not change ge
 | `version`       |                                         | The `service.version`.                             |
 
 ```bash
+# EU organizations: use https://api.eu.maple.dev
 curl -X POST "https://api.maple.dev/v2/source_maps?minified_path=assets/index-Bx81.js&service=web&version=1.4.2" \
   -H "Authorization: Bearer $MAPLE_API_TOKEN" \
   -H "Content-Type: application/json" \
@@ -217,7 +219,7 @@ Frames count as library code when their original path is under `node_modules/`, 
 
 When an organization has source maps, a browser error that groups on its stack frames uses the mapped frames. Each in-app frame counts by its original file and function, never a line or column, so a fix elsewhere in the file does not split the issue. A frame with no recovered function name uses its file plus the text of its original source line.
 
-A stack that maps nothing groups as before. [`maple.fingerprint`](/docs/errors/overview#set-the-grouping-yourself) and your organization's grouping rules still come first.
+A stack that maps nothing groups as before. [`maple.fingerprint`](/docs/errors/grouping#set-the-grouping-yourself) and your organization's grouping rules still come first.
 
 - The first map your organization uploads re-groups its browser errors once, as they recur. Issues that deploys had split can then join one issue.
 - An error whose stack carries a debug id waits up to 1 hour from its first sighting for its map before it is grouped. Upload maps in the same pipeline step as the deploy, so they arrive before the first error.
@@ -238,7 +240,7 @@ The API returns when each map last resolved a stack, to the day, as `last_used_a
 
 - **Stacks still show minified code.** Check that the maps uploaded (`GET /v2/source_maps`). With debug ids, check that `inject` ran on the same files you deployed, after any step that rewrites them, and that your app uses `@maple-dev/browser` 0.17.0 or later. Without debug ids, check that `service.version` on the errors equals the uploaded release, and that the uploaded path is the end of the URL path (set `--url-prefix`).
 - **Frames map but show no code.** The map has no `sourcesContent`. Turn on embedding the sources in your bundler.
-- **The build log says `MAPLE_API_KEY is not set`.** The Vite plugin found no key, so it kept the maps on disk and uploaded nothing. Set `MAPLE_API_KEY` in the environment of the build step, or pass `apiKey`. `MAPLE_API_TOKEN` is the CLI's variable and the plugin does not read it.
+- **The build log says `MAPLE_API_KEY or MAPLE_API_TOKEN is not set`.** The Vite plugin found no key, so it kept the maps on disk and uploaded nothing. Set `MAPLE_API_KEY` (or `MAPLE_API_TOKEN`) in the environment of the build step, or pass `apiKey`.
 - **The build log says `no service is set`.** Pass `service` to `mapleSourceMaps()`.
 - **The build log says `build.sourcemap: "inline"` embeds the maps.** Inline maps ship inside the served files, so the plugin cannot upload them. Remove the setting or set it to `"hidden"`.
 - **`upload` skips every file with "no debug id".** Run `maple sourcemaps inject` first, or pass `--service` and `--release`.

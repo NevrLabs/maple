@@ -11,9 +11,12 @@ import { selfObservabilityEnv } from "@maple/infra/env"
 import type { SecretConsumer } from "@maple/infra/secret"
 import { resolveAs, resolveDerived } from "@maple/infra/secret-guard"
 import { webSourceMapsApiKey } from "@maple/infra/self-source-maps"
+import { webDeploymentsApiKey } from "@maple/infra/self-deployments"
 import * as Catalog from "@maple/infra/secrets"
 import { aiConfiguredEnv } from "../../apps/ai/src/resources/env.ts"
 import { alertingConfiguredEnv } from "../../apps/alerting/src/resources/env.ts"
+import { pollersConfiguredEnv } from "../../apps/pollers/src/resources/env.ts"
+import { securityAuditConfiguredEnv } from "../../apps/security-audit/src/resources/env.ts"
 import { orgEraserConfiguredEnv } from "../../apps/org-eraser/src/resources/env.ts"
 import { apiConfiguredEnv } from "../../apps/api/src/resources/env.ts"
 import { chatBotConfiguredEnv } from "../../apps/chat-bot/src/resources/env.ts"
@@ -95,6 +98,11 @@ const DEPLOYABLES = {
 		onEveryStage((stage) => aiConfiguredEnv({ stage, region: "us", domains: {}, sandbox })),
 	),
 	alerting: onEveryStage((stage) => alertingConfiguredEnv(stage, "us", {})),
+	pollers: onEveryStage((stage) => pollersConfiguredEnv(stage, "us", {})),
+	// With and without a sandbox Worker: its token is bound only where one deploys.
+	"security-audit": Arr.flatMap([true, false], (sandbox) =>
+		onEveryStage((stage) => securityAuditConfiguredEnv({ stage, region: "us", domains: {}, sandbox })),
+	),
 	"org-eraser": onEveryStage((stage) => orgEraserConfiguredEnv(stage, "us")),
 	"chat-bot": onEveryStage((stage) =>
 		chatBotConfiguredEnv({ stage, region: "us", webOrigin: "https://app.maple.dev" }),
@@ -104,7 +112,11 @@ const DEPLOYABLES = {
 	status: onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
 	"audit-archive": onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
 	// Its Worker env, and the deploy's source map upload key (`@maple/infra/self-source-maps`).
-	web: [...onEveryStage((stage) => selfObservabilityEnv(stage, "us")), webSourceMapsApiKey],
+	web: [
+		...onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
+		webSourceMapsApiKey,
+		webDeploymentsApiKey,
+	],
 	landing: [landingBuildSecrets],
 	ingest: [ingestSecrets],
 	scraper: [scraperSecrets],

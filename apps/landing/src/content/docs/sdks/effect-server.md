@@ -1,6 +1,6 @@
 ---
 title: "Effect SDK on servers"
-description: "Set up the Effect SDK on Node.js, Bun, or Deno with environment-variable auto-detection."
+description: "Set up the Maple Effect SDK on Node.js, Bun, or Deno for OpenTelemetry traces, logs, metrics, and server-side track() events."
 group: "Instrumentation"
 order: 2
 navLabel: "Server"
@@ -36,7 +36,7 @@ Set `MAPLE_INGEST_KEY` to an ingest key from **Settings → Ingestion** (use the
 
 The server layer always exports. There is no disable switch. A missing ingest key does not turn export off, so a keyless app pointed at [Maple Local](/docs/local-mode) or your own OTLP collector still sends telemetry.
 
-A keyless app cannot send to Maple's hosted ingest: every request is rejected with `401`, and the SDK logs a one-time warning. For local development that exports nothing, point `MAPLE_ENDPOINT` at a sink you control, or use `MapleFlush.make`, which does nothing without a key.
+A keyless app cannot send to Maple Cloud ingest: every request is rejected with `401`, and the SDK logs a one-time warning. For local development that exports nothing without a key, point `MAPLE_ENDPOINT` at a sink you control, or import `MapleFlush` from `@maple-dev/effect-sdk/server` and call `MapleFlush.make(...)` (which buffers in memory and exports nothing when no key is set). See [Configuration reference](/docs/sdks/effect#configuration-reference) for every option.
 
 ## Environment variables
 
@@ -68,9 +68,11 @@ The server layer reads these variables when the matching config option is not se
 1. `MAPLE_ENVIRONMENT`
 2. `RAILWAY_ENVIRONMENT_NAME`
 3. `DEPLOYMENT_ENV`
-4. Falls back to `"development"`
+4. `VERCEL_ENV`
+5. `NODE_ENV`
+6. Falls back to `"development"`
 
-`VERCEL_ENV` and `NODE_ENV` are **not** read. On a platform that sets none of the three variables in the list, set `MAPLE_ENVIRONMENT` explicitly, or your telemetry lands under `development`.
+Set `MAPLE_ENVIRONMENT` explicitly whenever you want a custom environment label (for example `"staging"` when `NODE_ENV` is `"production"`).
 
 **Repository URL:** `MAPLE_REPOSITORY_URL`, then `GITHUB_SERVER_URL` + `GITHUB_REPOSITORY` (GitHub Actions), then `VERCEL_GIT_REPO_OWNER` + `VERCEL_GIT_REPO_SLUG`.
 
@@ -78,15 +80,15 @@ The SDK also detects the **runtime** (Node.js, Bun, Deno) and **cloud provider**
 
 ## Deployment platform notes
 
-Managed platforms expose the commit SHA automatically. The **environment** is only detected on Railway. Everywhere else, set `MAPLE_ENVIRONMENT` yourself:
+Managed platforms expose the commit SHA automatically. Railway and Vercel expose the environment automatically too; everywhere else, `NODE_ENV` is used as a fallback or you can set `MAPLE_ENVIRONMENT` explicitly:
 
-| Platform         | Commit SHA env var       | Environment                                 |
-| ---------------- | ------------------------ | ------------------------------------------- |
-| Railway          | `RAILWAY_GIT_COMMIT_SHA` | `RAILWAY_ENVIRONMENT_NAME` (automatic)      |
-| Vercel           | `VERCEL_GIT_COMMIT_SHA`  | Set `MAPLE_ENVIRONMENT`                     |
-| Cloudflare Pages | `CF_PAGES_COMMIT_SHA`    | Set `MAPLE_ENVIRONMENT`                     |
-| Render           | `RENDER_GIT_COMMIT`      | Set `MAPLE_ENVIRONMENT`                     |
-| Other hosts      | `COMMIT_SHA` (set in CI) | Set `MAPLE_ENVIRONMENT` or `DEPLOYMENT_ENV` |
+| Platform         | Commit SHA env var       | Environment                                              |
+| ---------------- | ------------------------ | -------------------------------------------------------- |
+| Railway          | `RAILWAY_GIT_COMMIT_SHA` | `RAILWAY_ENVIRONMENT_NAME` (automatic)                   |
+| Vercel           | `VERCEL_GIT_COMMIT_SHA`  | `VERCEL_ENV` (automatic)                                 |
+| Cloudflare Pages | `CF_PAGES_COMMIT_SHA`    | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                    |
+| Render           | `RENDER_GIT_COMMIT`      | `NODE_ENV` or set `MAPLE_ENVIRONMENT`                    |
+| Other hosts      | `COMMIT_SHA` (set in CI) | `NODE_ENV`, or set `MAPLE_ENVIRONMENT`/`DEPLOYMENT_ENV`  |
 
 On other hosts, set `COMMIT_SHA` in your build pipeline and `MAPLE_ENVIRONMENT` at runtime.
 
@@ -96,7 +98,7 @@ Some funnel steps only happen on the backend: a `signup_completed` in a webhook 
 
 ```typescript
 import { MapleEvents } from "@maple-dev/effect-sdk/server"
-import { Effect, Layer } from "effect"
+import { Effect } from "effect"
 
 const EventsLive = MapleEvents.layer({ serviceName: "billing" })
 
@@ -123,15 +125,17 @@ Outside an Effect runtime, `MapleEvents.makeHandle(config)` returns a plain `{ t
 You can send properties such as a user's plan or an account's seat count on any event, or on their own with `identify` and `groupIdentify`:
 
 ```typescript
-yield * events.track("plan_started", { userId, groupId: orgId, set: { plan }, groupSet: { plan } })
+const recordPlanStarted = Effect.gen(function* () {
+	const events = yield* MapleEvents.MapleEvents
+	yield* events.track("plan_started", { userId, groupId: orgId, set: { plan }, groupSet: { plan } })
 
-// After sign-in: the user's properties, and the device they used before it.
-yield *
-	events.identify(userId, {
+	// After sign-in: the user's properties, and the device they used before it.
+	yield* events.identify(userId, {
 		visitorId,
 		set: { role: "admin" },
 		setOnce: { signup_channel: "api" },
 	})
+})
 
 yield * events.groupIdentify(orgId, { seats: 12, industry: "fintech" })
 ```

@@ -28,17 +28,17 @@ export class Forbidden extends Schema.TaggedError<Forbidden>()("@maple/electric-
 	message: Schema.String,
 }) {}
 
-/**
- * Sync is disabled for this deploy. Two distinct causes share the 503 — no
- * `ELECTRIC_URL` at all (expected on self-hosted) versus a deploy that
- * half-configured Cloud credentials (a misconfiguration to chase down) — so
- * `reason` keeps them apart in traces.
- */
+/** Authentication/authorization provider (e.g. Clerk) could not be reached. */
+export class AuthorizationUnavailable extends Schema.TaggedError<AuthorizationUnavailable>()(
+	"@maple/electric-sync/AuthorizationUnavailable",
+	{ message: Schema.String },
+) {}
+
+/** Sync is disabled for this deploy: no `ELECTRIC_URL` is configured. */
 export class ElectricNotConfigured extends Schema.TaggedError<ElectricNotConfigured>()(
 	"@maple/electric-sync/ElectricNotConfigured",
 	{
 		message: Schema.String,
-		reason: Schema.Literals(["missing_url", "incoherent_credentials"]),
 	},
 ) {}
 
@@ -63,6 +63,7 @@ export type SyncError =
 	| SyncRequestInvalid
 	| Unauthorized
 	| Forbidden
+	| AuthorizationUnavailable
 	| ElectricNotConfigured
 	| ElectricUpstreamUnreachable
 	| ElectricUpstreamError
@@ -82,8 +83,7 @@ const TEXT_HEADERS = { "content-type": "text/plain; charset=utf-8" }
  * asserted in one table-driven test rather than inferred from six router tests.
  *
  * Client-facing bodies stay terse on purpose: the error's own `message` carries
- * the diagnosis into the span, and a 503 caused by a half-configured Electric
- * source is not something to describe to a browser.
+ * the diagnosis into the span.
  */
 export const errorResponse: (error: SyncError) => ErrorResponse = Match.type<SyncError>().pipe(
 	Match.tag("@maple/electric-sync/ShapeRequestInvalid", (error): ErrorResponse => ({
@@ -104,15 +104,17 @@ export const errorResponse: (error: SyncError) => ErrorResponse = Match.type<Syn
 		headers: TEXT_HEADERS,
 		errorType: "Forbidden",
 	})),
-	Match.tag("@maple/electric-sync/ElectricNotConfigured", (error): ErrorResponse => ({
+	Match.tag("@maple/electric-sync/AuthorizationUnavailable", (): ErrorResponse => ({
+		status: 503,
+		body: "Authentication is temporarily unavailable",
+		headers: TEXT_HEADERS,
+		errorType: "AuthorizationUnavailable",
+	})),
+	Match.tag("@maple/electric-sync/ElectricNotConfigured", (): ErrorResponse => ({
 		status: 503,
 		body: "Electric sync is not configured",
 		headers: TEXT_HEADERS,
-		errorType: Match.value(error.reason).pipe(
-			Match.when("missing_url", () => "ElectricConfigUnavailable"),
-			Match.when("incoherent_credentials", () => "ElectricConfigIncoherent"),
-			Match.exhaustive,
-		),
+		errorType: "ElectricConfigUnavailable",
 	})),
 	Match.tag("@maple/electric-sync/ElectricUpstreamUnreachable", (): ErrorResponse => ({
 		status: 502,
