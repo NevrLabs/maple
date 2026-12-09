@@ -931,9 +931,40 @@ and the table carries `OrgId`; no validator widening was needed.
 existing `/services` liveness patch. Not an upstream candidate: the windows are tuned to this fork's selfhost
 liveness rule and warehouse shape.
 
-**Verify after rebase:** `bun run --cwd apps/web test src/native/pages/services` and
+**Verify after rebase:** `bun run --cwd apps/web test src/pages/services` and
 `bun run --cwd apps/web typecheck`; after deployment, `/services` keeps the same alive/stale/dead classes
 while the six-leg read stays under the raw-SQL cap.
+
+## #33 — PlanetScale absolute storage and the dashboard's workload metrics (upstream PR candidate)
+
+**Why:** the PlanetScale database page showed storage only as a percent and a few health gauges; PlanetScale's
+own dashboard shows the bytes behind the percent, queries/s, errors, latency p50/p95/p99, rows, IOPS and memory.
+
+**Change:** ingest (`packages/backend/.../planetscale/api-metrics.ts`) also asks the metrics API for the
+workload/pod series (`planetscale_api_*`, latency `_ms`); `planetscale-infra.ts` returns capacity/used/WAL bytes
+and those series with per-family sample counts (a missing series is a gap, not 0); the database page gains a
+"Usage and workload" rail and six charts; a decimal `storage_bytes` chart unit (100 GB reads 100 GB, as
+PlanetScale bills it); `MetricChartCards` draws a legend on multi-series cards (Railway/AWS pages too).
+
+**Upstream files touched:** all of the above; generic, filed upstream from `pr/planetscale-absolute-metrics`.
+
+**Verify after rebase:** `bun run --cwd packages/backend test src/services/integrations/planetscale`,
+`bun run --cwd packages/query-engine-integrations test`, `bun run --cwd apps/web test src/pages/infra-integrations`;
+after deployment, the first PlanetScale poll per branch succeeds (`planetscale_api_queries` rows appear) — a
+rejected metric name would stall that branch's poll.
+
+## #34 — Collector image at ocb v0.164.0
+
+**Why:** every `selfhost-images` run since 2026-12-03 ended red: upstream #3183 moved the exporter go.mod to
+collector v1.70/v0.164 while `otel/builder-config.yaml` stayed at v0.151, so contrib `pkg/ottl` v0.151 failed
+to compile against pdata v1.70 (the other images still published, the collector stayed at `57032169`).
+
+**Change:** `otel/builder-config.yaml` (fork-only; upstream deleted it in #3325) pins every component to
+v0.164.0; `build-images.sh` and the images workflow install builder v0.164.0 in `golang:1.26` (ocb v0.164 resolves
+module versions with git, absent from the alpine image) and drop the otel v1.45 replace pins that papered over
+the earlier half of the skew.
+
+**Verify:** the images workflow's collector jobs and `manifest collector` are green.
 
 ## Noovoleum images
 

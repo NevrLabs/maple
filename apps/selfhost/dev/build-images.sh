@@ -74,7 +74,7 @@ build_collector() {
   C=$OUT/ctx/collector; rm -rf $C; mkdir -p $C
   docker run --rm -u "$(id -u):$(id -g)" -e HOME=/go -e GOPATH=/go -e GOCACHE=/go/cache -e GOFLAGS=-buildvcs=false \
     -v $SRC/otel:/work/otel:ro -v $SRC/packages/otel-collector-maple-exporter:/work/packages/otel-collector-maple-exporter:ro \
-    -v $OUT/go:/go -v $C:/out -w /tmp golang:1.26-alpine sh -c '
+    -v $OUT/go:/go -v $C:/out -w /tmp golang:1.26 sh -c '
       set -e; mkdir -p /tmp/b/packages && cp /work/otel/builder-config.yaml /tmp/b/ && cp -r /work/packages/otel-collector-maple-exporter /tmp/b/packages/
       cd /tmp/b
       CGO_ENABLED=0 go install go.opentelemetry.io/collector/cmd/builder@v0.164.0

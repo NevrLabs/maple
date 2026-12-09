@@ -142,7 +142,7 @@ jobs:
                   EXPOSE 80
                   EOF
 
-            # build-images.sh build_collector (ocb v0.164.0 in golang:1.26-alpine, the exporter go.mod's collector release).
+            # build-images.sh build_collector (ocb v0.164.0, the exporter go.mod's collector release, in golang:1.26: ocb resolves module versions with git, which the alpine image lacks).
             - name: Build collector
               if: matrix.image == 'collector'
               env:
@@ -152,7 +152,7 @@ jobs:
                   mkdir -p "$C" "$RUNNER_TEMP/go"
                   docker run --rm -u "$(id -u):$(id -g)" -e HOME=/go -e GOPATH=/go -e GOCACHE=/go/cache -e GOFLAGS=-buildvcs=false \
                     -v "$PWD/otel:/work/otel:ro" -v "$PWD/packages/otel-collector-maple-exporter:/work/packages/otel-collector-maple-exporter:ro" \
-                    -v "$RUNNER_TEMP/go:/go" -v "$C:/out" -w /tmp golang:1.26-alpine sh -c '
+                    -v "$RUNNER_TEMP/go:/go" -v "$C:/out" -w /tmp golang:1.26 sh -c '
                       set -e; mkdir -p /tmp/b/packages && cp /work/otel/builder-config.yaml /tmp/b/ && cp -r /work/packages/otel-collector-maple-exporter /tmp/b/packages/
                       cd /tmp/b
                       CGO_ENABLED=0 go install go.opentelemetry.io/collector/cmd/builder@v0.164.0
