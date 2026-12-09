@@ -2,6 +2,43 @@
 
 Keep this list minimal; every entry is a merge conflict risk.
 
+## Upstream merge reconciliation — run 23 (2026-12-09): upstream flattened `src/native`
+
+Merge onto upstream `282f7ba99a` (fork base `9ce8182c72`). Upstream #3330 flattened `apps/web/src/native/**`
+into the app root, so every `native/…` path in the run-21 table and in the entries below reads through this rule:
+`native/pages/<x>` → `pages/<x>`, `native/kit` → `kit`, `native/queries` → `queries`, `native/root` → `root`,
+`native/model/<page>/…` → `pages/<page>/model/…`, `native/model/kit` → `kit`, `native/shell` → `shell`, and the root
+files (`context.ts`, `island.ts`, …) → `apps/web/src/`; `@maple/views/ui/*` → `@maple/views/kit/*`. The fork's
+push-platform data and models sit beside upstream's providers at
+`apps/web/src/pages/infra-integrations/model/{proxmox,atlas,postgres}/` (git's directory-rename detection had parked
+them under `shell/infra-integrations/`), their pages at `pages/infra-integrations/<x>-list/`.
+
+- #1: upstream rebuilt `createClickHouseSqlClient` (secret redaction, `runWithReadOnly`, `cancelOnClientClose`). The
+  insert branch is re-expressed inside that shape, and the fork's `insertJsonEachRow` takes upstream's `redact`, so
+  the write credential is redacted out of driver errors the way the read credential now is.
+- #5: upstream's new `signedInPageContext` (`root/session.ts`) is the builder shell routes and the provider connect
+  drawer use; it reads `sessionRequired()` like the bare-route one (it was built on `isClerkAuthEnabled` alone, which
+  would have handed a viewer every permission again). `root/session.selfhost.test.ts` pins it.
+- #12: the fork's import merged beside upstream's in `errors.ts`; the three `ServiceName.neq(UPTIME_SERVICE_NAME)`
+  filters are untouched.
+- #13: upstream pruned every migration snapshot but the newest two, so the fork's `tier` column is written into both
+  that remain (`20261207120000_ingest_gateway_column_updates`, `20261208170518_org_clickhouse_access_credentials`;
+  ids recomputed as the kit does, the newer pointing at the older) and the fork's own
+  `20261103172002_uptime_monitor_tier/snapshot.json` is gone (its parent no longer exists). `db:check` and the
+  parity suite cover it.
+- #18: the Atlas organization alias is `atlasOrg`. Upstream's raw-SQL validator (#3320) refuses an alias spelled
+  like `OrgId`, since one could shadow `$__orgFilter`.
+- #27: upstream split `AlertsService.ts` into twelve modules (#3326). The millisecond fence lives in
+  `packages/backend/src/services/alerts/alert-rule-claims.ts` (`upsertStatesUnderClaim`), re-applied there.
+- #3/#14: upstream #3328 moved `formatWarehouseDateTime` to `@maple/query-client` and dropped `@maple/query-engine` from the
+  web app's dependencies; the Proxmox reader (`model/proxmox/data.ts`) and `pages/services/liveness.ts` import it from there.
+- Retired with upstream: the 96 `__parity__/*.html` snapshots the fork had redrawn (status pages, cost add-source,
+  the source picker, the shell nav). `otel/builder-config.yaml` stays: upstream deleted its collector recipe
+  (#3325) and the selfhost image build still reads it (#7, #10).
+- `gates.yml`: the web step runs the whole `apps/web` suite (a directory list would name places the patches no
+  longer live); it adds the `packages/db` parity suite and typechecks `packages/db`, `packages/primitives`,
+  `apps/api`, `apps/status` and `apps/ai`; the alchemy workspace is built before the typechecks.
+
 ## Upstream merge reconciliation — run 21 (2026-12-04): the dashboard moved to Effect UI
 
 Merge onto upstream `d08e18cba4` (fork base `ab65c72088`). Upstream #3232 replaced the Foldkit dashboard
@@ -703,7 +740,8 @@ microseconds) therefore never matched, so its state flush was fenced out on ever
 that state from 2026-11-19 to 2026-11-30 (found during the run-18 CT130 acceptance); three disabled uptime rules
 carry the same `updated_at` shape.
 
-**Change:** `packages/backend/src/services/alerts/AlertsService.ts` — the fence's two comparisons read "same
+**Change:** `packages/backend/src/services/alerts/AlertsService.ts` (since run 23: `alert-rule-claims.ts`, where
+upstream #3326 moved `upsertStatesUnderClaim`) — the fence's two comparisons read "same
 value" as the same millisecond (`>= ms - 1 ms and < ms + 1 ms`, which holds whether the driver floors or rounds).
 The edit fence itself is unchanged: an edit moves `updated_at` by whole milliseconds and still drops the write
 (the scheduler suite's "edited before its flush" case). Test: `AlertsService.claim-fence.test.ts` (red on the
@@ -826,7 +864,7 @@ failed. Separately, the selfhost `ingest` profile waited for async inserts with 
 Maple API writes `audit_log` / `alert_checks` rows inside requests: prod measured p50 5004 ms, falling to
 110 ms with a 100 ms timeout.
 
-**Change:** fork-only `apps/web/src/native/pages/services/liveness.ts` now bounds the logs leg by both
+**Change:** fork-only `apps/web/src/pages/services/liveness.ts` (since run 23; was `native/pages/services/`) now bounds the logs leg by both
 `TimestampTime` and `Timestamp` (`TimestampTime` is the whole-second floor of `Timestamp`, so no row inside
 the exact `Timestamp` window is dropped).
 The `metric_catalog` fallback leg is left as it was: a series-grain regroup with the exclusion in `HAVING` was
@@ -840,7 +878,7 @@ comment now names the in-request writes. `liveness.test.ts` asserts the partitio
 **Measured (prod, before this fork build ships):** logs leg 158M rows / 47-55 s -> 13.8M rows / ~0.25 s;
 async insert 5087 ms -> 187 ms at a 100 ms timeout.
 
-**Verify after rebase:** `bun run --cwd apps/web test src/native/pages/services` and
+**Verify after rebase:** `bun run --cwd apps/web test src/pages/services` and
 `bun run --cwd apps/web typecheck`; after deployment, `/services` loads without the 10 s raw-SQL cap and
 in-request API p50 stays near the measured 110 ms rather than 5 s.
 
