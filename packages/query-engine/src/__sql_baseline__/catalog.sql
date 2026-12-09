@@ -1564,11 +1564,12 @@ SELECT
         GROUP BY containerName, hostName) AS containers
         FORMAT JSON
 
--- builder:cost:costBreakdownQuery:byServiceWithLinks  [f4ae98d8]
+-- builder:cost:costBreakdownQuery:byServiceWithLinks  [748cfa85]
 SELECT
           latest.service AS key,
           ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) AS cost,
           ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) AS previousCost,
+          greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0), ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) * -1) AS costSize,
           greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) - ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0), ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) - ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0)) AS changeSize
         FROM (SELECT
           cost_daily.Date AS date,
@@ -1606,15 +1607,16 @@ SELECT
           AND cost_daily.Currency = 'USD'
         GROUP BY date, sourceId, provider, account, cloudService, serviceCategory, usageType, region, resource, service, storedService, chargeCategory, currency) AS latest
         GROUP BY key
-        ORDER BY cost DESC, key ASC
+        ORDER BY costSize DESC, key ASC
         LIMIT 50
         FORMAT JSON
 
--- builder:cost:costBreakdownQuery:byUsageTypeEffectiveByChange  [539cbf8f]
+-- builder:cost:costBreakdownQuery:byUsageTypeEffectiveByChange  [20a0f187]
 SELECT
           latest.usageType AS key,
           ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) AS cost,
           ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) AS previousCost,
+          greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0), ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) * -1) AS costSize,
           greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) - ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0), ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) - ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0)) AS changeSize
         FROM (SELECT
           cost_daily.Date AS date,
@@ -2092,7 +2094,7 @@ SELECT
           AND error_events_by_time.Timestamp <= '2026-01-03 14:15:00'
         FORMAT JSON
 
--- builder:errors:errorTickBootstrapIssuesQuery:bootstrap-window  [43b589c9]
+-- builder:errors:errorTickBootstrapIssuesQuery:bootstrap-window  [72c94f2b]
 SELECT
           toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
           any(error_events_by_time.ServiceName) AS serviceName,
@@ -2106,23 +2108,25 @@ SELECT
           max(error_events_by_time.Timestamp) AS lastSeen
         FROM error_events_by_time
         WHERE error_events_by_time.OrgId = 'org_sql_catalog'
+          AND error_events_by_time.ServiceName != 'maple-uptime'
           AND error_events_by_time.Timestamp >= '2026-01-01 10:30:00'
           AND error_events_by_time.Timestamp < '2026-01-03 14:15:00'
         GROUP BY fingerprintHash
         FORMAT JSON
 
--- builder:errors:errorTickFirstErrorMinuteQuery:first-error-minute  [b184bf95]
+-- builder:errors:errorTickFirstErrorMinuteQuery:first-error-minute  [bfcbea21]
 SELECT
           error_fingerprints_minutely.Minute AS minute
         FROM error_fingerprints_minutely
         WHERE error_fingerprints_minutely.OrgId = 'org_sql_catalog'
+          AND error_fingerprints_minutely.ServiceName != 'maple-uptime'
           AND error_fingerprints_minutely.Minute >= '2026-01-01 10:30:00'
           AND error_fingerprints_minutely.Minute < '2026-01-03 14:15:00'
         ORDER BY minute ASC
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:errorTickIssuesQuery:cursor-window  [55871f3d]
+-- builder:errors:errorTickIssuesQuery:cursor-window  [df82a2c1]
 SELECT
           toString(error_fingerprints_minutely.FingerprintHash) AS fingerprintHash,
           any(error_fingerprints_minutely.ServiceName) AS serviceName,
@@ -2136,6 +2140,7 @@ SELECT
           max(error_fingerprints_minutely.LastSeen) AS lastSeen
         FROM error_fingerprints_minutely
         WHERE error_fingerprints_minutely.OrgId = 'org_sql_catalog'
+          AND error_fingerprints_minutely.ServiceName != 'maple-uptime'
           AND error_fingerprints_minutely.Minute >= '2026-01-01 10:30:00'
           AND error_fingerprints_minutely.Minute < '2026-01-03 14:15:00'
         GROUP BY fingerprintHash
@@ -11210,11 +11215,12 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesForServiceQuery:default  [210f8682]
+-- builder:service-map:serviceDbEdgesForServiceQuery:default  [76881026]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
           edges.dbNamespace AS dbNamespace,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -11226,6 +11232,7 @@ SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
           service_map_db_edges_hourly.DbSystem AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
+          service_map_db_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -11238,12 +11245,13 @@ SELECT
           AND service_map_db_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_db_edges_hourly.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
           service_map_db_edges_minutely.DbSystem AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
+          service_map_db_edges_minutely.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_minutely.DurationSumMs) AS bucketDurationSumMs,
@@ -11263,12 +11271,13 @@ SELECT
           AND service_map_db_edges_minutely.Minute >= toStartOfMinute(toDateTime('2026-01-01 10:30:00')) - INTERVAL 1 DAY
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00')))
           AND service_map_db_edges_minutely.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
           coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -11289,18 +11298,19 @@ SELECT
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00'))))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesSQL:default  [6a23e07b]
+-- builder:service-map:serviceDbEdgesSQL:default  [63d1ebd9]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
           edges.dbNamespace AS dbNamespace,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -11312,6 +11322,7 @@ SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
           service_map_db_edges_hourly.DbSystem AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
+          service_map_db_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -11323,12 +11334,13 @@ SELECT
           AND service_map_db_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_db_edges_hourly.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
           service_map_db_edges_minutely.DbSystem AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
+          service_map_db_edges_minutely.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_minutely.DurationSumMs) AS bucketDurationSumMs,
@@ -11347,12 +11359,13 @@ SELECT
           AND service_map_db_edges_minutely.Minute >= toStartOfMinute(toDateTime('2026-01-01 10:30:00')) - INTERVAL 1 DAY
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00')))
           AND service_map_db_edges_minutely.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
           coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -11373,18 +11386,19 @@ SELECT
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00'))))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesSQL:env-scoped  [23ac4af0]
+-- builder:service-map:serviceDbEdgesSQL:env-scoped  [d5751714]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
           edges.dbNamespace AS dbNamespace,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -11396,6 +11410,7 @@ SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
           service_map_db_edges_hourly.DbSystem AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
+          service_map_db_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -11408,12 +11423,13 @@ SELECT
           AND service_map_db_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_db_edges_hourly.DbSystem != ''
           AND service_map_db_edges_hourly.DeploymentEnv = 'production'
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
           service_map_db_edges_minutely.DbSystem AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
+          service_map_db_edges_minutely.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_minutely.DurationSumMs) AS bucketDurationSumMs,
@@ -11433,12 +11449,13 @@ SELECT
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00')))
           AND service_map_db_edges_minutely.DbSystem != ''
           AND service_map_db_edges_minutely.DeploymentEnv = 'production'
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
           coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -11460,9 +11477,9 @@ SELECT
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) != ''
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
@@ -11715,10 +11732,11 @@ SELECT
         LIMIT 10
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesForServiceQuery:default  [752efbf9]
+-- builder:service-map:serviceDependenciesForServiceQuery:default  [322a9bb8]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -11728,6 +11746,7 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
+          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -11739,11 +11758,12 @@ SELECT
           AND service_map_edges_hourly.SourceService NOT IN ('maple-uptime')
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
+          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -11777,17 +11797,18 @@ SELECT
           AND service_map_children.OrgId = 'org_sql_catalog'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesInvolvingServiceQuery:default  [c67e0d85]
+-- builder:service-map:serviceDependenciesInvolvingServiceQuery:default  [7feaa69c]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -11797,6 +11818,7 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
+          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -11808,11 +11830,12 @@ SELECT
           AND (service_map_edges_hourly.SourceService = 'web' OR service_map_edges_hourly.TargetService = 'web')
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
+          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -11846,17 +11869,18 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
           AND (p.ServiceName = 'web' OR c.ServiceName = 'web')
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesSQL:default  [a3800538]
+-- builder:service-map:serviceDependenciesSQL:default  [42045ec3]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -11866,6 +11890,7 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
+          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -11876,11 +11901,12 @@ SELECT
           AND service_map_edges_hourly.SourceService NOT IN ('maple-uptime')
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
+          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -11913,17 +11939,18 @@ SELECT
           AND service_map_children.OrgId = 'org_sql_catalog'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesSQL:env-scoped  [0f1a4626]
+-- builder:service-map:serviceDependenciesSQL:env-scoped  [4843d4f1]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -11933,6 +11960,7 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
+          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -11944,11 +11972,12 @@ SELECT
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_edges_hourly.DeploymentEnv = 'production'
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
+          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -11983,9 +12012,9 @@ SELECT
           AND service_map_children.DeploymentEnv = 'production'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
@@ -22470,10 +22499,11 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- pipe:service_dependencies:default:baseline  [0f1a4626]
+-- pipe:service_dependencies:default:baseline  [4843d4f1]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -22483,6 +22513,7 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
+          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -22494,11 +22525,12 @@ SELECT
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_edges_hourly.DeploymentEnv = 'production'
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
+          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -22533,9 +22565,9 @@ SELECT
           AND service_map_children.DeploymentEnv = 'production'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
