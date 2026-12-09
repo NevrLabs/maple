@@ -5,13 +5,15 @@ import type { AtlasNode, AtlasSnapshot } from "./model"
 
 // `/infra/atlas` reads: raw SQL through the query engine's `executeRawSql` (the Proxmox page's path:
 // `$__orgFilter` scoping, the same limits and validator), so no new backend endpoint.
+// The Atlas organization column is aliased `atlasOrg`: the raw-SQL validator refuses an alias named
+// `OrgId` (any spelling), since one could shadow `$__orgFilter`.
 
 const NODE = "ResourceAttributes['service.instance.id']"
 
 /** Latest value per node over the last hour; `lastSeenMs` tells a silent node from a live one.
  * Atlas's own hierarchy rides on every sample as labels: organization, project (`group_*`) and cluster (`cl_name`). */
 export const NODES_SQL = `SELECT ${NODE} AS host,
-  argMaxIf(Attributes['org_id'], TimeUnix, MetricName = 'mongodb_up') AS orgId,
+  argMaxIf(Attributes['org_id'], TimeUnix, MetricName = 'mongodb_up') AS atlasOrg,
   argMaxIf(Attributes['group_id'], TimeUnix, MetricName = 'mongodb_up') AS projectId,
   argMaxIf(Attributes['group_name'], TimeUnix, MetricName = 'mongodb_up') AS project,
   argMaxIf(Attributes['cl_name'], TimeUnix, MetricName = 'mongodb_up') AS cluster,
@@ -109,7 +111,7 @@ export const assembleSnapshot = (rows: SnapshotRows): AtlasSnapshot => {
 		const spark = sparks.get(host)?.spark
 		return {
 			host,
-			orgId: str(row.orgId),
+			orgId: str(row.atlasOrg),
 			projectId: str(row.projectId),
 			project: str(row.project),
 			cluster: str(row.cluster),

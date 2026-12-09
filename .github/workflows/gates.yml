@@ -37,9 +37,10 @@ jobs:
                   path: bun.lock
                   if-no-files-found: error
 
-            # Web typecheck resolves @maple-dev/effect-sdk/* subpath types from the build.
+            # Web typecheck resolves @maple-dev/effect-sdk/* subpath types from the build, and the
+            # status and api typechecks read @maple-dev/alchemy/telemetry the same way (run 23).
             - name: Build SDK prerequisite
-              run: bun x turbo build --filter=@maple-dev/effect-sdk
+              run: bun x turbo build --filter=@maple-dev/effect-sdk --filter=@maple-dev/alchemy
 
             # Image parity: the selfhost bundles are what CT130 runs; typecheck does not cover apps/selfhost.
             - name: Bundle selfhost entry points (image parity)
