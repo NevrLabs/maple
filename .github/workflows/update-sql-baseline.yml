@@ -9,6 +9,10 @@ name: Update SQL baseline
 # Refuse to be clever: no matrix, no artifacts, one file.
 
 on:
+    # Dispatching by name needs the file on the default branch, which this fork keeps as a
+    # pure upstream mirror; a push to this file runs it instead (same trick as selfhost-images).
+    push:
+        paths: [".github/workflows/update-sql-baseline.yml"]
     workflow_dispatch:
         inputs:
             ref:
@@ -30,7 +34,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
               with:
-                  ref: ${{ inputs.ref }}
+                  ref: ${{ inputs.ref || github.ref_name }}
                   fetch-depth: 0
 
             - uses: ./.github/actions/setup
@@ -41,7 +45,7 @@ jobs:
 
             - name: Commit back when it moved
               env:
-                  REF: ${{ inputs.ref }}
+                  REF: ${{ inputs.ref || github.ref_name }}
               run: |
                   set -euo pipefail
                   if git diff --quiet -- packages/query-engine/src/__sql_baseline__/catalog.sql; then
@@ -53,3 +57,4 @@ jobs:
                   git add packages/query-engine/src/__sql_baseline__/catalog.sql
                   git commit -m "chore(query-engine): regenerate the SQL baseline"
                   git push origin "HEAD:${REF}"
+# trigger 1
