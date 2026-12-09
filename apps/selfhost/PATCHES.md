@@ -960,7 +960,7 @@ collector v1.70/v0.164 while `otel/builder-config.yaml` stayed at v0.151, so con
 to compile against pdata v1.70 (the other images still published, the collector stayed at `57032169`).
 
 **Change:** `otel/builder-config.yaml` (fork-only; upstream deleted it in #3325) pins every component to
-v0.164.0; `build-images.sh` and the images workflow install builder v0.164.0 in `golang:1.26` (ocb v0.164 resolves
+v0.164.0 (contrib v0.164.1: contrib v0.164.0 requires `pkg/ottl` v1.2.0, which was never published); `build-images.sh` and the images workflow install builder v0.164.0 in `golang:1.26` (ocb v0.164 resolves
 module versions with git, absent from the alpine image) and drop the otel v1.45 replace pins that papered over
 the earlier half of the skew.
 
