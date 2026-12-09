@@ -2,9 +2,9 @@ name: Update SQL baseline
 
 # `packages/query-engine/src/__sql_baseline__/catalog.sql` is a verbatim record of every
 # SQL string the product emits; `catalog.baseline.test.ts` fails whenever a builder's
-# output changes. Its own header says to regenerate with `vitest -u` when the change is
-# intended — this runs exactly that, on the branch you name, and commits the result back
-# so the diff lands in the PR where it can be reviewed.
+# output changes. Its own header says to regenerate with the update flag when the change
+# is intended — this runs exactly that, on the branch you name, and commits the result
+# back so the diff lands in the PR where it can be reviewed.
 #
 # Refuse to be clever: no matrix, no artifacts, one file.
 
@@ -30,7 +30,8 @@ concurrency:
 jobs:
     update:
         runs-on: ubuntu-latest
-        timeout-minutes: 30
+        # The first run was cut at the 30-minute ceiling with the runner still working.
+        timeout-minutes: 45
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
               with:
@@ -40,9 +41,12 @@ jobs:
             - uses: ./.github/actions/setup
 
             - name: Regenerate the baseline
-              # The repo runs one root vitest workspace, so the filter is a repo-relative path and
-              # must not be scoped to this package (that form still ran every sibling file).
-              run: bunx vitest run -u packages/query-engine/src/benchmark/catalog.baseline.test.ts
+              # From the package directory, selecting by NAME. A repo-root path filter makes the
+              # runner plan the whole workspace (that run hit the job ceiling); a name filter loads
+              # this package's files but executes only this one test, so an unrelated red in a
+              # sibling file cannot block the regeneration.
+              working-directory: packages/query-engine
+              run: bun run test -- --update -t "emits the same SQL as the recorded baseline"
 
             - name: Commit back when it moved
               env:
