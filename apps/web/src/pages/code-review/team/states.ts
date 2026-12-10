@@ -3,8 +3,7 @@ import { CodeReviewTeam, type GithubIntegrationStatus } from "@maple/domain/http
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema, String as Str } from "effect"
 import type { CodeReviewTeamSearch } from "../../../route/search"
-import { failure } from "../analytics/states"
-import { GITHUB, NOW } from "../fixture-data"
+import { NOW } from "../fixture-data"
 
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }>
 
@@ -84,5 +83,3 @@ export const TEAM = teamOf([
 	// CI runs and no reviewed pull request: drawn as a plain label.
 	member("ci-only", 0, { resolvedFindings: 0, openAtMergeFindings: 0, shippedClean: 0 }),
 ])
-
-const github = { ok: GITHUB } as const
