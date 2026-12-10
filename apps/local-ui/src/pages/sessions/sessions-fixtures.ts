@@ -64,21 +64,5 @@ export const FIXTURE_SESSIONS: ReadonlyArray<FixtureSessionRow> = [
 	sessionRow(2, { traceCount: 1, pageViews: 0, browserName: "" }),
 ]
 
-export const FIXTURE_SESSION_FACETS = {
-	service: [
-		{ name: "web", count: 40 },
-		{ name: "checkout", count: 12 },
-	],
-	browser: [
-		{ name: "Chrome", count: 30 },
-		{ name: "Safari", count: 22 },
-	],
-	device: [
-		{ name: "desktop", count: 41 },
-		{ name: "mobile", count: 11 },
-	],
-	errorCount: 3,
-}
-
 export const sessionsProps = (search = ""): NativePageProps => ({ context: testContext("/sessions", search) })
 

@@ -1,7 +1,6 @@
 /** Metric catalog, type summary and sparklines for the Local metrics pages' tests and baselines. */
 import { Array as Arr } from "effect"
 import type { MetricsListData } from "./catalog"
-import type { MetricSparkline, SummaryRow } from "./fetch"
 
 const entry = (
 	metricName: string,
@@ -35,12 +34,6 @@ export const FIXTURE_METRICS_LIST: MetricsListData = {
 	],
 }
 
-export const FIXTURE_METRICS_SUMMARY: ReadonlyArray<SummaryRow> = [
-	{ metricType: "sum", metricCount: 1, dataPointCount: 120 },
-	{ metricType: "gauge", metricCount: 1, dataPointCount: 120 },
-	{ metricType: "histogram", metricCount: 1, dataPointCount: 1 },
-]
-
 const points = (values: ReadonlyArray<number>) =>
 	Arr.map(values, (avgValue, index) => ({
 		bucket: `2026-10-01T11:${20 + index * 10}:00.000Z`,
@@ -48,12 +41,3 @@ const points = (values: ReadonlyArray<number>) =>
 		sumValue: avgValue,
 		dataPointCount: 10,
 	}))
-
-export const FIXTURE_SPARKLINES: ReadonlyArray<MetricSparkline> = [
-	{ metricName: "http.server.request.count", points: points([10, 25, 40, 42, 60]) },
-	{ metricName: "process.memory.usage", points: points([512, 530, 498, 540, 560]) },
-	{ metricName: "http.server.duration", points: points([12]) },
-]
-
-/** The chart colours a test reads: none, so each token draws with its fallback. */
-export const FIXTURE_THEME: Readonly<Record<string, string>> = {}
