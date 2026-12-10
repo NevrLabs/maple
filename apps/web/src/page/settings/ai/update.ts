@@ -1,5 +1,10 @@
 import { OPENROUTER_BYOK_ADDON_ID } from "@maple/domain/billing"
-import { AiTriageSettingsUpdateRequest, AttachRequest, OpenRouterKeyUpdateRequest } from "@maple/domain/http"
+import {
+	AiTriageSettingsUpdateRequest,
+	AttachRequest,
+	ModelProviderUpdateRequest,
+	OpenRouterKeyUpdateRequest,
+} from "@maple/domain/http"
 import { buildCheckoutSuccessUrl } from "../../kit/billing/checkout-return"
 import { limitsUpdate } from "../kit/ai-triage-limits"
 import { Effect, Option, Result, Schema, String as Str } from "effect"
@@ -11,7 +16,7 @@ import * as Dialog from "@maple/views/ui/dialog"
 import * as Field from "@maple/views/ui/field"
 import { PageOutMessage, type PageReturn } from "../../contract"
 import { revisitData } from "../kit/revisit"
-import { type LimitsDraft, Message, type Model } from "./model"
+import { type CredentialMode, type LimitsDraft, Message, type Model } from "./model"
 
 type Return = PageReturn<Model, Message>
 
@@ -42,6 +47,46 @@ const RemoveOpenRouterKey = Command.define("RemoveOpenRouterKey", {
 	messages: [Message.CompletedRemoveKey],
 	execute: Effect.flatMap(MapleInternalApiClient, (client) => client.openRouterKey.remove()).pipe(
 		settleTo((result) => Message.CompletedRemoveKey({ result })),
+	),
+})
+
+/** The org's own endpoint: an OpenAI- or Anthropic-shaped URL behind a key or a federation token. */
+export const FetchModelProvider = Command.define("FetchModelProvider", {
+	messages: [Message.CompletedFetchProvider],
+	execute: Effect.flatMap(MapleInternalApiClient, (client) => client.modelProvider.get()).pipe(
+		settleTo((result) => Message.CompletedFetchProvider({ result })),
+	),
+})
+
+const SaveModelProvider = Command.define("SaveModelProvider", {
+	args: {
+		provider: Schema.Literals(["openai", "anthropic", "custom"]),
+		protocol: Schema.Literals(["openai", "anthropic"]),
+		credential: Schema.Literals(["api_key", "workload_identity"]),
+		baseUrl: Schema.optional(Schema.String),
+		model: Schema.optional(Schema.String),
+		apiKey: Schema.optional(Schema.String),
+	},
+	messages: [Message.CompletedSaveProvider],
+	execute: (args) =>
+		Effect.flatMap(MapleInternalApiClient, (client) =>
+			client.modelProvider.set({
+				payload: new ModelProviderUpdateRequest({
+					provider: args.provider,
+					protocol: args.protocol,
+					credential: args.credential,
+					...(args.baseUrl === undefined ? undefined : { baseUrl: args.baseUrl }),
+					...(args.model === undefined ? undefined : { model: args.model }),
+					...(args.apiKey === undefined ? undefined : { apiKey: args.apiKey }),
+				}),
+			}),
+		).pipe(settleTo((result) => Message.CompletedSaveProvider({ result }))),
+})
+
+const RemoveModelProvider = Command.define("RemoveModelProvider", {
+	messages: [Message.CompletedRemoveProvider],
+	execute: Effect.flatMap(MapleInternalApiClient, (client) => client.modelProvider.remove()).pipe(
+		settleTo((result) => Message.CompletedRemoveProvider({ result })),
 	),
 })
 
@@ -105,6 +150,14 @@ export const init = (isTriageAvailable: boolean): Return => ({
 		isReplacing: false,
 		keyDraft: Field.init(),
 		keyWrite: "Idle",
+		providerSettings: AsyncData.Loading(),
+		providerDraft: {
+			baseUrl: Field.init(),
+			model: Field.init(),
+			apiKey: Field.init(),
+			credential: "api_key",
+			protocol: "openai",
+		},
 		removeDialog: Dialog.init("openrouter-remove", "alert-dialog"),
 		addOnDialog: Dialog.init("openrouter-add-on", "alert-dialog"),
 		isAttachingAddOn: false,
@@ -115,7 +168,11 @@ export const init = (isTriageAvailable: boolean): Return => ({
 		isSavingLimits: false,
 		isAdvancedOpen: false,
 	},
-	commands: [FetchOpenRouterKey(), ...(isTriageAvailable ? [FetchTriageSettings()] : [])],
+	commands: [
+		FetchOpenRouterKey(),
+		FetchModelProvider(),
+		...(isTriageAvailable ? [FetchTriageSettings()] : []),
+	],
 })
 
 const toast = (type: "success" | "error", title: string, description = "") =>
@@ -197,9 +254,10 @@ export const revisit = (model: Model): Return => {
 	const triage = model.isTriageAvailable
 		? revisitData(model.triage, FetchTriageSettings)
 		: { data: model.triage, commands: [] }
+	const provider = revisitData(model.providerSettings, FetchModelProvider)
 	return {
-		model: { ...model, key: key.data, triage: triage.data },
-		commands: [...key.commands, ...triage.commands],
+		model: { ...model, key: key.data, providerSettings: provider.data, triage: triage.data },
+		commands: [...key.commands, ...provider.commands, ...triage.commands],
 	}
 }
 
@@ -208,6 +266,89 @@ export const update = (model: Model, message: Message): Return =>
 		CompletedFetchKey: ({ result }) => ({
 			model: { ...model, key: AsyncData.settle(model.key, result) },
 		}),
+		CompletedFetchProvider: ({ result }) => ({
+			model: { ...model, providerSettings: AsyncData.settle(model.providerSettings, result) },
+		}),
+		GotProviderFieldMessage: ({ field, message: child }) => ({
+			model: {
+				...model,
+				providerDraft: {
+					...model.providerDraft,
+					[field]: Field.update(model.providerDraft[field], child).model,
+				},
+			},
+		}),
+		PickedCredential: ({ credential }) => ({
+			model: { ...model, providerDraft: { ...model.providerDraft, credential } },
+		}),
+		PickedProtocol: ({ protocol }) => ({
+			model: { ...model, providerDraft: { ...model.providerDraft, protocol } },
+		}),
+		SubmittedProvider: () => {
+			const picked = model.picked
+			// OpenRouter's key has its own table and endpoint; this form covers the other three.
+			if (picked !== "openai" && picked !== "anthropic" && picked !== "custom") return { model }
+			if (model.keyWrite !== "Idle") return { model }
+			const baseUrl = Str.trim(model.providerDraft.baseUrl.value)
+			const modelId = Str.trim(model.providerDraft.model.value)
+			const apiKey = Str.trim(model.providerDraft.apiKey.value)
+			const credential: CredentialMode = model.providerDraft.credential
+			// A custom endpoint has no default to fall back on, and a key is what the mode promises.
+			if (picked === "custom" && baseUrl === "") return { model }
+			if (credential === "api_key" && apiKey === "") return { model }
+			return {
+				model: { ...model, keyWrite: "Saving" },
+				commands: [
+					SaveModelProvider({
+						provider: picked,
+						protocol: model.providerDraft.protocol,
+						credential,
+						...(baseUrl === "" ? undefined : { baseUrl }),
+						...(modelId === "" ? undefined : { model: modelId }),
+						...(credential === "api_key" ? { apiKey } : undefined),
+					}),
+				],
+			}
+
+		},
+		CompletedSaveProvider: ({ result }) =>
+			Result.match(result, {
+				onSuccess: () => ({
+					model: {
+						...model,
+						keyWrite: "Idle" as const,
+						providerDraft: { ...model.providerDraft, apiKey: Field.init() },
+						providerSettings: refresh(model.providerSettings),
+					},
+					commands: [FetchModelProvider()],
+					outMessage: toast("success", "Model provider saved"),
+				}),
+				onFailure: (error) => ({
+					model: { ...model, keyWrite: "Idle" as const },
+					outMessage: toast("error", "Couldn't save the provider", error.message),
+				}),
+			}),
+		ClickedRemoveProvider: () =>
+			model.keyWrite === "Idle"
+				? { model: { ...model, keyWrite: "Removing" as const }, commands: [RemoveModelProvider()] }
+				: { model },
+		CompletedRemoveProvider: ({ result }) =>
+			Result.match(result, {
+				onSuccess: () => ({
+					model: {
+						...model,
+						keyWrite: "Idle" as const,
+						picked: null,
+						providerSettings: refresh(model.providerSettings),
+					},
+					commands: [FetchModelProvider()],
+					outMessage: toast("success", "Switched to Maple managed"),
+				}),
+				onFailure: (error) => ({
+					model: { ...model, keyWrite: "Idle" as const },
+					outMessage: toast("error", "Couldn't remove the provider", error.message),
+				}),
+			}),
 		CompletedFetchTriage: ({ result }) => {
 			const triage = AsyncData.settle(model.triage, result)
 			const fetched = AsyncData.getOrElse(

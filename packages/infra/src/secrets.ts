@@ -240,3 +240,13 @@ export class OpenRouterApiKey extends Secret<OpenRouterApiKey>()("OPENROUTER_API
 	issuer: "openrouter",
 	consumers: ["ai"],
 }) {}
+
+export class OpenAiApiKey extends Secret<OpenAiApiKey>()("OPENAI_API_KEY", {
+	issuer: "openai",
+	consumers: ["ai"],
+}) {}
+
+export class AnthropicApiKey extends Secret<AnthropicApiKey>()("ANTHROPIC_API_KEY", {
+	issuer: "anthropic",
+	consumers: ["ai"],
+}) {}

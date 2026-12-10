@@ -19,6 +19,7 @@
 import { type ChatTurnOrigin, type ChatTurnTenantEncoded } from "@maple/domain/chat-session"
 import type { BillingCustomerId, PrReviewFailureReason, PrReviewId } from "@maple/domain/http"
 import type { PrReviewServiceApi } from "@maple/backend/services/pr-review/PrReviewService"
+import type { OrgModelProviderChoice } from "../platform/Llm"
 import type { OrgId } from "@maple/primitives"
 import { CodeLoader } from "@maple/backend/platform/bindings"
 import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
@@ -232,18 +233,22 @@ export const runChatSessionTurn = async (input: RunChatSessionTurnInput): Promis
 			loadLlmSettings,
 			resolveReviewModel,
 			resolveTriageModel,
+			withOrgModelProvider,
 			withOrgOpenRouterKey,
 		},
 		{ McpToolExecutor },
 		{ withSandboxBreaker },
+		{ choiceForRun, oidcEnvFrom },
 	] = await Promise.all([
 		import("../runtime/mcp-service-graph"),
 		chatPlatformLayer(input, ReturnedToolFailuresOkLive.pipe(Layer.provideMerge(chatTelemetry.layer))),
 		import("../platform/Llm"),
 		import("../mcp/dispatcher"),
 		import("./sandbox-breaker"),
+		import("../platform/model-provider-choice"),
 	])
 	const { InvestigationService } = await import("@maple/backend/services/errors/InvestigationService")
+	const { OrgModelProviderService } = await import("@maple/backend/services/org/OrgModelProviderService")
 	const { PrReviewService } = await import("@maple/backend/services/pr-review/PrReviewService")
 	const { PrReviewConversationService } =
 		await import("@maple/backend/services/pr-review/PrReviewConversationService")
@@ -278,8 +283,13 @@ export const runChatSessionTurn = async (input: RunChatSessionTurnInput): Promis
 	const prReviewId = row?.kind === "pr-review" ? row.id : undefined
 	const prReplyId = row?.kind === "pr-reply" ? row.id : undefined
 
-	const turnBody = (orgKey: Option.Option<Redacted.Redacted>) =>
+	const turnBody = (
+		orgKey: Option.Option<Redacted.Redacted>,
+		providerChoice: OrgModelProviderChoice | undefined,
+	) =>
 		Effect.gen(function* () {
+			// Either credential means the org pays its own way, never Maple's credits.
+			const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
 			const investigations = yield* InvestigationService
 			const reviews = yield* PrReviewService
 			const conversations = yield* PrReviewConversationService
@@ -367,7 +377,7 @@ export const runChatSessionTurn = async (input: RunChatSessionTurnInput): Promis
 			// A resumed turn was admitted before it was evicted: it finishes rather than lose its work.
 			const refusal =
 				input.resume === undefined
-					? yield* turnCreditRefusal(tenant.orgId, Option.isSome(orgKey))
+					? yield* turnCreditRefusal(tenant.orgId, ownAccount)
 					: Option.none<AiCreditsExhausted>()
 			if (Option.isSome(refusal)) {
 				observability.outcome = "error"
@@ -477,10 +487,16 @@ export const runChatSessionTurn = async (input: RunChatSessionTurnInput): Promis
 			const tags = { surface, orgId: tenant.orgId, sessionId: input.sessionId, turnId: input.messageId }
 			const deploySettings = yield* loadLlmSettings
 			// An org on its own OpenRouter key runs every model call of the turn on it.
-			const settings = Option.match(orgKey, {
-				onNone: () => deploySettings,
-				onSome: (apiKey) => withOrgOpenRouterKey(deploySettings, apiKey),
-			})
+			const orgSettings = withOrgModelProvider(deploySettings, providerChoice)
+			// A row with no usable credential (an OpenRouter key lives in its own table) keeps the
+			// deployment's settings, and the add-on key below still applies.
+			const settings =
+				providerChoice === undefined
+					? Option.match(orgKey, {
+							onNone: () => orgSettings,
+							onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
+						})
+					: orgSettings
 			// Rebuilt from the turn's settings so the org's key, when there is one, replaces the runtime's.
 			const openRouterClient = layerOpenRouterClient(settings)
 			const model = yield* Match.value(agent.model).pipe(
@@ -674,7 +690,7 @@ export const runChatSessionTurn = async (input: RunChatSessionTurnInput): Promis
 				holdsTurn,
 				transcript: () => input.session.history(),
 				run,
-				ownKey: Option.isSome(orgKey),
+				ownKey: ownAccount,
 				onCompactions: (compactions) => {
 					observability.compactions = (observability.compactions ?? 0) + compactions
 				},
@@ -703,7 +719,14 @@ export const runChatSessionTurn = async (input: RunChatSessionTurnInput): Promis
 	const program = Effect.gen(function* () {
 		const reviews = yield* PrReviewService
 		const orgKey = yield* (yield* OrgOpenRouterKeyService).resolveForRun(tenant.orgId)
-		yield* Effect.annotateCurrentSpan("maple.llm.byok", Option.isSome(orgKey))
+		const providerRow = yield* (yield* OrgModelProviderService).resolveForRun(tenant.orgId)
+		const providerChoice = yield* Option.match(providerRow, {
+			onNone: () => Effect.succeed<OrgModelProviderChoice | undefined>(undefined),
+			onSome: (row) => choiceForRun(row, oidcEnvFrom(input.env)),
+		})
+		// Either credential means the org pays its own way, never Maple's credits.
+		const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
+		yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
 		// Resolved before the turn so the finalizer has nothing left to look up. A failed lookup
 		// meters nothing rather than a guess: the org's own customer may be the wrong card.
 		const customerId = yield* (yield* BillingCustomerResolver).customerFor(tenant.orgId).pipe(
@@ -720,7 +743,7 @@ export const runChatSessionTurn = async (input: RunChatSessionTurnInput): Promis
 				),
 			),
 		)
-		return yield* turnBody(orgKey).pipe(
+		return yield* turnBody(orgKey, providerChoice).pipe(
 			interruptOnAbort(input.signal, observability),
 			// `ensuring`, not a trailing statement: a turn that failed, was aborted, or ran out of steps
 			// still burned the tokens it burned, and the pre-`ensuring` shape billed none of them.
@@ -730,9 +753,9 @@ export const runChatSessionTurn = async (input: RunChatSessionTurnInput): Promis
 						Option.match(customerId, {
 							onNone: () => Effect.void,
 							onSome: (payer) =>
-								meterTurn(input, payer, origin, usage, { ownKey: Option.isSome(orgKey) }),
+								meterTurn(input, payer, origin, usage, { ownKey: ownAccount }),
 						}),
-						recordReviewCost(reviews, tenant.orgId, prReviewId, usage, Option.isSome(orgKey)),
+						recordReviewCost(reviews, tenant.orgId, prReviewId, usage, ownAccount),
 					),
 				),
 			),

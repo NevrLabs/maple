@@ -43,6 +43,7 @@
       "name": "@maple/ai",
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:alchemy",
+        "@effect/ai-anthropic": "catalog:effect",
         "@effect/ai-openai-compat": "catalog:effect",
         "@effect/ai-openrouter": "catalog:effect",
         "@maple-dev/effect-sdk": "workspace:*",
@@ -1143,6 +1144,7 @@
       "@tanstack/charts-scales": "1.5.0",
     },
     "effect": {
+      "@effect/ai-anthropic": "4.1.4",
       "@effect/ai-openai-compat": "4.1.4",
       "@effect/ai-openrouter": "4.1.4",
       "@effect/platform-bun": "4.1.4",
@@ -1351,6 +1353,8 @@
     "@distilled.cloud/s3": ["@distilled.cloud/s3@1.0.0-rc.20", "", { "dependencies": { "@distilled.cloud/aws4signer": "1.0.0-rc.20", "@distilled.cloud/core": "1.0.0-rc.20" }, "peerDependencies": { "effect": "^4.1.2" } }, "sha512-MqJlG+CVCgkIX7iPDo8hb4YlcEELYTlJFLg2Whp8TjBPieViNiiRAJR/5TtDApa38dzrTsMc69ul965Myagrdg=="],
 
     "@e2e-dev/web": ["@e2e-dev/web@0.15.5", "", { "dependencies": { "playwright-core": "1.64.1" }, "peerDependencies": { "e2e": ">=0.22.1 <1" }, "bin": { "e2e-web": "./dist/bin.js" } }, "sha512-fUXrSgfii6w/q7OyX9/kEIDLpIMHpEkTH81hrR8WLnqk8li3bRyXJQBGWqtq9NoWpS2UANnhMI45n6Fv1ErCnw=="],
+
+    "@effect/ai-anthropic": ["@effect/ai-anthropic@4.1.4", "", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-VDcsyL3k76HhF7YqH8z0gQ0bUybX4ti5RHv3JadDXZvEgNpvUT3p4YBssvKR2HAGa7NXr9yfmFedRilhQM7tdQ=="],
 
     "@effect/ai-openai-compat": ["@effect/ai-openai-compat@4.1.4", "", { "peerDependencies": { "effect": "^4.1.4" } }, "sha512-Rmb6tcV/5zv7PFHvZt08eSqSI5G8JyEGOBeIwyKKz1mBes9WAgeYv7Kplzy5rBSWH1LtUA4CIuREzS7ovXDhRw=="],
 
