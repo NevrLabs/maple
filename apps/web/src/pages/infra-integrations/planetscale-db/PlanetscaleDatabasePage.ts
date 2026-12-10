@@ -365,16 +365,16 @@ const DataSections = (h: H, inputs: SectionsInputs) => {
 				}),
 			),
 		!neverCollectedOf(state) &&
-		h.section.class("space-y-3").children(
-			UsageSection(h, {
-				timeseries: queries.timeseries,
-				theme: inputs.theme,
-				charts: model.charts,
-				initChart: INIT_CHART,
-				onChart: (chartId, message) => Msg.GotChartMessage({ chartId, message }),
-				timeZone: clock.timeZone,
-			}),
-		),
+			h.section.class("space-y-3").children(
+				UsageSection(h, {
+					timeseries: queries.timeseries,
+					theme: inputs.theme,
+					charts: model.charts,
+					initChart: INIT_CHART,
+					onChart: (chartId, message) => Msg.GotChartMessage({ chartId, message }),
+					timeZone: clock.timeZone,
+				}),
+			),
 		ActivitySection(h, queries.events, clock, (branch) => Msg.SelectedBranch({ branch })),
 		h.section.class("space-y-2").children(
 			AsyncResult.matchWithError(queries.branchStats, {
