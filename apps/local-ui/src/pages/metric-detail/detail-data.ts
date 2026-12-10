@@ -14,15 +14,6 @@ export const FIXTURE_GAUGE: MetricEntry = {
 	isMonotonic: false,
 }
 
-export const FIXTURE_COUNTER: MetricEntry = {
-	...FIXTURE_GAUGE,
-	metricName: "http.server.request.count",
-	metricType: "sum",
-	metricUnit: "{request}",
-	metricDescription: "",
-	isMonotonic: true,
-}
-
 export const FIXTURE_HISTOGRAM: MetricEntry = {
 	...FIXTURE_GAUGE,
 	metricName: "http.server.duration",

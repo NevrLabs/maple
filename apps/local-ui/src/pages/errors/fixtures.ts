@@ -41,8 +41,6 @@ export type ErrorsFixtureAnswers = Readonly<{
 	traces?: ErrorsAnswer<typeof FIXTURE_ERROR_TRACES>
 }>
 
-/** Every read the page and its cards make, answered from `answers` at the fixture clock. */
-export const localErrorsFixtureLayer = (answers: ErrorsFixtureAnswers = {}) =>
 	Layer.mergeAll(
 		ResolveLocalWindow.fixedAt(TEST_NOW_MS),
 		ReadErrorsSummary.toLayer(

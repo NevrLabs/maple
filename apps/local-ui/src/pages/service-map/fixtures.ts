@@ -39,8 +39,6 @@ const answer = (given: MapAnswer): Effect.Effect<LocalServiceMapData, LoadFailur
 			? Effect.succeed(given.value)
 			: Effect.fail(given.fail)
 
-/** The map built from `data` as the page builds it (an hour's window). */
-export const builtMap = (data: LocalServiceMapData): ServiceMap.Model =>
 	ServiceMap.init(sourceGraphOf(data, 3600), {
 		minTrafficPct: STORED.prefs.minTrafficPct,
 		collapsedNamespaces: STORED.prefs.collapsedNamespaces,
@@ -49,14 +47,6 @@ export const builtMap = (data: LocalServiceMapData): ServiceMap.Model =>
 		isFirstBoxedFitKept: true,
 	}).model
 
-export const mapModel = (map: Option.Option<ServiceMap.Model>): LocalServiceMapModel => ({
-	refreshVersion: 0,
-	isReloading: false,
-	map,
-})
-
-/** Every read the page makes, answered at the fixture clock; storage writes dropped. */
-export const localServiceMapFixtureLayer = (data: MapAnswer) =>
 	Layer.mergeAll(
 		ResolveLocalWindow.fixedAt(TEST_NOW_MS),
 		ReadLocalServiceMap.toLayer(Effect.succeed(() => answer(data))),

@@ -101,8 +101,6 @@ export type SessionsFixtureAnswers = Readonly<{
 	facets?: SessionsAnswer<typeof FIXTURE_SESSION_FACETS>
 }>
 
-/** Every read the page makes, answered from `answers` at the fixture clock; requests dropped. */
-export const localSessionsFixtureLayer = (answers: SessionsFixtureAnswers = {}) =>
 	Layer.mergeAll(
 		ResolveLocalWindow.fixedAt(TEST_NOW_MS),
 		ListLocalSessions.toLayer(Effect.succeed(() => answer(answers.list ?? { value: FIXTURE_SESSIONS }))),

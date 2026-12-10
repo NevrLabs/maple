@@ -28,8 +28,6 @@ const answer = (given: TraceAnswer): Effect.Effect<Option.Option<TraceData>, Loa
 			? Effect.succeed(given.value)
 			: Effect.fail(given.fail)
 
-/** The trace read answered from `trace`; the span panel's reads stay in flight. */
-export const localTraceDetailFixtureLayer = (trace: TraceAnswer) =>
 	Layer.mergeAll(
 		ReadLocalTrace.toLayer(Effect.succeed(() => answer(trace))),
 		SpanDetailQuery.toLayer(() => Stream.never),

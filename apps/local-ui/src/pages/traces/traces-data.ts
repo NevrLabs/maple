@@ -27,9 +27,6 @@ const row = (index: number): TraceRow => ({
 /** A full first page (25 rows), so the list offers more. */
 export const FIXTURE_PAGE = Arr.makeBy(25, row)
 
-/** A short page: the list ends. */
-export const FIXTURE_SHORT_PAGE = Arr.take(FIXTURE_PAGE, 5)
-
 export const FIXTURE_FACETS: TraceFacets = {
 	services: [
 		{ name: "web", count: 25 },

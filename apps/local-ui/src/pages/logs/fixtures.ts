@@ -29,8 +29,6 @@ export const fixtureProps = (search = ""): NativePageProps => ({ context: fixtur
 /** The window the Foldkit page anchored on the fixture clock. */
 export const FIXTURE_ANCHOR_MS = snapToMinute(FIXTURE_NOW_MS)
 
-/** Every read the page and its pieces make, answered from `answers`; requests dropped. */
-export const localLogsFixtureLayer = (answers: LogFixtureAnswers = {}) =>
 	Layer.mergeAll(
 		ResolveLocalLogsWindow.toLayer(({ range }) =>
 			Effect.succeed({ window: boundsForRange(range, FIXTURE_ANCHOR_MS), anchorMs: FIXTURE_ANCHOR_MS }),

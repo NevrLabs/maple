@@ -48,8 +48,6 @@ export type DetailFixtureAnswers = Readonly<{
 	profile?: DetailAnswer<ServiceProfile>
 }>
 
-/** Every read the page makes, answered from `answers` at the fixture clock, the charts ready. */
-export const localServiceDetailFixtureLayer = (answers: DetailFixtureAnswers = {}) =>
 	Layer.mergeAll(
 		ResolveLocalWindow.fixedAt(TEST_NOW_MS),
 		ReadServiceOverview.toLayer(

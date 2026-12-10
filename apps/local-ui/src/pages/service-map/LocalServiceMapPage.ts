@@ -203,8 +203,6 @@ export const LocalServiceMapPageNoDeps = LocalServiceMapDef.make({
 	view: (h, model) => LocalServiceMapView(h, model, h.props, h.queries),
 })
 
-/** The page drawn at a given Model (a laid-out, selected map): parity renders. */
-export const localServiceMapProbe = (model: LocalServiceMapModel) =>
 	LocalServiceMapDef.make({
 		init: ($) => $.set(model),
 		update: ($) => $.model,

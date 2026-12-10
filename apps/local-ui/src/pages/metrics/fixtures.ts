@@ -41,8 +41,6 @@ export type MetricsFixtureAnswers = Readonly<{
 	sparklines?: MetricsAnswer<typeof FIXTURE_SPARKLINES>
 }>
 
-/** Every read the page makes, answered from `answers` at the fixture clock, the charts ready. */
-export const localMetricsFixtureLayer = (answers: MetricsFixtureAnswers = {}) =>
 	Layer.mergeAll(
 		ResolveLocalWindow.fixedAt(TEST_NOW_MS),
 		ReadMetricsList.toLayer(

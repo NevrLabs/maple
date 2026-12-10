@@ -36,8 +36,6 @@ export type TracesFixtureAnswers = Readonly<{
 	facets?: TracesAnswer<TraceFacets>
 }>
 
-/** Every read the page makes, answered from `answers` at the fixture clock. */
-export const localTracesFixtureLayer = (answers: TracesFixtureAnswers = {}) =>
 	Layer.mergeAll(
 		ResolveLocalWindow.fixedAt(TEST_NOW_MS),
 		ListLocalTraces.toLayer(Effect.succeed(() => answer(answers.page ?? { value: FIXTURE_PAGE }))),

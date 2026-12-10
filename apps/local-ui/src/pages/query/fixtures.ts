@@ -16,21 +16,10 @@ import {
 	RunLocalQuery,
 } from "./def"
 
-export const FIXTURE_SQL = "SELECT ServiceName, count() AS n FROM traces GROUP BY ServiceName"
-
 export const FIXTURE_TABLES: ReadonlyArray<LocalTable> = [
 	{ name: "logs", totalRows: 1204 },
 	{ name: "metrics_sum", totalRows: null },
 	{ name: "traces", totalRows: 48_211 },
-]
-
-export const FIXTURE_ROWS: ReadonlyArray<ResultRow> = [
-	{ ServiceName: "checkout", n: 1200, note: null },
-	{
-		ServiceName: "api",
-		n: 34,
-		note: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-	},
 ]
 
 export const queryProps = (sql: string): NativePageProps => ({
@@ -53,8 +42,6 @@ export type QueryFixtureAnswers = Readonly<{
 	run?: Answer<QueryRunResult, QueryRunFailed>
 }>
 
-/** Every read the console makes, answered from `answers`; requests dropped. */
-export const localQueryFixtureLayer = (answers: QueryFixtureAnswers = {}) =>
 	Layer.mergeAll(
 		ReadIsMac.toLayer(Effect.succeed(() => Effect.succeed(answers.isMac ?? false))),
 		ReadQueryTables.toLayer(Effect.succeed(() => answer(answers.tables ?? { value: FIXTURE_TABLES }))),
