@@ -273,15 +273,6 @@ export const LocalErrorsPageNoDeps = LocalErrorsDef.make({
 	subscriptions: () => [onRefreshRequested(LocalErrorsMessage.ClickedRefresh())],
 	view: (h, model) => LocalErrorsView(h, model, h.props, h.queries),
 })
-
-/** The page with its cards drawn by `cardFor`: parity draws one open. */
-export const localErrorsProbe = (cardFor: CardFor) =>
-	LocalErrorsDef.make({
-		init: ($) => $.set(initialLocalErrorsModel).run(ReadErrorsSections()),
-		update,
-		view: (h, model) => LocalErrorsView(h, model, h.props, h.queries, cardFor),
-	})
-
 export const LocalErrorsPage = LocalErrorsPageNoDeps.pipe(
 	Component.provide([...localErrorsDataLayers, ...localRequestsLayer]),
 )
