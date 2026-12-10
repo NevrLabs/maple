@@ -5,7 +5,7 @@
  * lane, lanes in parallel, each bounded by its schedule's deadline. A lane still running when its next
  * fire comes is skipped (no overlap). /health reports the last fire per worker and cron.
  */
-import { Cause, Duration, Effect, Option, Record as Rec } from "effect"
+import { Array as A, Cause, Duration, Effect, Option, Record as Rec } from "effect"
 import * as Config from "effect/Config"
 import { ALERTING_SCHEDULE } from "../../alerting/src/schedule"
 import { POLLERS_SCHEDULE } from "../../pollers/src/schedule"
@@ -27,7 +27,7 @@ const lastFire: Record<string, { at: string; lanes: Record<string, string> }> = 
 type Schedule = Readonly<Record<string, { readonly lanes: ReadonlyArray<string>; readonly deadline: string }>>
 type Worker = Readonly<{
 	schedule: Schedule
-	run: (cron: string, lane: string) => Promise<Effect.Effect<unknown, unknown, never>>
+	run: (cron: string, lane: string) => Promise<Effect.Effect<unknown, unknown>>
 }>
 
 const alertingModule = import("../../alerting/src/scheduled")
@@ -131,8 +131,9 @@ Bun.serve({
 })
 Effect.runSync(
 	Effect.logInfo(
-		`maple-alerting (selfhost) scheduler up; ${Rec.keys(WORKERS)
-			.map((w) => `${w}: ${Rec.keys(WORKERS[w].schedule).join(" | ")}`)
-			.join("; ")}`,
+		`maple-alerting (selfhost) scheduler up; ${A.join(
+			A.map(Rec.keys(WORKERS), (w) => `${w}: ${A.join(Rec.keys(WORKERS[w].schedule), " | ")}`),
+			"; ",
+		)}`,
 	),
 )
