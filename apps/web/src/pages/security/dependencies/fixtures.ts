@@ -1,10 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Dependencies page on fixture data, for its tests and lab entries: no API. */
-import { DependencyScanPersistenceError } from "@maple/domain/http"
+import {
+	DependencyScanPersistenceError,
+	type DependencyFindingsResponse,
+	type DependencyScanRepositoriesResponse,
+} from "@maple/domain/http"
 import { DependencyFindingId } from "@maple/domain/dependency-scan"
 import { Component } from "effect/ui"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import {
 	cleanRepositoriesOf,
@@ -30,7 +34,12 @@ import {
 	ScanRepository,
 	TriageDependencyFinding,
 } from "../../../queries/security-dependencies"
-import { grantsLayer, SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
+import {
+	type FixtureGrants,
+	grantsLayer,
+	SECURITY_NOW_MS,
+	securityFixtureEnvelope,
+} from "../fixtures"
 import { DependenciesDef, subscriptions, view } from "./DependenciesPage"
 import type { DependenciesModel } from "./model"
 import { initialModel } from "./state"

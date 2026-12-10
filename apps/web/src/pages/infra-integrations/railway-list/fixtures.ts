@@ -8,7 +8,7 @@ import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { RailwayStatus } from "../../../queries/integrations"
 import { ListRailwayServices, RefreshRailway, RefreshRailwayStatus } from "../../../queries/railway"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
-import { NOW } from "./fixture-data"
+import { NOW, type RailwayAnswers, type RailwaySearch } from "./fixture-data"
 
 type Answer<A> = { readonly ok: A } | { readonly failed: LoadFailure } | undefined
 

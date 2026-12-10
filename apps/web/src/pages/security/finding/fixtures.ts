@@ -14,7 +14,7 @@ import { ListSecurityFindings, ListSecurityTargets } from "../../../queries/secu
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { makeFindingPage } from "./FindingPage"
-import { RetryFinding, UpdateFindingStatus } from "./messages"
+import { type FindingModel, RetryFinding, UpdateFindingStatus } from "./messages"
 
 const now = SECURITY_NOW_MS
 

@@ -10,11 +10,17 @@ import { Effect, Layer } from "effect"
 import type { InvestigationsSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { ListInvestigationsPage, ReadTriageBudget } from "../../../queries/investigations"
+
+import {
+	type InvestigationPage,
+	ListInvestigationsPage,
+	ReadTriageBudget,
+	type TriageBudget,
+} from "../../../queries/investigations"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ReadSignalPresence } from "../../../queries/users"
 import { LIST_NOW, listPage } from "./fixture-wire"
-import { entryModel, ListDef, listPageImpl } from "./ListPage"
+import { entryModel, ListDef, type ListModel, listPageImpl } from "./ListPage"
 import { CreateQuestion, RetryInvestigationsPage } from "./messages"
 
 /** A read's answer; `null` never answers (still loading). */

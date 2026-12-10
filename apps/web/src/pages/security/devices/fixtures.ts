@@ -3,7 +3,7 @@
 /** The Devices page on fixture data, for its tests and lab entries: no API. */
 import { DevicesResponse, IntegrationsForbiddenError, IntegrationsPersistenceError } from "@maple/domain/http"
 import { Component } from "effect/ui"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
 import {
 	allClearDevices,

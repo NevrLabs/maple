@@ -1,9 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Cloud page on fixture data, for its tests and lab entries: no API. */
-import { CloudSecurityPersistenceError } from "@maple/domain/http"
+import {
+	type CloudFindingDetailResponse,
+	type CloudFindingsListResponse,
+	type CloudSecurityOverviewResponse,
+	CloudSecurityPersistenceError,
+} from "@maple/domain/http"
 import { Component } from "effect/ui"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option } from "effect"
 import {
 	allClearOverview,

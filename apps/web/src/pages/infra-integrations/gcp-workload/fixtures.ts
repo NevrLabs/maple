@@ -17,12 +17,7 @@ import {
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
 import { gcpRefreshes } from "../gcp-list/fixtures"
-import {
-	nameOf,
-	NOW,
-	searchOf,
-	workloadOf,
-} from "./fixture-data"
+import { nameOf, NOW, searchOf, type WorkloadAnswers, workloadOf } from "./fixture-data"
 
 const SQL_INSTANCE = "sqladmin.googleapis.com/Instance"
 

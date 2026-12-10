@@ -8,7 +8,7 @@ import { RefreshInfra } from "../../../queries/infra"
 import { ReadInfraPresence, ReadInfraSource, RetryInfraOverview } from "../../../queries/infra-overview"
 import { answerEffect } from "../containers-list/fixtures"
 import { fixtureIngestKey, fixtureInfraWindow } from "../hosts-list/fixtures"
-import { settledInfra } from "./fixture-data"
+import { type OverviewAnswers, settledInfra } from "./fixture-data"
 
 const overviewData = (answers: OverviewAnswers) =>
 	Layer.mergeAll(

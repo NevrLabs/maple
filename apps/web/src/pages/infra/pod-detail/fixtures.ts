@@ -9,7 +9,7 @@ import { ReadPodRestarts, ReadPodSeries, ReadPodSummary, RetryPodSummary } from 
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
 import { fixtureInfraWindow } from "../hosts-list/fixtures"
-import { POD_NAME } from "./fixture-data"
+import { POD_NAME, type PodDetailAnswers, type PodDetailSearch } from "./fixture-data"
 
 const detailData = (answers: PodDetailAnswers) =>
 	Layer.mergeAll(

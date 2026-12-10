@@ -8,12 +8,13 @@ import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } f
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
 import {
+	type HostRow,
 	ListInfraHosts,
 	ReadInstallIngestKey,
 	RefreshInfra,
 	ResolveInfraWindow,
 } from "../../../queries/infra"
-import { INGEST_KEY, NOW } from "./fixture-data"
+import { type HostsAnswers, type HostsSearch, INGEST_KEY, NOW } from "./fixture-data"
 
 /** The window every fixture page resolves: the URL's range against the fixture clock. */
 export const fixtureInfraWindow = (nowMs: number = NOW) =>

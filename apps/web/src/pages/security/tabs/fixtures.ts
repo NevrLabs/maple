@@ -36,13 +36,8 @@ import { ReadSessionGrants } from "../../../queries/session-grants"
 import { CreateSecurityTarget, defaultBranch, StartFirstRun } from "../kit/add-target-form"
 import { SaveSecuritySettings } from "../kit/SpendSettingsDialog"
 import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
-import {
-	PollRuns,
-	RefreshFinished,
-	RetryTabs,
-	StartSecurityRun,
-} from "./messages"
-import { makeTabsPage } from "./TabsPage"
+import { PollRuns, RefreshFinished, RetryTabs, StartSecurityRun, type Tab } from "./messages"
+import { type DialogSeeds, makeTabsPage } from "./TabsPage"
 
 /** What the reads answer: every target audited, no target yet, audits off, or an engineer refused. */
 export type TabsAnswers = "loaded" | "empty" | "disabled" | "member"

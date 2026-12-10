@@ -8,11 +8,13 @@ import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Record as Rec, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	DashboardBoardSnapshot,
 	LiveDashboardBoard,
 	LiveOrgDashboardTags,
+	type LiveBoard,
 	ReadDashboardShares,
 	ReadDashboardVersions,
 	ReadDashboardVersionSnapshot,
@@ -20,7 +22,7 @@ import {
 } from "../../../queries/dashboard-view"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { EDITOR, RESPONSES, VIEW_NOW } from "../view-states"
+import { EDITOR, RESPONSES, VIEW_NOW, type ViewCase } from "../view-states"
 import type { ViewModel, ViewProps } from "./def"
 import { ReloadViewPage } from "./messages"
 import { ReadShareOrigin, RestoreBoardVersion, WriteBoardShare } from "./share-writes"

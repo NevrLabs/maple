@@ -15,7 +15,12 @@ import {
 	GetMetricSparklines,
 	GetMetricsSummary,
 	ListMetrics,
+	type ListMetricsArgs,
+	type MetricsCatalog,
+	type MetricsSummaryRow,
 	ResolveMetricsWindow,
+	type SparklineSeries,
+	type SparklinesArgs,
 } from "../../queries/metrics"
 import { ReadSignalPresence } from "../../queries/users"
 import {

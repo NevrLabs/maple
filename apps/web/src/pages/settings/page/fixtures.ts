@@ -10,9 +10,19 @@ import type { RoleListResponse } from "@maple/domain/http"
 import type { SettingsSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { ListMcpConnections, ListMcpTools } from "../../../queries/mcp-settings"
-import { ReadSettingsCustomer, ReadSettingsSession } from "../../../queries/settings-session"
-import { ReadClerkOrganization, ReadOrganizationAdmins } from "../../../queries/settings-general"
+import {
+	ReadSettingsCustomer,
+	ReadSettingsSession,
+	type SettingsSession,
+} from "../../../queries/settings-session"
+import {
+	type AdminsInfo,
+	type OrgInfo,
+	ReadClerkOrganization,
+	ReadOrganizationAdmins,
+} from "../../../queries/settings-general"
 import {
 	DeleteOrganization,
 	LeaveOrganization,
@@ -28,9 +38,15 @@ import { RevokeApiKey, seededKeysTab } from "../keys/KeysTab"
 import type { KeysTabModel } from "../keys/model"
 import { RollApiKey } from "../keys/RollKeyDialog"
 import { McpTab, RevokeMcpConnection } from "../mcp/McpTab"
-import { ApiKeyRows } from "../../../queries/settings-keys"
-import { makeSettingsPage } from "./SettingsPage"
-import { CLERK_PAGE_SIZE, ListInvitations, ListMembers } from "../../../queries/settings-members"
+import { ApiKeyRows, type LiveApiKeys } from "../../../queries/settings-keys"
+import { makeSettingsPage, type SettingsPageModel } from "./SettingsPage"
+import {
+	CLERK_PAGE_SIZE,
+	type InvitationRow,
+	ListInvitations,
+	ListMembers,
+	type MemberRow,
+} from "../../../queries/settings-members"
 import { ListOrgRoles, ListRoleHolders } from "../../../queries/settings-roles"
 import type { RoleMembersResponse } from "@maple/domain/http"
 import { roleList } from "../roles/test-roles"
@@ -53,7 +69,7 @@ import type { MembersTabModel } from "../members/model"
 import { CreateRole, DeleteRole, RetryRoles } from "../roles/commands"
 import type { RolesTabModel } from "../roles/model"
 import { seededRolesTab } from "../roles/RolesTab"
-import { ListDomains } from "../../../queries/settings-domains"
+import { type DomainRow, ListDomains } from "../../../queries/settings-domains"
 import {
 	AddDomain,
 	AttemptDomainCode,
@@ -81,6 +97,8 @@ import {
 	ListBillingInvoices,
 	ListBillingOrgChoices,
 	ListBillingPlans,
+	type OrgChoice,
+	type ProfileFailure,
 	ReadBillingAccount,
 	ReadBillingAccountUsage,
 	ReadBillingProfile,
@@ -118,9 +136,11 @@ import type { AiTabModel } from "../ai/model"
 import {
 	ListRetentionSources,
 	ReadRetentionPolicy,
+	type RetentionTabModel,
 	RetryRetention,
 	SaveRetention,
 	seededRetentionTab,
+	type SourceName,
 } from "../retention/RetentionTab"
 import type { V2RetentionPolicy, V2SetupAudit } from "@maple/domain/http/v2"
 import type {
@@ -130,12 +150,13 @@ import type {
 	IssueEscalationPolicyDocument,
 } from "@maple/domain/http"
 import {
+	type AutomationTabModel,
 	EvaluateEscalationPolicy,
 	RetryAutomationRead,
 	SaveEscalationPolicy,
 	seededAutomationTab,
 } from "../automation/AutomationTab"
-import { RefreshGroupingRules, SaveGroupingRules } from "../automation/GroupingRules"
+import { type GroupingRulesModel, RefreshGroupingRules, SaveGroupingRules } from "../automation/GroupingRules"
 import {
 	CreateDataSource,
 	DeleteDataSource,
@@ -155,7 +176,12 @@ import {
 	ReadEscalationPolicy,
 	ReadGroupingRules,
 } from "../../../queries/settings-automation"
-import { ReadSetupAudit, RerunSetupAudit, seededSetupHealthTab } from "../setup-health/SetupHealthTab"
+import {
+	ReadSetupAudit,
+	RerunSetupAudit,
+	type SetupHealthTabModel,
+	seededSetupHealthTab,
+} from "../setup-health/SetupHealthTab"
 import {
 	ReadAiTriageSettings,
 	ReadModelProvider,
@@ -166,7 +192,12 @@ import type {
 	ModelProviderDocument,
 	OpenRouterKeyDocument,
 } from "@maple/domain/http"
-import { ListAuditEntries, ListAuditMembers } from "../../../queries/settings-audit"
+import {
+	type AuditPage,
+	ListAuditEntries,
+	ListAuditMembers,
+	type PersonOption,
+} from "../../../queries/settings-audit"
 import type { BillingTabModel } from "../billing/model"
 import {
 	ApplyClickHouseSchema,
@@ -183,6 +214,7 @@ import {
 	ReadClickHouseSchemaDiff,
 	ReadClickHouseSettings,
 	ReadWarehouseTotals,
+	type WarehouseTotals,
 } from "../../../queries/settings-data-platform"
 import type {
 	OrgClickHouseApplySchemaStatus,
@@ -217,6 +249,7 @@ import type { IngestionTabModel } from "../ingestion/model"
 import { ListAttributeMappings, ListRecommendations } from "../../../queries/recommendations"
 import {
 	ListIngestRules,
+	type OverviewRow,
 	ReadIngestKeys,
 	ReadIngestOverview,
 	ReadIngestRuleStats,
@@ -224,7 +257,7 @@ import {
 	ReadMappingAttributeKeys,
 } from "../../../queries/settings-ingestion"
 import { ReadQuickStart } from "../../../queries/overview"
-import { DEFAULT_QUICK_START_STATE } from "../../onboarding/model/quick-start-state"
+import { DEFAULT_QUICK_START_STATE, type QuickStartState } from "../../onboarding/model/quick-start-state"
 import type {
 	V2AttributeMapping,
 	V2IngestKeys,
@@ -234,7 +267,7 @@ import type {
 } from "@maple/domain/http/v2"
 import { AddBillingTaxId, RemoveBillingTaxId, SaveBillingDetails } from "../billing/DetailsDialog"
 import type { EnterpriseSsoDocument } from "@maple/domain/http"
-import { ListSsoMembers, ReadEnterpriseSso } from "../../../queries/settings-sso"
+import { ListSsoMembers, ReadEnterpriseSso, type SsoMemberOption } from "../../../queries/settings-sso"
 import { AttachSsoAddOn, IssueScimToken, OpenSsoAddOnCheckout, RefreshSso, WriteSso } from "../sso/commands"
 import type { SsoTabModel } from "../sso/model"
 import { seededSsoTab } from "../sso/SsoTab"

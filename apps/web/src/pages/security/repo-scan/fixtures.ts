@@ -1,10 +1,15 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The repository scan pages on fixture data, for their tests and lab entries: no API. */
-import { IntegrationsPersistenceError, RepoScanForbiddenError } from "@maple/domain/http"
+import {
+	IntegrationsPersistenceError,
+	type RepoScanFindingsResponse,
+	RepoScanForbiddenError,
+	type RepoScanRepositoriesResponse,
+} from "@maple/domain/http"
 import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
 import { Component } from "effect/ui"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer } from "effect"
 import {
 	cleanRepositoriesOf,
@@ -24,7 +29,12 @@ import {
 	ListRepoScanRepositories,
 	ReadRepoScanClock,
 } from "../../../queries/security-repo-scan"
-import { grantsLayer, SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
+import {
+	type FixtureGrants,
+	grantsLayer,
+	SECURITY_NOW_MS,
+	securityFixtureEnvelope,
+} from "../fixtures"
 import {
 	PollRepoScans,
 	RefreshRepoScanFindings,

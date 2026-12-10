@@ -9,9 +9,10 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Option, String as Str } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { ListMonitors } from "../../../queries/alerts-core"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { BUILDER_NOW } from "../builder-states"
+import { BUILDER_NOW, type BuilderCase } from "../builder-states"
 import { ENGINEER } from "../list-states"
 import { seedPicker } from "../shared/picker"
 import { RetryBuilderMonitors, seededBuilderPage } from "./BuilderPage"
@@ -24,7 +25,7 @@ import {
 	TrackBuilderMonitorCreated,
 	TrackPageCreated,
 } from "./messages"
-import { canSubmit, seedRows } from "./state"
+import { type BuilderModel, canSubmit, seedRows } from "./state"
 
 export const BUILDER_ORG_KEY = "b00995ea1f46"
 

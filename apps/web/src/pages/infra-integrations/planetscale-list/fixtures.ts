@@ -8,7 +8,7 @@ import { PlanetscaleDatabases, PlanetscaleStatus } from "../../../queries/integr
 import { ListPlanetscaleStats, RefreshPlanetscaleStats } from "../../../queries/planetscale"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
-import { NOW } from "./fixture-data"
+import { NOW, type PlanetscaleAnswers, type PlanetscaleSearch } from "./fixture-data"
 
 const planetscaleData = (answers: PlanetscaleAnswers) =>
 	Layer.mergeAll(

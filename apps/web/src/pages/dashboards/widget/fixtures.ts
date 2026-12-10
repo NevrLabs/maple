@@ -7,6 +7,7 @@ import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	LiveWidgetBoard,
@@ -18,14 +19,9 @@ import {
 import { ListMetricOptions, ReadAutocompleteLookups } from "../../../queries/rule-editor"
 import { ReadWhereKeyValues } from "../../../queries/where-values"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import {
-	EDITOR,
-	EDITOR_BOARD,
-	PREVIEW_RESPONSE,
-	WIDGET_NOW,
-} from "../widget-states"
+import { EDITOR, EDITOR_BOARD, PREVIEW_RESPONSE, WIDGET_NOW, type WidgetCase } from "../widget-states"
 import { seededFrom } from "./data"
-import { ENTRY_MODEL } from "./def"
+import { ENTRY_MODEL, type WidgetEditorModel, type WidgetEditorProps } from "./def"
 import { FetchPromqlDiscovery, GenerateEditorId, GenerateListQueryId, SaveDashboardWidget } from "./messages"
 import { seededWidgetEditorPage } from "./WidgetEditorPage"
 

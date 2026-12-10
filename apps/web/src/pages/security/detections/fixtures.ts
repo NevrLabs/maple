@@ -1,14 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Detections page on fixture data, for its tests and lab entries: no API, no writes. */
-import { AuditTrailPersistenceError } from "@maple/domain/http"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { AuditTrailPersistenceError, type AuditDetectionListResponse } from "@maple/domain/http"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import { detectionsOf, noDetections } from "../../../lab/security-detections-fixture"
 import { appRequestsLayer } from "../../../app-requests"
 import { ListDetections } from "../../../queries/security-detections"
-import { grantsLayer, SECURITY_NOW_MS } from "../fixtures"
+import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS } from "../fixtures"
 import { DetectionsPageNoDeps } from "./DetectionsPage"
 import { DeleteDetection, RetryDetections, SaveDetectionEnabled } from "./messages"
 

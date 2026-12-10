@@ -17,7 +17,7 @@ import {
 } from "../../../queries/planetscale"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
-import { DB, NOW } from "./fixture-data"
+import { type DatabaseAnswers, type DatabaseSearch, DB, NOW } from "./fixture-data"
 
 const chartEnv = (answers: DatabaseAnswers) =>
 	answers.chartEnv === true

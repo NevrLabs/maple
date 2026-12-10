@@ -5,6 +5,7 @@ import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import {
 	GetCodeReviewAnalytics,
 	ListCodeReviewReviews,
@@ -20,6 +21,7 @@ import {
 	MAX_ROWS,
 	PAGE,
 	PullRequestsDef,
+	type PullRequestsModel,
 	RefreshPullRequests,
 } from "./def"
 import { pullRequestsImpl } from "./PullRequestsPage"

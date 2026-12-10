@@ -5,6 +5,7 @@ import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import {
 	GetCodeReviewAnalytics,
 	ListCodeReviewFindings,
@@ -15,13 +16,7 @@ import type { Answer } from "../analytics/states"
 import { ANALYTICS, GITHUB, NOW, WINDOW } from "../fixture-data"
 import { RefreshReviewCiRuns, RefreshReviewDetail } from "../sheet/def"
 import { sheetFixtureData } from "../sheet/fixtures"
-import {
-	entryModel,
-	IssuesDef,
-	MAX_ROWS,
-	PAGE,
-	RefreshIssues,
-} from "./def"
+import { entryModel, IssuesDef, type IssuesModel, MAX_ROWS, PAGE, RefreshIssues } from "./def"
 import { issuesImpl } from "./IssuesPage"
 import type { IssuesAnswers } from "./states"
 

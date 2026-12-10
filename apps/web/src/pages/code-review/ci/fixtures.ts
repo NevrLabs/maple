@@ -6,6 +6,7 @@ import { Effect, Layer, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	GetCodeReviewCiAnalytics,
@@ -18,6 +19,7 @@ import { NOW, WINDOW } from "../fixture-data"
 import { ciImpl } from "./CiPage"
 import {
 	CiDef,
+	type CiModel,
 	ENTRY_MODEL,
 	filterKeyOf,
 	RetryCiAnalytics,

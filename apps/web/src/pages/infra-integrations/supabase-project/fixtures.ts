@@ -18,7 +18,7 @@ import {
 } from "../../../queries/supabase-project"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
-import { NOW, REF } from "./fixture-data"
+import { NOW, type ProjectAnswers, type ProjectSearch, REF } from "./fixture-data"
 
 const chartEnv = (answers: ProjectAnswers) =>
 	answers.chartEnv === true

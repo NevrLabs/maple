@@ -7,6 +7,7 @@ import { Effect, Layer, Option, Stream } from "effect"
 import { INCIDENT_ID, NOW } from "../../../kit/alert-test-rows"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import {
 	AlertAnomaly,
 	AlertAnomalyTimeseries,
@@ -25,7 +26,7 @@ import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../q
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SaveSilence } from "../silence-dialog/messages"
 import { incidentViewOf, silenceScopeOf } from "./derive"
-import { ENTRY_MODEL, IncidentDef, incidentPageImpl } from "./IncidentPage"
+import { ENTRY_MODEL, IncidentDef, type IncidentModel, incidentPageImpl } from "./IncidentPage"
 import { CreateInvestigation, ResolveIncident, SetAcknowledged, TrackAcknowledged } from "./messages"
 import type { Answer, IncidentAnswers } from "./states"
 

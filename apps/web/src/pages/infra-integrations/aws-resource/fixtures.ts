@@ -13,7 +13,7 @@ import {
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
-import { NOW } from "./fixture-data"
+import { type AwsResourceAnswers, NOW } from "./fixture-data"
 
 const resourceData = (answers: AwsResourceAnswers) =>
 	Layer.mergeAll(

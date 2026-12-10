@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The MCP hub on fixture data, for its tests and lab entries: no API, no writes. */
 import { ChartRuntimeLoadError } from "@maple/views/charts/chart-runtime"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
@@ -13,7 +13,17 @@ import {
 	GetMcpSession,
 	GetMcpSessions,
 	GetMcpTool,
+	type OverviewArgs,
+	type OverviewData,
 	ResolveMcpWindow,
+	type ServersArgs,
+	type ServersData,
+	type SessionArgs,
+	type SessionData,
+	type SessionsArgs,
+	type SessionsData,
+	type ToolArgs,
+	type ToolData,
 } from "../../queries/mcp"
 import { MCP_NOW, MCP_WINDOW } from "./fixture-data"
 import { OpenMcpConventions, RefreshMcp } from "./messages"

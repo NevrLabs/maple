@@ -17,7 +17,7 @@ import {
 import { GcpStatus } from "../../../queries/integrations"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
-import { NOW, searchOf } from "./fixture-data"
+import { type GcpListAnswers, NOW, searchOf } from "./fixture-data"
 
 /** The writes that only invalidate, answered at once. */
 export const gcpRefreshes = Layer.mergeAll(

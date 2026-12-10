@@ -5,12 +5,13 @@ import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { GetCodeReviewAnalytics, ResolveCodeReviewWindow } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
 import { NOW, WINDOW } from "../fixture-data"
 import { analyticsImpl } from "./AnalyticsPage"
-import { AnalyticsDef, ENTRY_MODEL, RefreshCodeReview } from "./def"
+import { AnalyticsDef, type AnalyticsModel, ENTRY_MODEL, RefreshCodeReview } from "./def"
 import type { AnalyticsAnswers, Answer } from "./states"
 
 const answer = <A>(given: Answer<A> | undefined) =>

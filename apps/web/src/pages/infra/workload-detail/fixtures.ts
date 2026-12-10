@@ -15,7 +15,7 @@ import {
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
 import { fixtureInfraWindow } from "../hosts-list/fixtures"
-import { WORKLOAD_NAME } from "./fixture-data"
+import { WORKLOAD_NAME, type WorkloadDetailAnswers } from "./fixture-data"
 
 const detailData = (answers: WorkloadDetailAnswers) =>
 	Layer.mergeAll(

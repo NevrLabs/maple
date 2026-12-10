@@ -1,8 +1,14 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Compliance page on fixture data, for its tests and lab entries: no API, no writes. */
-import { ComplianceDisabledError, CompliancePersistenceError, IntegrationsForbiddenError } from "@maple/domain/http"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import {
+	ComplianceDisabledError,
+	CompliancePersistenceError,
+	type ComplianceControlsResponse,
+	type ComplianceSummaryResponse,
+	IntegrationsForbiddenError,
+} from "@maple/domain/http"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import {

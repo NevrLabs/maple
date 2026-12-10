@@ -7,8 +7,9 @@ import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { ViewStatusPage } from "../../../queries/status-pages"
-import { RetryViewer, seededViewerPage } from "./ViewerPage"
+import { RetryViewer, seededViewerPage, type ViewerModel } from "./ViewerPage"
 
 /** The read's answer; `null` never answers (a page still loading). */
 export type FixtureSnapshot = Effect.Effect<StatusPagePublicSnapshot, LoadFailure> | null

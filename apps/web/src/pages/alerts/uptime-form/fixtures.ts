@@ -11,6 +11,7 @@ import type { MonitorAllowance } from "../../../kit/billing/uptime-allowance"
 import type { AlertsUptimeNewSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import {
 	AlertDestinationRows,
 	ReadMonitorAllowance,
@@ -19,7 +20,7 @@ import {
 	SupportedTimeZones,
 } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { ENTRY_MODEL, UptimeFormDef } from "./def"
+import { ENTRY_MODEL, UptimeFormDef, type UptimeFormModel } from "./def"
 import { SaveUptimeDraft, TestUptimeDraft, TrackMonitorCreated } from "./messages"
 import { uptimeFormImpl } from "./UptimeFormPage"
 

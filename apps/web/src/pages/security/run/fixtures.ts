@@ -25,12 +25,7 @@ import {
 } from "../../../queries/security-code"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
-import {
-	CancelSecurityRun,
-	FetchOlderEvents,
-	RefreshRun,
-	StartAnotherRun,
-} from "./messages"
+import { CancelSecurityRun, FetchOlderEvents, RefreshRun, type RunModel, StartAnotherRun } from "./messages"
 import { makeRunPage } from "./RunPage"
 
 const now = SECURITY_NOW_MS

@@ -8,7 +8,7 @@ import { RefreshInfra } from "../../../queries/infra"
 import { ListInfraWorkloads, ListWorkloadFacets, RetryInfraWorkloads } from "../../../queries/kubernetes"
 import { answerEffect } from "../containers-list/fixtures"
 import { fixtureInfraWindow, fixtureIngestKey } from "../hosts-list/fixtures"
-import { infraSurfacesOf } from "./fixture-data"
+import { infraSurfacesOf, type WorkloadsAnswers } from "./fixture-data"
 
 /** The reads on `answers`. */
 export const workloadsData = (answers: WorkloadsAnswers) =>

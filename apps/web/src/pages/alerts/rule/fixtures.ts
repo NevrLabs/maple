@@ -9,6 +9,7 @@ import { Effect, Layer, Schema, Stream } from "effect"
 import { NOW, ruleId } from "../../../kit/alert-test-rows"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { ListRecentDeliveries, ListRuleChecks, ResolveRuleWindow } from "../../../queries/alert-rule"
 import { ListActiveSilences, RulePreview } from "../../../queries/alerts-core"
 import { AlertDestinationRows } from "../../../queries/alerts"
@@ -25,7 +26,7 @@ import {
 	RefreshRule,
 	ToggleRuleEnabled,
 } from "./messages"
-import { ENTRY_MODEL } from "./model"
+import { ENTRY_MODEL, type RuleModel } from "./model"
 import { seededRulePage } from "./RulePage"
 import type { Answer, RuleAnswers } from "./states"
 import { timelineRangeOf } from "./state"

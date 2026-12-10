@@ -10,16 +10,11 @@ import {
 	GetAgentSessionTotals,
 	ParseSessionMarkdown,
 	ResolveAgentSessionClock,
+	type SpansPage,
 } from "../../../queries/agent-session"
 import { agentFixtureLayer, agentIslandLayers } from "../fixtures"
 import { detectAnswer } from "../list/states"
-import {
-	failure,
-	SCORES,
-	SESSION_NOW,
-	spansOf,
-	TOO_LARGE,
-} from "./states"
+import { failure, SCORES, SESSION_NOW, type SessionAnswers, spansOf, TOO_LARGE } from "./states"
 
 const firstPage = (answers: SessionAnswers): Effect.Effect<SpansPage, typeof failure> => {
 	switch (answers.spans) {

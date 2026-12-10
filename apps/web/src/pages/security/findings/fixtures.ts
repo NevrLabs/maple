@@ -4,12 +4,15 @@
 import {
 	DEFAULT_SECURITY_DUE_DAYS,
 	IntegrationsPersistenceError,
+	type SecurityFindingLinearResponse,
 	SecurityFindingOwnersResponse,
+	type SecurityFindingPolicy,
 	SecurityFindingsForbiddenError,
+	type SecurityFindingsListResponse,
 	SecurityPostureDisabledError,
 } from "@maple/domain/http"
 import { Component } from "effect/ui"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option, Schema, Stream } from "effect"
 import {
 	clearFindings,
@@ -32,6 +35,7 @@ import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { seededFindingsPage } from "./FindingsPage"
 import {
 	CreateFindingIssue,
+	type FindingsModel,
 	RetryFindings,
 	SaveFindingPolicy,
 	SetFindingTracking,

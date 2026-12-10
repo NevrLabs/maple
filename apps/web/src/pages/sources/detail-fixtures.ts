@@ -7,6 +7,7 @@ import { Effect, Layer, Stream } from "effect"
 import { toPublicSourceId } from "./model/kit/shared"
 import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import { ListSources } from "../../queries/sources"
 import { hubFixtureData } from "../integrations/hub-fixtures"
@@ -28,7 +29,7 @@ import { formOf } from "./detail/settings-model"
 import { SettingsTab, SettingsTabDef, settingsTabImpl } from "./detail/SettingsTab"
 import { sourceDetailImpl } from "./detail/SourceDetailPage"
 import { SourceDetailView } from "./detail/view"
-import { listAnswerOf } from "./detail-states"
+import { type DetailAnswers, listAnswerOf } from "./detail-states"
 import { SOURCES_NOW } from "./fixture-data"
 
 const answer = <A, E>(value: Readonly<{ ok: A }> | Readonly<{ failed: E }> | undefined) =>

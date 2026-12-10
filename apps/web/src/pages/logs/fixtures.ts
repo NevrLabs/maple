@@ -3,7 +3,7 @@
 /** The logs pages on fixture data, for their tests and lab entries: no API, no writes. */
 import { setupPromptFixture } from "../../kit/setup-prompt-fixtures"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { logFixtureLayer } from "@maple/views/logs/fixture-layers"
+import { type LogFixtureAnswers, logFixtureLayer } from "@maple/views/logs/fixture-layers"
 import type { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { FIXTURE_NOW_MS, FIXTURE_WINDOW } from "@maple/views/logs/fixtures"
 import { Array as Arr, Effect, Layer, Result } from "effect"
@@ -24,6 +24,7 @@ import { ReadSignalPresence } from "../../queries/users"
 import { ReadWhereKeyValues } from "../../queries/where-values"
 import type { Search } from "./list-search"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
+
 import { GetLog } from "../../queries/logs"
 import { RetryLog } from "./LogPage"
 

@@ -1,12 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The replays pages on fixture data, for their tests and lab entries: no API, no writes. */
-import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, Layer } from "effect"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { Effect, Layer, type Result } from "effect"
 import type { ReplaysFacets, ReplaysPage } from "../../queries/replays-list"
 import type { ReplaySearch, ReplaysSearch } from "../../route/search"
 import { appRequestsLayer } from "../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
+import { DESKTOP_MEDIA, fixtureNativeContext, type MediaFlags } from "../../context"
 import { GetReplaysFacets, ListReplays, ResolveReplaysWindow } from "../../queries/replays-list"
 import { ReadSignalPresence } from "../../queries/users"
 import { FACETS, LIST_NOW, LIST_WINDOW } from "./fixture-data"

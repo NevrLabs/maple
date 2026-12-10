@@ -5,12 +5,13 @@ import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { ListCostBudgets, ReadCostSources, RefreshCostBudgets } from "../../../queries/cost"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { BudgetsDef, ENTRY_MODEL } from "./def"
+import { BudgetsDef, type BudgetsModel, ENTRY_MODEL } from "./def"
 import { budgetsImpl } from "./BudgetsPage"
 import { DeleteCostBudget, SaveBudgetEnabled } from "./messages"
-import { BUDGETS } from "./states"
+import { BUDGETS, type BudgetsAnswers } from "./states"
 
 const fixtureData = (answers: BudgetsAnswers) => {
 	const { list } = answers

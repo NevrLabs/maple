@@ -9,7 +9,7 @@ import { ListInfraPods, ReadNodeSeries, ReadNodeSummary } from "../../../queries
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
 import { fixtureInfraWindow } from "../hosts-list/fixtures"
-import { NODE_NAME } from "./fixture-data"
+import { NODE_NAME, type NodeDetailAnswers, type NodeDetailSearch } from "./fixture-data"
 
 const detailData = (answers: NodeDetailAnswers) =>
 	Layer.mergeAll(

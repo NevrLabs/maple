@@ -10,6 +10,7 @@ import type { OrgMember } from "../model/shared/org-members"
 import type { AlertsScheduleNewSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { SupportedTimeZones } from "../../../queries/alerts"
 import {
 	BrowserTimeZone,
@@ -20,7 +21,7 @@ import {
 	RetrieveOnCallSchedule,
 } from "../../../queries/oncall"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { ENTRY_MODEL, ScheduleFormDef } from "./def"
+import { ENTRY_MODEL, ScheduleFormDef, type ScheduleFormModel } from "./def"
 import { SaveSchedule } from "./messages"
 import { scheduleFormImpl } from "./ScheduleFormPage"
 

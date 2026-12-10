@@ -17,7 +17,7 @@ import {
 import { CloudflareStatus } from "../../../queries/integrations"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
-import { NOW } from "./fixture-data"
+import { type CloudflareAnswers, type CloudflareSearch, NOW } from "./fixture-data"
 
 /** The chart library loaded and no theme colours, answered at once. */
 export const fixtureChartEnv = Layer.mergeAll(

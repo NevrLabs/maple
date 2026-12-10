@@ -13,7 +13,7 @@ import {
 } from "../../../queries/infra"
 import { answerEffect } from "../containers-list/fixtures"
 import { fixtureInfraWindow } from "../hosts-list/fixtures"
-import { CONTAINER_NAME } from "./fixture-data"
+import { CONTAINER_NAME, type ContainerDetailAnswers, type ContainerDetailSearch } from "./fixture-data"
 
 /** The chart library and theme answered at once. */
 export const fixtureChartEnv = Layer.mergeAll(

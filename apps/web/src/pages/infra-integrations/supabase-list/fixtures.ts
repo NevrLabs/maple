@@ -16,7 +16,7 @@ import {
 } from "../../../queries/supabase"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
-import { NOW } from "./fixture-data"
+import { NOW, type SupabaseAnswers, type SupabaseSearch } from "./fixture-data"
 
 const supabaseData = (answers: SupabaseAnswers) =>
 	Layer.mergeAll(

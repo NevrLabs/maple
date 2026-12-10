@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The review sheet on fixture data, for its tests, its hosts' tests and lab entries. */
 import { Effect, Layer } from "effect"
+
 import {
 	GetCodeReviewDetail,
 	ListCodeReviewCiRuns,
@@ -9,6 +10,7 @@ import {
 } from "../../../queries/code-review"
 import type { Answer } from "../analytics/states"
 import { NOW, ORG } from "../fixture-data"
+import { type ReviewSheetProps } from "./def"
 import { REVIEW } from "./fixture-data"
 import type { SheetAnswers } from "./states"
 

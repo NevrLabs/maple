@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The service page on fixture data, for its tests and lab entries: no API, no writes. */
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { Array as Arr, Effect, Layer, Stream } from "effect"
@@ -34,6 +34,7 @@ import {
 	ListServiceUptimeMonitors,
 	ResolveServiceDetailWindow,
 } from "../../queries/service-detail"
+
 import type { Answer, DetailAnswers, DetailState } from "./detail-fixture-states"
 import { RefreshServiceDetail, RetryServiceDetail } from "./messages"
 

@@ -10,7 +10,7 @@ import { ReadTelemetryClock, SecurityExposure, SecurityRuntimes } from "../../..
 import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import type { Exposure, Runtimes } from "./derive"
 import { RetryTelemetry } from "./messages"
-import { TelemetryPageNoDeps } from "./TelemetryPage"
+import { type TelemetryTab, TelemetryPageNoDeps } from "./TelemetryPage"
 
 /** A read's answer; `null` never answers (still loading). */
 type Answer<A> = Effect.Effect<A, LoadFailure> | null

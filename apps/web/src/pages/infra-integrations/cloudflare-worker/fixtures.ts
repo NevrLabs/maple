@@ -16,7 +16,7 @@ import { CloudflareStatus } from "../../../queries/integrations"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
 import { cloudflareRefreshes } from "../cloudflare-list/fixtures"
-import { NOW, SCRIPT } from "./fixture-data"
+import { NOW, SCRIPT, type WorkerAnswers } from "./fixture-data"
 
 const workerData = (answers: WorkerAnswers, isLab: boolean) =>
 	Layer.mergeAll(

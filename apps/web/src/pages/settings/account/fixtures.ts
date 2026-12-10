@@ -7,9 +7,17 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { makeAccountPage } from "./AccountPage"
-import { ConnectionsTabDef, connectionsTabImpl, CONNECTIONS_ENTRY } from "./ConnectionsTab"
 import {
+	ConnectionsTabDef,
+	connectionsTabImpl,
+	CONNECTIONS_ENTRY,
+	type ConnectionsModel,
+} from "./ConnectionsTab"
+import {
+	type DigestEntry,
+	type Facets,
 	GetDigestSubscription,
 	OpenDigestPreview,
 	ReadDigestEntry,
@@ -19,6 +27,7 @@ import { emailPreferencesTabImpl } from "./email-preferences-update"
 import {
 	EMAIL_PREFERENCES_ENTRY,
 	EmailPreferencesTabDef,
+	type EmailPreferencesModel,
 	PreviewDigest,
 	RetryDigest,
 	SaveDigest,
@@ -29,6 +38,7 @@ import {
 	EMAILS_ENTRY,
 	EmailsTabDef,
 	emailsTabImpl,
+	type EmailsModel,
 	PrepareVerification,
 	RemoveEmail,
 	SetPrimaryEmail,
@@ -40,6 +50,7 @@ import {
 	PASSKEYS_ENTRY,
 	PasskeysTabDef,
 	passkeysTabImpl,
+	type PasskeysModel,
 	ReadPasskeySupport,
 	RemovePasskey,
 	RenamePasskey,
@@ -48,6 +59,7 @@ import {
 	PASSWORD_ENTRY,
 	PasswordTabDef,
 	passwordTabImpl,
+	type PasswordModel,
 	UpdatePassword,
 } from "./PasswordTab"
 import {
@@ -56,6 +68,7 @@ import {
 	PROFILE_ENTRY,
 	ProfileTabDef,
 	profileTabImpl,
+	type ProfileModel,
 	SaveName,
 	SetAvatar,
 } from "./ProfileTab"
@@ -66,9 +79,11 @@ import {
 	SESSIONS_ENTRY,
 	SessionsTabDef,
 	sessionsTabImpl,
+	type SessionList,
+	type SessionsModel,
 } from "./SessionsTab"
 import { ReadAccountUser } from "./shared"
-import { ACCOUNT_TABS } from "./tabs"
+import { ACCOUNT_TABS, type AccountTabs } from "./tabs"
 import {
 	CreateBackupCodes,
 	CreateTotp,
@@ -76,6 +91,7 @@ import {
 	TWO_FACTOR_ENTRY,
 	TwoFactorTabDef,
 	twoFactorTabImpl,
+	type TwoFactorModel,
 	VerifyTotp,
 } from "./TwoFactorTab"
 import type { AccountUser } from "./user"

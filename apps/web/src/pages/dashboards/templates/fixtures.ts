@@ -7,6 +7,7 @@ import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ListDashboardTemplates,
@@ -15,7 +16,7 @@ import {
 	ReadTemplateTile,
 } from "../../../queries/dashboard-templates"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { ENGINEER, PREVIEW, TEMPLATES_NOW } from "../templates-states"
+import { ENGINEER, PREVIEW, TEMPLATES_NOW, type TemplatesCase } from "../templates-states"
 import { filledParametersOf } from "./data"
 import type { TemplatesModel } from "./def"
 import { AwaitCreatedDashboard, CreateFromTemplate, RetryTemplates } from "./messages"

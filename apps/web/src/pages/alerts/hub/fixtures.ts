@@ -10,6 +10,7 @@ import { appRequestsLayer } from "../../../app-requests"
 import { Component } from "effect/ui"
 import { seededHubPage } from "./HubPage"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { destinationFixtureLayer } from "../../../kit/destination-dialog/fixtures"
 import { AlertDestinationLiveRows, SupportedTimeZones } from "../../../queries/alerts"
 import {
@@ -36,7 +37,7 @@ import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SaveSilence } from "../silence-dialog/messages"
-import { ENTRY_MODEL } from "./def"
+import { ENTRY_MODEL, type HubModel, type HubProps } from "./def"
 import type { Answer, HubAnswers } from "./states"
 import {
 	AcknowledgeIncident,

@@ -15,6 +15,7 @@ import { AsyncResult } from "effect/reactivity"
 import type { IngestRuleNewSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {
 	ReadIngestRule,
@@ -28,7 +29,7 @@ import { RetryEstimate, RetryImpact, RetryPreview, SaveIngestRule } from "./comm
 import type { Draft } from "./form"
 import type { ImpactWindow } from "./impact"
 import { seededIngestRule } from "./IngestRulePage"
-import { currentDraft, INGEST_RULE_ENTRY } from "./model"
+import { currentDraft, INGEST_RULE_ENTRY, type IngestRuleModel, type IngestRuleProps } from "./model"
 import type { PreviewSignal, Samples } from "./preview"
 
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }> | undefined

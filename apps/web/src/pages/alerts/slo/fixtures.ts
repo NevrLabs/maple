@@ -7,6 +7,7 @@ import { Array as Arr, Effect, Layer, Stream } from "effect"
 import { NOW } from "../../../kit/alert-test-rows"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { AlertDestinationRows, RetrieveSlo } from "../../../queries/alerts"
 import {
 	AlertDestinationsSnapshot,
@@ -23,10 +24,10 @@ import {
 	RetrieveSloHistory,
 	RetrieveSloStatus,
 } from "../../../queries/slo"
-import { ENTRY_MODEL, SloDef } from "./def"
+import { ENTRY_MODEL, SloDef, type SloModel } from "./def"
 import { DeleteSlo, ToggleSloAlerting } from "./messages"
 import { sloImpl } from "./SloPage"
-import { CHECKOUT, publicSloId } from "./states"
+import { CHECKOUT, publicSloId, type SloAnswers } from "./states"
 
 const read = <A, E>(answer: Readonly<{ ok: A }> | Readonly<{ failed: E }> | undefined) =>
 	answer === undefined

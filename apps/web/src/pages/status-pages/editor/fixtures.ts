@@ -13,13 +13,14 @@ import type {
 } from "@maple/domain/http/v2"
 import type * as Policy from "@maple/domain/policy"
 import { STATUS_PAGE_PRESET_DEFAULTS } from "@maple/domain/status-page"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { downMonitor, httpMonitor } from "../../../kit/uptime/test-monitors"
 import { component, statusPage, statusPageConfig } from "../model/shared/test-pages"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { ListMonitors } from "../../../queries/alerts-core"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {
@@ -36,6 +37,8 @@ import {
 	EDITOR_INCIDENTS,
 	EDITOR_NOW,
 	EDITOR_ORG_KEY,
+	type EditorCase,
+	type EditorStep,
 } from "../editor-states"
 import * as A from "./access"
 import {
@@ -51,8 +54,8 @@ import * as D from "./domain-json"
 import { readLocation } from "./core"
 import { seededEditorPage } from "./EditorPage"
 import * as I from "./incidents"
-import { editorInitial } from "./model"
-import { locationOf } from "./reads"
+import { type EditorModel, editorInitial } from "./model"
+import { type Ctx, locationOf } from "./reads"
 import { withSheet } from "./sheet"
 import * as S from "./settings"
 

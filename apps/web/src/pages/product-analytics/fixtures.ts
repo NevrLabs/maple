@@ -7,6 +7,10 @@ import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } f
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Outbox } from "../../outbox"
 import {
+	type AttributeKeysArgs,
+	type BreakdownsArgs,
+	type EventNamesArgs,
+	type FunnelArgs,
 	GetProductAnalyticsBreakdowns,
 	GetProductAnalyticsFunnel,
 	GetProductAnalyticsFunnelBreakdown,
@@ -14,6 +18,8 @@ import {
 	ListProductAnalyticsPages,
 	ListProductEventAttributeKeys,
 	ListProductEventNames,
+	type PagesArgs,
+	type PathsArgs,
 	ResolveProductAnalyticsWindow,
 } from "../../queries/product-analytics"
 import type { Search } from "./definition"

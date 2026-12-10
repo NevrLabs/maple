@@ -6,6 +6,7 @@ import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { GetPrReviewConfig, GetPrReviewSettings } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -20,7 +21,7 @@ import {
 	SaveCodeReviewSettings,
 	SetCodeReviewPrReview,
 } from "./commands"
-import { DEFAULTS_FORM_ID, ENTRY_MODEL, SettingsDef } from "./def"
+import { DEFAULTS_FORM_ID, ENTRY_MODEL, SettingsDef, type SettingsModel } from "./def"
 import { activeRepositories } from "./model"
 import { settingsImpl } from "./SettingsPage"
 import type { Answer, SettingsAnswers } from "./states"

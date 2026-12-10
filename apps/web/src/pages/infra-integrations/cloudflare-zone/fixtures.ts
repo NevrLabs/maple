@@ -21,7 +21,7 @@ import { CloudflareStatus } from "../../../queries/integrations"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
 import { cloudflareRefreshes } from "../cloudflare-list/fixtures"
-import { NOW, ZONE } from "./fixture-data"
+import { NOW, ZONE, type ZoneAnswers } from "./fixture-data"
 
 const zoneData = (answers: ZoneAnswers, isLab: boolean) =>
 	Layer.mergeAll(

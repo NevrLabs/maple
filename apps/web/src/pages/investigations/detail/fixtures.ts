@@ -9,6 +9,7 @@ import { Effect, Layer, Option, Stream } from "effect"
 import type { InvestigationSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {
@@ -19,17 +20,20 @@ import {
 } from "../conversation/chat-commands"
 import { ChatMessage } from "../conversation/chat-model"
 import type { UIMessage } from "../conversation/ui-message"
-import { InvestigationDef, investigationPageImpl } from "./InvestigationPage"
+import { InvestigationDef, type InvestigationProps, investigationPageImpl } from "./InvestigationPage"
 import { InvestigationMessage, ResolveInvestigation, RestartInvestigation, RetryEscalation } from "./messages"
 import {
+	type Escalation,
 	HandoffRepo,
 	InvestigationEscalation,
 	InvestigationSync,
 	KnownServices,
+	type LogBucket,
 	SignalLogs,
 	SignalTraces,
+	type Sync,
 } from "./queries"
-import { ENTRY_MODEL, followConversation, replaceCanvas } from "./state"
+import { ENTRY_MODEL, followConversation, type InvestigationModel, replaceCanvas } from "./state"
 import type { OverviewRow } from "./derive"
 
 /** A read that answered, failed, or has not answered yet (`undefined`). */

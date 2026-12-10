@@ -7,14 +7,10 @@ import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { DashboardsSnapshot, LiveDashboardRows } from "../../../queries/dashboards"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import {
-	ENGINEER,
-	IMPORT_REPORT,
-	LIST_DASHBOARDS,
-	LIST_NOW,
-} from "../list-states"
+import { ENGINEER, IMPORT_REPORT, LIST_DASHBOARDS, LIST_NOW, type ListCase } from "../list-states"
 import { queryOf } from "./data"
 import type { ListModel } from "./def"
 import { seededListPage } from "./ListPage"

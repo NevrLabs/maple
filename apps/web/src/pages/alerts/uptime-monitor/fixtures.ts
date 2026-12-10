@@ -7,14 +7,15 @@ import { Array as Arr, Effect, Layer, Stream } from "effect"
 import { NOW } from "../../../kit/alert-test-rows"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { AlertDestinationRows, RetrieveUptimeMonitor } from "../../../queries/alerts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { RefreshUptimeMonitor, RefreshUptimeStats, UptimeCheckStats } from "../../../queries/uptime"
-import { ENTRY_MODEL, UptimeMonitorDef } from "./def"
+import { ENTRY_MODEL, UptimeMonitorDef, type UptimeMonitorModel } from "./def"
 import { CheckMonitorNow, ToggleMonitorEnabled } from "./messages"
-import { rawMonitorIdOf, statsOf } from "./states"
+import { rawMonitorIdOf, statsOf, type UptimeAnswers } from "./states"
 import { uptimeMonitorImpl } from "./UptimeMonitorPage"
 
 const read = <A, E>(answer: Readonly<{ ok: A }> | Readonly<{ failed: E }> | undefined) =>

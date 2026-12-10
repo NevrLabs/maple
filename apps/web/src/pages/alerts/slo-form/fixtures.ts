@@ -10,10 +10,11 @@ import { Effect, Layer, Stream } from "effect"
 import type { AlertsSloNewSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { AlertDestinationRows, RecentServiceNames, RetrieveSlo } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SaveSlo, TrackSloCreated } from "./messages"
-import { ENTRY_MODEL, SloFormDef, sloFormImpl } from "./SloFormPage"
+import { ENTRY_MODEL, SloFormDef, type SloFormModel, sloFormImpl } from "./SloFormPage"
 
 /** What each read answers; a missing one never answers (still loading). */
 export type SloFormAnswers = Readonly<{

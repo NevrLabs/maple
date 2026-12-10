@@ -3,6 +3,7 @@
 /** The Cost page on fixture cost, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
 import {
+	type CostSourcesResponse,
 	GcpCostStatus,
 	GithubCostInstallations,
 	PlanetScaleCostStatus,
@@ -10,7 +11,7 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { initFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Option, Schema, Stream } from "effect"
 import {
 	LAB_NOW_MS,
@@ -26,6 +27,7 @@ import {
 } from "../../../lab/cost-fixture"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	GetCostBreakdown,
@@ -46,7 +48,7 @@ import {
 	RetryCostReads,
 } from "../../../queries/cost-page"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { perDimension } from "../shared/derive"
+import { perDimension, type Search } from "../shared/derive"
 import { SaveCostCredential } from "./add-source/CredentialStep"
 import { AddGcpCostSource } from "./add-source/GcpStep"
 import { AddGithubCostSource } from "./add-source/GithubStep"
@@ -54,7 +56,7 @@ import { AddPlanetScaleCostSource } from "./add-source/PlanetScaleStep"
 import { SendCostSourceRequest } from "./add-source/RequestStep"
 import { AddVercelCostSource } from "./add-source/VercelStep"
 import { costImpl } from "./CostPage"
-import { CostDef, DEFAULT_PRESET, ENTRY_MODEL } from "./def"
+import { CostDef, type CostModel, DEFAULT_PRESET, ENTRY_MODEL } from "./def"
 import { PutCostServiceLink, RemoveCostServiceLink } from "./link-dialog/LinkDialog"
 import { RemoveCostSource } from "./messages"
 import type { CostStart } from "./states"

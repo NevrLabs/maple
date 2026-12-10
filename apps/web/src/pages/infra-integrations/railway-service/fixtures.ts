@@ -13,7 +13,7 @@ import {
 } from "../../../queries/railway"
 import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
-import { NOW, SERVICE_ID } from "./fixture-data"
+import { NOW, SERVICE_ID, type ServiceAnswers, type ServiceSearch } from "./fixture-data"
 
 const chartEnv = (answers: ServiceAnswers) =>
 	answers.chartEnv === true

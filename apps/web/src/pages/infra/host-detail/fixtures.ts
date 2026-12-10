@@ -8,7 +8,7 @@ import { ReadHostSeries, ReadHostSummary, RefreshInfra, RetryHostSummary } from 
 import { fixtureChartEnv } from "../container-detail/fixtures"
 import { answerEffect } from "../containers-list/fixtures"
 import { fixtureInfraWindow } from "../hosts-list/fixtures"
-import { HOST_NAME } from "./fixture-data"
+import { HOST_NAME, type HostDetailAnswers, type HostDetailSearch } from "./fixture-data"
 
 const detailData = (answers: HostDetailAnswers) =>
 	Layer.mergeAll(

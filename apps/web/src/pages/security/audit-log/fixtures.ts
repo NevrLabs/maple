@@ -7,7 +7,7 @@ import {
 	AuditTrailSourcesResponse,
 } from "@maple/domain/http"
 import { Component } from "effect/ui"
-import { toLoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Option } from "effect"
 import {
 	auditEventsOf,
@@ -19,7 +19,12 @@ import type { SecurityAuditLogSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
 import { ListAuditSources, ListAuditTrail, ReadAuditTrailClock } from "../../../queries/security-audit-log"
-import { grantsLayer, SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
+import {
+	type FixtureGrants,
+	grantsLayer,
+	SECURITY_NOW_MS,
+	securityFixtureEnvelope,
+} from "../fixtures"
 import { seededAuditLogPage } from "./AuditLogPage"
 import { RetryAuditLog } from "./messages"
 
