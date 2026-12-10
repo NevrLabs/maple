@@ -21,7 +21,6 @@ import {
 	grantsLayer,
 	SECURITY_NOW_MS,
 	securityFixtureEnvelope,
-	silentAppRequests,
 } from "../fixtures"
 import { formFromSearch } from "./derive"
 import { type DetectionFormModel, seededDetectionFormPage } from "./DetectionFormPage"
@@ -47,11 +46,6 @@ const fixtureData = (fixture: DetectionFormFixture) =>
 		RetryDetectionForm.toLayer(() => Effect.void),
 		SaveDetection.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const detectionFormFixtureLayer = (fixture: DetectionFormFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const detectionFormFixturePage = (fixture: DetectionFormFixture) =>
 	seededDetectionFormPage(fixture.seed ?? {})
 

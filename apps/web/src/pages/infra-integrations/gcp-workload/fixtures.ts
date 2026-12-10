@@ -14,7 +14,7 @@ import {
 	ReadGcpTraceSide,
 	RetryGcpStatementSpans,
 } from "../../../queries/gcp-workload"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
 import { gcpRefreshes } from "../gcp-list/fixtures"
 import { nameOf, NOW, searchOf, type WorkloadAnswers, workloadOf } from "./fixture-data"
@@ -52,11 +52,6 @@ const workloadData = (answers: WorkloadAnswers, isLab: boolean) =>
 		gcpRefreshes,
 		RetryGcpStatementSpans.toLayer(() => Effect.void),
 	)
-
-/** Every service the workload page needs, app requests dropped. */
-export const workloadFixtureLayer = (answers: WorkloadAnswers) =>
-	Layer.mergeAll(workloadData(answers, false), silentRequests)
-
 /** The reads with the real chart env and app requests, for the shell lab's island. */
 export const workloadIslandLayers = (answers: WorkloadAnswers) =>
 	[workloadData(answers, true), ...appRequestsLayer] as const

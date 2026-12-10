@@ -2,10 +2,8 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** What every Security page's tests and labs share: the props envelope and dropped app requests. */
 import * as Policy from "@maple/domain/policy"
-import { Effect, Layer } from "effect"
-import { CloseRailSheet, LeavePage, Navigate, ShowToast } from "../../app-requests"
+import { Effect } from "effect"
 import { DESKTOP_MEDIA, fixtureNativeContext, type NativePageEnvelope } from "../../context"
-import { Outbox } from "../../outbox"
 import { ReadSessionGrants } from "../../queries/session-grants"
 
 /** One fixed instant, so relative times and day counts never move (the baselines' clock). */
@@ -35,12 +33,3 @@ export const grantsLayer = (grants: FixtureGrants) =>
 			? Effect.never
 			: Effect.succeed(grants === "admin" ? Policy.allPermissions : Policy.grantsOf(["org:engineer"])),
 	)
-
-/** App requests dropped: no root to answer them. */
-export const silentAppRequests = Layer.mergeAll(
-	ShowToast.toLayer(() => Effect.void),
-	Navigate.toLayer(() => Effect.void),
-	LeavePage.toLayer(() => Effect.void),
-	CloseRailSheet.toLayer(() => Effect.void),
-	Outbox.silent,
-)

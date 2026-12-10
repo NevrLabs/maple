@@ -8,9 +8,9 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option, Stream } from "effect"
 import type { RoleListResponse } from "@maple/domain/http"
 import type { SettingsSearch } from "../../../route/search"
-import { appRequestsLayer, CloseRailSheet, Navigate, RefreshCustomer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
+
 import { ListMcpConnections, ListMcpTools } from "../../../queries/mcp-settings"
 import {
 	ReadSettingsCustomer,
@@ -541,18 +541,6 @@ const fixtureData = (answers: SettingsAnswers) =>
 		OpenSsoAddOnCheckout.toLayer(() => Effect.void),
 		RefreshSso.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const settingsFixtureLayer = (answers: SettingsAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		RefreshCustomer.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props in `org_parity` at UTC on a desktop viewport; Clerk mode reads the session. */
 export const settingsFixtureProps = (
 	search: typeof SettingsSearch.Type = {},

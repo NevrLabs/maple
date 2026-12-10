@@ -10,8 +10,6 @@ import { AwaitTxIdError, InvalidTxIdError, TxIdTimeoutError } from "./errors"
 import { convertDeleteHandler, convertInsertHandler, convertUpdateHandler } from "./handlers"
 import type { BackoffConfig, EffectElectricCollectionConfig } from "./types"
 
-export type { CollectionStatus } from "@tanstack/db"
-
 /** Returns void to stop syncing, or an object to continue with modified params/headers. */
 type OnErrorHandler = NonNullable<SyncStreamOptions<unknown>["onError"]>
 

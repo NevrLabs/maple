@@ -367,13 +367,3 @@ export type VercelHeaderCase = Readonly<{
 	grants?: ReadonlyArray<Policy.Permission>
 	isSyncing?: boolean
 }>
-
-export const VERCEL_HEADER_STATES: ReadonlyArray<readonly [string, VercelHeaderCase]> = [
-	["connected", { status: VERCEL_CONNECTED }],
-	["no-plan", { status: VERCEL_SOME }],
-	["first-sync", { status: VERCEL_FIRST_SYNC }],
-	["issues", { status: VERCEL_ISSUES }],
-	["rejected", { status: VERCEL_REJECTED }],
-	["syncing", { status: VERCEL_CONNECTED, isSyncing: true }],
-	["member", { status: VERCEL_CONNECTED, grants: MEMBER }],
-]

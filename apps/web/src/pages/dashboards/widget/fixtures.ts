@@ -5,9 +5,9 @@ import type * as Policy from "@maple/domain/policy"
 import { DashboardId } from "@maple/domain/http"
 import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
-import { appRequestsLayer, LeavePage, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	LiveWidgetBoard,
@@ -54,17 +54,6 @@ const fixtureData = (c: WidgetCase) =>
 		GenerateEditorId.toLayer(() => Effect.never),
 		FetchPromqlDiscovery.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const widgetFixtureLayer = (c: WidgetCase) =>
-	Layer.mergeAll(
-		fixtureData(c),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		LeavePage.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The editor's props in `orgId` at UTC, with a session, on a desktop. */
 export const widgetFixtureProps = (orgId: string, c: WidgetCase): WidgetEditorProps => ({
 	dashboardId: DashboardId.make("dash_platform"),

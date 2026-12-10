@@ -26,7 +26,7 @@ import {
 } from "../../queries/service-map"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { ReadSignalPresence } from "../../queries/users"
-import { silentRequests } from "../metrics/fixtures"
+
 import { CloudflareStatsBox, DbSummaryBox, MapBundleBox, PlanetScaleStatsBox } from "./data"
 import { NO_INPUTS, scopedRows, sourceGraphOf } from "./derive"
 import {
@@ -97,11 +97,6 @@ const mapData = (answers: MapAnswers) =>
 		),
 		SaveServiceMapWorld.toLayer(() => out),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const serviceMapFixtureLayer = (answers: MapAnswers) =>
-	Layer.mergeAll(mapData(answers), silentRequests)
-
 /** The page's reads with the real app requests, for the shell lab's island. */
 export const serviceMapIslandLayers = (answers: MapAnswers) =>
 	[mapData(answers), ...appRequestsLayer] as const

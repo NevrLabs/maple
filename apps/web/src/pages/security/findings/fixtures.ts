@@ -31,7 +31,7 @@ import {
 	ListSecurityFindings,
 	ReadFindingsClock,
 } from "../../../queries/security-findings"
-import { SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { seededFindingsPage } from "./FindingsPage"
 import {
 	CreateFindingIssue,
@@ -113,11 +113,6 @@ const fixtureData = (fixture: FindingsFixture) =>
 		AlertDestinationRows.toLayer(() => Stream.make([])),
 		writes,
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const findingsFixtureLayer = (fixture: FindingsFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const findingsFixturePage = (fixture: FindingsFixture) => seededFindingsPage(fixture.seed)
 
 /** The page on fixtures with the real app requests, for the shell lab's island. */

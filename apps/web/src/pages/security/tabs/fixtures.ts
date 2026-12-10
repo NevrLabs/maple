@@ -35,7 +35,7 @@ import {
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { CreateSecurityTarget, defaultBranch, StartFirstRun } from "../kit/add-target-form"
 import { SaveSecuritySettings } from "../kit/SpendSettingsDialog"
-import { SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { PollRuns, RefreshFinished, RetryTabs, StartSecurityRun, type Tab } from "./messages"
 import { type DialogSeeds, makeTabsPage } from "./TabsPage"
 
@@ -130,11 +130,6 @@ const fixtureData = (answers: TabsAnswers) => {
 		SaveSecuritySettings.toLayer(() => Effect.never),
 	)
 }
-
-/** Every service the page needs, app requests dropped. */
-export const tabsFixtureLayer = (fixture: TabsFixture) =>
-	Layer.mergeAll(fixtureData(fixture.answers), silentAppRequests)
-
 /** The page as the fixture opens it: the clock read, a dialog open when it asks for one. */
 export const tabsFixturePage = (fixture: TabsFixture) =>
 	makeTabsPage(

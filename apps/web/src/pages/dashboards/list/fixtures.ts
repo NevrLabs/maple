@@ -5,15 +5,9 @@ import type * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
-import {
-	appRequestsLayer,
-	CloseRailSheet,
-	Navigate,
-	ReconnectOrgCollections,
-	ShowToast,
-} from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
+
 import { DashboardsSnapshot, LiveDashboardRows } from "../../../queries/dashboards"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ENGINEER, IMPORT_REPORT, LIST_DASHBOARDS, LIST_NOW, type ListCase } from "../list-states"
@@ -54,18 +48,6 @@ const fixtureData = (c: ListCase) =>
 		DeleteListedDashboard.toLayer(() => Effect.never),
 		SaveDashboardTags.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const listFixtureLayer = (c: ListCase) =>
-	Layer.mergeAll(
-		fixtureData(c),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		ReconnectOrgCollections.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The list's props in `orgId` at UTC on a desktop viewport, with a session: controls follow the grants. */
 export const listFixtureProps = (orgId: string, c: ListCase = {}) => ({
 	search: c.search ?? {},

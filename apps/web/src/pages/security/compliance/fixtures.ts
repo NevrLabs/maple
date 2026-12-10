@@ -21,7 +21,7 @@ import {
 } from "../../../lab/security-compliance-fixture"
 import { appRequestsLayer } from "../../../app-requests"
 import { ReadComplianceControls, ReadComplianceSummary } from "../../../queries/security-compliance"
-import { SECURITY_NOW_MS, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS } from "../fixtures"
 import { CompliancePageNoDeps } from "./CompliancePage"
 import { ExportComplianceCsv, RetryCompliance } from "./messages"
 
@@ -40,11 +40,6 @@ const fixtureData = (fixture: ComplianceFixture) =>
 		RetryCompliance.toLayer(() => Effect.void),
 		ExportComplianceCsv.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const complianceFixtureLayer = (fixture: ComplianceFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const complianceIslandFixturePage = (fixture: ComplianceFixture) =>
 	CompliancePageNoDeps.pipe(Component.provide([fixtureData(fixture), ...appRequestsLayer]))

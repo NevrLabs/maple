@@ -5,9 +5,9 @@ import type * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ListDashboardTemplates,
@@ -53,17 +53,6 @@ const fixtureData = (c: TemplatesCase) =>
 		CreateFromTemplate.toLayer(() => Effect.never),
 		AwaitCreatedDashboard.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const templatesFixtureLayer = (c: TemplatesCase) =>
-	Layer.mergeAll(
-		fixtureData(c),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The gallery's props in `orgId` at UTC, with a session, on a desktop or (`isBelowLg`) a narrow viewport. */
 export const templatesFixtureProps = (orgId: string, c: TemplatesCase = {}) => ({
 	search: c.template === undefined ? {} : { template: c.template },

@@ -87,18 +87,3 @@ export const CLOUDFLARE_STATES: ReadonlyArray<readonly [string, CloudflareCase]>
 	["feature-error", { ...live, featureError: "Only org admins can manage integrations" }],
 	["member", { ...live, grants: MEMBER }],
 ]
-
-/** The page header's Cloudflare actions (Reconnect, Disconnect) and the shared confirmation. */
-export type CloudflareHeaderCase = Readonly<{
-	status: CloudflareIntegrationStatus
-	isStarting?: boolean
-	dialog?: "open" | "pending"
-}>
-
-export const CLOUDFLARE_HEADER_STATES: ReadonlyArray<readonly [string, CloudflareHeaderCase]> = [
-	["single", { status: CF_LIVE }],
-	["multi", { status: CF_MULTI }],
-	["starting", { status: CF_LIVE, isStarting: true }],
-	["dialog-single", { status: CF_LIVE, dialog: "open" }],
-	["dialog-multi-pending", { status: CF_MULTI, dialog: "pending" }],
-]

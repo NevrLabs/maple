@@ -3,9 +3,9 @@
 /** The Pull requests tab on fixture data, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
+
 import {
 	GetCodeReviewAnalytics,
 	ListCodeReviewReviews,
@@ -42,16 +42,6 @@ export const pullRequestsFixtureData = (answers: PullRequestsAnswers) =>
 		RefreshReviewDetail.toLayer(() => Effect.void),
 		RefreshReviewCiRuns.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const pullRequestsFixtureLayer = (answers: PullRequestsAnswers) =>
-	Layer.mergeAll(
-		pullRequestsFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 export const pullRequestsFixtureProps = (orgId: string, answers: PullRequestsAnswers) => ({
 	search: answers.search ?? {},
 	context: { ...fixtureNativeContext({ orgId, timeZone: "UTC" }), aiCardGate: answers.aiCardGate ?? null },

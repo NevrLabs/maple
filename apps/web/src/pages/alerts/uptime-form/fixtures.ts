@@ -9,9 +9,9 @@ import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
 import type { MonitorAllowance } from "../../../kit/billing/uptime-allowance"
 import type { AlertsUptimeNewSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
+
 import {
 	AlertDestinationRows,
 	ReadMonitorAllowance,
@@ -55,16 +55,6 @@ const fixtureData = (answers: UptimeFormAnswers) =>
 		TestUptimeDraft.toLayer(() => Effect.never),
 		TrackMonitorCreated.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const uptimeFormFixtureLayer = (answers: UptimeFormAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props in `orgId` at UTC on a desktop viewport; the session is read when `answers` has grants. */
 export const uptimeFormFixtureProps = (
 	orgId: string,

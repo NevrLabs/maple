@@ -24,7 +24,6 @@ import {
 	grantsLayer,
 	SECURITY_NOW_MS,
 	securityFixtureEnvelope,
-	silentAppRequests,
 } from "../fixtures"
 import { seededAuditLogPage } from "./AuditLogPage"
 import { RetryAuditLog } from "./messages"
@@ -49,11 +48,6 @@ const fixtureData = (fixture: AuditLogFixture) =>
 		ListAuditSources.toLayer(() => fixture.sources ?? Effect.never),
 		RetryAuditLog.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const auditLogFixtureLayer = (fixture: AuditLogFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const auditLogFixturePage = (fixture: AuditLogFixture) =>
 	seededAuditLogPage({ expanded: fixture.expanded ?? [] })
 

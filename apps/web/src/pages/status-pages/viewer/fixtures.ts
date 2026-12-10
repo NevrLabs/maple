@@ -5,9 +5,9 @@ import type { StatusPagePublicSnapshot } from "@maple/domain/status-page"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
+
 import { ViewStatusPage } from "../../../queries/status-pages"
 import { RetryViewer, seededViewerPage, type ViewerModel } from "./ViewerPage"
 
@@ -19,17 +19,6 @@ const fixtureData = (snapshot: FixtureSnapshot) =>
 		ViewStatusPage.toLayer(() => snapshot ?? Effect.never),
 		RetryViewer.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const viewerFixtureLayer = (snapshot: FixtureSnapshot) =>
-	Layer.mergeAll(
-		fixtureData(snapshot),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The viewer's props for the route segment `pageId`, in `orgId` at UTC on a desktop viewport. */
 export const viewerFixtureProps = (orgId: string, pageId: string) => ({
 	pageId,

@@ -40,7 +40,7 @@ import {
 	ListCloudFindings,
 	ReadCloudClock,
 } from "../../../queries/security-cloud"
-import { SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { CloudPageNoDeps } from "./CloudPage"
 import { RetryCloud } from "./messages"
 
@@ -64,11 +64,6 @@ const fixtureData = (fixture: CloudFixture) =>
 		GetCloudFinding.toLayer(() => fixture.detail ?? Effect.never),
 		RetryCloud.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const cloudFixtureLayer = (fixture: CloudFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const cloudIslandFixturePage = (fixture: CloudFixture) =>
 	CloudPageNoDeps.pipe(Component.provide([fixtureData(fixture), ...appRequestsLayer]))

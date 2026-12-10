@@ -34,7 +34,6 @@ import {
 	grantsLayer,
 	SECURITY_NOW_MS,
 	securityFixtureEnvelope,
-	silentAppRequests,
 } from "../fixtures"
 import {
 	PollRepoScans,
@@ -141,11 +140,6 @@ const fixtureData = (fixture: RepoScanFixture) =>
 		ListRepoScanFindings.toLayer(() => fixture.findings ?? Effect.never),
 		writes,
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const repoScanFixtureLayer = (fixture: RepoScanFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const repoScanFixturePage = (fixture: RepoScanFixture) => seededRepoScanPage(fixture.seed)
 
 /** The page on fixtures with the real app requests, for the shell lab's island. */

@@ -39,7 +39,6 @@ import {
 	grantsLayer,
 	SECURITY_NOW_MS,
 	securityFixtureEnvelope,
-	silentAppRequests,
 } from "../fixtures"
 import { DependenciesDef, subscriptions, view } from "./DependenciesPage"
 import type { DependenciesModel } from "./model"
@@ -70,11 +69,6 @@ const fixtureData = (fixture: DependenciesFixture) =>
 		PollDependencyRepositories.toLayer(() => Effect.void),
 		RefreshDependencyFindings.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const dependenciesFixtureLayer = (fixture: DependenciesFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 /** The page's props over the hosted product's envelope, at the fixture's URL. */
 export const dependenciesFixtureProps = (fixture: DependenciesFixture) => ({
 	...securityFixtureEnvelope("org_lab"),

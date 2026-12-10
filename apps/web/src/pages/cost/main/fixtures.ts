@@ -25,9 +25,9 @@ import {
 	labTimeseries,
 	labTotals,
 } from "../../../lab/cost-fixture"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
+
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	GetCostBreakdown,
@@ -346,15 +346,6 @@ export const costFixtureData = (answers: CostAnswers) => {
 		RemoveCostServiceLink.toLayer(() => Effect.never),
 	)
 }
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const costFixtureLayer = (answers: CostAnswers) =>
-	Layer.mergeAll(
-		costFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** Whether the answers' viewer reads grants from a session: every fixture but the self-hosted one. */
 export const requiresSessionOf = (answers: CostAnswers): boolean =>
 	(answers.grants ?? grantsOfStart(answers.start)) !== "all"

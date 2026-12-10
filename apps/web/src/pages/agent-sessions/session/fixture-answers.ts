@@ -53,11 +53,6 @@ export const sessionReads = (first: Effect.Effect<SpansPage, typeof failure>, an
 		SpanLogsQuery.toLayer(() => Stream.never),
 		ParseSessionMarkdown.layer,
 	)
-
-/** Every service the session page needs, app requests dropped. */
-export const sessionFixtureLayer = (answers: SessionAnswers) =>
-	Layer.mergeAll(sessionData(answers), agentFixtureLayer({ detect: detectAnswer }))
-
 /** The session's reads with the real app requests, for the shell lab's island. */
 export const sessionIslandLayers = (answers: SessionAnswers) =>
 	[sessionData(answers), ...agentIslandLayers({ detect: detectAnswer })] as const

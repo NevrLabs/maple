@@ -109,6 +109,13 @@
 			]
 		},
 		// `src/worker-entry.ts` is named by string in `src/worker.ts`.
+		"apps/selfhost": {
+			// Bun entry points. api and alerting are package.json scripts, which knip already reads,
+			// but electric-sync.ts is compiled by .github/workflows/selfhost-images.yml:91 into
+			// app/electric-sync.js, and gen-route-table.ts is run by hand (PATCHES.md: regenerate
+			// with `bun src/gen-route-table.ts` after a rebase). Both read as orphan files without this.
+			"entry": ["src/electric-sync.ts", "src/gen-route-table.ts"]
+		},
 		"apps/local-ui": {
 			"entry": ["src/worker.ts", "src/worker-entry.ts"]
 		},

@@ -13,9 +13,9 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { IngestRuleNewSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
+
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {
 	ReadIngestRule,
@@ -77,16 +77,6 @@ const fixtureData = (answers: IngestRuleAnswers) =>
 		RetryImpact.toLayer(() => Effect.void),
 		RetryEstimate.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const ingestRuleFixtureLayer = (answers: IngestRuleAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props in `orgId` at UTC on a desktop viewport. */
 export const ingestRuleFixtureProps = (orgId: string, answers: IngestRuleAnswers): IngestRuleProps => ({
 	ruleId: answers.ruleId ?? null,

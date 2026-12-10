@@ -7,7 +7,7 @@
  * and what it was shown back, so a grade can always be checked against the trial.
  */
 import { randomUUID } from "node:crypto"
-import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import type { ChatTurnOrigin } from "@maple/domain/chat-session"
 import type { ChatTurnEvent } from "../chat/events"
@@ -124,11 +124,11 @@ export const solveChatTurn = (input: ChatTurnInput): Effect.Effect<Transcript> =
 		holdsTurn: () => done.length < input.maxToolCalls,
 		append,
 	}).pipe(
-		// A trial is an entry point: the clients are built for it and gone with it.
+		// A trial is an entry point: the clients are built for it and gone with it. The native
+		// Messages model asks for the HTTP client as well, so both layers go in one provide -
+		// chained provides trip tsrs' TS377033 and fail the typecheck lane.
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(clients),
-		// The native Messages model asks for the HTTP client as well; the evals hold no live sessions.
-		Effect.provide(FetchHttpClient.layer),
+		Effect.provide(Layer.mergeAll(clients, FetchHttpClient.layer)),
 		Effect.catchCause((cause) =>
 			Effect.sync(() => {
 				errored = true
