@@ -318,6 +318,10 @@
 		}
 	],
 	"ignorePatterns": [
+		// Marketing site: 3,351 of the 4,215 repo-wide errors were typescript/no-unsafe-* over the
+		// content modules (competitors.ts, features.ts, ...), which hold untyped copy, not application
+		// code. The Effect/TS gate should judge the product, so the landing app keeps its own lint.
+		"apps/landing/**",
 		"packages/security-audit/skill/**",
 		".agents/**",
 		".context/**",
