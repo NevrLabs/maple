@@ -90,12 +90,12 @@ export const makeStatusFetch = (store: StatusStore, sharedOrigins: string) => {
 }
 
 if (import.meta.main) {
-	const url = Effect.runSync(Config.string("MAPLE_PG_URL"))
+	const url = Effect.runSync(Config.String("MAPLE_PG_URL"))
 	const db = statusDb(url)
 	await ensureStatusSchema(db)
-	const port = Effect.runSync(Config.int("PORT").pipe(Config.withDefault(3478)))
+	const port = Effect.runSync(Config.Int("PORT").pipe(Config.withDefault(3478)))
 	const origins = Effect.runSync(
-		Config.string("MAPLE_STATUS_ORIGINS").pipe(Config.withDefault("http://localhost")),
+		Config.String("MAPLE_STATUS_ORIGINS").pipe(Config.withDefault("http://localhost")),
 	)
 	const fetch = makeStatusFetch(pgStorage(db), origins)
 	Bun.serve({ port, hostname: "0.0.0.0", fetch })
