@@ -10,9 +10,6 @@ import type { AccountAnswers, AccountSeeds } from "./fixtures"
 import { ADA, ADA_SECURED, SESSIONS, SUBSCRIPTION_FIELDS } from "./fixture-account"
 import type { AccountTab } from "./nav"
 import type { AccountUser } from "./user"
-
-export const ORG = "org_parity"
-
 const at = (
 	tab: AccountTab,
 	user: AccountUser | null | undefined,

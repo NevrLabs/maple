@@ -20,8 +20,6 @@ import type { Draft } from "./form"
 import type { IngestRuleModel } from "./model"
 import { previewSignalFor } from "./model"
 import type { LogSample } from "./preview"
-
-export const ORG = "org_lab"
 export const ADMIN = Policy.grantsOf(["org:admin"])
 export const MEMBER = Policy.grantsOf(["org:member"])
 export const ANALYST = Policy.grantsOf(["org:analyst"])
