@@ -6,7 +6,7 @@ import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { seededAiTab } from "./AiTab"
-import { keyDocument, triageDocument } from "./fixture-ai"
+import { keyDocument, providerDocument, triageDocument } from "./fixture-ai"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -33,7 +33,8 @@ describe("/settings AI grants", () => {
 							isTriageAvailable: true,
 						})
 						s.loaded("key", keyDocument(false, false))
-						s.loaded("triage", triageDocument())
+						s.loaded("provider", providerDocument())
+					s.loaded("triage", triageDocument())
 						const keyDenial = Locator.text(Policy.denialFor("llm_keys:manage").message)
 						const triageDenial = Locator.text(Policy.denialFor("ai_triage:configure").message)
 						const toggle = HtmlLocator.role("switch", { name: "Investigate new incidents" })
@@ -67,6 +68,7 @@ describe("/settings AI grants", () => {
 						isTriageAvailable: true,
 					})
 					s.loaded("key", keyDocument(false, false))
+					s.loaded("provider", providerDocument())
 					s.loaded("triage", triageDocument())
 					s.expect(HtmlLocator.role("button", { name: "Add to plan" })).toBeDisabled()
 				}),
