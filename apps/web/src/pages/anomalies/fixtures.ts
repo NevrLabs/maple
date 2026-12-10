@@ -8,7 +8,6 @@ import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import {
 	GetAnomalyIncident,
 	GetAnomalyTimeseries,
