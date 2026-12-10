@@ -1,6 +1,7 @@
 // The service page's states its parity baselines draw: the route, the context and every read's answer.
 import type { V2SourceMap } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
+import type { Commit } from "../../kit/service-metrics/points"
 import type { ServiceRuntime } from "../../kit/service-runtimes"
 import type { UptimeMonitor } from "../../kit/uptime/derive"
 import type { ServiceSearch } from "../../route/search"
@@ -24,6 +25,9 @@ type Search = typeof ServiceSearch.Type
 
 /** A read's answer: the value, a failure, or `undefined` for a read still out. */
 export type Answer<A> = A | "failed" | undefined
+
+/** A commit lookup: the commit, or the error tag it failed with. */
+export type CommitAnswer = Commit | Readonly<{ failedWith: string }>
 
 export type DetailAnswers = Readonly<{
 	overview?: Answer<OverviewData>

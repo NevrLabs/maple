@@ -7,7 +7,6 @@ import {
 import * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema } from "effect"
-import { failure } from "../analytics/states"
 import { githubStatusOf } from "../fixture-data"
 
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }>
