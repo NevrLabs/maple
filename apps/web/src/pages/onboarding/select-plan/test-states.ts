@@ -6,7 +6,6 @@ import {
 	CatalogPlanItemPrice,
 	CatalogPlanPrice,
 } from "@maple/domain/http"
-import * as Foldkit from "../model/select-plan"
 
 const item = (featureId: string, included: number, amount: number, secondaryText: string) =>
 	new CatalogPlanItem({
