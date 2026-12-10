@@ -77,61 +77,7 @@ export const MANY = githubStatusOf(
 		}),
 	),
 )
-
-const NOT_CONNECTED = Schema.decodeSync(GithubIntegrationStatus)({
-	...Schema.encodeSync(GithubIntegrationStatus)(githubStatusOf([])),
-	connected: false,
-	state: "not_connected",
-})
-
 export const REPO_CONFIG = Schema.decodeSync(GithubPrReviewConfigResponse)({
 	config: { instructions: "Payments code: check idempotency keys.", minInlineSeverity: "critical" },
 })
-
-const MEMBER = Policy.grantsOf(["org:member"])
-const ENGINEER = Policy.grantsOf(["org:engineer"])
-
 const settings = { ok: SETTINGS } as const
-const loaded = { settings, github: { ok: STATUS } } as const
-
-export const SETTINGS_STATES: ReadonlyArray<readonly [string, SettingsAnswers]> = [
-	["loading", {}],
-	["error", { settings: { failed: failure } }],
-	["repositories-loading", { settings }],
-	["repositories-error", { settings, github: { failed: failure } }],
-	["not-connected", { settings, github: { ok: NOT_CONNECTED } }],
-	["no-repositories", { settings, github: { ok: githubStatusOf([]) } }],
-	["loaded", loaded],
-	["built-in", { settings: { ok: EMPTY_SETTINGS }, github: { ok: STATUS } }],
-	["member", { ...loaded, grants: MEMBER }],
-	["engineer", { ...loaded, grants: ENGINEER }],
-	[
-		"engineer-approval-on",
-		{
-			settings: {
-				ok: Schema.decodeSync(GithubPrReviewSettingsResponse)({
-					settings: { defaults: { autoApprove: true } },
-				}),
-			},
-			github: { ok: STATUS },
-			grants: ENGINEER,
-		},
-	],
-	["saving-model", { ...loaded, isSavingModel: true }],
-	["defaults-dirty", { ...loaded, defaultsEdit: { instructions: "Be terse." } }],
-	["defaults-invalid", { ...loaded, defaultsEdit: { dailyLimit: "9999" } }],
-	["defaults-saving", { ...loaded, defaultsEdit: { instructions: "Be terse." }, defaultsSave: "saving" }],
-	["defaults-failed", { ...loaded, defaultsEdit: { instructions: "Be terse." }, defaultsSave: "failed" }],
-	["repo-busy", { ...loaded, busyRepo: 2 }],
-	["many-repositories", { settings, github: { ok: MANY } }],
-	["repositories-reviewed", { settings, github: { ok: MANY }, repoFilter: "reviewed" }],
-	["repositories-no-match", { settings, github: { ok: MANY }, repoSearch: "zzz" }],
-	["repo-dialog-loading", { ...loaded, configure: { repo: 1 } }],
-	["repo-dialog", { ...loaded, configure: { repo: 1, config: { ok: REPO_CONFIG } } }],
-	["repo-dialog-public", { ...loaded, configure: { repo: 0, config: { ok: REPO_CONFIG } } }],
-	["repo-dialog-error", { ...loaded, configure: { repo: 1, config: { failed: failure } } }],
-	[
-		"repo-dialog-member",
-		{ ...loaded, grants: MEMBER, configure: { repo: 1, config: { ok: REPO_CONFIG } } },
-	],
-]
