@@ -117,7 +117,10 @@
 			"entry": ["src/electric-sync.ts", "src/gen-route-table.ts"]
 		},
 		"apps/local-ui": {
-			"entry": ["src/worker.ts", "src/worker-entry.ts"]
+			// index.html loads /src/entry.ts, which reaches the routes, the pages and their fixtures.
+			// Without it knip only sees the Worker entries, so the whole browser graph reads as
+			// unused exports (191 of them repo-wide, nearly all from this app).
+			"entry": ["index.html", "src/entry.ts", "src/worker.ts", "src/worker-entry.ts"]
 		},
 		"apps/cli": {
 			"entry": [
