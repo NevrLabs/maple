@@ -101,4 +101,3 @@ export const makeAwsOidcSigner = (issuer: string, privateKeyPem: Redacted.Redact
 /** Both names the callers already use; the signer and key are shared. */
 export type AwsOidcSigner = OidcSigner
 export type AwsOidcJwk = OidcJwk
-export const awsOidcDiscovery = oidcDiscovery

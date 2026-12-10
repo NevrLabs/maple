@@ -4,8 +4,8 @@ import { HttpRouter, HttpServerResponse } from "effect/http"
 import { Env } from "@maple/backend/platform/Env"
 import {
 	type AwsOidcSigner,
-	awsOidcDiscovery,
 	makeAwsOidcSigner,
+	oidcDiscovery,
 } from "@maple/backend/services/integrations/aws/oidc"
 
 /**
@@ -44,7 +44,7 @@ export const AwsOidcRouter = HttpRouter.use((router) =>
 		yield* router.add(
 			"GET",
 			"/oidc/aws/.well-known/openid-configuration",
-			serve(() => awsOidcDiscovery(issuer)),
+			serve(() => oidcDiscovery(issuer)),
 		)
 		yield* router.add(
 			"GET",
