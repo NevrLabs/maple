@@ -10,9 +10,8 @@ import {
 	ONCALL_NOW,
 } from "../model/shared/oncall-test-fixtures"
 import { localInputOf } from "../model/shared/schedule-draft"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import {
 	ListOnCallShifts,
 	ListOrgMembers,
@@ -23,11 +22,11 @@ import {
 	RetrieveOnCallSchedule,
 } from "../../../queries/oncall"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { ENTRY_MODEL, ScheduleDef, type ScheduleModel } from "./def"
+import { ENTRY_MODEL, ScheduleDef } from "./def"
 import { calendarFeedSince, overrideIssue } from "./derive"
 import { CreateCalendarFeed, CreateOverride, DeleteCalendarFeed, DeleteOverride } from "./messages"
 import { scheduleImpl } from "./SchedulePage"
-import { DEFAULT_RAW_ID, type ScheduleAnswers, type ScheduleEdit } from "./states"
+import { DEFAULT_RAW_ID } from "./states"
 
 const read = <A, E>(answer: Readonly<{ ok: A }> | Readonly<{ failed: E }> | undefined) =>
 	answer === undefined
@@ -68,15 +67,6 @@ const fixtureData = (answers: ScheduleAnswers) => {
 		DeleteCalendarFeed.toLayer(() => Effect.never),
 	)
 }
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const scheduleFixtureLayer = (answers: ScheduleAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props in `orgId` at UTC on a desktop viewport, on a session. */
 export const scheduleFixtureProps = (orgId: string, answers: ScheduleAnswers) => ({
 	scheduleId: answers.rawScheduleId ?? DEFAULT_RAW_ID,

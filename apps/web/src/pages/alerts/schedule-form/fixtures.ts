@@ -8,9 +8,8 @@ import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import type { OrgMember } from "../model/shared/org-members"
 import type { AlertsScheduleNewSearch } from "../../../route/search"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { SupportedTimeZones } from "../../../queries/alerts"
 import {
 	BrowserTimeZone,
@@ -21,7 +20,7 @@ import {
 	RetrieveOnCallSchedule,
 } from "../../../queries/oncall"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { ENTRY_MODEL, ScheduleFormDef, type ScheduleFormModel } from "./def"
+import { ENTRY_MODEL, ScheduleFormDef } from "./def"
 import { SaveSchedule } from "./messages"
 import { scheduleFormImpl } from "./ScheduleFormPage"
 
@@ -50,16 +49,6 @@ const fixtureData = (answers: ScheduleFormAnswers) =>
 		RefreshScheduleOverrides.toLayer(() => Effect.void),
 		SaveSchedule.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const scheduleFormFixtureLayer = (answers: ScheduleFormAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props in `orgId` at UTC on a desktop viewport; the session is read when `answers` has grants. */
 export const scheduleFormFixtureProps = (
 	orgId: string,

@@ -3,9 +3,8 @@
 /** The Issues tab on fixture data, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import {
 	GetCodeReviewAnalytics,
 	ListCodeReviewFindings,
@@ -16,7 +15,13 @@ import type { Answer } from "../analytics/states"
 import { ANALYTICS, GITHUB, NOW, WINDOW } from "../fixture-data"
 import { RefreshReviewCiRuns, RefreshReviewDetail } from "../sheet/def"
 import { sheetFixtureData } from "../sheet/fixtures"
-import { entryModel, IssuesDef, type IssuesModel, MAX_ROWS, PAGE, RefreshIssues } from "./def"
+import {
+	entryModel,
+	IssuesDef,
+	MAX_ROWS,
+	PAGE,
+	RefreshIssues,
+} from "./def"
 import { issuesImpl } from "./IssuesPage"
 import type { IssuesAnswers } from "./states"
 
@@ -35,16 +40,6 @@ export const issuesFixtureData = (answers: IssuesAnswers) =>
 		RefreshReviewDetail.toLayer(() => Effect.void),
 		RefreshReviewCiRuns.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const issuesFixtureLayer = (answers: IssuesAnswers) =>
-	Layer.mergeAll(
-		issuesFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 export const issuesFixtureProps = (orgId: string, answers: IssuesAnswers) => ({
 	search: answers.search ?? {},
 	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),

@@ -5,9 +5,8 @@ import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option, Stream } from "effect"
 import { INCIDENT_ID, NOW } from "../../../kit/alert-test-rows"
-import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import {
 	AlertAnomaly,
 	AlertAnomalyTimeseries,
@@ -26,7 +25,7 @@ import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../q
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SaveSilence } from "../silence-dialog/messages"
 import { incidentViewOf, silenceScopeOf } from "./derive"
-import { ENTRY_MODEL, IncidentDef, type IncidentModel, incidentPageImpl } from "./IncidentPage"
+import { ENTRY_MODEL, IncidentDef, incidentPageImpl } from "./IncidentPage"
 import { CreateInvestigation, ResolveIncident, SetAcknowledged, TrackAcknowledged } from "./messages"
 import type { Answer, IncidentAnswers } from "./states"
 
@@ -77,17 +76,6 @@ const fixtureData = (answers: IncidentAnswers) =>
 		CreateInvestigation.toLayer(() => Effect.never),
 		SaveSilence.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const incidentFixtureLayer = (answers: IncidentAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		ReconnectOrgCollections.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props at UTC on a desktop viewport; the session is read when `answers` holds grants. */
 export const incidentFixtureProps = (orgId: string, answers: IncidentAnswers) => ({
 	incidentId: answers.incidentId ?? INCIDENT_ID,

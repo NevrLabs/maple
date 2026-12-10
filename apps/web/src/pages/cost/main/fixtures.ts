@@ -3,7 +3,6 @@
 /** The Cost page on fixture cost, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
 import {
-	type CostSourcesResponse,
 	GcpCostStatus,
 	GithubCostInstallations,
 	PlanetScaleCostStatus,
@@ -11,7 +10,7 @@ import {
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { initFilterSections } from "@maple/views/kit/filters/FilterSections"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Option, Schema, Stream } from "effect"
 import {
 	LAB_NOW_MS,
@@ -25,9 +24,8 @@ import {
 	labTimeseries,
 	labTotals,
 } from "../../../lab/cost-fixture"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	GetCostBreakdown,
@@ -48,7 +46,7 @@ import {
 	RetryCostReads,
 } from "../../../queries/cost-page"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { perDimension, type Search } from "../shared/derive"
+import { perDimension } from "../shared/derive"
 import { SaveCostCredential } from "./add-source/CredentialStep"
 import { AddGcpCostSource } from "./add-source/GcpStep"
 import { AddGithubCostSource } from "./add-source/GithubStep"
@@ -56,7 +54,7 @@ import { AddPlanetScaleCostSource } from "./add-source/PlanetScaleStep"
 import { SendCostSourceRequest } from "./add-source/RequestStep"
 import { AddVercelCostSource } from "./add-source/VercelStep"
 import { costImpl } from "./CostPage"
-import { CostDef, type CostModel, DEFAULT_PRESET, ENTRY_MODEL } from "./def"
+import { CostDef, DEFAULT_PRESET, ENTRY_MODEL } from "./def"
 import { PutCostServiceLink, RemoveCostServiceLink } from "./link-dialog/LinkDialog"
 import { RemoveCostSource } from "./messages"
 import type { CostStart } from "./states"
@@ -346,15 +344,6 @@ export const costFixtureData = (answers: CostAnswers) => {
 		RemoveCostServiceLink.toLayer(() => Effect.never),
 	)
 }
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const costFixtureLayer = (answers: CostAnswers) =>
-	Layer.mergeAll(
-		costFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** Whether the answers' viewer reads grants from a session: every fixture but the self-hosted one. */
 export const requiresSessionOf = (answers: CostAnswers): boolean =>
 	(answers.grants ?? grantsOfStart(answers.start)) !== "all"

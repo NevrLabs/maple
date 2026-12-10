@@ -13,42 +13,15 @@ import {
 	GetUsersLifecycle,
 	GetUsersRetention,
 	GetUsersScopes,
-	type FacetsArgs,
-	type UsersScopesData,
-	type UsersLifecycleArgs,
-	type UsersLifecycleData,
-	type UsersActivityArgs,
-	type UsersActivityData,
-	type UsersRetentionArgs,
-	type UsersRetentionData,
-	GetUserCalendar,
-	GetUserGroupStats,
-	GetUserLogs,
-	GetUserOverview,
 	GetUsersFacets,
-	GetUserTraces,
-	type GroupStats,
-	type GroupStatsArgs,
 	ListUserGroups,
-	type ListUserGroupsArgs,
 	ListUsers,
-	type ListUsersArgs,
 	LoadHighlighter,
 	ReadSignalPresence,
 	ResolveUsersWindow,
-	type UserArgs,
-	type UserCalendarData,
-	type UserLogs,
-	type UserOverview,
-	type UsersFacetsData,
-	type UsersGroupsPage,
-	type UsersPage,
-	type UserTraces,
 } from "../../queries/users"
-import type { FixtureUserAnswers } from "./fixture-api"
 import { USERS_NOW, USERS_TIME_ZONE } from "./fixture-week"
 import { RefreshUsers } from "./list-messages"
-import type { Search } from "./list-search"
 import { resolveUsersWindow } from "./window"
 
 /** One read's answer for its args; `Effect.never` is a read still out. */
@@ -109,54 +82,6 @@ const silentRequests = Layer.mergeAll(
 	PinNamespace.toLayer(() => Effect.void),
 	Outbox.silent,
 )
-
-/** Every service the list page needs, app requests dropped. */
-export const usersListFixtureLayer = (answers: UsersListAnswers) =>
-	Layer.mergeAll(listData(answers), silentRequests)
-
-/** The directory's reads with the real app requests, for the shell lab's island. */
-export const usersListIslandLayers = (answers: UsersListAnswers) =>
-	[listData(answers, "real"), ...appRequestsLayer] as const
-
-/** The list page's props on `search`, in `orgId` at the fixture week's zone, on a desktop viewport. */
-export const usersListFixtureProps = (
-	orgId: string,
-	search: Search,
-	pinnedNamespace: string | null = null,
-) => ({
-	search,
-	context: { ...fixtureNativeContext({ orgId, timeZone: USERS_TIME_ZONE }), pinnedNamespace },
-	media: DESKTOP_MEDIA,
-})
-
-export type UserDetailAnswers = Readonly<{
-	overview: Answer<UserArgs, UserOverview>
-	traces: Answer<UserArgs, UserTraces>
-	logs: Answer<UserArgs, UserLogs>
-	calendar: Answer<UserArgs, UserCalendarData>
-	groupStats: Answer<GroupStatsArgs, GroupStats>
-}>
-
-/** One user's whole answer set as the detail reads take it. */
-export const userAnswers = (
-	user: FixtureUserAnswers,
-): Pick<UserDetailAnswers, "overview" | "traces" | "logs"> => ({
-	overview: () => Effect.succeed({ profile: user.profile, activity: user.activity, issues: user.issues }),
-	traces: () => Effect.succeed(user.traces),
-	logs: () => Effect.succeed(user.logs),
-})
-
-const detailData = (answers: UserDetailAnswers) =>
-	Layer.mergeAll(
-		fixtureWindow,
-		GetUserOverview.toLayer(answers.overview),
-		GetUserTraces.toLayer(answers.traces),
-		GetUserLogs.toLayer(answers.logs),
-		GetUserCalendar.toLayer(answers.calendar),
-		GetUserGroupStats.toLayer(answers.groupStats),
-		RefreshUsers.toLayer(() => Effect.void),
-	)
-
 /** Every service the detail page needs, app requests dropped. */
 export const userDetailFixtureLayer = (answers: UserDetailAnswers) =>
 	Layer.mergeAll(detailData(answers), silentRequests)

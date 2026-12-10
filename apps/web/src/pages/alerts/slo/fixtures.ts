@@ -5,9 +5,8 @@ import { Component } from "effect/ui"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Stream } from "effect"
 import { NOW } from "../../../kit/alert-test-rows"
-import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { AlertDestinationRows, RetrieveSlo } from "../../../queries/alerts"
 import {
 	AlertDestinationsSnapshot,
@@ -24,10 +23,10 @@ import {
 	RetrieveSloHistory,
 	RetrieveSloStatus,
 } from "../../../queries/slo"
-import { ENTRY_MODEL, SloDef, type SloModel } from "./def"
+import { ENTRY_MODEL, SloDef } from "./def"
 import { DeleteSlo, ToggleSloAlerting } from "./messages"
 import { sloImpl } from "./SloPage"
-import { CHECKOUT, publicSloId, type SloAnswers } from "./states"
+import { CHECKOUT, publicSloId } from "./states"
 
 const read = <A, E>(answer: Readonly<{ ok: A }> | Readonly<{ failed: E }> | undefined) =>
 	answer === undefined
@@ -75,17 +74,6 @@ const fixtureData = (answers: SloAnswers) =>
 		ToggleSloAlerting.toLayer(() => Effect.never),
 		DeleteSlo.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const sloFixtureLayer = (answers: SloAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		ReconnectOrgCollections.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The URL's id: the answers' raw one, the answered SLO's, or the checkout SLO's. */
 export const rawSloIdOf = (answers: SloAnswers): string =>
 	answers.rawSloId ??

@@ -1,15 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Dependencies page on fixture data, for its tests and lab entries: no API. */
-import {
-	DependencyScanPersistenceError,
-	type DependencyFindingsResponse,
-	type DependencyScanRepositoriesResponse,
-} from "@maple/domain/http"
-import { DependencyFindingId } from "@maple/domain/dependency-scan"
+import { DependencyScanPersistenceError } from "@maple/domain/http"
 import { Component } from "effect/ui"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Effect, Layer, Schema } from "effect"
+import { toLoadFailure } from "@maple/views/data/load-failure"
+import { Array as Arr, Effect, Layer } from "effect"
 import {
 	cleanRepositoriesOf,
 	FINDING_IDS,
@@ -34,17 +29,8 @@ import {
 	ScanRepository,
 	TriageDependencyFinding,
 } from "../../../queries/security-dependencies"
-import {
-	type FixtureGrants,
-	grantsLayer,
-	SECURITY_NOW_MS,
-	securityFixtureEnvelope,
-	silentAppRequests,
-} from "../fixtures"
-import { DependenciesDef, subscriptions, view } from "./DependenciesPage"
-import type { DependenciesModel } from "./model"
-import { initialModel } from "./state"
-import { dependenciesUpdate } from "./update"
+import { grantsLayer, SECURITY_NOW_MS } from "../fixtures"
+import { view } from "./DependenciesPage"
 
 /** A read's answer; `null` never answers (still loading). */
 type Answer<A> = Effect.Effect<A, LoadFailure> | null
@@ -70,37 +56,6 @@ const fixtureData = (fixture: DependenciesFixture) =>
 		PollDependencyRepositories.toLayer(() => Effect.void),
 		RefreshDependencyFindings.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const dependenciesFixtureLayer = (fixture: DependenciesFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
-/** The page's props over the hosted product's envelope, at the fixture's URL. */
-export const dependenciesFixtureProps = (fixture: DependenciesFixture) => ({
-	...securityFixtureEnvelope("org_lab"),
-	search: fixture.search ?? {},
-})
-
-/** The page entered with `seed` over its entry Model. */
-export const seededDependenciesPage = (seed: Partial<DependenciesModel> = {}) =>
-	DependenciesDef.make({
-		init: ($) => $.set({ ...initialModel, ...seed }),
-		update: dependenciesUpdate,
-		subscriptions,
-		view,
-	})
-
-/** The page as the fixture enters it: a finding's sheet open when it names one. */
-export const dependenciesFixturePage = (fixture: DependenciesFixture) =>
-	seededDependenciesPage(
-		fixture.openFinding === undefined
-			? {}
-			: {
-					selectedId: Schema.decodeSync(DependencyFindingId)(fixture.openFinding),
-					isSheetOpen: true,
-				},
-	)
-
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const dependenciesIslandFixturePage = (fixture: DependenciesFixture) =>
 	dependenciesFixturePage(fixture).pipe(Component.provide([fixtureData(fixture), ...appRequestsLayer]))

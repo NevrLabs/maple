@@ -5,9 +5,8 @@ import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Stream } from "effect"
 import { formFromBudget, formFromSearch } from "./derive"
 import type { Form } from "./form"
-import { appRequestsLayer, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { AlertDestinationRows } from "../../../queries/alerts"
 import {
 	GetCostBudget,
@@ -16,7 +15,7 @@ import {
 	RefreshCostBudget,
 } from "../../../queries/cost"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { BudgetFormDef, type BudgetFormModel, ENTRY_MODEL } from "./def"
+import { BudgetFormDef, ENTRY_MODEL } from "./def"
 import { budgetFormImpl } from "./BudgetFormPage"
 import { SaveCostBudget } from "./messages"
 import type { BudgetFormAnswers, BudgetFormEdit } from "./states"
@@ -42,15 +41,6 @@ const fixtureData = (answers: BudgetFormAnswers) =>
 		RefreshBudgetFormOptions.toLayer(() => Effect.void),
 		SaveCostBudget.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const budgetFormFixtureLayer = (answers: BudgetFormAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props in `orgId` at UTC on a desktop viewport; on a session unless self-hosted. */
 export const budgetFormFixtureProps = (orgId: string, answers: BudgetFormAnswers) => ({
 	search: answers.search ?? {},

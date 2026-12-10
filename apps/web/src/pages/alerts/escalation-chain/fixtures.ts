@@ -5,9 +5,8 @@ import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
 import { routingTabHref } from "../model/shared/escalation-chains"
-import { appRequestsLayer, LeavePage, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { AlertDestinationRows } from "../../../queries/alerts"
 import {
 	ListOnCallSchedules,
@@ -17,13 +16,12 @@ import {
 import { ListOrgMembers } from "../../../queries/oncall"
 import { AlertRuleRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { ENTRY_MODEL, EscalationChainDef, type EscalationChainModel } from "./def"
+import { ENTRY_MODEL, EscalationChainDef } from "./def"
 import { escalationChainImpl } from "./EscalationChainPage"
 import {
 	addTarget,
 	editStep,
 	emptyForm,
-	type Form,
 	formFromChain,
 	insertStep,
 	isSameChain,
@@ -60,17 +58,6 @@ const fixtureData = (answers: ChainAnswers) =>
 		SaveChain.toLayer(() => Effect.never),
 		DeleteChain.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const chainFixtureLayer = (answers: ChainAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		LeavePage.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props in `orgId` at UTC on a desktop viewport, on a session. */
 export const chainFixtureProps = (orgId: string, answers: ChainAnswers) => ({
 	chainId: answers.chainId ?? null,

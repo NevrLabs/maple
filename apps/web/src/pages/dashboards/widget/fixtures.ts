@@ -5,9 +5,8 @@ import type * as Policy from "@maple/domain/policy"
 import { DashboardId } from "@maple/domain/http"
 import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
-import { appRequestsLayer, LeavePage, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	LiveWidgetBoard,
@@ -19,9 +18,14 @@ import {
 import { ListMetricOptions, ReadAutocompleteLookups } from "../../../queries/rule-editor"
 import { ReadWhereKeyValues } from "../../../queries/where-values"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { EDITOR, EDITOR_BOARD, PREVIEW_RESPONSE, WIDGET_NOW, type WidgetCase } from "../widget-states"
+import {
+	EDITOR,
+	EDITOR_BOARD,
+	PREVIEW_RESPONSE,
+	WIDGET_NOW,
+} from "../widget-states"
 import { seededFrom } from "./data"
-import { ENTRY_MODEL, type WidgetEditorModel, type WidgetEditorProps } from "./def"
+import { ENTRY_MODEL } from "./def"
 import { FetchPromqlDiscovery, GenerateEditorId, GenerateListQueryId, SaveDashboardWidget } from "./messages"
 import { seededWidgetEditorPage } from "./WidgetEditorPage"
 
@@ -54,17 +58,6 @@ const fixtureData = (c: WidgetCase) =>
 		GenerateEditorId.toLayer(() => Effect.never),
 		FetchPromqlDiscovery.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const widgetFixtureLayer = (c: WidgetCase) =>
-	Layer.mergeAll(
-		fixtureData(c),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		LeavePage.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The editor's props in `orgId` at UTC, with a session, on a desktop. */
 export const widgetFixtureProps = (orgId: string, c: WidgetCase): WidgetEditorProps => ({
 	dashboardId: DashboardId.make("dash_platform"),

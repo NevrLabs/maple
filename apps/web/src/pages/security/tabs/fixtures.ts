@@ -35,9 +35,14 @@ import {
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { CreateSecurityTarget, defaultBranch, StartFirstRun } from "../kit/add-target-form"
 import { SaveSecuritySettings } from "../kit/SpendSettingsDialog"
-import { SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
-import { PollRuns, RefreshFinished, RetryTabs, StartSecurityRun, type Tab } from "./messages"
-import { type DialogSeeds, makeTabsPage } from "./TabsPage"
+import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
+import {
+	PollRuns,
+	RefreshFinished,
+	RetryTabs,
+	StartSecurityRun,
+} from "./messages"
+import { makeTabsPage } from "./TabsPage"
 
 /** What the reads answer: every target audited, no target yet, audits off, or an engineer refused. */
 export type TabsAnswers = "loaded" | "empty" | "disabled" | "member"
@@ -130,22 +135,6 @@ const fixtureData = (answers: TabsAnswers) => {
 		SaveSecuritySettings.toLayer(() => Effect.never),
 	)
 }
-
-/** Every service the page needs, app requests dropped. */
-export const tabsFixtureLayer = (fixture: TabsFixture) =>
-	Layer.mergeAll(fixtureData(fixture.answers), silentAppRequests)
-
-/** The page as the fixture opens it: the clock read, a dialog open when it asks for one. */
-export const tabsFixturePage = (fixture: TabsFixture) =>
-	makeTabsPage(
-		{
-			nowMs: now,
-			isAddTargetOpen: fixture.addTarget !== undefined,
-			isSpendOpen: fixture.isSpendOpen === true,
-		},
-		{ addTarget: fixture.addTarget },
-	)
-
 /** The page on fixtures with the real app requests and the fixtures' clock, for the shell lab's island. */
 export const tabsIslandFixturePage = (fixture: TabsFixture) =>
 	makeTabsPage(

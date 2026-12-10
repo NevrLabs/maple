@@ -13,10 +13,9 @@ import { resolveWindow } from "../../../data/time-range"
 import * as F from "./form-steps"
 import { previewPayload } from "../model/shared/preview"
 import { NOW } from "../../../kit/alert-test-rows"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { ListChatConnectors, RefreshChatConnectors } from "../../../kit/destination-dialog/data"
-import { Outbox } from "../../../outbox"
 import { RulePreview } from "../../../queries/alerts-core"
 import { AlertDestinationRows } from "../../../queries/alerts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
@@ -33,7 +32,7 @@ import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import type { EditorInputs } from "./state"
 import { DRAFT_ID, previewOf } from "./fixture-wire"
 import { GenerateDraftId, RefreshEditorChains, RunRuleTest, SaveRule } from "./messages"
-import { DEFAULT_PREVIEW_PRESET, ENTRY_MODEL, type RuleEditorModel } from "./model"
+import { DEFAULT_PREVIEW_PRESET, ENTRY_MODEL } from "./model"
 import { seededRuleEditorPage } from "./RuleEditorPage"
 import { editForm, followRows, switchKind, touched, withMissingCardsOpen } from "./state"
 import type { EditorAction, EditorAnswers, PreviewAnswer } from "./states"
@@ -195,16 +194,6 @@ export const ruleEditorFixtureData = (answers: EditorAnswers) => {
 		RefreshAlertFlows.toLayer(() => Effect.void),
 	)
 }
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const ruleEditorFixtureLayer = (answers: EditorAnswers) =>
-	Layer.mergeAll(
-		ruleEditorFixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props at UTC on a desktop viewport, its grants read from the session. */
 export const ruleEditorFixtureProps = (orgId: string, answers: EditorAnswers) => ({
 	search: answers.search ?? {},

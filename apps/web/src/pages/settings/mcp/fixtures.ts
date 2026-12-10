@@ -7,15 +7,14 @@ import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer, CloseRailSheet, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { ListMcpConnections, ListMcpTools } from "../../../queries/mcp-settings"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { CreateApiKey } from "../keys/create-key"
 import { MCP_NOW } from "./fixture-wire"
 import { makeMcpPage } from "./McpPage"
-import { type McpTabModel, RevokeMcpConnection, seededMcpTab } from "./McpTab"
+import { RevokeMcpConnection, seededMcpTab } from "./McpTab"
 
 export type McpAnswers = Readonly<{
 	/** `null` never answers (still loading). */
@@ -32,17 +31,6 @@ const fixtureData = (answers: McpAnswers) =>
 		RevokeMcpConnection.toLayer(() => Effect.never),
 		CreateApiKey.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const mcpFixtureLayer = (answers: McpAnswers) =>
-	Layer.mergeAll(
-		fixtureData(answers),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props in `orgId` at UTC on a desktop viewport; `requiresSession` reads the grants query. */
 export const mcpFixtureProps = (orgId: string, requiresSession = false) => ({
 	context: fixtureNativeContext({ orgId, timeZone: "UTC", requiresSession }),

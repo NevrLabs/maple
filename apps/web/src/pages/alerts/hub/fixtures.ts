@@ -6,11 +6,10 @@ import { Effect, Layer, Option, Stream } from "effect"
 import { defaultDestinationForm, destinationToFormState } from "@maple/web-data/alerts/form-utils"
 import { rowToAlertDestinationDocument } from "@maple/web-data/collections/alerts"
 import { hubAt, NOW } from "../../../kit/alert-test-rows"
-import { appRequestsLayer, Navigate, ReconnectOrgCollections, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { Component } from "effect/ui"
 import { seededHubPage } from "./HubPage"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { destinationFixtureLayer } from "../../../kit/destination-dialog/fixtures"
 import { AlertDestinationLiveRows, SupportedTimeZones } from "../../../queries/alerts"
 import {
@@ -37,7 +36,7 @@ import { ListAlertFlows, RefreshAlertFlows } from "../../../queries/alert-flows"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { SaveSilence } from "../silence-dialog/messages"
-import { ENTRY_MODEL, type HubModel, type HubProps } from "./def"
+import { ENTRY_MODEL } from "./def"
 import type { Answer, HubAnswers } from "./states"
 import {
 	AcknowledgeIncident,
@@ -141,22 +140,6 @@ export const hubFixtureWrites = Layer.mergeAll(
 	ToggleWindow.toLayer(() => Effect.never),
 	DeleteWindow.toLayer(() => Effect.never),
 )
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const hubFixtureLayer = (answers: HubAnswers) =>
-	Layer.mergeAll(
-		// The dialogs' reads stay pending, as the Foldkit dialogs' did before they answered.
-		destinationFixtureLayer({ form: defaultDestinationForm() }),
-		SupportedTimeZones.toLayer(() => Effect.never),
-		SaveMaintenanceWindow.toLayer(() => Effect.never),
-		hubFixtureData(answers),
-		hubFixtureWrites,
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		ReconnectOrgCollections.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props at UTC on a desktop viewport; the section and filters as `answers.at` names them. */
 export const hubFixtureProps = (orgId: string, answers: HubAnswers): HubProps => {
 	const route = hubAt(answers.open === "silence" ? { ...answers.at, sheet: "silence" } : answers.at)

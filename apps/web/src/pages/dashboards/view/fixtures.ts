@@ -6,21 +6,13 @@ import type * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Record as Rec, Stream } from "effect"
-import {
-	appRequestsLayer,
-	CloseRailSheet,
-	Navigate,
-	ReconnectOrgCollections,
-	ShowToast,
-} from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	DashboardBoardSnapshot,
 	LiveDashboardBoard,
 	LiveOrgDashboardTags,
-	type LiveBoard,
 	ReadDashboardShares,
 	ReadDashboardVersions,
 	ReadDashboardVersionSnapshot,
@@ -28,7 +20,7 @@ import {
 } from "../../../queries/dashboard-view"
 import { ReadTemplateTile } from "../../../queries/dashboard-templates"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { EDITOR, RESPONSES, VIEW_NOW, type ViewCase } from "../view-states"
+import { EDITOR, RESPONSES, VIEW_NOW } from "../view-states"
 import type { ViewModel, ViewProps } from "./def"
 import { ReloadViewPage } from "./messages"
 import { ReadShareOrigin, RestoreBoardVersion, WriteBoardShare } from "./share-writes"
@@ -144,18 +136,6 @@ const fixtureData = (c: ViewCase, reads: FixtureReads = {}) =>
 		ReadDashboardVersions.toLayer(() => Effect.never),
 		ReadDashboardVersionSnapshot.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const viewFixtureLayer = (c: ViewCase) =>
-	Layer.mergeAll(
-		fixtureData(c),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		ReconnectOrgCollections.toLayer(() => Effect.void),
-		CloseRailSheet.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The view's props in `orgId` at UTC on a desktop viewport, with a session: controls follow the grants. */
 export const viewFixtureProps = (orgId: string, c: ViewCase = {}): ViewProps => ({
 	dashboardId: VIEW_DASHBOARD_ID,

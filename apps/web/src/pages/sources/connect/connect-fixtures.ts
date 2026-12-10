@@ -7,9 +7,8 @@ import { Array as Arr, Effect, Layer, Option } from "effect"
 import { overviewOf } from "../../integrations/model/derive"
 import { defaultSourceName } from "../model/kit/platforms"
 import * as Rules from "../model/kit/rules"
-import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
+import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import { ListSources } from "../../../queries/sources"
 import { INTEGRATIONS_NOW } from "../../integrations/fixture-data"
@@ -54,8 +53,8 @@ import type { ProviderCardProps } from "../../integrations/detail/provider-card"
 import { statusesOf } from "../../integrations/statuses"
 import { RetrySources } from "../list-messages"
 import { connectImpl } from "./ConnectPage"
-import { type ConnectCase, createdSource } from "./connect-states"
-import { ConnectDef, type ConnectProps } from "./def"
+import { createdSource } from "./connect-states"
+import { ConnectDef } from "./def"
 import { genericFlowOf, hasOwnFlow } from "./generic-flow"
 import type { FlowSpec } from "./flow"
 import { CreateSource, PollCreatedSource, ReadCreatedSource } from "./messages"
@@ -99,16 +98,6 @@ export const connectFixtureData = (c: ConnectCase) => {
 		unansweredCardWrites,
 	)
 }
-
-/** Every service the page needs, app requests dropped: no root to answer them. */
-export const connectFixtureLayer = (c: ConnectCase) =>
-	Layer.mergeAll(
-		connectFixtureData(c),
-		ShowToast.toLayer(() => Effect.void),
-		Navigate.toLayer(() => Effect.void),
-		Outbox.silent,
-	)
-
 /** The page's props at the case's route, in `orgId` at UTC on a desktop viewport. */
 export const connectFixtureProps = (orgId: string, c: ConnectCase): ConnectProps => ({
 	search: {
