@@ -1,7 +1,6 @@
 // The web analytics page's fixture data: one week of a small shop's traffic, its AI visits and
 // its Search Console numbers. Shared by the parity baselines, the tests and the lab.
 import type { SearchConsoleIntegrationStatus } from "@maple/domain/http"
-import { Array as Arr } from "effect"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import type { Breakdowns } from "../../kit/AnalyticsFilterRail"
 
@@ -10,8 +9,6 @@ export const FIXTURE_WINDOW = { startTime: "2026-09-25 00:00:00", endTime: "2026
 export const FIXTURE_NOW = Date.UTC(2026, 9, 1, 12)
 
 export const PRESENT: SignalPresences = { sessions: { status: "present", lastSeenMs: FIXTURE_NOW } }
-export const ABSENT: SignalPresences = { sessions: { status: "absent", lastSeenMs: null } }
-
 export const BREAKDOWNS: Breakdowns = {
 	referrerHosts: [
 		{ name: "www.google.com", count: 63 },
@@ -47,9 +44,6 @@ export const EVENTS = [
 	{ name: "signup", events: 41, sessions: 38 },
 	{ name: "checkout_started", events: 22, sessions: 20 },
 ]
-
-export const LIVE = { visitors: 3, sessions: 4, windowSeconds: 300 }
-
 export const SUMMARY = {
 	visitors: 181,
 	sessions: 181,
@@ -63,24 +57,6 @@ export const SUMMARY = {
 	coverage: 1,
 	bounceRate: 0.17,
 }
-
-const DAYS = ["2026-09-25", "2026-09-26", "2026-09-27", "2026-09-28", "2026-09-29", "2026-09-30"]
-
-export const TIMESERIES = Arr.map(DAYS, (day, index) => ({
-	bucket: `${day} 00:00:00`,
-	visitors: 20 + index * 5,
-	sessions: 22 + index * 5,
-	newSessions: 12 + index * 2,
-	bouncedSessions: 4,
-	identifiedSessions: 22 + index * 5,
-	unknownHistorySessions: 0,
-	avgDurationMs: 240_000 + index * 4_000,
-}))
-
-export const PAGES = [
-	{ host: "shop.acme.test", pagePath: "/", pageViews: 240, sessions: 120 },
-	{ host: "shop.acme.test", pagePath: "/pricing", pageViews: 96, sessions: 64 },
-]
 
 export const AI_CRAWLERS = {
 	crawlers: [
