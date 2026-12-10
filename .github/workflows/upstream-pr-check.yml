@@ -1,0 +1,46 @@
+# Fork-only pre-check for pr/planetscale-absolute-metrics. Lives ONLY on check/planetscale-absolute-metrics.
+name: upstream pr check
+
+on:
+    push:
+        branches: ["check/**"]
+
+permissions:
+    contents: read
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        timeout-minutes: 50
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              with:
+                  fetch-depth: 4
+            - uses: ./.github/actions/setup
+            # Upstream's own tree is not oxfmt-clean: check only the PR commit's files
+            # (HEAD = this workflow commit, HEAD~2..HEAD~1 = the PR branch's commits).
+            - name: Format (changed files)
+              run: bunx oxfmt --check $(git diff --name-only HEAD~3 HEAD~1 -- '*.ts' '*.tsx' '*.json')
+            - name: Build declaration workspaces (as upstream CI)
+              run: >-
+                  bun turbo build --filter=@maple-dev/effect-sdk
+                  --filter=@maple-dev/alchemy
+                  --filter=@maple-dev/browser --concurrency=3
+            - name: Lint (changed files)
+              run: bunx oxlint -c .oxlintrc.effect.json --quiet $(git diff --name-only HEAD~3 HEAD~1 -- '*.ts' '*.tsx')
+            - name: Typecheck touched workspaces
+              run: |
+                  set -e
+                  for ws in packages/backend packages/query-engine-integrations packages/web-data packages/views apps/web apps/api; do
+                      echo "== typecheck $ws"; bun run --cwd "$ws" typecheck
+                  done
+            - name: Backend PlanetScale ingest
+              run: bun run --cwd packages/backend test src/services/integrations/planetscale
+            - name: Query engine integrations (SQL baseline included)
+              run: bun run --cwd packages/query-engine-integrations test
+            - name: Views units and charts (node project; the browser project needs Playwright)
+              run: bun run --cwd packages/views test --project node src/lib/infra-chart-units src/charts
+            - name: Web pages on the shared metric grid
+              run: >-
+                  bun run --cwd apps/web test src/pages/infra-integrations/planetscale-db
+                  src/pages/infra-integrations/railway-service src/pages/infra-integrations/aws-resource src/kit src/lab
