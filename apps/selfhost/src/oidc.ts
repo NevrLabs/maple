@@ -14,6 +14,7 @@
  * string. MAPLE_OIDC_ADMIN_ROLE -> admin, MAPLE_OIDC_VIEWER_ROLE -> viewer, admin wins; neither -> refused.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
+import { String as Str } from "effect"
 import type { Identity, MapleRole } from "./session"
 
 export type OidcConfig = Readonly<{
@@ -233,7 +234,7 @@ const publicOrigin = (req: Request): string => {
 	const url = new URL(req.url)
 	const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? url.host
 	const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")
-	return `${proto.split(",")[0]!.trim()}://${host.split(",")[0]!.trim()}`
+	return `${Str.trim(Str.split(proto, ",")[0])}://${Str.trim(Str.split(host, ",")[0])}`
 }
 
 /** The web is served at the origin root; the API under /_api (Caddy strips it before the api sees the path). */
@@ -292,7 +293,9 @@ export const handleOidc = async (
 	if (route === "callback") {
 		const flow = openFlow(readCookie(req.headers.get("cookie"), FLOW_COOKIE), cfg.cookieKey, now)
 		if (!flow) return failTo(origin, "Sign-in expired or was started in another browser. Try again.")
-		if (url.searchParams.get("error")) return failTo(origin, url.searchParams.get("error_description") ?? url.searchParams.get("error")!)
+		const errorCode = url.searchParams.get("error")
+		if (errorCode !== null)
+			return failTo(origin, url.searchParams.get("error_description") ?? errorCode)
 		const state = url.searchParams.get("state") ?? ""
 		const code = url.searchParams.get("code") ?? ""
 		if (!code || !safeEqual(state, flow.state)) return failTo(origin, "Sign-in state mismatch. Try again.")
@@ -308,9 +311,10 @@ export const handleOidc = async (
 			})
 			if (!res.ok) throw new OidcRejection(`token exchange ${res.status}`)
 			const tokens = (await res.json()) as { id_token?: string }
-			if (!tokens.id_token) throw new OidcRejection("no id_token")
+			const idToken = tokens.id_token
+			if (idToken === undefined) throw new OidcRejection("no id_token")
 			const verify = async (force: boolean) =>
-				verifyIdToken(tokens.id_token!, {
+				verifyIdToken(idToken, {
 					issuer: d.issuer,
 					clientId: cfg.clientId,
 					nonce: flow.nonce,
