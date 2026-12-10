@@ -5,7 +5,8 @@
  * Workers KV/R2/Cache. Caddy routes `/s/*` here, so a page is served same-origin at
  * `https://<maple host>/s/<org key>/<slug>` (behind whatever guards that host: CF Access on the public name).
  */
-import { Array as A, Clock, Config, Effect, String as S } from "effect"
+import { Array as A, Clock, Effect, String as S } from "effect"
+import * as Config from "effect/Config"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { handleRequest } from "../../status/src/handler"
 import { bunOgImage } from "../../status/src/og-image.bun"
