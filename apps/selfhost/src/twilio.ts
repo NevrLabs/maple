@@ -252,11 +252,6 @@ const listPage = async (
 	return { records, more: typeof next === "string" && next !== "" }
 }
 
-interface Poll {
-	readonly pushed: number
-	readonly state: State
-}
-
 const pollStream = async (
 	kind: "message" | "call",
 	state: State,
