@@ -36,6 +36,8 @@ export type DetailFixtureAnswers = Readonly<{
 	breakdown?: DetailAnswer<typeof FIXTURE_BREAKDOWN>
 }>
 
+/** Every read the page makes, answered from `answers` at the fixture clock, the charts ready. */
+export const localMetricDetailFixtureLayer = (answers: DetailFixtureAnswers = {}) =>
 	Layer.mergeAll(
 		ResolveLocalWindow.fixedAt(TEST_NOW_MS),
 		ReadMetricEntry.toLayer(Effect.succeed(() => answer(answers.entry ?? { value: FIXTURE_GAUGE }))),

@@ -182,6 +182,8 @@ export const LocalQueryPageNoDeps = LocalQueryDef.make({
 	view: (h, model) => LocalQueryView(h, model, h.props, h.queries),
 })
 
+/** The page drawn at a given Model (a run on screen), its reads live: tests and parity. */
+export const localQueryProbe = (model: LocalQueryModel) =>
 	LocalQueryDef.make({
 		init: () => model,
 		update: ($) => $.model,

@@ -63,4 +63,10 @@ export const FIXTURE_MAP: LocalServiceMapData = {
 	runtimes: new Map([["checkout-api", "bun"]]),
 }
 
+/** Services, but none called another. */
+export const FIXTURE_EDGELESS: LocalServiceMapData = {
+	...empty,
+	overviews: [overview("storefront", 2), overview("worker", 0.1)],
+}
+
 export const FIXTURE_EMPTY: LocalServiceMapData = empty

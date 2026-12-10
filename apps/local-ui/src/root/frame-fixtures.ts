@@ -53,3 +53,50 @@ const base: FrameState = {
 	hasIngested: true,
 	hasCache: false,
 }
+
+export const FRAME_STATES: ReadonlyArray<FrameState> = [
+	{ ...base, name: "connected" },
+	{
+		...base,
+		name: "collapsed-detail",
+		hash: "/services/checkout?range=1h",
+		isSidebarOpen: false,
+		server: server({ lastIngestAtMs: FRAME_NOW_MS - 5 * 60_000 }),
+	},
+	{ ...base, name: "connecting", hash: "/logs", server: Option.none(), hasIngested: false },
+	{ ...base, name: "waiting", hash: "/errors", server: server({ lastIngestAtMs: null }), hasIngested: false },
+	{ ...base, name: "busy", hash: "/metrics", server: server({ reachability: "busy" }) },
+	{ ...base, name: "mobile", isMobile: true },
+	{ ...base, name: "mobile-sheet-open", hash: "/sessions", isMobile: true, isSidebarOpenMobile: true },
+	{
+		...base,
+		name: "disconnected",
+		server: server({ reachability: "refused", misses: 2 }),
+	},
+	{
+		...base,
+		name: "disconnected-hosted",
+		env: { ...FRAME_ENV, port: "4400", otlpEndpoint: "http://127.0.0.1:4400", isHosted: true },
+		server: server({ reachability: "refused", misses: 3, hasConnected: false }),
+		hasIngested: false,
+	},
+	{
+		...base,
+		name: "stale",
+		server: server({ reachability: "refused", misses: 2 }),
+		hasCache: true,
+	},
+	{
+		...base,
+		name: "rejected",
+		server: server({
+			reachability: "rejected",
+			rejection: { status: 403, detail: "browser origin not allowed: http://localhost:5173" },
+		}),
+	},
+	{
+		...base,
+		name: "server-error",
+		server: server({ reachability: "failing", rejection: { status: 500, detail: "chDB crashed" } }),
+	},
+]

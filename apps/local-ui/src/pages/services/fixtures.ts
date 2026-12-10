@@ -37,6 +37,8 @@ export type ServicesFixtureAnswers = Readonly<{
 	unfiltered?: ServicesAnswer<Catalog>
 }>
 
+/** Every read the page makes, answered from `answers` at the fixture clock. */
+export const localServicesFixtureLayer = (answers: ServicesFixtureAnswers = {}) =>
 	Layer.mergeAll(
 		ResolveLocalWindow.fixedAt(TEST_NOW_MS),
 		ReadServiceCatalog.toLayer(
