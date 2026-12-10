@@ -169,7 +169,11 @@ export function serviceWorkloadsSQL(
 				namespace: $.ResourceAttributes.get("k8s.namespace.name"),
 				clusterName: CH.max_($.ResourceAttributes.get("k8s.cluster.name")),
 				podCount: CH.uniq($.ResourceAttributes.get("k8s.pod.uid")),
-				avgCpuLimitPct: CH.avgIf($.Value, $.MetricName.eq("k8s.pod.cpu_limit_utilization")),
+				// Whichever spelling the cluster emits - a cluster is consistent, so these never mix.
+				avgCpuLimitPct: CH.avgIf(
+					$.Value,
+					$.MetricName.in_("k8s.pod.cpu_limit_utilization", "k8s.pod.cpu_request_utilization"),
+				),
 				avgMemoryLimitPct: CH.avgIf($.Value, $.MetricName.eq("k8s.pod.memory_limit_utilization")),
 			}
 		})
@@ -177,10 +181,16 @@ export function serviceWorkloadsSQL(
 			$.OrgId.eq(orgIdParam),
 			$.TimeUnix.gte(param.dateTime("startTime")),
 			$.TimeUnix.lte(param.dateTime("endTime")),
+			// The *_request_utilization gauges are what a kubeletstats-based agent actually emits
+			// (k8sclusterreceiver's *_limit_utilization is the other naming). Requiring only the
+			// limit spelling made every pod without that exact metric drop out - the panel read
+			// "0 pods in scope" while the cluster was reporting pods normally.
 			CH.inList($.MetricName, [
 				"k8s.pod.cpu.usage",
 				"k8s.pod.cpu_limit_utilization",
+				"k8s.pod.cpu_request_utilization",
 				"k8s.pod.memory_limit_utilization",
+				"k8s.pod.memory_request_utilization",
 			]),
 			$.ResourceAttributes.get("k8s.pod.uid").neq(""),
 		])
