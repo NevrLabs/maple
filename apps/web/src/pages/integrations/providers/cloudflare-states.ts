@@ -87,5 +87,3 @@ export const CLOUDFLARE_STATES: ReadonlyArray<readonly [string, CloudflareCase]>
 	["feature-error", { ...live, featureError: "Only org admins can manage integrations" }],
 	["member", { ...live, grants: MEMBER }],
 ]
-
-/** The page header's Cloudflare actions (Reconnect, Disconnect) and the shared confirmation. */

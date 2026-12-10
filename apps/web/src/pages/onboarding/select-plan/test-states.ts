@@ -50,5 +50,3 @@ export const MIXED = [
 	// Add-ons are not offered here.
 	plan("addon", "Add-on", 10, undefined, true),
 ]
-
-/** An org whose no-card trial ended: the reactivation framing and the Subscribe offer. */

@@ -33,5 +33,3 @@ export const grantsLayer = (grants: FixtureGrants) =>
 			? Effect.never
 			: Effect.succeed(grants === "admin" ? Policy.allPermissions : Policy.grantsOf(["org:engineer"])),
 	)
-
-/** App requests dropped: no root to answer them. */

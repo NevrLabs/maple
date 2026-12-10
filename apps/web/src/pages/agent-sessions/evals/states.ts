@@ -5,4 +5,3 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }>
 
 export const failure = toLoadFailure(new Error("The warehouse is down"))
-/** One evaluator with no verdicts and no values: its pass rate and mean read as a dash. */
