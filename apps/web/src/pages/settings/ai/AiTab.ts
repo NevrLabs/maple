@@ -452,6 +452,9 @@ export const seededAiTab = (seed: Partial<AiTabModel>) =>
 export const aiTabLayers = [
 	ReadOpenRouterKey.layer,
 	ReadAiTriageSettings.layer,
+	ReadModelProvider.layer,
+	SaveModelProvider.layer,
+	RemoveModelProvider.layer,
 	RetryAiReads.layer,
 	SaveOpenRouterKey.layer,
 	RemoveOpenRouterKey.layer,
