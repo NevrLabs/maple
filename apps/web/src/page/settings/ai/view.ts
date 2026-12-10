@@ -61,13 +61,16 @@ const fieldIds = (name: string): FieldIds => ({
 const RADIO_ITEMS = [
 	{ value: "managed", id: "ai-provider-managed", inputId: "ai-provider-managed-input" },
 	{ value: "openrouter", id: "ai-provider-openrouter", inputId: "ai-provider-openrouter-input" },
+	{ value: "openai", id: "ai-provider-openai", inputId: "ai-provider-openai-input" },
+	{ value: "anthropic", id: "ai-provider-anthropic", inputId: "ai-provider-anthropic-input" },
+	{ value: "custom", id: "ai-provider-custom", inputId: "ai-provider-custom-input" },
 ] as const
 
 const radioInputId = (value: Provider) => `ai-provider-${value}-input`
 
 const toProviderMessage = (message: RadioGroup.Message): Message =>
 	message._tag === "SelectedRadio" || message._tag === "PressedArrowKey"
-		? Message.PickedProvider({ provider: message.value === "openrouter" ? "openrouter" : "managed" })
+		? Message.PickedProvider({ provider: message.value as Provider })
 		: Message.CompletedFocusProvider()
 
 const providerCard = (
@@ -293,9 +296,170 @@ const keyPanel = (h: H, model: Model, current: OpenRouterKeyDocument): ReadonlyA
 	return [keyForm(h, model, current.configured)]
 }
 
+/** The endpoint form shared by the three own-endpoint cards, with `custom` also choosing a shape. */
+const endpointForm = (h: H, model: Model, picked: "openai" | "anthropic" | "custom"): Html => {
+	const draft = model.providerDraft
+	const isCustom = picked === "custom"
+	const isFederated = draft.credential === "workload_identity"
+	const endpoints = fieldIds("model-provider-endpoint")
+	const models = fieldIds("model-provider-model")
+	const keys = fieldIds("model-provider-key")
+	const textField = (
+		name: "baseUrl" | "model",
+		ids: ReturnType<typeof fieldIds>,
+		label: string,
+		placeholder: string,
+		description: string,
+	): Html => {
+		const state = Field.stateOf(draft[name], false)
+		return field(h, { state }, [
+			fieldLabel(h, { ids, state }, label),
+			input(h, {
+				ids,
+				state,
+				attributes: [
+					h.Attribute("autocomplete", "off"),
+					h.Placeholder(placeholder),
+					...(model.keyWrite === "Saving" ? [h.Disabled(true)] : []),
+					...Field.controlAttributes(h, draft[name], (message) =>
+						Message.GotProviderFieldMessage({ field: name, message }),
+					),
+				],
+			}),
+			fieldDescription(h, { ids, state }, description),
+		])
+	}
+	const modeButton = (mode: "api_key" | "workload_identity", label: string): Html =>
+		button(
+			h,
+			{
+				variant: draft.credential === mode ? "secondary" : "ghost",
+				size: "sm",
+				attributes: [h.Type("button"), h.OnClick(Message.PickedCredential({ credential: mode }))],
+			},
+			[label],
+		)
+	return h.form(
+		[h.Class(vstackClass({ gap: "3" })), h.OnSubmit(Message.SubmittedProvider())],
+		[
+			...(isCustom
+				? [
+						textField(
+							"baseUrl",
+							endpoints,
+							"Endpoint URL",
+							"https://api.example.com/v1",
+							"Any gateway speaking this shape. It must be http(s).",
+						),
+					]
+				: []),
+			textField(
+				"model",
+				models,
+				"Model id",
+				isCustom ? "their-model-name" : "the provider's default",
+				"Leave empty to use the provider's default model.",
+			),
+			...(isCustom
+				? [
+						hstack(h, { gap: "1.5" }, [
+							button(
+								h,
+								{
+									variant: draft.protocol === "openai" ? "secondary" : "ghost",
+									size: "sm",
+									attributes: [
+										h.Type("button"),
+										h.OnClick(Message.PickedProtocol({ protocol: "openai" })),
+									],
+								},
+								["OpenAI shape"],
+							),
+							button(
+								h,
+								{
+									variant: draft.protocol === "anthropic" ? "secondary" : "ghost",
+									size: "sm",
+									attributes: [
+										h.Type("button"),
+										h.OnClick(Message.PickedProtocol({ protocol: "anthropic" })),
+									],
+								},
+								["Anthropic shape"],
+							),
+						]),
+					]
+				: []),
+			hstack(h, { gap: "1.5" }, [
+				modeButton("api_key", "API key"),
+				modeButton("workload_identity", "Workload identity"),
+			]),
+			...(isFederated
+				? [
+						typography(h, { size: "xs", tone: "muted" }, [
+							"Maple mints a short-lived OIDC token per turn. Configure the endpoint to trust the issuer below; nothing is stored.",
+						]),
+					]
+				: [
+						(() => {
+							const state = Field.stateOf(draft.apiKey, false)
+							return field(h, { state }, [
+								fieldLabel(h, { ids: keys, state }, "API key"),
+								input(h, {
+									ids: keys,
+									state,
+									attributes: [
+										h.Type("password"),
+										h.Attribute("autocomplete", "off"),
+										h.Placeholder("sk-..."),
+										...(model.keyWrite === "Saving" ? [h.Disabled(true)] : []),
+										...Field.controlAttributes(h, draft.apiKey, (message) =>
+											Message.GotProviderFieldMessage({ field: "apiKey", message }),
+										),
+									],
+								}),
+								fieldDescription(h, { ids: keys, state }, "Sealed before it is stored."),
+							])
+						})(),
+					]),
+			hstack(h, { gap: "1.5" }, [
+				button(
+					h,
+					{
+						type: "submit",
+						size: "sm",
+						isLoading: model.keyWrite === "Saving",
+						isDisabled: model.keyWrite !== "Idle",
+					},
+					["Save provider"],
+				),
+				...(model.picked === null
+					? []
+					: [
+							button(
+								h,
+								{
+									variant: "ghost",
+									size: "sm",
+									isDisabled: model.keyWrite !== "Idle",
+									attributes: [h.OnClick(Message.ClickedRemoveProvider())],
+								},
+								["Use Maple managed"],
+							),
+						]),
+			]),
+		],
+	)
+}
+
 const providerChoice = (h: H, model: Model, current: OpenRouterKeyDocument): ReadonlyArray<Html> => {
 	const isInUse = current.entitled && current.configured
-	const selected: Provider = model.picked ?? (isInUse ? "openrouter" : "managed")
+	const saved = AsyncData.getOrElse(
+		AsyncData.map(model.providerSettings, (doc) => doc.provider),
+		() => "maple" as const,
+	)
+	const selected: Provider =
+		model.picked ?? (isInUse ? "openrouter" : saved === "maple" ? "managed" : saved)
 	return [
 		RadioGroup.radioGroup(h, { label: "Model provider", className: gridClass({ sm: 2, gap: "3" }) }, [
 			providerCard(h, {
@@ -311,6 +475,30 @@ const providerChoice = (h: H, model: Model, current: OpenRouterKeyDocument): Rea
 				badge: isInUse ? badge(h, { variant: "ok" }, ["In use"]) : undefined,
 				description: "OpenRouter bills the tokens. Maple stops charging for AI usage.",
 				children: keyPanel(h, model, current),
+			}),
+			providerCard(h, {
+				value: "openai",
+				selected,
+				title: "Your OpenAI key",
+				badge: saved === "openai" ? badge(h, { variant: "ok" }, ["In use"]) : undefined,
+				description: "An OpenAI endpoint on your account. OpenAI bills the tokens.",
+				children: [endpointForm(h, model, "openai")],
+			}),
+			providerCard(h, {
+				value: "anthropic",
+				selected,
+				title: "Your Anthropic key",
+				badge: saved === "anthropic" ? badge(h, { variant: "ok" }, ["In use"]) : undefined,
+				description: "Claude on your account, with prompt caching. Anthropic bills the tokens.",
+				children: [endpointForm(h, model, "anthropic")],
+			}),
+			providerCard(h, {
+				value: "custom",
+				selected,
+				title: "Other OpenAI- or Anthropic-shaped endpoint",
+				badge: saved === "custom" ? badge(h, { variant: "ok" }, ["In use"]) : undefined,
+				description: "Any gateway or provider speaking either shape, at any URL.",
+				children: [endpointForm(h, model, "custom")],
 			}),
 		]),
 		confirmDialog(h, {

@@ -24,6 +24,7 @@ import {
 import { durableStep } from "@maple/backend/platform/durable-step"
 import { trackSecurityAuditCharge } from "@maple/backend/services/billing/autumn-tracker"
 import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRouterKeyService"
+import { OrgModelProviderService } from "@maple/backend/services/org/OrgModelProviderService"
 import { ExecutorService } from "@maple/backend/services/sandbox/ExecutorService"
 import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
 import { securityAuditLimits } from "@maple/backend/services/security-audit/limits"
@@ -68,11 +69,14 @@ import { HttpClient } from "effect/http"
 import {
 	layerLlm,
 	type LlmSettings,
+	type OrgModelProviderChoice,
 	loadLlmSettings,
 	resolveSecurityAuditDiscoveryFallback,
 	resolveSecurityAuditModel,
+	withOrgModelProvider,
 	withOrgOpenRouterKey,
 } from "../platform/Llm"
+import { choiceForRun, oidcEnvFrom } from "../platform/model-provider-choice"
 import { makeAuditAgents } from "./agents"
 import { changedPaths } from "./changed-paths"
 import { inspectDependencies } from "./dependencies"
@@ -721,21 +725,37 @@ export const auditWithAgents = <E, R>(
  * The deployed run: discovery and validation on the models it started with, priced by OpenRouter,
  * on the org's own OpenRouter key when it has one.
  */
-export const runSecurityAuditWorkflow = (payload: SecurityAuditWorkflowPayload) =>
+export const runSecurityAuditWorkflow = (
+	payload: SecurityAuditWorkflowPayload,
+	env: Record<string, unknown>,
+) =>
 	Effect.gen(function* () {
 		const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
 		const orgKey = yield* (yield* OrgOpenRouterKeyService).resolveForRun(orgId)
-		yield* Effect.annotateCurrentSpan("maple.llm.byok", Option.isSome(orgKey))
-		const deploySettings = yield* loadLlmSettings
-		const settings = Option.match(orgKey, {
-			onNone: () => deploySettings,
-			onSome: (apiKey) => withOrgOpenRouterKey(deploySettings, apiKey),
+		const providerRow = yield* (yield* OrgModelProviderService).resolveForRun(orgId)
+		const providerChoice = yield* Option.match(providerRow, {
+			onNone: () => Effect.succeed<OrgModelProviderChoice | undefined>(undefined),
+			onSome: (row) => choiceForRun(row, oidcEnvFrom(env)),
 		})
+		// Either credential means the org pays its own way, never Maple's credits.
+		const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
+		yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
+		const deploySettings = yield* loadLlmSettings
+		const orgSettings = withOrgModelProvider(deploySettings, providerChoice)
+		// A row with no usable credential (an OpenRouter key lives in its own table) keeps the
+		// deployment's settings, and the add-on key below still applies.
+		const settings =
+			providerChoice === undefined
+				? Option.match(orgKey, {
+						onNone: () => orgSettings,
+						onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
+					})
+				: orgSettings
 		return yield* auditWithAgents(
 			payload,
 			(source, execution) => agentsOn(settings, payload, source, execution),
 			{
-				ownKey: Option.isSome(orgKey),
+				ownKey: ownAccount,
 			},
 		)
 	})

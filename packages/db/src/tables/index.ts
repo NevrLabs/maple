@@ -73,6 +73,7 @@ import {
 } from "./planetscale-inventory"
 import { CostConnections } from "./cost-connections"
 import { OpenRouterCostConnections } from "./openrouter-cost-connections"
+import { OrgModelProviders } from "./org-model-providers"
 import { OrgOpenRouterKeys } from "./openrouter-keys"
 import { RailwayConnections, RailwayEnvironments } from "./railway"
 import { ScrapeTargets, ScrapeTargetChecks } from "./scrape-targets"
@@ -162,6 +163,7 @@ export * from "./planetscale-connections"
 export * from "./planetscale-inventory"
 export * from "./cost-connections"
 export * from "./openrouter-cost-connections"
+export * from "./org-model-providers"
 export * from "./openrouter-keys"
 export * from "./railway"
 export * from "./scrape-targets"
@@ -181,6 +183,7 @@ export * from "./vercel"
 export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	AgentFeedback,
 	AiTriageSettings,
+	OrgModelProviders,
 	AlertDestinations,
 	AlertRules,
 	AlertRuleClaims,

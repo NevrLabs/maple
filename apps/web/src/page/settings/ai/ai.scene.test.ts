@@ -23,11 +23,17 @@ const loaded = () =>
 	update(init(true).model, Message.CompletedFetchTriage({ result: Result.succeed(triage) })).model
 
 describe("ai tab", () => {
-	test("entry reads the key and, when available, the triage settings", () => {
+	test("entry reads the key, the org's provider and, when available, the triage settings", () => {
 		expect(Arr.map(init(true).commands ?? [], (command) => command.name)).toContain(
 			"FetchAiTriageSettings",
 		)
-		expect(Arr.map(init(false).commands ?? [], (command) => command.name)).toEqual(["FetchOpenRouterKey"])
+		// The provider row decides whether the tab opens on an own-endpoint card.
+		expect(Arr.map(init(false).commands ?? [], (command) => command.name)).toContain(
+			"FetchModelProvider",
+		)
+		expect(Arr.map(init(false).commands ?? [], (command) => command.name)).toContain(
+			"FetchOpenRouterKey",
+		)
 	})
 
 	test("a changed ceiling is dirty, saves only that ceiling and stays shown until the refetch moves", () => {

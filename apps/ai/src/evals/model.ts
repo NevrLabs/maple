@@ -1,3 +1,4 @@
+import { AnthropicClient } from "@effect/ai-anthropic"
 import { OpenAiClient } from "@effect/ai-openai-compat"
 import { OpenRouterClient } from "@effect/ai-openrouter"
 import { Config, Effect, Layer, Option, Redacted } from "effect"
@@ -35,10 +36,11 @@ export const evalModel = () => {
 		MAPLE_TRIAGE_MODEL_OPENROUTER: Option.getOrUndefined(env.model),
 	}
 	const apiUrl = openRouterApiUrl(settings)
-	// A resolved model asks for both provider clients; only the OpenRouter one is called.
+	// A resolved model asks for every provider client; only the OpenRouter one is called.
 	const clients = Layer.mergeAll(
 		OpenRouterClient.layer({ apiKey, apiUrl }),
 		OpenAiClient.layer({ apiKey, apiUrl }),
+		AnthropicClient.layer({ apiKey, apiUrl }),
 	).pipe(Layer.provide(FetchHttpClient.layer))
 	return { model: resolveTriageModel(settings), clients }
 }

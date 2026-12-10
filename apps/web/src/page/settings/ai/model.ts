@@ -1,4 +1,9 @@
-import { AiTriageSettingsDocument, AttachResult, OpenRouterKeyDocument } from "@maple/domain/http"
+import {
+	AiTriageSettingsDocument,
+	AttachResult,
+	ModelProviderDocument,
+	OpenRouterKeyDocument,
+} from "@maple/domain/http"
 import { Schema } from "effect"
 import { AsyncData } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
@@ -8,10 +13,22 @@ import * as Field from "@maple/views/ui/field"
 
 // The AI tab: the model provider, auto-triage and AI escalation.
 
-export const Provider = Schema.Literals(["managed", "openrouter"])
+/**
+ * Who runs the models: Maple's own account, the OpenRouter add-on, or the org's own endpoint — an
+ * OpenAI- or Anthropic-shaped URL, with an API key or a federation token.
+ */
+export const Provider = Schema.Literals(["managed", "openrouter", "openai", "anthropic", "custom"])
 export type Provider = typeof Provider.Type
 
+/** Only `custom` lets the org choose the wire shape; the fixed providers imply it. */
+export const ModelProtocol = Schema.Literals(["openai", "anthropic"])
+export type ModelProtocol = typeof ModelProtocol.Type
+
+export const CredentialMode = Schema.Literals(["api_key", "workload_identity"])
+export type CredentialMode = typeof CredentialMode.Type
+
 export const KeyData = AsyncData.Schema(OpenRouterKeyDocument, LoadFailure)
+export const ProviderData = AsyncData.Schema(ModelProviderDocument, LoadFailure)
 export const TriageData = AsyncData.Schema(AiTriageSettingsDocument, LoadFailure)
 
 /** The two daily ceilings as typed, `null` while the form shows the saved values. */
@@ -25,6 +42,16 @@ export const Model = Schema.Struct({
 	/** Orgs outside the auto-triage rollout see the teaser. */
 	isTriageAvailable: Schema.Boolean,
 	key: KeyData.schema,
+	/** The org's own endpoint, absent while it runs on Maple's account or OpenRouter. */
+	providerSettings: ProviderData.schema,
+	/** The endpoint form, kept while the card is open. */
+	providerDraft: Schema.Struct({
+		baseUrl: Field.Model,
+		model: Field.Model,
+		apiKey: Field.Model,
+		credential: CredentialMode,
+		protocol: ModelProtocol,
+	}),
 	/** A pick only opens a card; the provider changes when a key is saved or removed. */
 	picked: Schema.NullOr(Provider),
 	isReplacing: Schema.Boolean,
@@ -52,6 +79,14 @@ const done = <A extends Schema.Top>(schema: A) => ({ result: Schema.Result(schem
 
 export const Message = defineMessageUnion({
 	CompletedFetchKey: done(OpenRouterKeyDocument),
+	CompletedFetchProvider: done(ModelProviderDocument),
+	GotProviderFieldMessage: { field: Schema.Literals(["baseUrl", "model", "apiKey"]), message: Field.Message },
+	PickedCredential: { credential: CredentialMode },
+	PickedProtocol: { protocol: ModelProtocol },
+	SubmittedProvider: {},
+	CompletedSaveProvider: done(ModelProviderDocument),
+	ClickedRemoveProvider: {},
+	CompletedRemoveProvider: done(ModelProviderDocument),
 	CompletedFetchTriage: done(AiTriageSettingsDocument),
 	ClickedRetryKey: {},
 	ClickedRetryTriage: {},

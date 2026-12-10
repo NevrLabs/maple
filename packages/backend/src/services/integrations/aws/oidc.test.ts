@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Redacted, Record as Rec, String as Str } from "effect"
 import { MAPLE_TEST_OIDC_KEY } from "./fake-aws"
-import { makeAwsOidcSigner } from "./oidc"
+import { MODEL_OIDC_AUDIENCE } from "@maple/domain/model-oidc"
+import { MODEL_TOKEN_SECONDS, makeAwsOidcSigner, makeOidcSigner } from "./oidc"
 
 const ISSUER = "https://api.maple.test/oidc/aws"
 const decode = (part: string) => JSON.parse(Buffer.from(part, "base64url").toString("utf8"))
@@ -71,6 +72,27 @@ describe("makeAwsOidcSigner", () => {
 		Effect.gen(function* () {
 			const error = yield* Effect.flip(makeAwsOidcSigner(ISSUER, Redacted.make("not a key")))
 			expect(error._tag).toBe("@maple/backend/integrations/AwsOidcKeyError")
+		}),
+	)
+})
+
+describe("makeOidcSigner", () => {
+	it.effect("mints the audience and lifetime it was built with, not AWS's", () =>
+		Effect.gen(function* () {
+			const signer = yield* makeOidcSigner(
+				"https://api.maple.test/oidc/models",
+				MODEL_OIDC_AUDIENCE,
+				Redacted.make(MAPLE_TEST_OIDC_KEY.privateKey),
+				MODEL_TOKEN_SECONDS,
+			)
+			const token = Redacted.value(yield* signer.mint("org:org_123:anthropic", 1_800_000_000_000))
+			const body = decode(Str.split(".")(token)[1] ?? "")
+			expect([body.iss, body.aud, body.sub, body.exp - body.iat]).toEqual([
+				"https://api.maple.test/oidc/models",
+				"maple-models",
+				"org:org_123:anthropic",
+				900,
+			])
 		}),
 	)
 })
