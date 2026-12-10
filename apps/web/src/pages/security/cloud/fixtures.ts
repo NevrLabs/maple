@@ -1,14 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Cloud page on fixture data, for its tests and lab entries: no API. */
-import {
-	type CloudFindingDetailResponse,
-	type CloudFindingsListResponse,
-	type CloudSecurityOverviewResponse,
-	CloudSecurityPersistenceError,
-} from "@maple/domain/http"
+import { CloudSecurityPersistenceError } from "@maple/domain/http"
 import { Component } from "effect/ui"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Option } from "effect"
 import {
 	allClearOverview,
@@ -40,7 +35,7 @@ import {
 	ListCloudFindings,
 	ReadCloudClock,
 } from "../../../queries/security-cloud"
-import { SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { CloudPageNoDeps } from "./CloudPage"
 import { RetryCloud } from "./messages"
 
@@ -64,11 +59,6 @@ const fixtureData = (fixture: CloudFixture) =>
 		GetCloudFinding.toLayer(() => fixture.detail ?? Effect.never),
 		RetryCloud.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const cloudFixtureLayer = (fixture: CloudFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const cloudIslandFixturePage = (fixture: CloudFixture) =>
 	CloudPageNoDeps.pipe(Component.provide([fixtureData(fixture), ...appRequestsLayer]))

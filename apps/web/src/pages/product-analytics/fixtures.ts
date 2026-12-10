@@ -7,10 +7,6 @@ import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } f
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Outbox } from "../../outbox"
 import {
-	type AttributeKeysArgs,
-	type BreakdownsArgs,
-	type EventNamesArgs,
-	type FunnelArgs,
 	GetProductAnalyticsBreakdowns,
 	GetProductAnalyticsFunnel,
 	GetProductAnalyticsFunnelBreakdown,
@@ -18,8 +14,6 @@ import {
 	ListProductAnalyticsPages,
 	ListProductEventAttributeKeys,
 	ListProductEventNames,
-	type PagesArgs,
-	type PathsArgs,
 	ResolveProductAnalyticsWindow,
 } from "../../queries/product-analytics"
 import type { Search } from "./definition"
@@ -75,11 +69,6 @@ const silent = Layer.mergeAll(
 	PinNamespace.toLayer(() => Effect.void),
 	Outbox.silent,
 )
-
-/** Every service the page needs, app requests dropped. */
-export const productAnalyticsFixtureLayer = (answers: ProductAnalyticsAnswers) =>
-	Layer.mergeAll(data(answers), silent)
-
 /** The reads with the real app requests, for the shell lab's island. */
 export const productAnalyticsIslandLayers = (answers: ProductAnalyticsAnswers) =>
 	[data(answers), ...appRequestsLayer] as const

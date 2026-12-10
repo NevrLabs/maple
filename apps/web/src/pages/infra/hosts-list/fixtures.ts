@@ -8,13 +8,12 @@ import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } f
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { Outbox } from "../../../outbox"
 import {
-	type HostRow,
 	ListInfraHosts,
 	ReadInstallIngestKey,
 	RefreshInfra,
 	ResolveInfraWindow,
 } from "../../../queries/infra"
-import { type HostsAnswers, type HostsSearch, INGEST_KEY, NOW } from "./fixture-data"
+import { INGEST_KEY, NOW } from "./fixture-data"
 
 /** The window every fixture page resolves: the URL's range against the fixture clock. */
 export const fixtureInfraWindow = (nowMs: number = NOW) =>
@@ -52,9 +51,6 @@ const hostsData = (answers: HostsAnswers) =>
 		fixtureIngestKey,
 		RefreshInfra.toLayer(() => Effect.void),
 	)
-
-/** Every service the hosts list needs, app requests dropped. */
-export const hostsFixtureLayer = (answers: HostsAnswers) => Layer.mergeAll(hostsData(answers), silentRequests)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const hostsIslandLayers = (answers: HostsAnswers) => [hostsData(answers), ...appRequestsLayer] as const

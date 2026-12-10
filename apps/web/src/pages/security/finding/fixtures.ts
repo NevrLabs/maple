@@ -12,9 +12,9 @@ import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
 import { ListSecurityFindings, ListSecurityTargets } from "../../../queries/security-code"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { makeFindingPage } from "./FindingPage"
-import { type FindingModel, RetryFinding, UpdateFindingStatus } from "./messages"
+import { RetryFinding, UpdateFindingStatus } from "./messages"
 
 const now = SECURITY_NOW_MS
 
@@ -40,10 +40,6 @@ const fixtureData = (fixture: FindingFixture) =>
 		RetryFinding.toLayer(() => Effect.void),
 		UpdateFindingStatus.toLayer(() => Effect.never),
 	)
-
-export const findingFixtureLayer = (fixture: FindingFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const findingFixturePage = (fixture: FindingFixture, isClockFixed = false) =>
 	makeFindingPage({ nowMs: now, ...fixture.seed }, isClockFixed)
 

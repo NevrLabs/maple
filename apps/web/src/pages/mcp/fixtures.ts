@@ -2,11 +2,10 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The MCP hub on fixture data, for its tests and lab entries: no API, no writes. */
 import { ChartRuntimeLoadError } from "@maple/views/charts/chart-runtime"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Stream } from "effect"
-import { appRequestsLayer, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import {
 	GetMcpOverview,
@@ -14,17 +13,7 @@ import {
 	GetMcpSession,
 	GetMcpSessions,
 	GetMcpTool,
-	type OverviewArgs,
-	type OverviewData,
 	ResolveMcpWindow,
-	type ServersArgs,
-	type ServersData,
-	type SessionArgs,
-	type SessionData,
-	type SessionsArgs,
-	type SessionsData,
-	type ToolArgs,
-	type ToolData,
 } from "../../queries/mcp"
 import { MCP_NOW, MCP_WINDOW } from "./fixture-data"
 import { OpenMcpConventions, RefreshMcp } from "./messages"
@@ -75,19 +64,6 @@ const hubData = (answers: McpAnswers) =>
 		ReadThemeColors.toLayer(() => Stream.make({})),
 		RefreshMcp.toLayer(() => Effect.void),
 	)
-
-/** Every app request dropped: no root to answer them. */
-const silentRequests = Layer.mergeAll(
-	ShowToast.toLayer(() => Effect.void),
-	Navigate.toLayer(() => Effect.void),
-	PinNamespace.toLayer(() => Effect.void),
-	OpenMcpConventions.toLayer(() => Effect.void),
-	Outbox.silent,
-)
-
-/** Every service an MCP page needs, app requests dropped. */
-export const mcpFixtureLayer = (answers: McpAnswers) => Layer.mergeAll(hubData(answers), silentRequests)
-
 /** The hub's reads with the real app requests, for the shell lab's island. */
 export const mcpIslandLayers = (answers: McpAnswers) =>
 	[hubData(answers), OpenMcpConventions.layer, ...appRequestsLayer] as const

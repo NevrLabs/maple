@@ -3,26 +3,9 @@
 /** The users pages on fixture data, for their tests and lab entries: no API, no writes. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
-import { Effect, Layer, Stream } from "effect"
-import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
+import { Effect } from "effect"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-import { Outbox } from "../../outbox"
-import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
-import {
-	GetUsersActivity,
-	GetUsersLifecycle,
-	GetUsersRetention,
-	GetUsersScopes,
-	GetUsersFacets,
-	ListUserGroups,
-	ListUsers,
-	LoadHighlighter,
-	ReadSignalPresence,
-	ResolveUsersWindow,
-} from "../../queries/users"
-import { USERS_NOW, USERS_TIME_ZONE } from "./fixture-week"
-import { RefreshUsers } from "./list-messages"
-import { resolveUsersWindow } from "./window"
+import { USERS_TIME_ZONE } from "./fixture-week"
 
 /** One read's answer for its args; `Effect.never` is a read still out. */
 type Answer<Args, A> = (args: Args) => Effect.Effect<A, LoadFailure>
@@ -32,15 +15,6 @@ export const pending =
 	<Args, A>(): Answer<Args, A> =>
 	() =>
 		Effect.never
-
-/** The window every fixture page resolves: the URL's range against the fixture week's clock. */
-const fixtureWindow = ResolveUsersWindow.toLayer(({ startTime, endTime, preset, timeZone }) =>
-	Effect.succeed({
-		window: resolveUsersWindow({ startTime, endTime, preset, snap: true, timeZone }, USERS_NOW),
-		nowMs: USERS_NOW,
-	}),
-)
-
 export type UsersListAnswers = Readonly<{
 	users: Answer<ListUsersArgs, UsersPage>
 	groups: Answer<ListUserGroupsArgs, UsersGroupsPage>
@@ -52,43 +26,6 @@ export type UsersListAnswers = Readonly<{
 	lifecycle?: Answer<UsersLifecycleArgs, UsersLifecycleData> | undefined
 	scopes?: Answer<FacetsArgs, UsersScopesData> | undefined
 }>
-
-/**
- * The directory's and the analytics view's reads, the refresh and the highlighter. `charts` loads
- * the real chart host and theme (the lab, which draws the plots); a test keeps them out.
- */
-const listData = (answers: UsersListAnswers, charts: "fixture" | "real" = "fixture") =>
-	Layer.mergeAll(
-		GetUsersActivity.toLayer(answers.activity ?? pending()),
-		GetUsersRetention.toLayer(answers.retention ?? pending()),
-		GetUsersLifecycle.toLayer(answers.lifecycle ?? pending()),
-		GetUsersScopes.toLayer(answers.scopes ?? pending()),
-		charts === "real" ? LoadChartRuntime.layer : LoadChartRuntime.toLayer(() => Effect.never),
-		charts === "real" ? ReadThemeColors.layer : ReadThemeColors.toLayer(() => Stream.never),
-		fixtureWindow,
-		ListUsers.toLayer(answers.users),
-		ListUserGroups.toLayer(answers.groups),
-		GetUsersFacets.toLayer(answers.facets),
-		ReadSignalPresence.toLayer(answers.presence),
-		LoadHighlighter.layer,
-		RefreshUsers.toLayer(() => Effect.void),
-	)
-
-/** Every app request dropped: no root to answer them. */
-const silentRequests = Layer.mergeAll(
-	ShowToast.toLayer(() => Effect.void),
-	Navigate.toLayer(() => Effect.void),
-	CloseRailSheet.toLayer(() => Effect.void),
-	PinNamespace.toLayer(() => Effect.void),
-	Outbox.silent,
-)
-/** Every service the detail page needs, app requests dropped. */
-export const userDetailFixtureLayer = (answers: UserDetailAnswers) =>
-	Layer.mergeAll(detailData(answers), silentRequests)
-
-/** The detail reads with the real app requests, for the shell lab's island. */
-export const userDetailIslandLayers = (answers: UserDetailAnswers) =>
-	[detailData(answers), ...appRequestsLayer] as const
 
 /** The detail page's props for `userId` on `search`. */
 export const userDetailFixtureProps = (

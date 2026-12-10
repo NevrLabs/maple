@@ -1,14 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Compliance page on fixture data, for its tests and lab entries: no API, no writes. */
-import {
-	ComplianceDisabledError,
-	CompliancePersistenceError,
-	type ComplianceControlsResponse,
-	type ComplianceSummaryResponse,
-	IntegrationsForbiddenError,
-} from "@maple/domain/http"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { ComplianceDisabledError, CompliancePersistenceError, IntegrationsForbiddenError } from "@maple/domain/http"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Component } from "effect/ui"
 import { Effect, Layer } from "effect"
 import {
@@ -21,7 +15,7 @@ import {
 } from "../../../lab/security-compliance-fixture"
 import { appRequestsLayer } from "../../../app-requests"
 import { ReadComplianceControls, ReadComplianceSummary } from "../../../queries/security-compliance"
-import { SECURITY_NOW_MS, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS } from "../fixtures"
 import { CompliancePageNoDeps } from "./CompliancePage"
 import { ExportComplianceCsv, RetryCompliance } from "./messages"
 
@@ -40,11 +34,6 @@ const fixtureData = (fixture: ComplianceFixture) =>
 		RetryCompliance.toLayer(() => Effect.void),
 		ExportComplianceCsv.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const complianceFixtureLayer = (fixture: ComplianceFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const complianceIslandFixturePage = (fixture: ComplianceFixture) =>
 	CompliancePageNoDeps.pipe(Component.provide([fixtureData(fixture), ...appRequestsLayer]))

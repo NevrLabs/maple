@@ -7,10 +7,10 @@ import { Effect, Layer } from "effect"
 import { emptyExposureOf, exposureOf, runtimesOf } from "../../../lab/security-telemetry-fixture"
 import { appRequestsLayer } from "../../../app-requests"
 import { ReadTelemetryClock, SecurityExposure, SecurityRuntimes } from "../../../queries/security-telemetry"
-import { SECURITY_NOW_MS, securityFixtureEnvelope, silentAppRequests } from "../fixtures"
+import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import type { Exposure, Runtimes } from "./derive"
 import { RetryTelemetry } from "./messages"
-import { type TelemetryTab, TelemetryPageNoDeps } from "./TelemetryPage"
+import { TelemetryPageNoDeps } from "./TelemetryPage"
 
 /** A read's answer; `null` never answers (still loading). */
 type Answer<A> = Effect.Effect<A, LoadFailure> | null
@@ -28,11 +28,6 @@ const fixtureData = (fixture: TelemetryFixture) =>
 		ReadTelemetryClock.toLayer(() => Effect.succeed(SECURITY_NOW_MS)),
 		RetryTelemetry.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const telemetryFixtureLayer = (fixture: TelemetryFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 /** The page's props over the hosted product's envelope, on the fixture's tab. */
 export const telemetryFixtureProps = (fixture: TelemetryFixture) => ({
 	...securityFixtureEnvelope("org_lab"),

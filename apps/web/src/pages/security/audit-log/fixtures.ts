@@ -7,7 +7,7 @@ import {
 	AuditTrailSourcesResponse,
 } from "@maple/domain/http"
 import { Component } from "effect/ui"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer, Option } from "effect"
 import {
 	auditEventsOf,
@@ -19,13 +19,7 @@ import type { SecurityAuditLogSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
 import { ListAuditSources, ListAuditTrail, ReadAuditTrailClock } from "../../../queries/security-audit-log"
-import {
-	type FixtureGrants,
-	grantsLayer,
-	SECURITY_NOW_MS,
-	securityFixtureEnvelope,
-	silentAppRequests,
-} from "../fixtures"
+import { grantsLayer, SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { seededAuditLogPage } from "./AuditLogPage"
 import { RetryAuditLog } from "./messages"
 
@@ -49,11 +43,6 @@ const fixtureData = (fixture: AuditLogFixture) =>
 		ListAuditSources.toLayer(() => fixture.sources ?? Effect.never),
 		RetryAuditLog.toLayer(() => Effect.void),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const auditLogFixtureLayer = (fixture: AuditLogFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const auditLogFixturePage = (fixture: AuditLogFixture) =>
 	seededAuditLogPage({ expanded: fixture.expanded ?? [] })
 

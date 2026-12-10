@@ -15,9 +15,9 @@ import {
 	RefreshCloudflareInfra,
 } from "../../../queries/cloudflare-infra"
 import { CloudflareStatus } from "../../../queries/integrations"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../aws-list/fixtures"
-import { type CloudflareAnswers, type CloudflareSearch, NOW } from "./fixture-data"
+import { NOW } from "./fixture-data"
 
 /** The chart library loaded and no theme colours, answered at once. */
 export const fixtureChartEnv = Layer.mergeAll(
@@ -43,11 +43,6 @@ const listData = (answers: CloudflareAnswers, chartEnv: typeof fixtureChartEnv =
 		chartEnv,
 		cloudflareRefreshes,
 	)
-
-/** Every service the Cloudflare list needs, app requests dropped. */
-export const cloudflareFixtureLayer = (answers: CloudflareAnswers) =>
-	Layer.mergeAll(listData(answers), silentRequests)
-
 /** The reads with the real chart env and app requests, for the shell lab's island: the sparklines draw. */
 export const cloudflareIslandLayers = (answers: CloudflareAnswers) =>
 	[

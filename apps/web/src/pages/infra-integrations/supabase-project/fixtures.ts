@@ -16,9 +16,9 @@ import {
 	RefreshSupabaseProject,
 	RetrySupabaseProjectSection,
 } from "../../../queries/supabase-project"
-import { fixtureInfraWindow, silentRequests } from "../../infra/hosts-list/fixtures"
+import { fixtureInfraWindow } from "../../infra/hosts-list/fixtures"
 import { answerEffect } from "../railway-list/fixtures"
-import { NOW, type ProjectAnswers, type ProjectSearch, REF } from "./fixture-data"
+import { NOW, REF } from "./fixture-data"
 
 const chartEnv = (answers: ProjectAnswers) =>
 	answers.chartEnv === true
@@ -46,11 +46,6 @@ const projectData = (answers: ProjectAnswers) =>
 		RetrySupabaseProjectSection.toLayer(() => Effect.void),
 		chartEnv(answers),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const projectFixtureLayer = (answers: ProjectAnswers) =>
-	Layer.mergeAll(projectData(answers), silentRequests)
-
 /** The reads with the real app requests, for the shell lab's island. */
 export const projectIslandLayers = (answers: ProjectAnswers) =>
 	[projectData(answers), ...appRequestsLayer] as const

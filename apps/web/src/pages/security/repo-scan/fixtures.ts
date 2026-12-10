@@ -1,15 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The repository scan pages on fixture data, for their tests and lab entries: no API. */
-import {
-	IntegrationsPersistenceError,
-	type RepoScanFindingsResponse,
-	RepoScanForbiddenError,
-	type RepoScanRepositoriesResponse,
-} from "@maple/domain/http"
+import { IntegrationsPersistenceError, RepoScanForbiddenError } from "@maple/domain/http"
 import type { RepoScanFindingKind } from "@maple/domain/repo-scan"
 import { Component } from "effect/ui"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Layer } from "effect"
 import {
 	cleanRepositoriesOf,
@@ -29,13 +24,7 @@ import {
 	ListRepoScanRepositories,
 	ReadRepoScanClock,
 } from "../../../queries/security-repo-scan"
-import {
-	type FixtureGrants,
-	grantsLayer,
-	SECURITY_NOW_MS,
-	securityFixtureEnvelope,
-	silentAppRequests,
-} from "../fixtures"
+import { grantsLayer, SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import {
 	PollRepoScans,
 	RefreshRepoScanFindings,
@@ -141,11 +130,6 @@ const fixtureData = (fixture: RepoScanFixture) =>
 		ListRepoScanFindings.toLayer(() => fixture.findings ?? Effect.never),
 		writes,
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const repoScanFixtureLayer = (fixture: RepoScanFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const repoScanFixturePage = (fixture: RepoScanFixture) => seededRepoScanPage(fixture.seed)
 
 /** The page on fixtures with the real app requests, for the shell lab's island. */

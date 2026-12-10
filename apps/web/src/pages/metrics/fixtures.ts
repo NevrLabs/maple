@@ -15,12 +15,7 @@ import {
 	GetMetricSparklines,
 	GetMetricsSummary,
 	ListMetrics,
-	type ListMetricsArgs,
-	type MetricsCatalog,
-	type MetricsSummaryRow,
 	ResolveMetricsWindow,
-	type SparklineSeries,
-	type SparklinesArgs,
 } from "../../queries/metrics"
 import { ReadSignalPresence } from "../../queries/users"
 import {
@@ -97,11 +92,6 @@ export const silentRequests = Layer.mergeAll(
 	PinNamespace.toLayer(() => Effect.void),
 	Outbox.silent,
 )
-
-/** Every service the explorer needs, app requests dropped. */
-export const metricsBrowseFixtureLayer = (answers: MetricsBrowseAnswers) =>
-	Layer.mergeAll(browseData(answers), silentRequests)
-
 /** The explorer's reads with the real app requests, for the shell lab's island. */
 export const metricsBrowseIslandLayers = (answers: MetricsBrowseAnswers) =>
 	[browseData(answers), ...appRequestsLayer] as const

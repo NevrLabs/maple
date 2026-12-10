@@ -5,11 +5,9 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { appRequestsLayer, CloseRailSheet, Navigate, PinNamespace, ShowToast } from "../../app-requests"
-import { DESKTOP_MEDIA, fixtureNativeContext, type MediaFlags } from "../../context"
+import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import { Outbox } from "../../outbox"
 import {
-	type AnalyticsSlot,
-	type AnalyticsWindow,
 	GetAnalyticsAiCrawlers,
 	GetAnalyticsAiReferrals,
 	GetAnalyticsBreakdowns,
@@ -124,9 +122,6 @@ const silent = Layer.mergeAll(
 	CloseRailSheet.toLayer(() => Effect.void),
 	Outbox.silent,
 )
-
-/** Every service the page needs, app requests dropped. */
-export const analyticsFixtureLayer = (answers: Answers) => Layer.mergeAll(data(answers), silent)
 
 /** The reads with the real app requests, for the shell lab's island. */
 export const analyticsIslandLayers = (answers: Answers) => [data(answers), ...appRequestsLayer] as const

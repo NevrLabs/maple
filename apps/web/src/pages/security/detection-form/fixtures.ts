@@ -1,10 +1,10 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The detection editor on fixture data, for its tests and lab entries: no API, no writes. */
-import { AuditDetectionInvalidError, type AuditDetectionListResponse } from "@maple/domain/http"
+import { AuditDetectionInvalidError } from "@maple/domain/http"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import { Component } from "effect/ui"
-import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Stream } from "effect"
 import {
 	detectionDestinationsOf,
@@ -16,15 +16,9 @@ import { appRequestsLayer } from "../../../app-requests"
 import type { NativePageEnvelope } from "../../../context"
 import { AlertDestinationRows } from "../../../queries/alerts"
 import { ListDetections } from "../../../queries/security-detections"
-import {
-	type FixtureGrants,
-	grantsLayer,
-	SECURITY_NOW_MS,
-	securityFixtureEnvelope,
-	silentAppRequests,
-} from "../fixtures"
+import { grantsLayer, SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
 import { formFromSearch } from "./derive"
-import { type DetectionFormModel, seededDetectionFormPage } from "./DetectionFormPage"
+import { seededDetectionFormPage } from "./DetectionFormPage"
 import { RetryDetectionForm, SaveDetection } from "./messages"
 
 export type DetectionFormFixture = Readonly<{
@@ -47,11 +41,6 @@ const fixtureData = (fixture: DetectionFormFixture) =>
 		RetryDetectionForm.toLayer(() => Effect.void),
 		SaveDetection.toLayer(() => Effect.never),
 	)
-
-/** Every service the page needs, app requests dropped. */
-export const detectionFormFixtureLayer = (fixture: DetectionFormFixture) =>
-	Layer.mergeAll(fixtureData(fixture), silentAppRequests)
-
 export const detectionFormFixturePage = (fixture: DetectionFormFixture) =>
 	seededDetectionFormPage(fixture.seed ?? {})
 

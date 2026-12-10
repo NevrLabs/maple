@@ -5,7 +5,6 @@ import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer, Schema } from "effect"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { Outbox } from "../../../outbox"
 import { ReadAiCreditUsage } from "../../../queries/ai-credits"
 import { AiCreditsPageNoDeps, RetryAiCreditUsage } from "./AiCreditsPage"
 
@@ -105,11 +104,6 @@ export const aiCreditsFixtureProps = (orgId: string) => ({
 	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
 	media: DESKTOP_MEDIA,
 })
-
-/** Every service the page needs. */
-export const aiCreditsFixtureLayer = (usage: FixtureUsage) =>
-	Layer.mergeAll(fixtureData(usage), Outbox.silent)
-
 /** The page on fixture data, for the shell lab. */
 export const aiCreditsFixturePage = (usage: FixtureUsage) =>
 	AiCreditsPageNoDeps.pipe(Component.provide(fixtureData(usage)))
