@@ -3,7 +3,7 @@
 /** The product analytics page on fixture data, for its tests and lab entry: no API, no writes. */
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
-import { appRequestsLayer } from "../../../app-requests"
+import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
 import {
 	type AttributeKeysArgs,
