@@ -1,20 +1,32 @@
 // NevrLabs selfhost: the cron matcher behind the Bun alerting scheduler (alerting.ts).
 
+import { Array as A, String as S } from "effect"
+
 /** Minimal 5-field cron matcher for the fixed schedules alerting declares (*, *\/n, a-b/n, n, a,b). */
 const fieldMatches = (field: string, value: number) =>
-	field.split(",").some((part) => {
-		const [range, stepRaw] = part.split("/")
+	A.some(S.split(field, ","), (part) => {
+		const [range, stepRaw] = S.split(part, "/")
 		const step = stepRaw === undefined ? 1 : Number(stepRaw)
-		const [lo, hi] = range === "*" ? [0, Infinity] : range!.includes("-") ? range!.split("-").map(Number) : [Number(range), stepRaw === undefined ? Number(range) : Infinity]
-		return value >= lo! && value <= hi! && (value - lo!) % step === 0
+		const bounds =
+			range === "*"
+				? [0, Number.POSITIVE_INFINITY]
+				: S.includes("-")(range)
+					? A.map(S.split(range, "-"), (n) => Number(n))
+					: [Number(range), stepRaw === undefined ? Number(range) : Number.POSITIVE_INFINITY]
+		const lo = bounds[0] ?? 0
+		const hi = bounds[1] ?? Number.POSITIVE_INFINITY
+		return value >= lo && value <= hi && (value - lo) % step === 0
 	})
+
 export const cronMatches = (cron: string, d: Date) => {
-	const [min, hour, dom, mon, dow] = cron.split(" ")
+	const fields = S.split(cron, " ")
+	if (fields.length < 5) return false
+	const [min, hour, dom, mon, dow] = fields
 	return (
-		fieldMatches(min!, d.getUTCMinutes()) &&
-		fieldMatches(hour!, d.getUTCHours()) &&
-		fieldMatches(dom!, d.getUTCDate()) &&
-		fieldMatches(mon!, d.getUTCMonth() + 1) &&
-		fieldMatches(dow!, d.getUTCDay())
+		fieldMatches(min, d.getUTCMinutes()) &&
+		fieldMatches(hour, d.getUTCHours()) &&
+		fieldMatches(dom, d.getUTCDate()) &&
+		fieldMatches(mon, d.getUTCMonth() + 1) &&
+		fieldMatches(dow, d.getUTCDay())
 	)
 }

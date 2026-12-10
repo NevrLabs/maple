@@ -5,7 +5,9 @@
  * Workers KV/R2/Cache. Caddy routes `/s/*` here, so a page is served same-origin at
  * `https://<maple host>/s/<org key>/<slug>` (behind whatever guards that host: CF Access on the public name).
  */
-import { Effect } from "effect"
+import { Array as A, Clock, Effect, String as S } from "effect"
+import * as Config from "effect/Config"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import { handleRequest } from "../../status/src/handler"
 import { bunOgImage } from "../../status/src/og-image.bun"
 import type { CachedValue, StatusStorage } from "../../status/src/ports"
@@ -27,8 +29,8 @@ const rateLimiter = (limit: number) => {
 	const windows = new Map<string, { start: number; count: number }>()
 	let sweepAt = 0
 	return (key: string) =>
-		Effect.sync(() => {
-			const now = Date.now()
+		Effect.gen(function* () {
+			const now = yield* Clock.currentTimeMillis
 			if (now >= sweepAt) {
 				for (const [expiredKey, window] of windows) {
 					if (now - window.start >= 60_000) windows.delete(expiredKey)
@@ -50,7 +52,7 @@ const pgStorage = (db: ReturnType<typeof statusDb>): StatusStore => ({
 	kvPut: (key, value) => call("kv", key, () => statusPut(db, "kv", key, value)),
 	kvList: (prefix, limit) =>
 		call("kv", prefix, () => statusList(db, prefix, limit)).pipe(
-			Effect.map((page) => page.keys.map((k) => k.name)),
+			Effect.map((page) => A.map(page.keys, (k) => k.name)),
 		),
 	r2Get: (key) => call("r2", key, () => statusGet(db, "r2", key)),
 	cacheGet: (key) => Effect.sync(() => cache.get(key) ?? null),
@@ -63,23 +65,23 @@ const pgStorage = (db: ReturnType<typeof statusDb>): StatusStore => ({
 
 export const makeStatusFetch = (store: StatusStore, sharedOrigins: string) => {
 	const hosts = new Set(
-		sharedOrigins
-			.split(",")
-			.map((origin) => origin.trim())
-			.filter(Boolean)
-			.map((origin) => new URL(origin).hostname),
+		A.map(
+			A.filter(A.map(S.split(sharedOrigins, ","), S.trim), (origin) => origin !== ""),
+			(origin) => new URL(origin).hostname,
+		),
 	)
 	const storage: StatusStorage = { ...store, rateLimit: rateLimiter(10), pageRateLimit: rateLimiter(100) }
 	return (request: Request) => {
 		// Workers see cf-connecting-ip; behind Caddy the client is in x-forwarded-for.
-		const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+		const forwarded = request.headers.get("x-forwarded-for")
+		const ip = forwarded === null ? undefined : S.trim(S.split(forwarded, ",")[0])
 		const headers = new Headers(request.headers)
 		if (ip && !headers.has("cf-connecting-ip")) headers.set("cf-connecting-ip", ip)
 		return Effect.runPromise(
 			handleRequest(new Request(request, { headers }), {
 				storage,
 				nowMs: Date.now(),
-				randomId: () => crypto.randomUUID(),
+				randomId: () => SecureRandom.uuidV4Unsafe(),
 				isSharedHost: (host) => hosts.has(host),
 				ogImage: bunOgImage,
 			}),
@@ -88,12 +90,14 @@ export const makeStatusFetch = (store: StatusStore, sharedOrigins: string) => {
 }
 
 if (import.meta.main) {
-	const url = process.env.MAPLE_PG_URL
-	if (!url) throw new Error("status: MAPLE_PG_URL is required")
+	const url = Effect.runSync(Config.String("MAPLE_PG_URL"))
 	const db = statusDb(url)
 	await ensureStatusSchema(db)
-	const port = Number(process.env.PORT ?? 3478)
-	const fetch = makeStatusFetch(pgStorage(db), process.env.MAPLE_STATUS_ORIGINS ?? "http://localhost")
+	const port = Effect.runSync(Config.Int("PORT").pipe(Config.withDefault(3478)))
+	const origins = Effect.runSync(
+		Config.String("MAPLE_STATUS_ORIGINS").pipe(Config.withDefault("http://localhost")),
+	)
+	const fetch = makeStatusFetch(pgStorage(db), origins)
 	Bun.serve({ port, hostname: "0.0.0.0", fetch })
-	console.log(`maple-status (selfhost) listening on :${port}`)
+	Effect.runSync(Effect.logInfo(`maple-status (selfhost) listening on :${port}`))
 }
