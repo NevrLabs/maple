@@ -5,7 +5,8 @@
  * Workers KV/R2/Cache. Caddy routes `/s/*` here, so a page is served same-origin at
  * `https://<maple host>/s/<org key>/<slug>` (behind whatever guards that host: CF Access on the public name).
  */
-import { Array as A, Clock, Effect, SecureRandom, String as S } from "effect"
+import { Array as A, Clock, Config, Effect, String as S } from "effect"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import { handleRequest } from "../../status/src/handler"
 import { bunOgImage } from "../../status/src/og-image.bun"
 import type { CachedValue, StatusStorage } from "../../status/src/ports"
@@ -79,7 +80,7 @@ export const makeStatusFetch = (store: StatusStore, sharedOrigins: string) => {
 			handleRequest(new Request(request, { headers }), {
 				storage,
 				nowMs: Date.now(),
-				randomId: () => Effect.runSync(SecureRandom.randomUUID),
+				randomId: () => SecureRandom.uuidV4Unsafe(),
 				isSharedHost: (host) => hosts.has(host),
 				ogImage: bunOgImage,
 			}),
@@ -88,12 +89,14 @@ export const makeStatusFetch = (store: StatusStore, sharedOrigins: string) => {
 }
 
 if (import.meta.main) {
-	const url = process.env.MAPLE_PG_URL
-	if (!url) throw new Error("status: MAPLE_PG_URL is required")
+	const url = Effect.runSync(Config.string("MAPLE_PG_URL"))
 	const db = statusDb(url)
 	await ensureStatusSchema(db)
-	const port = Number(process.env.PORT ?? 3478)
-	const fetch = makeStatusFetch(pgStorage(db), process.env.MAPLE_STATUS_ORIGINS ?? "http://localhost")
+	const port = Effect.runSync(Config.int("PORT").pipe(Config.withDefault(3478)))
+	const origins = Effect.runSync(
+		Config.string("MAPLE_STATUS_ORIGINS").pipe(Config.withDefault("http://localhost")),
+	)
+	const fetch = makeStatusFetch(pgStorage(db), origins)
 	Bun.serve({ port, hostname: "0.0.0.0", fetch })
 	Effect.runSync(Effect.logInfo(`maple-status (selfhost) listening on :${port}`))
 }

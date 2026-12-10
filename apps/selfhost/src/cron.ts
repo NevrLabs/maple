@@ -19,7 +19,9 @@ const fieldMatches = (field: string, value: number) =>
 	})
 
 export const cronMatches = (cron: string, d: Date) => {
-	const [min = "*", hour = "*", dom = "*", mon = "*", dow = "*"] = S.split(cron, " ")
+	const fields = S.split(cron, " ")
+	if (fields.length < 5) return false
+	const [min, hour, dom, mon, dow] = fields
 	return (
 		fieldMatches(min, d.getUTCMinutes()) &&
 		fieldMatches(hour, d.getUTCHours()) &&
