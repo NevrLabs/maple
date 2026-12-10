@@ -79,4 +79,3 @@ export const MANY = githubStatusOf(
 export const REPO_CONFIG = Schema.decodeSync(GithubPrReviewConfigResponse)({
 	config: { instructions: "Payments code: check idempotency keys.", minInlineSeverity: "critical" },
 })
-const settings = { ok: SETTINGS } as const
