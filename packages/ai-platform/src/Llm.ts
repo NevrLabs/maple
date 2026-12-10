@@ -5,11 +5,18 @@
  * provider packages: client wiring, the Workers AI binding shim, provider/model selection from env,
  * context-window limits, and the mapping from Effect AI's `AiError` onto a Maple domain error.
  *
- * Two provider paths stay live at once and `MAPLE_LLM_PROVIDER` picks between them per deploy:
- * OpenRouter through `@effect/ai-openrouter`, and Cloudflare Workers AI through
- * `@effect/ai-openai-compat` pointed at the account's OpenAI-compatible base URL. Both post to
- * `/chat/completions`, which is what lets one shim serve the binding path.
+ * Four provider paths stay live at once and `MAPLE_LLM_PROVIDER` picks between them per deploy:
+ * OpenRouter through `@effect/ai-openrouter`, Cloudflare Workers AI through
+ * `@effect/ai-openai-compat` pointed at the account's OpenAI-compatible base URL, and `openai` —
+ * any other OpenAI-compatible endpoint, through that same client on `OPENAI_BASE_URL`. All three
+ * post to `/chat/completions`, which is what lets one shim serve the binding path. `anthropic`
+ * speaks Claude's Messages API natively, which a custom endpoint may also be pointed at.
+ *
+ * `openai` is the bring-your-own-key path: OpenAI itself (`https://api.openai.com/v1`), or
+ * Anthropic's documented compatibility endpoint (`https://api.anthropic.com/v1`) with a Claude key
+ * and Claude model ids. That endpoint ignores `strict` tool schemas and does not cache prompts.
  */
+import { AnthropicClient, AnthropicLanguageModel } from "@effect/ai-anthropic"
 import { OpenAiClient, OpenAiEmbeddingModel, OpenAiLanguageModel } from "@effect/ai-openai-compat"
 import { OpenRouterClient, OpenRouterLanguageModel } from "@effect/ai-openrouter"
 import { MAPLE_NATIVE_SESSION_ID_ATTR, MAPLE_NATIVE_TURN_ID_ATTR } from "@maple/domain/gen-ai"
@@ -104,6 +111,9 @@ const EU_DEFAULT_REVIEW_MODEL = EU_DEFAULT_OPENROUTER_MODEL
  */
 export const DEFAULT_EMBEDDING_MODEL = "openai/text-embedding-3-small"
 
+/** The same model as a direct endpoint spells it, for an `openai` deployment. */
+export const DEFAULT_OPENAI_EMBEDDING_MODEL = "text-embedding-3-small"
+
 /**
  * Where a model call came from and what it is running for.
  *
@@ -135,10 +145,27 @@ export interface LlmCallTags {
 export const DEFAULT_WORKERS_AI_MODEL = "@cf/moonshotai/kimi-k2.6"
 
 /**
- * The two provider paths agents can run on. Both stay wired at all times — flipping between them is
- * one env var and no code change, because `layerLlm` builds the same stack either way.
+ * Default triage/chat model for an `openai` deployment. A direct endpoint takes bare model ids,
+ * where OpenRouter prefixes the vendor, which is why this table is separate.
  */
-export type LlmProvider = "openrouter" | "workers-ai"
+export const DEFAULT_OPENAI_MODEL = "gpt-5.6-luna"
+
+/** OpenAI's endpoint. Point `OPENAI_BASE_URL` elsewhere for vLLM, LiteLLM, Ollama or a gateway. */
+export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+
+/**
+ * Default model and endpoint for an `anthropic` deployment: Claude's Messages API at Anthropic, or a
+ * custom endpoint that speaks the same shape.
+ */
+export const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5"
+
+export const DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
+
+/**
+ * The provider paths agents can run on. All stay wired at all times — flipping between them is one
+ * env var and no code change, because `layerLlm` builds the same stack either way.
+ */
+export type LlmProvider = "openrouter" | "workers-ai" | "openai" | "anthropic"
 
 export const DEFAULT_LLM_PROVIDER: LlmProvider = "openrouter"
 
@@ -151,6 +178,8 @@ export const genAiProviderName = (provider: LlmProvider): string => GEN_AI_PROVI
 const GEN_AI_PROVIDER_NAMES = {
 	openrouter: "openrouter",
 	"workers-ai": "cloudflare.workers_ai",
+	openai: "openai",
+	anthropic: "anthropic",
 } as const satisfies Record<LlmProvider, string>
 
 /**
@@ -186,6 +215,8 @@ export const llmSettingsConfig = Config.all({
 	MAPLE_REGION: optionalTrimmed("MAPLE_REGION"),
 	MAPLE_TRIAGE_MODEL_OPENROUTER: optionalTrimmed("MAPLE_TRIAGE_MODEL_OPENROUTER"),
 	MAPLE_TRIAGE_MODEL_WORKERS_AI: optionalTrimmed("MAPLE_TRIAGE_MODEL_WORKERS_AI"),
+	MAPLE_TRIAGE_MODEL_OPENAI: optionalTrimmed("MAPLE_TRIAGE_MODEL_OPENAI"),
+	MAPLE_TRIAGE_MODEL_ANTHROPIC: optionalTrimmed("MAPLE_TRIAGE_MODEL_ANTHROPIC"),
 	/** OpenRouter model id for pull request reviews and replies, overriding {@link DEFAULT_REVIEW_MODEL}. */
 	MAPLE_REVIEW_MODEL_OPENROUTER: optionalTrimmed("MAPLE_REVIEW_MODEL_OPENROUTER"),
 	/** Comma-separated OpenRouter provider slugs every call tries first, e.g. `morph` for a BYOK key. */
@@ -195,6 +226,12 @@ export const llmSettingsConfig = Config.all({
 	/** OpenRouter model for security-audit validation; a different model from discovery by design. */
 	MAPLE_AUDIT_VALIDATION_MODEL_OPENROUTER: optionalTrimmed("MAPLE_AUDIT_VALIDATION_MODEL_OPENROUTER"),
 	OPENROUTER_API_KEY: optionalSecret("OPENROUTER_API_KEY"),
+	/** The `openai` provider: its key and the endpoint that key belongs to. */
+	OPENAI_API_KEY: optionalSecret("OPENAI_API_KEY"),
+	OPENAI_BASE_URL: optionalTrimmed("OPENAI_BASE_URL"),
+	/** The `anthropic` provider, and any endpoint that speaks the Messages API. */
+	ANTHROPIC_API_KEY: optionalSecret("ANTHROPIC_API_KEY"),
+	ANTHROPIC_BASE_URL: optionalTrimmed("ANTHROPIC_BASE_URL"),
 	/** Decision model id, overriding {@link DEFAULT_DECISION_MODEL}. */
 	MAPLE_DECISION_MODEL: optionalTrimmed("MAPLE_DECISION_MODEL"),
 	/** Maple's own org: the only one whose model and tool spans carry the conversation. */
@@ -251,6 +288,12 @@ const MODEL_LIMITS: Record<string, { readonly context: number; readonly output: 
 	"anthropic/claude-haiku-5.5": { context: 950_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
 	"anthropic/claude-opus-5.5": { context: 950_000, output: 128_000 },
+	// Bare ids, as a direct endpoint spells them: OpenAI's own API, or Claude through Anthropic's
+	// compatibility endpoint. Same windows as their OpenRouter twins.
+	"gpt-5.6-luna": { context: 1_000_000, output: 128_000 },
+	"claude-sonnet-5-5": { context: 950_000, output: 128_000 },
+	"claude-haiku-5-5": { context: 950_000, output: 128_000 },
+	"claude-opus-5-5": { context: 950_000, output: 128_000 },
 	// Moonshot's own kimi-k2.6 is 262_144, but Cloudflare does not publish the window its Workers AI
 	// deployment actually serves. Held at the conservative default until someone measures it.
 	"@cf/moonshotai/kimi-k2.6": { context: 128_000, output: 8_000 },
@@ -276,14 +319,17 @@ const readLowerString = (settings: LlmSettings, key: StringKey): string | undefi
 
 const readSecret = (
 	settings: LlmSettings,
-	key: "OPENROUTER_API_KEY" | "CLOUDFLARE_API_KEY",
+	key: "OPENROUTER_API_KEY" | "CLOUDFLARE_API_KEY" | "OPENAI_API_KEY" | "ANTHROPIC_API_KEY",
 ): Redacted.Redacted | undefined => {
 	const value = settings[key]
 	return value !== undefined && Str.trim(Redacted.value(value)) !== "" ? value : undefined
 }
 
 /** The client services a resolved model needs. `layerLlm` provides both, so either branch runs. */
-export type LlmClients = OpenRouterClient.OpenRouterClient | OpenAiClient.OpenAiClient
+export type LlmClients =
+	| OpenRouterClient.OpenRouterClient
+	| OpenAiClient.OpenAiClient
+	| AnthropicClient.AnthropicClient
 
 type ModelServices = LanguageModel.LanguageModel | AiModel.ProviderName | AiModel.ModelName
 
@@ -318,8 +364,20 @@ const limitsFor = (name: string): { readonly context: number; readonly output: n
  * only meaningful to one provider, so a single shared `MAPLE_TRIAGE_MODEL` would send `@cf/…` to
  * OpenRouter the moment someone flipped the switch.
  */
-export const resolveLlmProvider = (settings: LlmSettings): LlmProvider =>
-	readLowerString(settings, "MAPLE_LLM_PROVIDER") === "workers-ai" ? "workers-ai" : DEFAULT_LLM_PROVIDER
+const LLM_PROVIDERS = [
+	"openrouter",
+	"workers-ai",
+	"openai",
+	"anthropic",
+] as const satisfies ReadonlyArray<LlmProvider>
+
+export const resolveLlmProvider = (settings: LlmSettings): LlmProvider => {
+	const configured = readLowerString(settings, "MAPLE_LLM_PROVIDER")
+	return Option.getOrElse(
+		Arr.findFirst(LLM_PROVIDERS, (provider) => provider === configured),
+		() => DEFAULT_LLM_PROVIDER,
+	)
+}
 
 /**
  * Per-request body fields for the OpenRouter branch.
@@ -541,15 +599,16 @@ const openRouterModel = (
 	}
 }
 
-const workersAiModel = (
+const openAiCompatModel = (
+	provider: "workers-ai" | "openai",
 	name: string,
 	tags: LlmCallTags | undefined,
 	content: GenAiContent,
 ): ResolvedModel => ({
-	provider: "workers-ai",
+	provider,
 	name,
 	layer: instrumentedModel(name, OpenAiLanguageModel.make({ model: name }), {
-		providerName: genAiProviderName("workers-ai"),
+		providerName: genAiProviderName(provider),
 		sessionAttributes: agentSessionSpanAttributes(tags),
 		content,
 	}),
@@ -558,27 +617,75 @@ const workersAiModel = (
 	content,
 })
 
+/** A model on Claude's Messages API: native, so prompt caching and strict tool schemas work. */
+const anthropicModel = (
+	name: string,
+	tags: LlmCallTags | undefined,
+	content: GenAiContent,
+): ResolvedModel => {
+	const limits = limitsFor(name)
+	return {
+		provider: "anthropic",
+		name,
+		layer: instrumentedModel(
+			name,
+			AnthropicLanguageModel.make({
+				model: name,
+				config: {
+					max_tokens: Math.min(limits.output, MODEL_CALL_OUTPUT_TOKENS),
+					cache_control: { type: "ephemeral" },
+				},
+			}),
+			{
+				providerName: genAiProviderName("anthropic"),
+				sessionAttributes: agentSessionSpanAttributes(tags),
+				content,
+			},
+		),
+		limits,
+		...(tags === undefined ? undefined : { tags }),
+		content,
+	}
+}
+
+/** One branch per provider, so a resolver never builds the layers it will not use. */
+const byProvider = <A>(provider: LlmProvider, branches: Record<LlmProvider, () => A>): A =>
+	branches[provider]()
+
 /**
  * The model the triage/chat agents run on.
  *
  * Attribution headers ride on every OpenRouter call regardless; the per-call tags become
- * request-body defaults, so every call made with the returned model carries them. The Workers AI
- * branch sends none of them — they are OpenRouter's fields and mean nothing to Cloudflare — but both
- * branches stamp the session onto their model-call spans.
+ * request-body defaults, so every call made with the returned model carries them. The other
+ * providers send none of them — they are OpenRouter's fields and mean nothing elsewhere — but every
+ * branch stamps the session onto its model-call spans.
  */
 export const resolveTriageModel = (
 	settings: LlmSettings,
 	tags?: LlmCallTags,
 	/** An autonomous pass: nobody watches its stream, so its calls are joined and capped. */
 	unattended = false,
-): ResolvedModel =>
-	resolveLlmProvider(settings) === "workers-ai"
-		? workersAiModel(
-				readString(settings, "MAPLE_TRIAGE_MODEL_WORKERS_AI") ?? DEFAULT_WORKERS_AI_MODEL,
-				tags,
-				genAiContentOf(settings, tags),
-			)
-		: openRouterModel(
+): ResolvedModel => {
+	const provider = resolveLlmProvider(settings)
+	// Native Messages API: prompt caching and tool schemas honoured, which the compat shim drops.
+	if (provider === "anthropic")
+		return anthropicModel(
+			readString(settings, "MAPLE_TRIAGE_MODEL_ANTHROPIC") ?? DEFAULT_ANTHROPIC_MODEL,
+			tags,
+			genAiContentOf(settings, tags),
+		)
+	// One client, two endpoints: Workers AI through the binding shim, or `OPENAI_BASE_URL`.
+	if (provider === "workers-ai" || provider === "openai")
+		return openAiCompatModel(
+			provider,
+			(provider === "openai"
+				? readString(settings, "MAPLE_TRIAGE_MODEL_OPENAI")
+				: readString(settings, "MAPLE_TRIAGE_MODEL_WORKERS_AI")) ??
+				(provider === "openai" ? DEFAULT_OPENAI_MODEL : DEFAULT_WORKERS_AI_MODEL),
+			tags,
+			genAiContentOf(settings, tags),
+		)
+	return openRouterModel(
 				readString(settings, "MAPLE_TRIAGE_MODEL_OPENROUTER") ??
 					(openRouterRegion(settings) === "eu"
 						? EU_DEFAULT_OPENROUTER_MODEL
@@ -592,6 +699,8 @@ export const resolveTriageModel = (
 					content: genAiContentOf(settings, tags),
 				},
 			)
+
+}
 
 /** The organization's pick, when this region serves it: the EU endpoint 404s a model it lacks. */
 const servedReviewModel = (
@@ -619,7 +728,8 @@ export const resolveReviewModel = (
 	chosen: Option.Option<PrReviewModel> = Option.none(),
 	reasoning = false,
 ): ResolvedModel => {
-	if (resolveLlmProvider(settings) === "workers-ai") return resolveTriageModel(settings, tags, true)
+	// The review ids are OpenRouter ids, so any other provider reviews on its own triage model.
+	if (resolveLlmProvider(settings) !== "openrouter") return resolveTriageModel(settings, tags, true)
 	const name = Option.getOrElse(
 		servedReviewModel(settings, chosen),
 		() =>
@@ -696,14 +806,14 @@ export const securityAuditModelIds = (
 /**
  * The model a discovery agent retries on when the run's hunting pick fails it, as OpenAI models do
  * when their cybersecurity filter refuses hunter prompts: the deployment's own hunter, never the
- * verifier. Undefined when the run already hunts on it, or on Workers AI.
+ * verifier. Undefined when the run already hunts on it, or on any provider that is not OpenRouter.
  */
 export const resolveSecurityAuditDiscoveryFallback = (
 	settings: LlmSettings,
 	chosen: Readonly<{ discovery: string | null; validation: string | null }>,
 	tags?: LlmCallTags,
 ): ResolvedModel | undefined => {
-	if (resolveLlmProvider(settings) === "workers-ai") return undefined
+	if (resolveLlmProvider(settings) !== "openrouter") return undefined
 	const hunting = securityAuditModelId(settings, "discovery", chosen.discovery)
 	const fallback = securityAuditModelIds(settings, {
 		discovery: null,
@@ -721,7 +831,7 @@ export const resolveSecurityAuditDiscoveryFallback = (
 
 /**
  * A security-audit stage's model. Unattended like a review: deltas coalesce and long calls retry.
- * On the Workers AI provider both stages fall back to the triage model.
+ * On any provider that is not OpenRouter both stages fall back to the triage model.
  */
 export const resolveSecurityAuditModel = (
 	settings: LlmSettings,
@@ -729,14 +839,14 @@ export const resolveSecurityAuditModel = (
 	tags?: LlmCallTags,
 	chosen: string | null = null,
 ): ResolvedModel =>
-	resolveLlmProvider(settings) === "workers-ai"
-		? resolveTriageModel(settings, tags, true)
-		: openRouterModel(securityAuditModelId(settings, stage, chosen), tags, {
+	resolveLlmProvider(settings) === "openrouter"
+		? openRouterModel(securityAuditModelId(settings, stage, chosen), tags, {
 				effort: "high",
 				unattended: true,
 				providerOrder: openRouterProviderOrder(settings),
 				content: genAiContentOf(settings, tags),
 			})
+		: resolveTriageModel(settings, tags, true)
 
 /**
  * Splice the per-call fields into every outgoing OpenRouter chat request.
@@ -917,12 +1027,73 @@ export const withOrgOpenRouterKey = (settings: LlmSettings, apiKey: Redacted.Red
 	MAPLE_LLM_PROVIDER: "openrouter",
 })
 
+/** The endpoint the OpenAI-compatible client points at, and the key it authenticates with. */
+const openAiCompatEndpoint = (
+	settings: LlmSettings,
+	accountId: string,
+): { readonly apiUrl: string; readonly apiKey: Redacted.Redacted } =>
+	resolveLlmProvider(settings) === "openai"
+		? {
+				apiUrl: readString(settings, "OPENAI_BASE_URL") ?? DEFAULT_OPENAI_BASE_URL,
+				apiKey: readSecret(settings, "OPENAI_API_KEY") ?? Redacted.make(""),
+			}
+		: {
+				// The URL the shim already matches: `.../ai/v1/chat/completions`.
+				apiUrl: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`,
+				apiKey: readSecret(settings, "CLOUDFLARE_API_KEY") ?? Redacted.make(BINDING_PLACEHOLDER),
+			}
+
+/** What an org's own provider resolves to, as the agent needs it: no service types here. */
+export interface OrgModelProviderChoice {
+	readonly provider: "openrouter" | "openai" | "anthropic" | "custom"
+	readonly protocol: "openai" | "anthropic"
+	/** Absent: the provider's well-known endpoint. */
+	readonly baseUrl?: string
+	/** Absent: the provider's default model. */
+	readonly model?: string
+	/** A stored key, or the OIDC token minted for a federated row: both travel as a bearer. */
+	readonly credential?: Redacted.Redacted
+}
+
 /**
- * The runnable LLM stack — both provider clients, so the switch stays a pure env flip.
+ * The org's own provider as settings overrides. No choice, no credential, or a `maple` row keeps the
+ * deployment's own account: there is nothing to override then.
+ *
+ * Provider-specific model ids stay provider-scoped, exactly as the environment's are, so a custom
+ * endpoint's model never rides into an OpenRouter call.
+ */
+export const withOrgModelProvider = (
+	settings: LlmSettings,
+	choice: OrgModelProviderChoice | undefined,
+): LlmSettings => {
+	if (choice === undefined || choice.credential === undefined) return settings
+	if (choice.provider === "openrouter") return withOrgOpenRouterKey(settings, choice.credential)
+	return choice.protocol === "anthropic"
+		? {
+				...settings,
+				MAPLE_LLM_PROVIDER: "anthropic",
+				ANTHROPIC_API_KEY: choice.credential,
+				...(choice.baseUrl === undefined ? undefined : { ANTHROPIC_BASE_URL: choice.baseUrl }),
+				...(choice.model === undefined ? undefined : { MAPLE_TRIAGE_MODEL_ANTHROPIC: choice.model }),
+			}
+		: {
+				...settings,
+				MAPLE_LLM_PROVIDER: "openai",
+				OPENAI_API_KEY: choice.credential,
+				...(choice.baseUrl === undefined ? undefined : { OPENAI_BASE_URL: choice.baseUrl }),
+				...(choice.model === undefined ? undefined : { MAPLE_TRIAGE_MODEL_OPENAI: choice.model }),
+			}
+}
+
+/**
+ * The runnable LLM stack — every provider client, so the switch stays a pure env flip.
  *
  * The Workers AI shim sits in the stack unconditionally: it only intercepts POSTs to the Workers AI
- * chat URL, so it is inert for OpenRouter traffic. `workersAi` is the gateway binding; without it
- * the shim is a no-op and Workers AI requests go out over `fetch` to the REST endpoint.
+ * chat URL, so it is inert for OpenRouter and `openai` traffic. `workersAi` is the gateway binding;
+ * without it the shim is a no-op and Workers AI requests go out over `fetch` to the REST endpoint.
+ *
+ * `workers-ai` and `openai` share one client because they share one Context tag and one request
+ * shape: {@link openAiCompatEndpoint} is what decides which endpoint it actually holds.
  */
 export const layerLlm = (
 	settings: LlmSettings,
@@ -932,12 +1103,14 @@ export const layerLlm = (
 	// The binding shim wraps `fetch`: a Workers AI call the shim answers from the binding never
 	// reaches it, and everything else goes out over the network as usual.
 	const http = layerWorkersAi(workersAi).pipe(Layer.provide(FetchHttpClient.layer))
+	const openAi = openAiCompatEndpoint(settings, accountId)
 	return Layer.mergeAll(
 		layerOpenRouterClient(settings, http),
-		// The URL the shim already matches: `.../ai/v1/chat/completions`.
-		OpenAiClient.layer({
-			apiKey: readSecret(settings, "CLOUDFLARE_API_KEY") ?? Redacted.make(BINDING_PLACEHOLDER),
-			apiUrl: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`,
+		OpenAiClient.layer({ apiKey: openAi.apiKey, apiUrl: openAi.apiUrl }).pipe(Layer.provide(http)),
+		// Native Messages API, for the `anthropic` provider and a custom endpoint of that shape.
+		AnthropicClient.layer({
+			apiKey: readSecret(settings, "ANTHROPIC_API_KEY") ?? Redacted.make(""),
+			apiUrl: readString(settings, "ANTHROPIC_BASE_URL") ?? DEFAULT_ANTHROPIC_BASE_URL,
 		}).pipe(Layer.provide(http)),
 	)
 }
@@ -973,16 +1146,24 @@ export const resolveDecisionModel = (settings: LlmSettings): string | undefined 
 	(openRouterRegion(settings) === "eu" ? undefined : DEFAULT_DECISION_MODEL)
 
 /**
- * The embedder the PR review's feedback filter compares findings with, on OpenRouter whichever
- * provider the agents run on: Workers AI's binding shim only answers chat. Its `OpenAiClient` is
- * private to this layer, so it never replaces the Workers AI one `layerLlm` provides. Without an
- * OpenRouter key there is no embedder, and the filter is off. Nor in the EU: OpenRouter's EU
- * endpoint serves no provider for the embedding model ("No endpoints found supporting your data region").
+ * The embedder the PR review's feedback filter compares findings with, on the endpoint the deployment
+ * already pays for: OpenRouter whichever provider the agents run on, or an `openai` deployment's own
+ * endpoint — Workers AI's binding shim only answers chat. Its `OpenAiClient` is private to this
+ * layer, so it never replaces the one `layerLlm` provides. Without a key there is no embedder, and
+ * the filter is off.
  */
 export const layerFindingEmbedder = (settings: LlmSettings): Layer.Layer<FindingEmbedder> => {
-	const apiKey = readSecret(settings, "OPENROUTER_API_KEY")
-	if (apiKey === undefined || openRouterRegion(settings) === "eu") return FindingEmbedder.none
-	const model = DEFAULT_EMBEDDING_MODEL
+	const onOpenAi = resolveLlmProvider(settings) === "openai"
+	const apiKey = readSecret(settings, onOpenAi ? "OPENAI_API_KEY" : "OPENROUTER_API_KEY")
+	// OpenRouter's EU endpoint serves no provider for the embedding model, so there is no embedder there.
+	if (apiKey === undefined || (!onOpenAi && openRouterRegion(settings) === "eu"))
+		return FindingEmbedder.none
+	// The ids differ the way the chat models do: OpenRouter namespaces the vendor, a direct endpoint
+	// does not.
+	const model = onOpenAi ? DEFAULT_OPENAI_EMBEDDING_MODEL : DEFAULT_EMBEDDING_MODEL
+	const apiUrl = onOpenAi
+		? (readString(settings, "OPENAI_BASE_URL") ?? DEFAULT_OPENAI_BASE_URL)
+		: openRouterApiUrl(settings)
 	return Layer.effect(FindingEmbedder)(
 		Effect.map(OpenAiEmbeddingModel.make({ model }), (embeddings) =>
 			Option.some({
@@ -1000,7 +1181,7 @@ export const layerFindingEmbedder = (settings: LlmSettings): Layer.Layer<Finding
 		),
 	).pipe(
 		Layer.provide(
-			OpenAiClient.layer({ apiKey, apiUrl: openRouterApiUrl(settings) }).pipe(
+			OpenAiClient.layer({ apiKey, apiUrl }).pipe(
 				Layer.provide(openRouterHttp.pipe(Layer.provide(FetchHttpClient.layer))),
 			),
 		),
