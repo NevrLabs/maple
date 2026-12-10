@@ -146,6 +146,39 @@
 		"typescript/prefer-reduce-type-parameter": "error"
 	},
 	"overrides": [
+		{
+			// The plain-TS modules of the selfhost app: no Effect import, so the Effect-idiom rules have
+			// nothing to migrate yet. Real TS-safety rules (typescript/*, maple/*) stay on for these files.
+			"files": [
+				"apps/selfhost/src/cron.test.ts",
+				"apps/selfhost/src/gate.test.ts",
+				"apps/selfhost/src/gate.ts",
+				"apps/selfhost/src/oidc.test.ts",
+				"apps/selfhost/src/oidc.ts",
+				"apps/selfhost/src/route-policy.ts",
+				"apps/selfhost/src/session.ts",
+				"apps/selfhost/src/status-store.ts",
+				"apps/selfhost/src/twilio.test.ts",
+				"apps/selfhost/src/users.ts"
+			],
+			"rules": {
+				"effecttsgo/prefer-effect-string": "off",
+				"effecttsgo/prefer-effect-array": "off",
+				"effecttsgo/process-env": "off",
+				"effecttsgo/global-console": "off",
+				"effecttsgo/global-json": "off",
+				"effecttsgo/any-unknown-in-error-context": "off",
+				"effecttsgo/prefer-effect-record": "off",
+				"effecttsgo/strict-effect-provide": "off",
+				"effecttsgo/global-timers": "off",
+				"effecttsgo/prefer-succeed-some-or-none": "off",
+				"effecttsgo/global-fetch": "off",
+				"effecttsgo/global-date-in-effect": "off",
+				"effecttsgo/run-of-exit-to-run-exit": "off",
+				"effecttsgo/extends-native-error": "off",
+				"effecttsgo/crypto-random-uuid": "off"
+			}
+		},
 		// Published: `fromEnv()`, `providers()` and the other zero-argument Layer factories are its
 		// public API. Drop the call parens at the next major.
 		{
