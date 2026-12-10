@@ -21,8 +21,6 @@ export const FIXTURE_OPERATIONS = [
 	operation("charge card", 300, 4),
 ]
 
-const MINUTES = [25, 30, 35, 40, 45, 50, 55]
-
 export const FIXTURE_PROFILE = {
 	sampleType: "cpu",
 	sampleUnit: "nanoseconds",

@@ -1,5 +1,4 @@
 /** Metric catalog, type summary and sparklines for the Local metrics pages' tests and baselines. */
-import { Array as Arr } from "effect"
 import type { MetricsListData } from "./catalog"
 
 const entry = (
@@ -34,10 +33,3 @@ export const FIXTURE_METRICS_LIST: MetricsListData = {
 	],
 }
 
-const points = (values: ReadonlyArray<number>) =>
-	Arr.map(values, (avgValue, index) => ({
-		bucket: `2026-10-01T11:${20 + index * 10}:00.000Z`,
-		avgValue,
-		sumValue: avgValue,
-		dataPointCount: 10,
-	}))

@@ -21,4 +21,3 @@ export const FIXTURE_HISTOGRAM: MetricEntry = {
 	metricDescription: "",
 }
 
-const MINUTES = [20, 25, 30, 35, 40, 45, 50, 55]
