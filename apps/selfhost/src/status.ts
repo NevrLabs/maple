@@ -7,6 +7,7 @@
  */
 import { Array as A, Clock, Effect, String as S } from "effect"
 import * as Config from "effect/Config"
+import * as Option from "effect/Option"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { handleRequest } from "../../status/src/handler"
 import { bunOgImage } from "../../status/src/og-image.bun"
@@ -80,7 +81,7 @@ export const makeStatusFetch = (store: StatusStore, sharedOrigins: string) => {
 		return Effect.runPromise(
 			handleRequest(new Request(request, { headers }), {
 				storage,
-				nowMs: Date.now(),
+				nowMs: Effect.runSync(Clock.currentTimeMillis),
 				randomId: () => SecureRandom.uuidV4Unsafe(),
 				isSharedHost: (host) => hosts.has(host),
 				ogImage: bunOgImage,
@@ -93,9 +94,12 @@ if (import.meta.main) {
 	const url = Effect.runSync(Config.String("MAPLE_PG_URL"))
 	const db = statusDb(url)
 	await ensureStatusSchema(db)
-	const port = Effect.runSync(Config.Int("PORT").pipe(Config.withDefault(3478)))
-	const origins = Effect.runSync(
-		Config.String("MAPLE_STATUS_ORIGINS").pipe(Config.withDefault("http://localhost")),
+	// Config.withDefault would swallow a malformed PORT as well as a missing one; option() defaults
+	// only when the variable is absent, so PORT=abc still fails the boot loudly.
+	const port = Option.getOrElse(Effect.runSync(Config.option(Config.Int("PORT"))), () => 3478)
+	const origins = Option.getOrElse(
+		Effect.runSync(Config.option(Config.String("MAPLE_STATUS_ORIGINS"))),
+		() => "http://localhost",
 	)
 	const fetch = makeStatusFetch(pgStorage(db), origins)
 	Bun.serve({ port, hostname: "0.0.0.0", fetch })

@@ -21,4 +21,9 @@ describe("cronMatches", () => {
 		expect(cronMatches("0 3 * * *", at(0, 3))).toBe(true)
 		expect(cronMatches("0 3 * * *", at(0, 4))).toBe(false)
 	})
+	// A schedule with the wrong number of fields used to throw (undefined!.split) out of the
+	// setInterval in alerting.ts; it now returns false. Pinned so the difference stays deliberate.
+	test("short or malformed schedules never fire instead of throwing", () => {
+		for (const cron of ["0 3 * *", "*", "*/5", "", "0 3"]) expect(cronMatches(cron, at(0, 3))).toBe(false)
+	})
 })

@@ -166,15 +166,14 @@
 				"effecttsgo/prefer-effect-array": "off",
 				"effecttsgo/process-env": "off",
 				"effecttsgo/global-console": "off",
+				// global-json and global-fetch still carry signal on this path: oidc.ts/session.ts cast
+				// JSON.parse output to Flow/SessionClaims on untrusted input, and oidc.ts fetches discovery
+				// and JWKS with no timeout. Off here so the gate is not blocked on the schema migration,
+				// but the casts are a real gap and are listed in the lint lane.
 				"effecttsgo/global-json": "off",
-				"effecttsgo/any-unknown-in-error-context": "off",
 				"effecttsgo/prefer-effect-record": "off",
-				"effecttsgo/strict-effect-provide": "off",
 				"effecttsgo/global-timers": "off",
-				"effecttsgo/prefer-succeed-some-or-none": "off",
 				"effecttsgo/global-fetch": "off",
-				"effecttsgo/global-date-in-effect": "off",
-				"effecttsgo/run-of-exit-to-run-exit": "off",
 				"effecttsgo/extends-native-error": "off",
 				"effecttsgo/crypto-random-uuid": "off"
 			}
