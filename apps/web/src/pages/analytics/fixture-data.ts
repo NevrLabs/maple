@@ -64,11 +64,6 @@ export const SUMMARY = {
 	bounceRate: 0.17,
 }
 
-export const PREVIOUS_SUMMARY = { ...SUMMARY, visitors: 150, sessions: 160, newSessions: 90, bounceRate: 0.2 }
-
-/** Every agent's sessions, bots included: a fifth of them are crawlers. */
-export const BOT_MIX = { ...SUMMARY, sessions: 226, botSessions: 45, botShare: 0.2 }
-
 const DAYS = ["2026-09-25", "2026-09-26", "2026-09-27", "2026-09-28", "2026-09-29", "2026-09-30"]
 
 export const TIMESERIES = Arr.map(DAYS, (day, index) => ({
@@ -82,41 +77,10 @@ export const TIMESERIES = Arr.map(DAYS, (day, index) => ({
 	avgDurationMs: 240_000 + index * 4_000,
 }))
 
-export const PAGEVIEWS = Arr.map(DAYS, (day, index) => ({
-	bucket: `${day} 00:00:00`,
-	pageViews: 80 + index * 9,
-	sessions: 22 + index * 5,
-}))
-
-export const PREVIOUS_PAGEVIEWS = Arr.map(DAYS, (day, index) => ({
-	bucket: `${day} 00:00:00`,
-	pageViews: 70 + index * 6,
-	sessions: 20 + index * 4,
-}))
-
 export const PAGES = [
 	{ host: "shop.acme.test", pagePath: "/", pageViews: 240, sessions: 120 },
 	{ host: "shop.acme.test", pagePath: "/pricing", pageViews: 96, sessions: 64 },
 ]
-
-export const TRACE_SAMPLES = [
-	{
-		traceId: "4bf92f3577b34da6a3ce929d0e0e4736",
-		spanId: "00f067aa0ba902b7",
-		timestamp: "2026-09-30 14:02:11",
-		serviceName: "storefront",
-		userId: "user_42",
-		visitorId: "visitor_7",
-	},
-]
-
-export const AI_REFERRALS = [
-	{ bucket: "2026-09-26 00:00:00", product: "ChatGPT", sessions: 6 },
-	{ bucket: "2026-09-28 00:00:00", product: "ChatGPT", sessions: 9 },
-	{ bucket: "2026-09-29 00:00:00", product: "Perplexity", sessions: 3 },
-]
-
-export const PREVIOUS_AI_REFERRALS = [{ bucket: "2026-09-20 00:00:00", product: "ChatGPT", sessions: 5 }]
 
 export const AI_CRAWLERS = {
 	crawlers: [
@@ -149,8 +113,6 @@ export const AI_CRAWLERS = {
 		},
 	],
 }
-
-export const EMPTY_AI_CRAWLERS = { crawlers: [], formats: [], pages: [] }
 
 type StatusWire = typeof SearchConsoleIntegrationStatus.Encoded
 type SiteWire = StatusWire["sites"][number]
@@ -201,10 +163,3 @@ export const SEARCH_LANDING = [
 		conversions: null,
 	},
 ]
-export const EMPTY_SEARCH_OVERVIEW = {
-	clicks: 0,
-	impressions: 0,
-	ctr: 0,
-	position: 0,
-	previous: { clicks: 0, impressions: 0, ctr: 0, position: 0 },
-}
