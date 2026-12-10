@@ -4,6 +4,11 @@ name: Lint autofix
 # reports what is left in the job summary. Dispatched by hand: the fork has no builder that can run
 # bun (Terminus blocks it, the SSH circuits are down), so Actions is the toolchain.
 on:
+  # `gh workflow run` resolves by name on the default branch, and this file only lives on a work
+  # branch, so a push that touches it is the dispatch.
+  push:
+    paths:
+      - .github/workflows/lint-autofix.yml
   workflow_dispatch:
     inputs:
       fix:
