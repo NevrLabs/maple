@@ -135,6 +135,17 @@ const fixtureData = (answers: TabsAnswers) => {
 		SaveSecuritySettings.toLayer(() => Effect.never),
 	)
 }
+/** The page as the fixture opens it: the clock read, a dialog open when it asks for one. */
+export const tabsFixturePage = (fixture: TabsFixture) =>
+	makeTabsPage(
+		{
+			nowMs: now,
+			isAddTargetOpen: fixture.addTarget !== undefined,
+			isSpendOpen: fixture.isSpendOpen === true,
+		},
+		{ addTarget: fixture.addTarget },
+	)
+
 /** The page on fixtures with the real app requests and the fixtures' clock, for the shell lab's island. */
 export const tabsIslandFixturePage = (fixture: TabsFixture) =>
 	makeTabsPage(

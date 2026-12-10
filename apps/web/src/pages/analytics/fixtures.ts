@@ -122,7 +122,6 @@ const silent = Layer.mergeAll(
 	CloseRailSheet.toLayer(() => Effect.void),
 	Outbox.silent,
 )
-
 /** The reads with the real app requests, for the shell lab's island. */
 export const analyticsIslandLayers = (answers: Answers) => [data(answers), ...appRequestsLayer] as const
 

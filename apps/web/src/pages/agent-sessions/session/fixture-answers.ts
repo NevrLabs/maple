@@ -11,6 +11,8 @@ import {
 	ParseSessionMarkdown,
 	ResolveAgentSessionClock,
 } from "../../../queries/agent-session"
+import { agentFixtureLayer, agentIslandLayers } from "../fixtures"
+import { detectAnswer } from "../list/states"
 import {
 	failure,
 	SCORES,
@@ -55,4 +57,14 @@ export const sessionReads = (first: Effect.Effect<SpansPage, typeof failure>, an
 		SpanDetailQuery.toLayer(() => Stream.never),
 		SpanLogsQuery.toLayer(() => Stream.never),
 		ParseSessionMarkdown.layer,
+	)
+/** The session's reads with the real app requests, for the shell lab's island. */
+export const sessionIslandLayers = (answers: SessionAnswers) =>
+	[sessionData(answers), ...agentIslandLayers({ detect: detectAnswer })] as const
+
+/** The page over a lab's own spans, app requests dropped. */
+export const sessionSpansFixtureLayer = (spans: SpansPage["data"]) =>
+	Layer.mergeAll(
+		sessionReads(Effect.succeed({ data: spans, nextCursor: null })),
+		agentFixtureLayer({ detect: detectAnswer }),
 	)

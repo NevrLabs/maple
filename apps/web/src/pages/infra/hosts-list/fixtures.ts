@@ -51,7 +51,6 @@ const hostsData = (answers: HostsAnswers) =>
 		fixtureIngestKey,
 		RefreshInfra.toLayer(() => Effect.void),
 	)
-
 /** The reads with the real app requests, for the shell lab's island. */
 export const hostsIslandLayers = (answers: HostsAnswers) => [hostsData(answers), ...appRequestsLayer] as const
 

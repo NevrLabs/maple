@@ -29,7 +29,6 @@ export const nodesData = (answers: NodesAnswers) =>
 		RefreshInfra.toLayer(() => Effect.void),
 		RetryInfraNodes.toLayer(() => Effect.void),
 	)
-
 /** The reads with the real app requests, for the shell lab's island. */
 export const nodesIslandLayers = (answers: NodesAnswers) => [nodesData(answers), ...appRequestsLayer] as const
 
