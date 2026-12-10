@@ -94,11 +94,3 @@ export type CloudflareHeaderCase = Readonly<{
 	isStarting?: boolean
 	dialog?: "open" | "pending"
 }>
-
-export const CLOUDFLARE_HEADER_STATES: ReadonlyArray<readonly [string, CloudflareHeaderCase]> = [
-	["single", { status: CF_LIVE }],
-	["multi", { status: CF_MULTI }],
-	["starting", { status: CF_LIVE, isStarting: true }],
-	["dialog-single", { status: CF_LIVE, dialog: "open" }],
-	["dialog-multi-pending", { status: CF_MULTI, dialog: "pending" }],
-]
