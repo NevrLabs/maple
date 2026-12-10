@@ -1,0 +1,87 @@
+name: Lint autofix
+
+# Runs the Effect lint on the exact CI toolchain and commits whatever oxlint can fix itself, then
+# reports what is left in the job summary. Dispatched by hand: the fork has no builder that can run
+# bun (Terminus blocks it, the SSH circuits are down), so Actions is the toolchain.
+on:
+  # `gh workflow run` resolves by name on the default branch, and this file only lives on a work
+  # branch, so a push that touches it is the dispatch.
+  push:
+    paths:
+      - .github/workflows/lint-autofix.yml
+  workflow_dispatch:
+    inputs:
+      fix:
+        description: "Apply oxlint --fix and commit the result"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lint-autofix-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          install_args: bun
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Count before
+        run: |
+          set +e
+          bunx oxlint -c .oxlintrc.effect.json --quiet alchemy.run.ts scripts test apps packages lib examples > /tmp/before.txt 2>&1
+          echo "before=$(grep -oE 'Found [0-9]+ warnings and [0-9]+ errors' /tmp/before.txt | tail -1)" >> "$GITHUB_ENV"
+
+      - name: Apply fixes
+        if: ${{ inputs.fix }}
+        run: |
+          set +e
+          bunx oxlint -c .oxlintrc.effect.json --quiet --fix alchemy.run.ts scripts test apps packages lib examples > /tmp/fix.txt 2>&1
+          tail -3 /tmp/fix.txt
+
+      - name: Commit fixes
+        if: ${{ inputs.fix }}
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git config user.name "maple-lint-bot"
+            git config user.email "lint-bot@noovoleum.com"
+            git add -A
+            git commit -m "chore(lint): oxlint --fix on the Effect ruleset"
+            git push
+            echo "committed $(git show --stat --oneline HEAD | tail -1)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "oxlint --fix changed nothing" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Count after
+        run: |
+          set +e
+          bunx oxlint -c .oxlintrc.effect.json --quiet alchemy.run.ts scripts test apps packages lib examples > /tmp/after.txt 2>&1
+          echo "after=$(grep -oE 'Found [0-9]+ warnings and [0-9]+ errors' /tmp/after.txt | tail -1)" >> "$GITHUB_ENV"
+          {
+            echo "### Lint"
+            echo "- before: ${{ env.before }}"
+            echo "- after:  ${after:-see log}"
+            echo ""
+            echo '```'
+            grep -E "Consider |error\[|\\|-->" /tmp/after.txt | head -200
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: lint-after
+          path: /tmp/after.txt
