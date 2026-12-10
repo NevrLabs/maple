@@ -42,8 +42,6 @@ export const SETTINGS = Schema.decodeSync(GithubPrReviewSettingsResponse)({
 })
 
 /** No settings saved: the Maple default model, built-in rules. */
-export const EMPTY_SETTINGS = Schema.decodeSync(GithubPrReviewSettingsResponse)({ settings: {} })
-
 /** `githubStatusOf` with the given repositories made public. */
 const withPublic = (status: GithubIntegrationStatus, publicIndexes: ReadonlyArray<number>) =>
 	Schema.decodeSync(GithubIntegrationStatus)({
@@ -67,15 +65,6 @@ export const STATUS = withPublic(
 )
 
 /** Past the search threshold, so the list has its toolbar. */
-export const MANY = githubStatusOf(
-	Arr.map(
-		["api", "billing", "checkout", "docs", "infra", "ingest", "mobile", "payments", "web"],
-		(name, index) => ({
-			name,
-			reviewed: index % 3 === 0,
-		}),
-	),
-)
 export const REPO_CONFIG = Schema.decodeSync(GithubPrReviewConfigResponse)({
 	config: { instructions: "Payments code: check idempotency keys.", minInlineSeverity: "critical" },
 })

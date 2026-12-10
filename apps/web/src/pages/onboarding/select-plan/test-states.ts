@@ -1,7 +1,5 @@
 /** `/select-plan` parity states: each one as a Foldkit Model and the customer the root holds. */
 import {
-	BillingCustomer,
-	BillingTrialUse,
 	CatalogPlan,
 	CatalogPlanEligibility,
 	CatalogPlanItem,
@@ -54,15 +52,3 @@ export const MIXED = [
 ]
 
 /** An org whose no-card trial ended: the reactivation framing and the Subscribe offer. */
-export const LAPSED = new BillingCustomer({
-	id: "cus_1",
-	subscriptions: [],
-	balances: {},
-	flags: {},
-	trialsUsed: [new BillingTrialUse({ planId: "trial" })],
-})
-export interface State {
-	readonly name: string
-	readonly model: Foldkit.Model
-	readonly customer: BillingCustomer | undefined
-}

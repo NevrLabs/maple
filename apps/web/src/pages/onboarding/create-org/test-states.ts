@@ -1,6 +1,5 @@
 /** `/org-required` parity states: each one as a Foldkit Model, for the baselines and the port's checks. */
 import { OrgId } from "@maple/domain"
-import { Option } from "effect"
 import type { ClerkOrganization, UserInvitation } from "../../../platform/clerk"
 import * as Foldkit from "../model/create-org"
 
@@ -29,22 +28,4 @@ export const INVITATION: UserInvitation = {
 	orgId: "org_heartbeat",
 	orgName: "Heartbeat",
 	imageUrl: "",
-}
-
-export const PICTURED: UserInvitation = {
-	id: "orginv_2",
-	orgId: "org_pictured",
-	orgName: "Pictured Co",
-	imageUrl: "https://img.clerk.com/pictured.png",
-}
-
-export const USER = Option.some({ fullName: "David Smith", email: EMAIL, imageUrl: "" })
-
-export interface State {
-	readonly name: string
-	readonly model: Foldkit.Model
-	readonly email: string | null
-	readonly memberships: ReadonlyArray<ClerkOrganization>
-	/** A deployment with more than one region: the region cards and the preview's flag show. */
-	readonly showRegions: boolean
 }

@@ -89,8 +89,3 @@ export const CLOUDFLARE_STATES: ReadonlyArray<readonly [string, CloudflareCase]>
 ]
 
 /** The page header's Cloudflare actions (Reconnect, Disconnect) and the shared confirmation. */
-export type CloudflareHeaderCase = Readonly<{
-	status: CloudflareIntegrationStatus
-	isStarting?: boolean
-	dialog?: "open" | "pending"
-}>
