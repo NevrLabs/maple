@@ -4,7 +4,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Schema, String as Str } from "effect"
 import type { CodeReviewTeamSearch } from "../../../route/search"
 import { failure } from "../analytics/states"
-import { GITHUB, NOW, PAYMENTS } from "../fixture-data"
+import { GITHUB, NOW } from "../fixture-data"
 
 export type Answer<A> = Readonly<{ ok: A }> | Readonly<{ failed: LoadFailure }>
 
@@ -86,22 +86,3 @@ export const TEAM = teamOf([
 ])
 
 const github = { ok: GITHUB } as const
-const loaded = { github, team: { ok: TEAM } } as const
-
-export const TEAM_STATES: ReadonlyArray<readonly [string, TeamAnswers]> = [
-	["loading", {}],
-	["loading-scorecard", { search: { ranked: false } }],
-	["error", { github, team: { failed: failure } }],
-	["no-team", { github, team: { ok: teamOf([], { runnerMs: 0, activity: [] }) } }],
-	["empty-window", { github, team: { ok: teamOf([], { activity: [] }) } }],
-	["empty-filtered", { github, search: { repo: PAYMENTS }, team: { ok: teamOf([]) } }],
-	["loaded", loaded],
-	["ranked-fix-rate", { ...loaded, search: { sort: "fixRate" } }],
-	["ranked-nobody", { github, team: { ok: teamOf([member("zoe-q", 2), member("ivy-p", 3)]) } }],
-	["scorecard", { ...loaded, search: { ranked: false } }],
-	["scorecard-merge-time", { ...loaded, search: { ranked: false, sort: "mergeTime" } }],
-	["scorecard-person", { ...loaded, search: { ranked: false, sort: "person" } }],
-	["no-activity", { github, team: { ok: teamOf([member("ada-l", 12)], { activity: [] }) } }],
-	["filtered", { ...loaded, search: { repo: PAYMENTS, timePreset: "7d" } }],
-	["github-failed", { ...loaded, github: { failed: failure } }],
-]
