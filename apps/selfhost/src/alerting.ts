@@ -5,17 +5,21 @@
  * lane, lanes in parallel, each bounded by its schedule's deadline. A lane still running when its next
  * fire comes is skipped (no overlap). /health reports the last fire per worker and cron.
  */
-import { Cause, Duration, Effect, Option } from "effect"
+import { Cause, Duration, Effect, Option, Record as Rec } from "effect"
+import * as Config from "effect/Config"
 import { ALERTING_SCHEDULE } from "../../alerting/src/schedule"
 import { POLLERS_SCHEDULE } from "../../pollers/src/schedule"
 import { selfhostEnv, selfhostStatusBindings } from "./ports"
 import { ensureStatusSchema, statusDb } from "./status-store"
 import { cronMatches } from "./cron"
 
+// Boot-time env through Config: absent reads as null, a malformed PORT fails the boot.
+const envString = (name: string) => Option.getOrNull(Effect.runSync(Config.option(Config.String(name))))
 const env = selfhostEnv()
 // PATCHES #9: publish status pages into the Postgres store the status server reads.
 const statusBindings = selfhostStatusBindings()
-if (statusBindings !== null && process.env.MAPLE_PG_URL) await ensureStatusSchema(statusDb(process.env.MAPLE_PG_URL))
+const pgUrl = envString("MAPLE_PG_URL")
+if (statusBindings !== null && pgUrl !== null) await ensureStatusSchema(statusDb(pgUrl))
 const statusPages = statusBindings === null ? Option.none() : Option.some(statusBindings)
 const running = new Set<string>()
 const lastFire: Record<string, { at: string; lanes: Record<string, string> }> = {}
@@ -45,10 +49,12 @@ type WorkerName = keyof typeof WORKERS
 
 const fire = async (worker: WorkerName, cron: string, at: Date) => {
 	const { schedule, run } = WORKERS[worker]
-	const deadline = schedule[cron]!.deadline
+	const entry = schedule[cron]
+	if (entry === undefined) return
+	const deadline = entry.deadline
 	const record = (lastFire[`${worker} ${cron}`] = { at: at.toISOString(), lanes: {} as Record<string, string> })
 	await Promise.all(
-		schedule[cron]!.lanes.map(async (lane) => {
+		entry.lanes.map(async (lane) => {
 			const key = `${worker}|${cron}|${lane}`
 			if (running.has(key)) {
 				record.lanes[lane] = "skipped-overlap"
@@ -90,8 +96,8 @@ const fire = async (worker: WorkerName, cron: string, at: Date) => {
 const tick = () => {
 	const now = new Date()
 	now.setUTCSeconds(0, 0)
-	for (const worker of Object.keys(WORKERS) as WorkerName[]) {
-		for (const cron of Object.keys(WORKERS[worker].schedule)) {
+	for (const worker of Rec.keys(WORKERS)) {
+		for (const cron of Rec.keys(WORKERS[worker].schedule)) {
 			if (cronMatches(cron, now)) void fire(worker, cron, now)
 		}
 	}
@@ -105,7 +111,7 @@ setTimeout(() => {
 }, msToNextMinute + 500)
 
 Bun.serve({
-	port: Number(process.env.PORT ?? 3480),
+	port: Option.getOrElse(Effect.runSync(Config.option(Config.Int("PORT"))), () => 3480),
 	hostname: "0.0.0.0",
 	fetch(req) {
 		const url = new URL(req.url)
@@ -123,8 +129,10 @@ Bun.serve({
 		return new Response("not found", { status: 404 })
 	},
 })
-console.log(
-	`maple-alerting (selfhost) scheduler up; ${(Object.keys(WORKERS) as WorkerName[])
-		.map((w) => `${w}: ${Object.keys(WORKERS[w].schedule).join(" | ")}`)
-		.join("; ")}`,
+Effect.runSync(
+	Effect.logInfo(
+		`maple-alerting (selfhost) scheduler up; ${Rec.keys(WORKERS)
+			.map((w) => `${w}: ${Rec.keys(WORKERS[w].schedule).join(" | ")}`)
+			.join("; ")}`,
+	),
 )
