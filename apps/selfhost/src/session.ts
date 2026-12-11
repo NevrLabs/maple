@@ -34,10 +34,10 @@ export const SESSION_MAX_LIFETIME_SECONDS = 7 * 24 * 60 * 60
 export type MapleRole = "admin" | "viewer"
 export const ROLE_NAMES = { admin: "root", viewer: "org:member" } as const satisfies Record<MapleRole, string>
 
-const HeaderShape = Schema.Struct({ alg: Schema.Literal("HS256") })
-const decodeHeader = Schema.decodeOption(Schema.fromJsonString(HeaderShape))
+const Header = Schema.Struct({ alg: Schema.Literal("HS256") })
+const decodeHeader = Schema.decodeOption(Schema.fromJsonString(Header))
 
-const ClaimsShape = Schema.Struct({
+const Claims = Schema.Struct({
 	sub: Schema.String,
 	org_id: Schema.String,
 	roles: Schema.Array(Schema.String),
@@ -49,9 +49,9 @@ const ClaimsShape = Schema.Struct({
 	email: Schema.optional(Schema.String),
 	idp: Schema.optional(Schema.String),
 })
-const decodeClaims = Schema.decodeOption(Schema.fromJsonString(ClaimsShape))
+const decodeClaims = Schema.decodeOption(Schema.fromJsonString(Claims))
 
-export type SessionClaims = Readonly<typeof ClaimsShape.Type>
+export type SessionClaims = Readonly<typeof Claims.Type>
 
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
 

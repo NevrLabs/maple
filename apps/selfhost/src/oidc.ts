@@ -77,15 +77,15 @@ const safeEqual = (a: string, b: string) => {
 
 // ── Flow cookie ───────────────────────────────────────────────────────────────
 
-const FlowShape = Schema.Struct({
+const FlowCookie = Schema.Struct({
 	state: Schema.String,
 	nonce: Schema.String,
 	verifier: Schema.String,
 	redirectUri: Schema.String,
 	exp: Schema.Number,
 })
-type Flow = Readonly<typeof FlowShape.Type>
-const decodeFlow = Schema.decodeOption(Schema.fromJsonString(FlowShape))
+type Flow = Readonly<typeof FlowCookie.Type>
+const decodeFlow = Schema.decodeOption(Schema.fromJsonString(FlowCookie))
 
 export const sealFlow = (flow: Flow, key: string): string => {
 	const body = b64url(Buffer.from(JSON.stringify(flow)))

@@ -34,18 +34,18 @@ const alertingModule = import("../../alerting/src/scheduled")
 const pollersModule = import("../../pollers/src/scheduled")
 
 /** Each Cloudflare worker whose crons this process stands in for; no email sender self-hosted. */
-const WORKERS = {
+const WORKERS: Readonly<Record<"alerting" | "pollers", Worker>> = {
 	alerting: {
 		schedule: ALERTING_SCHEDULE,
-		// oxlint-disable-next-line typescript/no-explicit-any -- runScheduled declares chatSessions required, but every layer it feeds takes it absent (chatSessionsLayerIfBound); self-hosted alerting has no chat sessions to bind.
-		run: async (cron, lane) =>
-			(await alertingModule).runScheduled(cron, lane, env, Option.none(), undefined as any, statusPages),
+		// oxlint-disable-next-line typescript/no-explicit-any -- runScheduled declares chatSessions required while every layer it feeds takes it absent (chatSessionsLayerIfBound).
+		run: async (cron, lane) => (await alertingModule).runScheduled(cron, lane, env, Option.none(), undefined as any, statusPages) as any,
 	},
 	pollers: {
 		schedule: POLLERS_SCHEDULE,
-		run: async (cron, lane) => (await pollersModule).runScheduled(cron, lane, env, Option.none()),
+		// oxlint-disable-next-line typescript/no-explicit-any -- the returned Effect carries services this scheduler provides per lane, so its error and requirement types are not what runPromise accepts.
+		run: async (cron, lane) => (await pollersModule).runScheduled(cron, lane, env, Option.none()) as any,
 	},
-} satisfies Record<"alerting" | "pollers", Worker>
+}
 type WorkerName = keyof typeof WORKERS
 
 const fire = async (worker: WorkerName, cron: string, at: Date) => {
@@ -112,7 +112,7 @@ void Effect.runFork(
 	Effect.gen(function* () {
 		yield* Effect.sleep(Duration.millis(msToNextMinute + 500))
 		yield* Effect.repeat(
-			Effect.sync(tick).pipe(Effect.zipRight(Effect.sleep(Duration.millis(60_000)))),
+			Effect.sync(tick).pipe(Effect.andThen(Effect.sleep(Duration.millis(60_000)))),
 			Schedule.forever,
 		)
 	}),
