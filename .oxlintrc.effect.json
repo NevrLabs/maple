@@ -181,6 +181,12 @@
 				"effecttsgo/crypto-random-uuid": "off"
 			}
 		},
+		// The process-env seam: this module is what fills the Worker-style bindings from the process
+		// environment, so reading `process.env` here is its job rather than a missed Config conversion.
+		{
+			"files": ["apps/selfhost/src/ports.ts"],
+			"rules": { "effecttsgo/process-env": "off" }
+		},
 		// A codegen script: it reflects over the HttpApi definitions synchronously and writes one file.
 		// No Effect runtime runs here, so the console/JSON/Array/String idiom rules have nothing to
 		// migrate; the plain-language rules (typescript/*, maple/*) still apply.
