@@ -23,7 +23,7 @@ const env = selfhostEnv()
 // NevrLabs selfhost (PATCHES #6): VCS sync jobs (GitHub backfill + webhooks) go to a Postgres queue consumed below.
 const vcsStore = process.env.MAPLE_PG_URL ? pgQueueStore(process.env.MAPLE_PG_URL) : null
 if (vcsStore !== null) await vcsStore.ensureSchema()
-const ports = selfhostPorts(env, vcsStore === null ? undefined : storeProducer(vcsStore))
+const basePorts = selfhostPorts(env, vcsStore === null ? undefined : storeProducer(vcsStore))
 // NevrLabs selfhost (PATCHES #29): `/mcp` is answered in-process (mcp.ts) and published to api's
 // forward path only. The route graph keeps `AiWorkerFetcher` unbound: bound there, an incident open
 // would build a live classifier client against a /internal/triage path this process answers 503.
@@ -32,14 +32,18 @@ const ports = selfhostPorts(env, vcsStore === null ? undefined : storeProducer(v
 const aiBaseUrl = env.MAPLE_AI_URL
 const aiFetcher =
 	typeof aiBaseUrl === "string" && aiBaseUrl !== "" ? makeHttpFetcher(aiBaseUrl) : makeMcpFetcher(env)
-// The investigation path asks `ChatSessions` for a session by id. Bound, the turn runs here: each
-// session is a `ChatSession` over its own SQLite file, which is what the Durable Object gave it.
-const chatSessions = chatSessionsLayer({
-	dir: process.env.MAPLE_CHAT_SESSIONS_DIR ?? "data/chat-sessions",
-	env,
-	clients: selfhostAiClients(),
-})
-const forwardPorts = Layer.merge(Layer.merge(ports, chatSessions), aiWorkerPort(aiFetcher))
+// The investigation path asks `ChatSessions` for a session by id. It has to be on the *route*
+// graph's ports, not only on the forward path: `InvestigationService` reads it from there, and with
+// it absent every start answers `no_binding` (the "agent_unavailable" a person sees).
+const ports = Layer.merge(
+	basePorts,
+	chatSessionsLayer({
+		dir: process.env.MAPLE_CHAT_SESSIONS_DIR ?? "data/chat-sessions",
+		env,
+		clients: selfhostAiClients(),
+	}),
+)
+const forwardPorts = Layer.merge(ports, aiWorkerPort(aiFetcher))
 const port = Number(process.env.PORT ?? 3472)
 
 setSchemaApplyRunner((orgId, runId) => runSchemaApplyInline(orgId, runId, env))
