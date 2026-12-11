@@ -14,7 +14,7 @@
  * string. MAPLE_OIDC_ADMIN_ROLE -> admin, MAPLE_OIDC_VIEWER_ROLE -> viewer, admin wins; neither -> refused.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
-import { String as Str } from "effect"
+import { Option, Schema, String as Str } from "effect"
 import type { Identity, MapleRole } from "./session"
 
 export type OidcConfig = Readonly<{
@@ -77,7 +77,15 @@ const safeEqual = (a: string, b: string) => {
 
 // ── Flow cookie ───────────────────────────────────────────────────────────────
 
-type Flow = Readonly<{ state: string; nonce: string; verifier: string; redirectUri: string; exp: number }>
+const FlowShape = Schema.Struct({
+	state: Schema.String,
+	nonce: Schema.String,
+	verifier: Schema.String,
+	redirectUri: Schema.String,
+	exp: Schema.Number,
+})
+type Flow = Readonly<typeof FlowShape.Type>
+const decodeFlow = Schema.decodeOption(Schema.fromJsonString(FlowShape))
 
 export const sealFlow = (flow: Flow, key: string): string => {
 	const body = b64url(Buffer.from(JSON.stringify(flow)))
@@ -88,12 +96,8 @@ export const openFlow = (cookie: string | undefined, key: string, nowSeconds: nu
 	if (!cookie) return null
 	const [body, mac] = cookie.split(".")
 	if (!body || !mac || !safeEqual(mac, sign(body, key))) return null
-	try {
-		const flow = JSON.parse(Buffer.from(body, "base64url").toString()) as Flow
-		return flow.exp > nowSeconds ? flow : null
-	} catch {
-		return null
-	}
+	const flow = Option.getOrUndefined(decodeFlow(Buffer.from(body, "base64url").toString()))
+	return flow !== undefined && flow.exp > nowSeconds ? flow : null
 }
 
 const readCookie = (header: string | null, name: string): string | undefined =>
@@ -178,10 +182,10 @@ type AlgSpec = Readonly<{
 	importAlg: RsaHashedImportParams | EcKeyImportParams
 	verifyAlg: AlgorithmIdentifier | EcdsaParams
 }>
-const ALGS: Readonly<Record<string, AlgSpec>> = {
+const ALGS = {
 	RS256: { kty: "RSA", importAlg: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, verifyAlg: "RSASSA-PKCS1-v1_5" },
 	ES256: { kty: "EC", importAlg: { name: "ECDSA", namedCurve: "P-256" }, verifyAlg: { name: "ECDSA", hash: "SHA-256" } },
-}
+} satisfies Record<string, AlgSpec>
 
 /** Header + claims checks, signature included; `keys` is the provider's JWKS. RS256 and ES256. */
 export const verifyIdToken = async (
@@ -322,7 +326,7 @@ export const handleOidc = async (
 					keys: await jwks(d.jwks_uri, fetcher, nowMs, force),
 				})
 			// A rotated provider key: refetch the JWKS once before refusing.
-			const claims = await verify(false).catch((e) =>
+			const claims = await verify(false).catch((e: unknown) =>
 				e instanceof OidcRejection && e.reason === "unknown signing key" ? verify(true) : Promise.reject(e),
 			)
 			const role = mapRole(claims, cfg)
