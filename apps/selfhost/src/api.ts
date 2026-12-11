@@ -13,6 +13,8 @@ import { handleOidc, OidcRejection, oidcConfigFromEnv } from "./oidc"
 import { mintSession, sessionKey } from "./session"
 import { makeUsersStore, pgSql } from "./users"
 import { selfhostEnv, selfhostPorts, setSchemaApplyRunner } from "./ports"
+import { chatSessionsLayer } from "./ai/session-layer"
+import { selfhostAiClients } from "./ai/clients"
 import { withRequestContext } from "./request-context"
 import { runSchemaApplyInline } from "./schema-apply"
 import { pgQueueStore, startVcsQueue, storeProducer } from "./vcs-queue"
@@ -30,7 +32,14 @@ const ports = selfhostPorts(env, vcsStore === null ? undefined : storeProducer(v
 const aiBaseUrl = env.MAPLE_AI_URL
 const aiFetcher =
 	typeof aiBaseUrl === "string" && aiBaseUrl !== "" ? makeHttpFetcher(aiBaseUrl) : makeMcpFetcher(env)
-const forwardPorts = Layer.merge(ports, aiWorkerPort(aiFetcher))
+// The investigation path asks `ChatSessions` for a session by id. Bound, the turn runs here: each
+// session is a `ChatSession` over its own SQLite file, which is what the Durable Object gave it.
+const chatSessions = chatSessionsLayer({
+	dir: process.env.MAPLE_CHAT_SESSIONS_DIR ?? "data/chat-sessions",
+	env,
+	clients: selfhostAiClients(),
+})
+const forwardPorts = Layer.merge(Layer.merge(ports, chatSessions), aiWorkerPort(aiFetcher))
 const port = Number(process.env.PORT ?? 3472)
 
 setSchemaApplyRunner((orgId, runId) => runSchemaApplyInline(orgId, runId, env))
