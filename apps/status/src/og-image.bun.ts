@@ -35,11 +35,10 @@ export const bunOgImage: StatusEnv["ogImage"] = (_key, card) =>
 				throw error
 			}))
 			// Never fetch remote logo URLs from the selfhost network. Render the page name instead.
+			const logoUrl = card.logoUrl
 			const logo =
-				card.logoUrl !== undefined &&
-				Str.startsWith(card.logoUrl, "data:") &&
-				card.logoUrl.length <= 4 * Math.ceil(LOGO_MAX_BYTES / 3) + 64
-					? inlineLogo(card.logoUrl)
+				logoUrl !== undefined && logoUrl !== null && Str.startsWith(logoUrl, "data:") && logoUrl.length <= 4 * Math.ceil(LOGO_MAX_BYTES / 3) + 64
+					? inlineLogo(logoUrl)
 					: NO_LOGO
 			if (logo._tag === "none") return { png: await draw(card, NO_LOGO), complete: true }
 			// A logo that will not draw costs the logo, not the card.
