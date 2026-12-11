@@ -1093,7 +1093,7 @@ export const incidentComponentStatus = (incident: {
 export const INFORMATIONAL_GROUP_PREFIX = "Informational"
 
 export const isInformationalGroup = (group: string | null | undefined): boolean =>
-	group != null && group.startsWith(INFORMATIONAL_GROUP_PREFIX)
+	group != null && Str.startsWith(group, INFORMATIONAL_GROUP_PREFIX)
 
 /**
  * A component's status: the worst of its monitor (down is a major outage, or degraded for an
@@ -1197,7 +1197,7 @@ export const classifyDay = (
 export const uptimePercent = (days: ReadonlyArray<StatusPageDayBar>): number | null => {
 	const checks = Arr.reduce(days, 0, (sum, day) => sum + day.checks)
 	if (checks === 0) return null
-	const failed = days.reduce((sum, day) => sum + day.failures, 0)
+	const failed = Arr.reduce(days, 0, (sum, day) => sum + day.failures)
 	return ((checks - failed) / checks) * 100
 }
 
