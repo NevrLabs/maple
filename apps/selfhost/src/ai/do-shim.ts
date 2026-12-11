@@ -11,10 +11,14 @@ import { Database } from "bun:sqlite"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
-/** The cursor `SqlStorage.exec` returns: rows by materialisation, `one()` for a single row. */
-export interface SqlCursor<T> {
+/** The cursor `SqlStorage.exec` returns: workerd's full surface, so adapters see what they expect. */
+export interface SqlCursor<T> extends Iterable<T> {
 	toArray(): ReadonlyArray<T>
 	one(): T
+	raw(): ReadonlyArray<ReadonlyArray<unknown>>
+	get columnNames(): ReadonlyArray<string>
+	get rowsRead(): number
+	get rowsWritten(): number
 }
 
 export type SqlExec = <T>(query: string, ...params: ReadonlyArray<unknown>) => SqlCursor<T>
@@ -30,25 +34,31 @@ export interface DurableObjectCtx {
 	waitUntil(promise: Promise<unknown>): void
 }
 
+const cursorOf = <T>(rows: ReadonlyArray<T>, columns: ReadonlyArray<string>): SqlCursor<T> => ({
+	toArray: () => rows,
+	one: () => {
+		const first = rows[0]
+		if (first === undefined) throw new Error("no rows")
+		return first
+	},
+	raw: () => rows.map((row) => Object.values(row as Record<string, unknown>)),
+	columnNames: columns,
+	rowsRead: rows.length,
+	rowsWritten: 0,
+	[Symbol.iterator]: () => rows[Symbol.iterator](),
+})
+
 const execOf =
 	(db: Database): SqlExec =>
 	<T>(query: string, ...params: ReadonlyArray<unknown>): SqlCursor<T> => {
 		// Durable Object `exec` runs DDL as well as queries; bun's `query` only prepares statements.
 		if (!/^\s*(select|with|pragma|explain)\b/i.test(query)) {
 			db.run(query, ...(params as Array<never>))
-			return { toArray: () => [], one: () => { throw new Error(`no rows: ${query}`) } }
+			return cursorOf<T>([], [])
 		}
 		const statement = db.query(query)
-		const rows = (): ReadonlyArray<T> =>
-			(statement.all(...(params as Array<never>)) as ReadonlyArray<T>) ?? []
-		return {
-			toArray: rows,
-			one: () => {
-				const first = rows()[0]
-				if (first === undefined) throw new Error(`no rows: ${query}`)
-				return first
-			},
-		}
+		const rows = (statement.all(...(params as Array<never>)) as ReadonlyArray<T>) ?? []
+		return cursorOf(rows, statement.columnNames)
 	}
 
 /** Alarms live in this process: one timer per session, replaced on every `setAlarm`. */
