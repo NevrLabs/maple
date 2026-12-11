@@ -85,7 +85,7 @@ export const makeOidcSigner = Effect.fn("makeOidcSigner")(function* (
 			exp: iat + seconds,
 		}).pipe(
 			Effect.mapBoth({
-				onSuccess: Redacted.make,
+				onSuccess: (token) => Redacted.make(token),
 				onFailure: (error) => failed("Signing the OIDC token failed")(error.cause),
 			}),
 		)

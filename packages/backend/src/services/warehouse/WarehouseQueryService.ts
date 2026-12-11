@@ -24,6 +24,9 @@ import {
 	type TenantContext,
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
+
+/** One row as ClickHouse JSONEachRow text, through the Schema encoder so a bad row fails typed. */
+const encodeRow = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 import {
 	BackendDialect,
 	makeWarehouseExecutor,
@@ -343,7 +346,7 @@ const insertJsonEachRow = (
 		)
 		url.searchParams.set("date_time_input_format", "best_effort")
 		url.searchParams.set("input_format_skip_unknown_fields", "1")
-		const body = rows.map((row) => JSON.stringify(row)).join("\n")
+		const body = Arr.join(Arr.map(rows, encodeRow), "\n")
 		const response = yield* http
 			.execute(
 				HttpClientRequest.post(url.toString()).pipe(
@@ -370,7 +373,7 @@ const insertJsonEachRow = (
 				reason: "server",
 				status: response.status,
 				message: redact(
-						`ClickHouse insert into ${datasource} failed (${response.status}): ${text.slice(0, 300)}`,
+						`ClickHouse insert into ${datasource} failed (${response.status}): ${Str.slice(text, 0, 300)}`,
 					),
 			})
 		}
@@ -605,14 +608,14 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 				Effect.orElseSucceed(() => Option.none<string>()),
 			)
 			const writePassword = yield* Config.option(Config.Redacted("CLICKHOUSE_WRITE_PASSWORD")).pipe(
-				Effect.orElseSucceed(() => Option.none<Redacted.Redacted<string>>()),
+				Effect.orElseSucceed(() => Option.none()),
 			)
 			const selfhostWrite =
 				env.CLICKHOUSE_PROVIDER === "clickhouse" &&
 				Option.isSome(env.CLICKHOUSE_URL) &&
 				Option.isSome(writeUser)
 					? {
-							url: env.CLICKHOUSE_URL.value.replace(/\/$/, ""),
+							url: Str.replace(env.CLICKHOUSE_URL.value, /\/$/, ""),
 							username: writeUser.value,
 							password: Option.match(writePassword, {
 								onNone: () => "",
