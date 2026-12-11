@@ -350,6 +350,11 @@
 				"effecttsgo/global-timers": "off",
 				"effecttsgo/new-promise": "off",
 				"effecttsgo/process-env": "off",
+				// Assertions read fixtures with plain arrays and strings; the collection migration belongs
+				// to the code under test, not to the reads that check it.
+				"effecttsgo/prefer-effect-array": "off",
+				"effecttsgo/prefer-effect-record": "off",
+				"effecttsgo/prefer-effect-string": "off",
 				// Tests settle a fake's pending promises and seed fixture rows in parallel.
 				"effecttsgo/promise-all-in-effect": "off",
 				"effecttsgo/promise-race-in-effect": "off",

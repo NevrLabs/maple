@@ -70,12 +70,9 @@ export interface OrgModelProviderServiceApi {
 
 /** A URL the agent can dial: http(s) only, so a stored value cannot become another scheme. */
 const isDialableUrl = (value: string): boolean => {
-	try {
-		const url = new URL(value)
-		return url.protocol === "https:" || url.protocol === "http:"
-	} catch {
-		return false
-	}
+	if (!URL.canParse(value)) return false
+	const url = new URL(value)
+	return url.protocol === "https:" || url.protocol === "http:"
 }
 
 export class OrgModelProviderService extends Context.Service<
@@ -85,10 +82,7 @@ export class OrgModelProviderService extends Context.Service<
 	make: Effect.gen(function* () {
 		const database = yield* Database
 		const env = yield* Env
-		const keyring = yield* secretKeyringFromEnv(
-			env,
-			(message) => new ModelProviderPersistenceError({ message }),
-		)
+		const keyring = yield* secretKeyringFromEnv(env, (message) => new ModelProviderPersistenceError({ message }))
 		const dbExecute = makeDbExecute(database, "OrgModelProviderService", toPersistenceError)
 
 		const loadRow = (orgId: OrgId) =>
