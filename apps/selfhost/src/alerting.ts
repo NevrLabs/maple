@@ -5,7 +5,7 @@
  * lane, lanes in parallel, each bounded by its schedule's deadline. A lane still running when its next
  * fire comes is skipped (no overlap). /health reports the last fire per worker and cron.
  */
-import { Array as A, Cause, Duration, Effect, Option, Record as Rec } from "effect"
+import { Array as A, Cause, Duration, Effect, Option, Record as Rec, Schedule, String as S } from "effect"
 import * as Config from "effect/Config"
 import { ALERTING_SCHEDULE } from "../../alerting/src/schedule"
 import { POLLERS_SCHEDULE } from "../../pollers/src/schedule"
@@ -34,17 +34,18 @@ const alertingModule = import("../../alerting/src/scheduled")
 const pollersModule = import("../../pollers/src/scheduled")
 
 /** Each Cloudflare worker whose crons this process stands in for; no email sender self-hosted. */
-const WORKERS: Readonly<Record<"alerting" | "pollers", Worker>> = {
+const WORKERS = {
 	alerting: {
 		schedule: ALERTING_SCHEDULE,
+		// oxlint-disable-next-line typescript/no-explicit-any -- runScheduled declares chatSessions required, but every layer it feeds takes it absent (chatSessionsLayerIfBound); self-hosted alerting has no chat sessions to bind.
 		run: async (cron, lane) =>
-			(await alertingModule).runScheduled(cron, lane, env, Option.none(), undefined as any, statusPages) as any,
+			(await alertingModule).runScheduled(cron, lane, env, Option.none(), undefined as any, statusPages),
 	},
 	pollers: {
 		schedule: POLLERS_SCHEDULE,
-		run: async (cron, lane) => (await pollersModule).runScheduled(cron, lane, env, Option.none()) as any,
+		run: async (cron, lane) => (await pollersModule).runScheduled(cron, lane, env, Option.none()),
 	},
-}
+} satisfies Record<"alerting" | "pollers", Worker>
 type WorkerName = keyof typeof WORKERS
 
 const fire = async (worker: WorkerName, cron: string, at: Date) => {
@@ -52,9 +53,9 @@ const fire = async (worker: WorkerName, cron: string, at: Date) => {
 	const entry = schedule[cron]
 	if (entry === undefined) return
 	const deadline = entry.deadline
-	const record = (lastFire[`${worker} ${cron}`] = { at: at.toISOString(), lanes: {} as Record<string, string> })
+	const record = (lastFire[`${worker} ${cron}`] = { at: at.toISOString(), lanes: {} })
 	await Promise.all(
-		entry.lanes.map(async (lane) => {
+		A.map(entry.lanes, async (lane) => {
 			const key = `${worker}|${cron}|${lane}`
 			if (running.has(key)) {
 				record.lanes[lane] = "skipped-overlap"
@@ -62,33 +63,35 @@ const fire = async (worker: WorkerName, cron: string, at: Date) => {
 			}
 			running.add(key)
 			const started = Date.now()
-			try {
-				await Effect.runPromise(
-					(await run(cron, lane)).pipe(
-						Effect.timeout(Duration.fromInputUnsafe(deadline as Duration.Input)),
-						Effect.catchCause((cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.void
-								: Effect.logError("Alerting scheduled run failed", cause).pipe(
-										Effect.annotateLogs({ "maple.alerting.cron": cron, "maple.alerting.lane": lane, "maple.scheduler.worker": worker }),
-									),
-						),
-						Effect.withSpan("alerting.lane", {
-							attributes: {
-								"maple.alerting.cron": cron,
-								"maple.alerting.lane": lane,
-								"maple.alerting.dispatch": "selfhost",
-								"maple.scheduler.worker": worker,
-							},
-						}),
-					) as Effect.Effect<unknown, never, never>,
-				)
-				record.lanes[lane] = `ok ${Date.now() - started}ms`
-			} catch (error) {
-				record.lanes[lane] = `error ${String(error).slice(0, 120)}`
-			} finally {
-				running.delete(key)
-			}
+			await Effect.runPromise(
+				(await run(cron, lane)).pipe(
+					Effect.timeout(Duration.fromInputUnsafe(deadline as Duration.Input)),
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.void
+							: Effect.logError("Alerting scheduled run failed", cause).pipe(
+									Effect.annotateLogs({ "maple.alerting.cron": cron, "maple.alerting.lane": lane, "maple.scheduler.worker": worker }),
+								),
+					),
+					Effect.withSpan("alerting.lane", {
+						attributes: {
+							"maple.alerting.cron": cron,
+							"maple.alerting.lane": lane,
+							"maple.alerting.dispatch": "selfhost",
+							"maple.scheduler.worker": worker,
+						},
+					}),
+				),
+			)
+				.then(() => {
+					record.lanes[lane] = `ok ${Date.now() - started}ms`
+				})
+				.catch((error: unknown) => {
+					record.lanes[lane] = `error ${S.slice(String(error), 0, 120)}`
+				})
+				.finally(() => {
+					running.delete(key)
+				})
 		}),
 	)
 }
@@ -103,12 +106,17 @@ const tick = () => {
 	}
 }
 
-// Align to the top of each minute.
+// Align to the top of each minute, then tick once a minute.
 const msToNextMinute = 60_000 - (Date.now() % 60_000)
-setTimeout(() => {
-	tick()
-	setInterval(tick, 60_000)
-}, msToNextMinute + 500)
+void Effect.runFork(
+	Effect.gen(function* () {
+		yield* Effect.sleep(Duration.millis(msToNextMinute + 500))
+		yield* Effect.repeat(
+			Effect.sync(tick).pipe(Effect.zipRight(Effect.sleep(Duration.millis(60_000)))),
+			Schedule.forever,
+		)
+	}),
+)
 
 Bun.serve({
 	port: Option.getOrElse(Effect.runSync(Config.option(Config.Int("PORT"))), () => 3480),
