@@ -1,4 +1,26 @@
-# Self-hosted AI runtime (Bun, single binary)
+# Running the AI runtime outside workerd
+
+> **Superseded — read this first.** workerd itself now runs Workers *and* Durable Objects on your own
+> machines, in a cluster, from a `wrangler.json`
+> ([workerd.dev](https://workerd.dev/), [compatibility table](https://workerd.dev/docs/cloudflare-compat/)).
+> The runtime APIs we rely on are **Yes**: Workers, Durable Objects, RPC, WebSockets, Cron
+> (experimental), plus a `docker run cloudflare/workerd` image and a `workerd deploy` that takes
+> Workers, Durable Objects and Facets. So the cheapest way to run `apps/ai` in the self-host stack is
+> to run it on workerd, unchanged — not to port it to Bun. What that costs:
+>
+> | Binding | workerd | Consequence |
+> |---|---|---|
+> | Durable Objects, RPC | Yes | `ChatSessionObject` works as shipped — no shim, no port |
+> | Cron | Experimental (`--experimental`) | scheduled handlers need the flag |
+> | Queues | Experimental | queue producers/consumers need the flag; not available in a cluster yet |
+> | KV, R2, D1, Workflows | Experimental | fine with the flag |
+> | **Hyperdrive** | **No** | the one real change: `MAPLE_DB` must become a direct PG connection (`pg` over `cloudflare:sockets`) instead of a Hyperdrive binding |
+> | Workers AI | No | already dropped — org model providers (OpenRouter/OpenAI/Anthropic/custom) replace it |
+> | Browser Rendering, Containers | No | not used by the AI worker |
+>
+> Alchemy cannot deploy to workerd today; it stays the source of truth for the worker's bindings and
+> can emit the `wrangler.json` `workerd serve` reads. The Bun port below is the fallback if we would
+> rather not take the Hyperdrive change or the experimental surface.
 
 Why: the self-hosted stack runs investigations, auto-triage and chat only if the `ChatSession` Durable
 Object is reachable. It is not — `apps/selfhost/src/ports.ts:213` leaves the port unbound, so
