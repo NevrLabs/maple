@@ -107,6 +107,20 @@ So slice 0 has a concrete, small task: make nothing on the turn's path import `c
 Either the turn takes the port from `bindings.ts` only, or the Worker factory moves to `apps/ai` where
 Alchemy already lives. Until that edge is cut, no Bun entry can import the turn.
 
+## Edges left to cut (measured)
+
+The port split (landed) took Alchemy out of `chat-sessions.ts`. `bun build --target=bun` of the turn
+then failed on the next two, both reached from the turn's own modules:
+
+| Edge | File | What it supplies | Bun replacement |
+|---|---|---|---|
+| `@maple/infra/worker-runtime` | `packages/backend/src/platform/env-ports.ts:9` (`workerEnvLayer(env)`) | a ConfigProvider over the Worker's `env` via `alchemy/Runtime` | `ConfigProvider` over the same record, no alchemy |
+| `@maple/infra/worker-telemetry` | `apps/ai/src/chat/do-runtime.ts:8` (`runtimeTelemetry`) | the OTel layer (`@maple-dev/alchemy/telemetry`, `@alchemy.run/cloudflare`) | take the telemetry layer from the host; Bun passes an OTel layer or `Layer.empty` |
+
+Both are "the host supplies it", not logic: the same injection the chat-sessions port already got.
+After them the spike should bundle; if it does not, the next error names the next edge and the move
+repeats.
+
 ## Slices
 
 0. **Spike** — import `turn-runner` into a Bun entry, drive one investigation turn against PGlite with
