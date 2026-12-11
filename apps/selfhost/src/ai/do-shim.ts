@@ -53,7 +53,9 @@ const execOf =
 	<T>(query: string, ...params: ReadonlyArray<unknown>): SqlCursor<T> => {
 		// Durable Object `exec` runs DDL as well as queries; bun's `query` only prepares statements.
 		if (!/^\s*(select|with|pragma|explain)\b/i.test(query)) {
-			db.run(query, ...(params as Array<never>))
+			// `exec` takes a whole migration file; `run` takes one statement.
+			if (params.length === 0) db.exec(query)
+			else db.run(query, ...(params as Array<never>))
 			return cursorOf<T>([], [])
 		}
 		const statement = db.query(query)
