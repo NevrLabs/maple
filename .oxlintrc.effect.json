@@ -147,8 +147,10 @@
 	},
 	"overrides": [
 		{
-			// The plain-TS modules of the selfhost app: no Effect import, so the Effect-idiom rules have
-			// nothing to migrate yet. Real TS-safety rules (typescript/*, maple/*) stay on for these files.
+			// The plain-TS modules of the selfhost app: no Effect runtime import, so the Effect-idiom
+			// rules have nothing to migrate yet. twilio.ts says so in its own header ("Plain Bun, no
+			// Effect: one loop, one state file") and imports only Record/String from effect.
+			// Real TS-safety rules (typescript/*, maple/*) stay on for these files.
 			"files": [
 				"apps/selfhost/src/cron.test.ts",
 				"apps/selfhost/src/gate.test.ts",
@@ -159,6 +161,7 @@
 				"apps/selfhost/src/session.ts",
 				"apps/selfhost/src/status-store.ts",
 				"apps/selfhost/src/twilio.test.ts",
+				"apps/selfhost/src/twilio.ts",
 				"apps/selfhost/src/users.ts"
 			],
 			"rules": {
@@ -176,6 +179,76 @@
 				"effecttsgo/global-fetch": "off",
 				"effecttsgo/extends-native-error": "off",
 				"effecttsgo/crypto-random-uuid": "off"
+			}
+		},
+		// The process-env seam: this module is what fills the Worker-style bindings from the process
+		// environment, so reading `process.env` here is its job rather than a missed Config conversion.
+		{
+			"files": ["apps/selfhost/src/ports.ts"],
+			"rules": { "effecttsgo/process-env": "off" }
+		},
+		// The in-process WorkflowStep: `Cloudflare.WorkflowStep.do` is upstream's generic method
+		// (`do<T, E>(options: WorkflowTaskOptions<T, E>)`), and this is the one place the fork implements
+		// it. Its options are upstream-typed, so the port is satisfied through a cast at the layer, and the
+		// member reads the type-aware pass sees come from that cast rather than from fork code.
+		{
+			"files": ["apps/selfhost/src/schema-apply.ts"],
+			"rules": {
+				"typescript/no-explicit-any": "off",
+				"typescript/no-unsafe-argument": "off",
+				"typescript/no-unsafe-assignment": "off",
+				"typescript/no-unsafe-member-access": "off",
+				"typescript/no-unsafe-return": "off",
+				"effecttsgo/any-unknown-in-error-context": "off",
+				"maple/no-effect-die": "off"
+			}
+		},
+		// safe-fetch also runs in Workers, where `process` does not exist; its private-network allowlist is
+		// read behind a `typeof process !== "undefined"` guard for that reason. That guard is the point of
+		// the line, so the read stays.
+		{
+			"files": ["lib/safe-fetch/src/index.ts"],
+			"rules": { "effecttsgo/process-env": "off" }
+		},
+		// The uptime exporter also compiles into Workers, where `process` does not exist; its opt-in flag
+		// is read behind a `typeof process !== "undefined"` guard precisely because Config cannot express
+		// "no host globals here". Reading `process.env` is the guarded line itself.
+		{
+			"files": ["apps/scraper/src/UptimeSpans.ts"],
+			"rules": { "effecttsgo/process-env": "off" }
+		},
+		// The VCS queue's consumer loop: a promise-based seam by design - it drives upstream's unmodified
+		// batch consumer from a Bun timer, so its poll and its 12-hour arm are native timers rather than
+		// Effect schedules; the loop cannot be a fiber while the work under it is a promise.
+		{
+			"files": ["apps/selfhost/src/vcs-queue.ts"],
+			// Its public seam takes the caller's layers as `Layer<any, any, never>` (what api.ts passes)
+			// and its Effect calls carry upstream's service types; the any/unknown channels are that seam,
+			// not fork logic.
+			"rules": {
+				"effecttsgo/global-timers": "off",
+				"effecttsgo/any-unknown-in-error-context": "off",
+				"typescript/no-explicit-any": "off",
+				"typescript/no-unsafe-argument": "off",
+				"typescript/no-unsafe-assignment": "off"
+			}
+		},
+		// `makeAppGraphs` and `makeFetch` are upstream's, and their Effects carry `any` in the error
+		// channel; the fork may not edit them, and annotating here would only move the `any` outward.
+		{
+			"files": ["apps/selfhost/src/api.ts"],
+			"rules": { "effecttsgo/any-unknown-in-error-context": "off" }
+		},
+		// A codegen script: it reflects over the HttpApi definitions synchronously and writes one file.
+		// No Effect runtime runs here, so the console/JSON/Array/String idiom rules have nothing to
+		// migrate; the plain-language rules (typescript/*, maple/*) still apply.
+		{
+			"files": ["apps/selfhost/src/gen-route-table.ts"],
+			"rules": {
+				"effecttsgo/global-console": "off",
+				"effecttsgo/global-json": "off",
+				"effecttsgo/prefer-effect-array": "off",
+				"effecttsgo/prefer-effect-string": "off"
 			}
 		},
 		// Published: `fromEnv()`, `providers()` and the other zero-argument Layer factories are its
@@ -299,6 +372,11 @@
 				"effecttsgo/global-timers": "off",
 				"effecttsgo/new-promise": "off",
 				"effecttsgo/process-env": "off",
+				// Assertions read fixtures with plain arrays and strings; the collection migration belongs
+				// to the code under test, not to the reads that check it.
+				"effecttsgo/prefer-effect-array": "off",
+				"effecttsgo/prefer-effect-record": "off",
+				"effecttsgo/prefer-effect-string": "off",
 				// Tests settle a fake's pending promises and seed fixture rows in parallel.
 				"effecttsgo/promise-all-in-effect": "off",
 				"effecttsgo/promise-race-in-effect": "off",

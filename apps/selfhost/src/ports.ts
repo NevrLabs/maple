@@ -32,7 +32,7 @@ import {
 	type WorkflowStarter,
 	WorkflowStartError,
 } from "@maple/backend/platform/bindings"
-import { Effect, Layer, Option } from "effect"
+import { Clock, Effect, Layer, Option, String as S } from "effect"
 import {
 	MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS,
 	MCP_TOOLS_RATE_LIMIT_REQUESTS,
@@ -55,19 +55,20 @@ export const pgUrlOf = (env: Record<string, unknown>): Option.Option<string> =>
 
 /** Process env as the Worker env record; `MAPLE_DB` is synthesised from `MAPLE_PG_URL`. */
 export const selfhostEnv = (): Record<string, unknown> => {
-	const env: Record<string, unknown> = { ...process.env }
+	const env = { ...process.env }
 	const pg = Option.getOrUndefined(pgUrlOf(env))
-	if (pg) {
-		const u = new URL(pg)
-		// The shape `readMapleDbBinding` checks (packages/infra/src/cloudflare/maple-db.ts).
-		env.MAPLE_DB = {
+	if (pg === undefined) return env
+	const u = new URL(pg)
+	// The shape `readMapleDbBinding` checks (packages/infra/src/cloudflare/maple-db.ts).
+	return {
+		...env,
+		MAPLE_DB: {
 			connectionString: pg,
 			host: u.hostname,
 			port: Number(u.port || "5432"),
-			database: u.pathname.replace(/^\//, "") || "postgres",
-		}
+			database: S.replace(u.pathname, /^\//, "") || "postgres",
+		},
 	}
-	return env
 }
 
 /** A queue whose consumer is not deployed here: accepted and dropped, logged once per batch. */
@@ -85,8 +86,8 @@ const memoryLimiter = (limit: number, periodSeconds: number): RateLimiter => {
 	const periodMs = periodSeconds * 1000
 	return {
 		limit: (key) =>
-			Effect.sync(() => {
-				const now = Date.now()
+			Effect.gen(function* () {
+				const now = yield* Clock.currentTimeMillis
 				const w = windows.get(key)
 				if (!w || now - w.start >= periodMs) {
 					// Keys are per credential, and MCP OAuth access tokens rotate hourly with a fresh id,
@@ -116,23 +117,27 @@ export const setSchemaApplyRunner = (runner: SchemaApplyRunner) => {
 	schemaApplyRunner = runner
 }
 const schemaApplyStarter: WorkflowStarter<{ readonly orgId: string; readonly runId: string }> = {
-	create: (params) =>
-		schemaApplyRunner === undefined
+	create: (params) => {
+		const runner = schemaApplyRunner
+		return runner === undefined
 			? Effect.fail(new WorkflowStartError({ message: "selfhost: schema apply runner not ready", cause: undefined }))
 			: Effect.sync(() => {
 					// Fire and forget, as a Workflow start is: the UI polls the run row.
-					void schemaApplyRunner!(params.orgId, params.runId).catch((error) =>
-						console.error("selfhost: schema apply run failed", error),
+					void runner(params.orgId, params.runId).catch((error: unknown) =>
+						Effect.runSync(Effect.logError("selfhost: schema apply run failed", error)),
 					)
-				}),
+				})
+	},
 }
 
 /** Status-page storage shared by api, alerting and the status server (PATCHES #9). */
 export const selfhostStatusBindings = (() => {
 	let bindings: ReturnType<typeof pgStatusBindings> | null | undefined
 	return () => {
-		if (bindings === undefined)
-			bindings = process.env.MAPLE_PG_URL ? pgStatusBindings(statusDb(process.env.MAPLE_PG_URL)) : null
+		if (bindings === undefined) {
+			const pg = Option.getOrNull(pgUrlOf(process.env))
+			bindings = pg === null ? null : pgStatusBindings(statusDb(pg))
+		}
 		return bindings
 	}
 })()
@@ -184,10 +189,10 @@ export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProdu
 		Layer.succeed(DataSourceSqlQueryLimit, limiters.dataSourceSqlQuery),
 		// `/mcp`'s per-credential limiter (PATCHES #29): the budget the Worker binding carries upstream.
 		Layer.succeed(McpToolsRateLimit, limiters.mcpTools),
-		Layer.succeed(ReplayBlobBucket, { getBytes: () => Effect.succeed(Option.none()) }),
+		Layer.succeed(ReplayBlobBucket, { getBytes: () => Effect.succeedNone }),
 		// Keep the graph usable without silently accepting uploads into volatile storage.
 		sourceMapBucketLayer({
-			getBytes: () => Effect.succeed(Option.none()),
+			getBytes: () => Effect.succeedNone,
 			put: sourceMapsUnavailable,
 			delete: sourceMapsUnavailable,
 			list: sourceMapsUnavailable,
@@ -203,7 +208,7 @@ export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProdu
 				return {
 					connectionString,
 					attributes: {
-						"db.namespace": u.pathname.replace(/^\//, ""),
+						"db.namespace": S.replace(u.pathname, /^\//, ""),
 						"server.address": u.hostname,
 						"server.port": Number(u.port || "5432"),
 					},

@@ -491,7 +491,7 @@ export const UptimeMonitorTier = Schema.Literals(["core", "info"]).annotate({
 		"`core` (default): a down monitor opens a critical alert. `info`: shown on status pages and uptime history only, never alerts.",
 	examples: ["core"],
 })
-export type UptimeMonitorTier = Schema.Schema.Type<typeof UptimeMonitorTier>
+export type UptimeMonitorTier = typeof UptimeMonitorTier.Type
 
 const failuresToDownField = Schema.Number.check(
 	Schema.isInt(),

@@ -648,10 +648,6 @@ const anthropicModel = (
 	}
 }
 
-/** One branch per provider, so a resolver never builds the layers it will not use. */
-const byProvider = <A>(provider: LlmProvider, branches: Record<LlmProvider, () => A>): A =>
-	branches[provider]()
-
 /**
  * The model the triage/chat agents run on.
  *

@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { Effect, String as Str } from "effect"
 import { readFile } from "node:fs/promises"
 import { inlineLogo, LOGO_MAX_BYTES, NO_LOGO } from "./og-logo"
 import { makeOgRenderer, type OgRender } from "./og-render"
@@ -30,22 +30,22 @@ const startRenderer = async () => {
 export const bunOgImage: StatusEnv["ogImage"] = (_key, card) =>
 	Effect.tryPromise({
 		try: async () => {
-			const draw = await (renderer ??= startRenderer().catch((error) => {
+			const draw = await (renderer ??= startRenderer().catch((error: unknown) => {
 				renderer = undefined
 				throw error
 			}))
 			// Never fetch remote logo URLs from the selfhost network. Render the page name instead.
+			const logoUrl = card.logoUrl
 			const logo =
-				card.logoUrl?.startsWith("data:") &&
-				card.logoUrl.length <= 4 * Math.ceil(LOGO_MAX_BYTES / 3) + 64
-					? inlineLogo(card.logoUrl)
+				logoUrl !== undefined && logoUrl !== null && Str.startsWith(logoUrl, "data:") && logoUrl.length <= 4 * Math.ceil(LOGO_MAX_BYTES / 3) + 64
+					? inlineLogo(logoUrl)
 					: NO_LOGO
 			if (logo._tag === "none") return { png: await draw(card, NO_LOGO), complete: true }
-			try {
-				return { png: await draw(card, logo), complete: true }
-			} catch {
-				return { png: await draw(card, NO_LOGO), complete: false }
-			}
+			// A logo that will not draw costs the logo, not the card.
+			return draw(card, logo).then(
+				(png) => ({ png, complete: true }),
+				() => draw(card, NO_LOGO).then((png) => ({ png, complete: false })),
+			)
 		},
 		catch: (cause) => new StatusOgImageError({ message: "Rendering the selfhost preview failed", cause }),
 	})

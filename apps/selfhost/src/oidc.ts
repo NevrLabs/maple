@@ -14,6 +14,7 @@
  * string. MAPLE_OIDC_ADMIN_ROLE -> admin, MAPLE_OIDC_VIEWER_ROLE -> viewer, admin wins; neither -> refused.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
+import { Option, Schema, String as Str } from "effect"
 import type { Identity, MapleRole } from "./session"
 
 export type OidcConfig = Readonly<{
@@ -76,7 +77,15 @@ const safeEqual = (a: string, b: string) => {
 
 // ── Flow cookie ───────────────────────────────────────────────────────────────
 
-type Flow = Readonly<{ state: string; nonce: string; verifier: string; redirectUri: string; exp: number }>
+const FlowCookie = Schema.Struct({
+	state: Schema.String,
+	nonce: Schema.String,
+	verifier: Schema.String,
+	redirectUri: Schema.String,
+	exp: Schema.Number,
+})
+type Flow = Readonly<typeof FlowCookie.Type>
+const decodeFlow = Schema.decodeOption(Schema.fromJsonString(FlowCookie))
 
 export const sealFlow = (flow: Flow, key: string): string => {
 	const body = b64url(Buffer.from(JSON.stringify(flow)))
@@ -87,12 +96,8 @@ export const openFlow = (cookie: string | undefined, key: string, nowSeconds: nu
 	if (!cookie) return null
 	const [body, mac] = cookie.split(".")
 	if (!body || !mac || !safeEqual(mac, sign(body, key))) return null
-	try {
-		const flow = JSON.parse(Buffer.from(body, "base64url").toString()) as Flow
-		return flow.exp > nowSeconds ? flow : null
-	} catch {
-		return null
-	}
+	const flow = Option.getOrUndefined(decodeFlow(Buffer.from(body, "base64url").toString()))
+	return flow !== undefined && flow.exp > nowSeconds ? flow : null
 }
 
 const readCookie = (header: string | null, name: string): string | undefined =>
@@ -177,10 +182,10 @@ type AlgSpec = Readonly<{
 	importAlg: RsaHashedImportParams | EcKeyImportParams
 	verifyAlg: AlgorithmIdentifier | EcdsaParams
 }>
-const ALGS: Readonly<Record<string, AlgSpec>> = {
+const ALGS = {
 	RS256: { kty: "RSA", importAlg: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, verifyAlg: "RSASSA-PKCS1-v1_5" },
 	ES256: { kty: "EC", importAlg: { name: "ECDSA", namedCurve: "P-256" }, verifyAlg: { name: "ECDSA", hash: "SHA-256" } },
-}
+} satisfies Record<string, AlgSpec>
 
 /** Header + claims checks, signature included; `keys` is the provider's JWKS. RS256 and ES256. */
 export const verifyIdToken = async (
@@ -233,7 +238,7 @@ const publicOrigin = (req: Request): string => {
 	const url = new URL(req.url)
 	const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? url.host
 	const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")
-	return `${proto.split(",")[0]!.trim()}://${host.split(",")[0]!.trim()}`
+	return `${Str.trim(Str.split(proto, ",")[0])}://${Str.trim(Str.split(host, ",")[0])}`
 }
 
 /** The web is served at the origin root; the API under /_api (Caddy strips it before the api sees the path). */
@@ -292,7 +297,9 @@ export const handleOidc = async (
 	if (route === "callback") {
 		const flow = openFlow(readCookie(req.headers.get("cookie"), FLOW_COOKIE), cfg.cookieKey, now)
 		if (!flow) return failTo(origin, "Sign-in expired or was started in another browser. Try again.")
-		if (url.searchParams.get("error")) return failTo(origin, url.searchParams.get("error_description") ?? url.searchParams.get("error")!)
+		const errorCode = url.searchParams.get("error")
+		if (errorCode !== null)
+			return failTo(origin, url.searchParams.get("error_description") ?? errorCode)
 		const state = url.searchParams.get("state") ?? ""
 		const code = url.searchParams.get("code") ?? ""
 		if (!code || !safeEqual(state, flow.state)) return failTo(origin, "Sign-in state mismatch. Try again.")
@@ -308,9 +315,10 @@ export const handleOidc = async (
 			})
 			if (!res.ok) throw new OidcRejection(`token exchange ${res.status}`)
 			const tokens = (await res.json()) as { id_token?: string }
-			if (!tokens.id_token) throw new OidcRejection("no id_token")
+			const idToken = tokens.id_token
+			if (idToken === undefined) throw new OidcRejection("no id_token")
 			const verify = async (force: boolean) =>
-				verifyIdToken(tokens.id_token!, {
+				verifyIdToken(idToken, {
 					issuer: d.issuer,
 					clientId: cfg.clientId,
 					nonce: flow.nonce,
@@ -318,7 +326,7 @@ export const handleOidc = async (
 					keys: await jwks(d.jwks_uri, fetcher, nowMs, force),
 				})
 			// A rotated provider key: refetch the JWKS once before refusing.
-			const claims = await verify(false).catch((e) =>
+			const claims = await verify(false).catch((e: unknown) =>
 				e instanceof OidcRejection && e.reason === "unknown signing key" ? verify(true) : Promise.reject(e),
 			)
 			const role = mapRole(claims, cfg)

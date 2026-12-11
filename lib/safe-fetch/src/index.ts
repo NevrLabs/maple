@@ -188,12 +188,16 @@ interface PrivateAllowlist {
 }
 
 const ipv4ToInt = (address: string): number =>
-	address.split(".").reduce((acc, octet) => ((acc << 8) | Number(octet)) >>> 0, 0)
+	Arr.reduce(Str.split(address, "."), 0, (acc, octet) => ((acc << 8) | Number(octet)) >>> 0)
 
 export const parsePrivateAllowlist = (raw: string): PrivateAllowlist => {
 	const cidrs: Array<readonly [number, number]> = []
 	const suffixes: Array<string> = []
-	for (const entry of raw.split(",").map((part) => part.trim().toLowerCase()).filter(Boolean)) {
+	const entries = Arr.filter(
+		Arr.map(Str.split(raw, ","), (part) => Str.toLowerCase(Str.trim(part))),
+		(part) => part !== "",
+	)
+	for (const entry of entries) {
 		const cidr = /^(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})$/u.exec(entry)
 		if (cidr && cidr[1] !== undefined && cidr[2] !== undefined) {
 			const bits = Number(cidr[2])
@@ -201,7 +205,7 @@ export const parsePrivateAllowlist = (raw: string): PrivateAllowlist => {
 			const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0
 			cidrs.push([(ipv4ToInt(cidr[1]) & mask) >>> 0, mask])
 		} else if (/^\.?[a-z0-9-]+(?:\.[a-z0-9-]+)*$/u.test(entry)) {
-			suffixes.push(entry.replace(/^\./u, ""))
+			suffixes.push(Str.replace(entry, /^\./u, ""))
 		}
 	}
 	return { cidrs, suffixes }
@@ -217,12 +221,12 @@ const privateAllowlist: PrivateAllowlist = parsePrivateAllowlist(
 export const isAllowedPrivate = (host: string, allowlist: PrivateAllowlist = privateAllowlist): boolean => {
 	const lower = canonicalHostname(host)
 	if (IPV4_LITERAL_RE.test(lower)) {
-		if (NEVER_ALLOWED_IPV4.some((re) => re.test(lower))) return false
+		if (Arr.some(NEVER_ALLOWED_IPV4, (re) => re.test(lower))) return false
 		const value = ipv4ToInt(lower)
-		return allowlist.cidrs.some(([network, mask]) => ((value & mask) >>> 0) === network)
+		return Arr.some(allowlist.cidrs, ([network, mask]) => ((value & mask) >>> 0) === network)
 	}
 	if (BLOCKED_HOSTNAMES.has(lower)) return false
-	return allowlist.suffixes.some((suffix) => lower === suffix || lower.endsWith(`.${suffix}`))
+	return Arr.some(allowlist.suffixes, (suffix) => lower === suffix || Str.endsWith(lower, `.${suffix}`))
 }
 
 const isPrivateHost = (hostname: string): boolean => {
@@ -409,7 +413,7 @@ export type ResolveHost = (hostname: string) => Effect.Effect<ReadonlyArray<stri
 
 /** A resolved address, judged by the same rules as a literal host. Unparseable answers are refused. */
 export const isPrivateAddress = (address: string): boolean =>
-	address.includes(":")
+	Str.includes(address, ":")
 		? isPrivateIPv6(address)
 		: !IPV4_LITERAL_RE.test(address) || (isPrivateIPv4(address) && !isAllowedPrivate(address))
 

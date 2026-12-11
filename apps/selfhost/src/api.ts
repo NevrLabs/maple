@@ -2,7 +2,9 @@
  * Self-hosted api server: the unmodified api route graph (`buildApp`/`makeFetch` from
  * apps/api/src/worker/http.ts) served by Bun.serve over the self-hosted ports.
  */
-import { Context, Effect, Layer, Scope } from "effect"
+import { Array as A, Context, Effect, Layer, Scope, String as S } from "effect"
+import * as Config from "effect/Config"
+import * as Option from "effect/Option"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
@@ -17,16 +19,19 @@ import { withRequestContext } from "./request-context"
 import { runSchemaApplyInline } from "./schema-apply"
 import { pgQueueStore, startVcsQueue, storeProducer } from "./vcs-queue"
 
+// Boot-time env through Config: absent reads as null, a malformed value still fails the boot.
+const envString = (name: string) => Option.getOrNull(Effect.runSync(Config.option(Config.String(name))))
 const env = selfhostEnv()
+const pgUrl = envString("MAPLE_PG_URL")
 // NevrLabs selfhost (PATCHES #6): VCS sync jobs (GitHub backfill + webhooks) go to a Postgres queue consumed below.
-const vcsStore = process.env.MAPLE_PG_URL ? pgQueueStore(process.env.MAPLE_PG_URL) : null
+const vcsStore = pgUrl === null ? null : pgQueueStore(pgUrl)
 if (vcsStore !== null) await vcsStore.ensureSchema()
 const ports = selfhostPorts(env, vcsStore === null ? undefined : storeProducer(vcsStore))
 // NevrLabs selfhost (PATCHES #29): `/mcp` is answered in-process (mcp.ts) and published to api's
 // forward path only. The route graph keeps `AiWorkerFetcher` unbound: bound there, an incident open
 // would build a live classifier client against a /internal/triage path this process answers 503.
 const forwardPorts = Layer.merge(ports, aiWorkerPort(makeMcpFetcher(env)))
-const port = Number(process.env.PORT ?? 3472)
+const port = Option.getOrElse(Effect.runSync(Config.option(Config.Int("PORT"))), () => 3472)
 
 setSchemaApplyRunner((orgId, runId) => runSchemaApplyInline(orgId, runId, env))
 
@@ -44,9 +49,9 @@ const requestLayer = Layer.mergeAll(forwardPorts, workerEnvLayer(env))
 const oidc = oidcConfigFromEnv(process.env)
 // Upstream #2828 signs sessions with an HKDF-derived key, not the raw root password.
 const secret = sessionKey(process.env)
-const orgId = process.env.MAPLE_DEFAULT_ORG_ID ?? "default"
-const users = oidc !== null && process.env.MAPLE_PG_URL ? makeUsersStore(pgSql(process.env.MAPLE_PG_URL)) : null
-if (users !== null) await pgSql(process.env.MAPLE_PG_URL!).ensureSchema()
+const orgId = envString("MAPLE_DEFAULT_ORG_ID") ?? "default"
+const users = oidc !== null && pgUrl !== null ? makeUsersStore(pgSql(pgUrl)) : null
+if (users !== null && pgUrl !== null) await pgSql(pgUrl).ensureSchema()
 const signIn = async (identity: Parameters<typeof mintSession>[0]) => {
 	if (users !== null) {
 		const state = await users.revokeState(identity.sub)
@@ -55,16 +60,19 @@ const signIn = async (identity: Parameters<typeof mintSession>[0]) => {
 	}
 	return mintSession(identity, orgId, secret, Math.floor(Date.now() / 1000)).token
 }
-console.log(
-	`maple-api (selfhost) oidc ${oidc ? `on issuer=${oidc.issuer} label=${oidc.label} admin=${oidc.adminRole} viewer=${oidc.viewerRole} claim=${oidc.rolesClaim} users=${users ? "pg" : "off"}` : "off"}`,
+Effect.runSync(
+	Effect.logInfo(
+		`maple-api (selfhost) oidc ${oidc ? `on issuer=${oidc.issuer} label=${oidc.label} admin=${oidc.adminRole} viewer=${oidc.viewerRole} claim=${oidc.rolesClaim} users=${users ? "pg" : "off"}` : "off"}`,
+	),
 )
 
 // Warm both graphs so the first request isn't the cold build, and log a graph that fails to build (a port the
 // selfhost does not provide) at boot rather than leaving it to the first request's 503.
-void Promise.all(
-	[graphs.app, graphs.queryApp].map((graph) =>
-		Effect.runPromise(Effect.exit(graph)).then((exit) => {
-			if (exit._tag === "Failure") console.error("selfhost: api route graph failed to build", exit.cause)
+await Promise.all(
+	A.map([graphs.app, graphs.queryApp], (graph) =>
+		Effect.runPromiseExit(graph).then((exit) => {
+			if (exit._tag === "Failure")
+				Effect.runSync(Effect.logError("selfhost: api route graph failed to build", exit.cause))
 		}),
 	),
 )
@@ -76,10 +84,11 @@ const server = Bun.serve({
 	async fetch(request, srv) {
 		const oidcResponse = await handleOidc(request, oidc, signIn)
 		if (oidcResponse) return oidcResponse
-		const gated = await gate(request, { secret, users, log: (line) => console.log(line) })
+		const gated = await gate(request, { secret, users, log: (line) => Effect.runSync(Effect.logInfo(line)) })
 		if (gated) return gated
 		// Workers set cf-connecting-ip; the auth layer reads it for rate-limit keys.
-		const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? srv.requestIP(request)?.address
+		const forwardedFor = request.headers.get("x-forwarded-for")
+		const ip = (forwardedFor === null ? "" : S.trim(S.split(forwardedFor, ",")[0])) || srv.requestIP(request)?.address
 		const headers = new Headers(request.headers)
 		if (ip && !headers.has("cf-connecting-ip")) headers.set("cf-connecting-ip", ip)
 		const forwarded = new Request(request, { headers })
@@ -88,9 +97,10 @@ const server = Bun.serve({
 			never,
 			Scope.Scope | Cloudflare.WorkerEnvironment
 		>
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the request IS the boundary the ports belong to.
 		return Effect.runPromise(withRequestContext(Effect.scoped(effect).pipe(Effect.provide(requestLayer)), env))
 	},
 })
-console.log(`maple-api (selfhost) listening on :${server.port}`)
+Effect.runSync(Effect.logInfo(`maple-api (selfhost) listening on :${server.port}`))
 if (vcsStore !== null) startVcsQueue({ store: vcsStore, ports, env, workerEnv: workerEnvLayer(env) })
-else console.log("[vcs-queue] off (no MAPLE_PG_URL): VCS sync jobs are dropped")
+else Effect.runSync(Effect.logInfo("[vcs-queue] off (no MAPLE_PG_URL): VCS sync jobs are dropped"))

@@ -1,5 +1,5 @@
 import type { StatusPageComponentStatus } from "@maple/primitives"
-import { Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Schema, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import {
 	incidentComponentStatus,
 	isInformationalGroup,
@@ -198,8 +198,9 @@ const renderSystemStatus = (
 	const shown = barComponents(snapshot.components)[0]
 	const label = shown === undefined ? "" : rangeLabel(windowDays(shown.days, 0))
 	const head = `<div class="panel-head"><h2 id="h-components">System status</h2>${shown === undefined ? "" : pager("window", label, "90 days")}</div>`
-	const firstInformational = groupComponents(snapshot.components).findIndex((group) =>
-		isInformationalGroup(group.name),
+	const firstInformational = Option.getOrElse(
+		Arr.findFirstIndex(groupComponents(snapshot.components), (group) => isInformationalGroup(group.name)),
+		() => -1,
 	)
 	const groups = Arr.join(
 		Arr.flatMap(groupComponents(snapshot.components), (group, index) => {

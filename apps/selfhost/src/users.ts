@@ -52,6 +52,12 @@ export type UsersStore = Readonly<{
 }>
 
 export const makeUsersStore = (sql: Sql, now: () => Date = () => new Date()): UsersStore => {
+	/** A stored timestamp as epoch seconds, or null when it is absent or unreadable. */
+	const secondsOf = (value: string | null): number | null => {
+		if (value === null) return null
+		const ms = new Date(value).getTime()
+		return Number.isFinite(ms) ? Math.floor(ms / 1000) : null
+	}
 	const cache = new Map<string, { at: number; state: RevokeState | null }>()
 	const touched = new Map<string, number>()
 	const stateOf = (row: UserRow | null): RevokeState | null =>
@@ -59,7 +65,7 @@ export const makeUsersStore = (sql: Sql, now: () => Date = () => new Date()): Us
 			? null
 			: {
 					disabled: row.disabled,
-					validAfterSeconds: row.sessionsValidAfter === null ? null : Math.floor(Date.parse(row.sessionsValidAfter) / 1000),
+					validAfterSeconds: secondsOf(row.sessionsValidAfter),
 				}
 	const remember = (row: UserRow | null, sub: string) => {
 		cache.set(sub, { at: now().getTime(), state: stateOf(row) })
@@ -122,7 +128,7 @@ const toRow = (r: DbRow): UserRow => ({
 
 export const pgSql = (url: string): Sql => {
 	const db = new Bun.SQL(url, { max: 3, idleTimeout: 30 })
-	const one = (rows: DbRow[]) => (rows[0] ? toRow(rows[0]) : null)
+	const one = (rows: DbRow[]) => (rows.length === 0 ? null : toRow(rows[0]))
 	return {
 		ensureSchema: async () => {
 			await db`CREATE TABLE IF NOT EXISTS selfhost_users (

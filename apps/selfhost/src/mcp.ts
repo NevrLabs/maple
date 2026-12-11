@@ -80,6 +80,7 @@ const buildServe = (env: Record<string, unknown>) =>
 			return yield* withPgConnectionScope(transport).pipe(
 				Effect.provideService(AfterResponse, afterResponse),
 			)
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- this function composes the whole graph: its ports are provided here.
 		}).pipe(Effect.provide(ports))
 		return {
 			serve: Cloudflare.Workers.makeRequestHandler(fetchEffect) as Serve,
@@ -112,26 +113,24 @@ export const makeMcpFetcher = (env: Record<string, unknown>): InProcessFetcher =
 		fetch: async (input, init) => {
 			const request = input instanceof Request && init === undefined ? input : new Request(input, init)
 			if (!servesMcp(new URL(request.url).pathname)) return unavailable()
-			ready ??= Effect.runPromise(buildServe(graphEnv)).catch((cause) => {
-				// Reject this request and build again on the next one: a port that
+			ready ??= Effect.runPromise(buildServe(graphEnv)).catch((cause: unknown) => {
+				// Reject this request and rebuild on the next one: a port that
 				// only fails at boot (no database yet) must not latch.
 				ready = undefined
-				console.error("selfhost: /mcp graph failed to build", cause)
+				Effect.runSync(Effect.logError("selfhost: /mcp graph failed to start", cause))
 				throw cause
 			})
-			let built: Ready
-			try {
-				built = await ready
-			} catch {
-				return unavailable()
-			}
-			const effect = built.serve({ kind: "Cloudflare.Workers.WorkerEvent", type: "fetch", input: request })
+			// The line above logged the cause; a graph that cannot be built answers the 503 and latches nothing.
+			const started: Ready | undefined = await ready.catch(() => undefined)
+			if (started === undefined) return unavailable()
+			const effect = started.serve({ kind: "Cloudflare.Workers.WorkerEvent", type: "fetch", input: request })
 			return Effect.runPromise(
 				// `withRequestContext` is what api.ts gives its own requests: the event's
 				// `waitUntil`, which the executor's prewarm needs.
-				withRequestContext(Effect.scoped(effect).pipe(Effect.provide(built.runLayer)), graphEnv),
-			).catch((cause) => {
-				console.error(`selfhost: /mcp ${request.method} failed`, cause)
+				// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the request IS the boundary the ports belong to.
+				withRequestContext(Effect.scoped(effect).pipe(Effect.provide(started.runLayer)), graphEnv),
+			).catch((cause: unknown) => {
+				Effect.runSync(Effect.logError(`selfhost: /mcp ${request.method} failed`, cause))
 				return unavailable()
 			})
 		},

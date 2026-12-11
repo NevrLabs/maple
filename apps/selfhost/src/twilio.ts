@@ -9,9 +9,9 @@
  *
  * Message bodies are never read: a record carries its status, endpoints, error and price only.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import { Record as Rec, String as Str } from "effect"
+import { Option, Record as Rec, Schema, String as Str } from "effect"
 interface TwilioRecord {
 	readonly sid: string
 	readonly status: string
@@ -84,7 +84,9 @@ export const toLogRecord = (kind: "message" | "call", record: TwilioRecord) => {
 	const sent = record.date_sent ?? record.start_time ?? null
 	const status = record.status
 	const isMessage = kind === "message"
-	const latencyMs = sent !== null && created !== "" ? Date.parse(sent) - Date.parse(created) : null
+	const createdMs = instant(created)
+	const sentMs = instant(sent)
+	const latencyMs = createdMs === null || sentMs === null ? null : sentMs - createdMs
 	const severity = severityOf(kind, status)
 	const error =
 		record.error_code !== null && record.error_code !== undefined && record.error_code !== ""
@@ -100,7 +102,8 @@ export const toLogRecord = (kind: "message" | "call", record: TwilioRecord) => {
 	const body = isMessage
 		? `SMS ${who} ${status}${error}`
 		: `Call ${who} ${status} (${text(record.duration ?? "0")}s)${error}`
-	const timeUnixNano = `${BigInt(Date.parse(record.date_updated ?? (created || `${Date.now()}`))) * 1_000_000n}`
+	const at = instant(record.date_updated) ?? createdMs ?? Date.now()
+	const timeUnixNano = `${BigInt(at) * 1_000_000n}`
 	return {
 		timeUnixNano,
 		severityNumber: SEVERITY[severity],
@@ -152,11 +155,12 @@ export const selectNew = (
 	since: string | null,
 	seen: ReadonlySet<string>,
 ): ReadonlyArray<TwilioRecord> => {
-	const floor = since === null ? 0 : Date.parse(since) - OVERLAP_MS
+	const sinceMs = instant(since)
+	const floor = sinceMs === null ? 0 : sinceMs - OVERLAP_MS
 	const chosen: Array<TwilioRecord> = []
 	for (const record of records) {
-		const created = Date.parse(record.date_created ?? record.start_time ?? "")
-		if (!Number.isFinite(created) || created < floor) continue
+		const created = instant(record.date_created ?? record.start_time)
+		if (created === null || created < floor) continue
 		if (seen.has(`${record.sid}|${record.status}|${record.date_updated ?? ""}`)) continue
 		chosen.push(record)
 	}
@@ -165,20 +169,40 @@ export const selectNew = (
 
 const keyOf = (record: TwilioRecord) => `${record.sid}|${record.status}|${record.date_updated ?? ""}`
 
+/**
+ * Twilio timestamps arrive as ISO-8601 with an explicit zone ("2026-11-27T10:00:00Z"), so parsing is
+ * unambiguous. Blank and malformed values are the real hazard: Date.parse gives NaN, and a NaN that
+ * reaches BigInt() throws a RangeError mid-record. Returns null instead, and callers decide.
+ */
+const ZONED = /(?:Z|[+-]\d{2}:?\d{2})$/u
+
+const instant = (value: string | null | undefined): number | null => {
+	const trimmed = value?.trim() ?? ""
+	// A timestamp with no zone is read in the host's local time, which is how a lookback window drifts.
+	if (trimmed === "" || !ZONED.test(trimmed)) return null
+	const ms = new Date(trimmed).getTime()
+	return Number.isFinite(ms) ? ms : null
+}
+
 const EMPTY_STATE: State = { messages: { since: null }, calls: { since: null }, seen: [] }
+
+/** The state file's own shape; every field optional so an older file still yields its cursors. */
+const StateShape = Schema.Struct({
+	messages: Schema.optional(Schema.Struct({ since: Schema.NullOr(Schema.String) })),
+	calls: Schema.optional(Schema.Struct({ since: Schema.NullOr(Schema.String) })),
+	seen: Schema.optional(Schema.Array(Schema.String)),
+})
+const decodeState = Schema.decodeOption(Schema.fromJsonString(StateShape))
 
 /** The last tick's state, or an empty one: a missing or damaged file only costs a fresh lookback. */
 export const readState = (path: string | undefined): State => {
-	if (path === undefined) return EMPTY_STATE
-	try {
-		const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<State>
-		return {
-			messages: { since: parsed.messages?.since ?? null },
-			calls: { since: parsed.calls?.since ?? null },
-			seen: parsed.seen ?? [],
-		}
-	} catch {
-		return EMPTY_STATE
+	if (path === undefined || !existsSync(path)) return EMPTY_STATE
+	const parsed = Option.getOrUndefined(decodeState(readFileSync(path, "utf8")))
+	if (parsed === undefined) return EMPTY_STATE
+	return {
+		messages: { since: parsed.messages?.since ?? null },
+		calls: { since: parsed.calls?.since ?? null },
+		seen: parsed.seen ?? [],
 	}
 }
 
@@ -236,11 +260,6 @@ const listPage = async (
 	return { records, more: typeof next === "string" && next !== "" }
 }
 
-interface Poll {
-	readonly pushed: number
-	readonly state: State
-}
-
 const pollStream = async (
 	kind: "message" | "call",
 	state: State,
@@ -250,6 +269,7 @@ const pollStream = async (
 ): Promise<{ chosen: ReadonlyArray<TwilioRecord>; state: State } | null> => {
 	const stream = kind === "message" ? state.messages : state.calls
 	const since = stream.since ?? new Date(Date.now() - lookbackMs).toISOString()
+	const sinceMs = instant(since)
 	const dayParam = kind === "message" ? "DateSent>=" : "StartTime>="
 	const collected: Array<TwilioRecord> = []
 	const seen = new Set(state.seen)
@@ -259,17 +279,17 @@ const pollStream = async (
 		collected.push(...answer.records)
 		// The list is newest first: a page that reaches before the cursor is the last one read.
 		const oldest = answer.records[answer.records.length - 1]
-		const reached =
-			oldest !== undefined &&
-			Date.parse(oldest.date_created ?? oldest.start_time ?? "") < Date.parse(since) - OVERLAP_MS
+		const oldestMs = oldest === undefined ? null : instant(oldest.date_created ?? oldest.start_time)
+		const reached = oldestMs !== null && sinceMs !== null && oldestMs < sinceMs - OVERLAP_MS
 		if (!answer.more || reached) break
 	}
 	const chosen = selectNew(collected, since, seen)
 	const newest = chosen.reduce(
-		(best, record) =>
-			Date.parse(record.date_created ?? record.start_time ?? "") > Date.parse(best)
-				? (record.date_created ?? record.start_time ?? best)
-				: best,
+		(best, record) => {
+			const at = instant(record.date_created ?? record.start_time)
+			const bestMs = instant(best)
+			return at !== null && (bestMs === null || at > bestMs) ? (record.date_created ?? record.start_time ?? best) : best
+		},
 		since,
 	)
 	for (const record of chosen) seen.add(keyOf(record))

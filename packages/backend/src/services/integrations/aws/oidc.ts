@@ -85,7 +85,7 @@ export const makeOidcSigner = Effect.fn("makeOidcSigner")(function* (
 			exp: iat + seconds,
 		}).pipe(
 			Effect.mapBoth({
-				onSuccess: Redacted.make,
+				onSuccess: (token) => Redacted.make(token),
 				onFailure: (error) => failed("Signing the OIDC token failed")(error.cause),
 			}),
 		)
@@ -101,4 +101,3 @@ export const makeAwsOidcSigner = (issuer: string, privateKeyPem: Redacted.Redact
 /** Both names the callers already use; the signer and key are shared. */
 export type AwsOidcSigner = OidcSigner
 export type AwsOidcJwk = OidcJwk
-export const awsOidcDiscovery = oidcDiscovery
