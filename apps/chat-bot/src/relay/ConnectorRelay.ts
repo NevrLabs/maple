@@ -21,7 +21,8 @@
  * answer (`./settle.ts`). Everything else — the transcript, the claim on a running turn — is the
  * chat session's.
  */
-import { BoundChatSessions, type ChatSessionNamespace } from "@maple/backend/platform/chat-sessions"
+import { type ChatSessionNamespace } from "@maple/backend/platform/chat-sessions"
+import { BoundChatSessions } from "@maple/backend/platform/chat-sessions-worker"
 import type { ChatConversation, InboundEvent } from "@maple/chat-platform"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import * as Alchemy from "alchemy"

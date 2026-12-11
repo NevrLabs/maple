@@ -4,7 +4,7 @@
  * up by a minute cron. Webhooks: `POST /connectors/:connectorId/webhook`. Events
  * go to `InboundHandler`, then the conversation's `ConnectorRelay` DO.
  */
-import { BoundChatSessions } from "@maple/backend/platform/chat-sessions"
+import { BoundChatSessions } from "@maple/backend/platform/chat-sessions-worker"
 import { connectors } from "@maple/chat-platform/connectors"
 import { MapleDb, mapleDbEnv, MapleStack, mapleWorkerProps, PRD_DOMAINS } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
