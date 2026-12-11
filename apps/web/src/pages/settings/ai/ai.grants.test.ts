@@ -33,8 +33,8 @@ describe("/settings AI grants", () => {
 							isTriageAvailable: true,
 						})
 						s.loaded("key", keyDocument(false, false))
+						s.loaded("triage", triageDocument())
 						s.loaded("provider", providerDocument())
-					s.loaded("triage", triageDocument())
 						const keyDenial = Locator.text(Policy.denialFor("llm_keys:manage").message)
 						const triageDenial = Locator.text(Policy.denialFor("ai_triage:configure").message)
 						const toggle = HtmlLocator.role("switch", { name: "Investigate new incidents" })
@@ -70,6 +70,7 @@ describe("/settings AI grants", () => {
 					s.loaded("key", keyDocument(false, false))
 					s.loaded("provider", providerDocument())
 					s.loaded("triage", triageDocument())
+					s.loaded("provider", providerDocument())
 					s.expect(HtmlLocator.role("button", { name: "Add to plan" })).toBeDisabled()
 				}),
 			),
