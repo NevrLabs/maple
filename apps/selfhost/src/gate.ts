@@ -122,8 +122,8 @@ const selfhostApi = async (request: Request, path: string, claims: SessionClaims
 	}
 	const m = /^\/api\/selfhost\/users\/([^/]+)\/(disable|enable|sign-out)$/.exec(path)
 	if (request.method === "POST" && m) {
-		const sub = decodeURIComponent(m[1]!)
-		const action = m[2]!
+		const sub = decodeURIComponent(m[1])
+		const action = m[2]
 		if (!sub.startsWith("oidc:")) return problem(400, "Not revocable", "The root break-glass session cannot be changed here.")
 		if (sub === claims.sub && action !== "enable") return problem(400, "Not on yourself", "Ask another admin to disable or sign you out.")
 		const row =
