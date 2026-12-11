@@ -12,7 +12,7 @@ import {
 	GithubAppWebhookSecret,
 	SandboxInternalServiceToken,
 } from "@maple/infra/secrets"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
 import { SandboxClient } from "@maple/backend/services/sandbox/client"

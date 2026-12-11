@@ -43,7 +43,7 @@ import {
 import { layerChatSessions } from "@maple/backend/platform/chat-sessions"
 import { bindChatSessions } from "@maple/backend/platform/chat-sessions-worker"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { queueProducer } from "@maple/backend/platform/queue-producer"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
 import {

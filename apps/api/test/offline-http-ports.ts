@@ -2,7 +2,7 @@
 import { StatusPageStore } from "@maple/backend/services/status-pages/StatusPageStore"
 import { Effect, Layer, Option } from "effect"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import {
 	ApiV2RateLimit,
 	AuditEventsQueueProducer,

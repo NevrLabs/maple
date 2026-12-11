@@ -17,7 +17,8 @@ import {
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { SecurityProductAccess } from "@maple/backend/services/security/SecurityProductAccess"
 import { SandboxFetcher } from "@maple/backend/platform/bindings"
-import { envPorts, SANDBOX_BINDING } from "@maple/backend/platform/env-ports"
+import { SANDBOX_BINDING } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { RepoScanService } from "./RepoScanService"
 import { RepoScanStore } from "./RepoScanStore"
 

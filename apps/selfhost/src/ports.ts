@@ -6,7 +6,7 @@
  * Fork-only file (NevrLabs/maple `selfhost`). Upstream files are not edited.
  */
 import { StatusPageStore } from "@maple/backend/services/status-pages/StatusPageStore"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import {
 	ApiV2RateLimit,
 	CancellationReviewQueueProducer,

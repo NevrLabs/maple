@@ -24,7 +24,7 @@ import {
 	type RateLimiter,
 } from "@maple/backend/platform/bindings"
 import { type ChatSessionNamespace, layerChatSessions } from "@maple/backend/platform/chat-sessions"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
 import { queueProducer } from "@maple/backend/platform/queue-producer"
 import {
