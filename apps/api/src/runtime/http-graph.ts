@@ -38,6 +38,7 @@ import { HttpV2SharePublicLive } from "@/routes/v2/share.http"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { HttpDemoLive } from "@/routes/internal/demo.http"
 import { AwsOidcRouter } from "@/routes/aws-oidc.http"
+import { ModelsOidcRouter } from "@/routes/models-oidc.http"
 import { DiscoveryRouter, instanceApiV2, NotFoundRouter } from "@/routes/discovery.http"
 import { HttpDigestLive } from "@/routes/internal/digest.http"
 import { HttpSavedViewsLive } from "@/routes/internal/saved-views.http"
@@ -341,6 +342,8 @@ const RawRoutes = rawRoutes<Layer.Success<ApiPortsLayer>>()(
 		DiscoveryRouter,
 		OnCallCalendarRouter,
 		AwsOidcRouter,
+		// The model issuer: a gateway fetches these paths to verify a federated credential.
+		ModelsOidcRouter,
 		// Last by convention only — find-my-way ranks the wildcard below every other
 		// route regardless of registration order.
 		NotFoundRouter,
