@@ -97,6 +97,7 @@ const server = Bun.serve({
 			never,
 			Scope.Scope | Cloudflare.WorkerEnvironment
 		>
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the request IS the boundary the ports belong to.
 		return Effect.runPromise(withRequestContext(Effect.scoped(effect).pipe(Effect.provide(requestLayer)), env))
 	},
 })
