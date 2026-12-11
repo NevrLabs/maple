@@ -1,12 +1,15 @@
 #!/bin/bash
-# Bundle the AI worker for workerd. `--packages=external` keeps node_modules imports as bare
-# specifiers, which is the only mode that gets past alchemy's deploy-time modules
-# (`alchemy/src/Website/AstroOutput.ts` -> `@alchemy.run/frontend-frameworks/astro/config`,
-# `vite` -> `@vitejs/devtools/config`). workerd then needs `nodeModules` pointing at the install,
-# which only the capnp config supports (`workerd serve app.capnp`), not `wrangler.json`.
+# Bundle the AI worker for workerd, self-contained: this workerd (1.20261127.1) has no
+# `nodeModules` field, so bare specifiers cannot be resolved at runtime and the bundle must inline.
+# Three imports are deploy-time only and are kept external — they sit in dynamic imports on code
+# paths a worker never takes (alchemy's Website/Astro build, vite's devtools, sigil's devtools):
+#   @alchemy.run/frontend-frameworks/*, @vitejs/*, react-devtools-core
 set -euo pipefail
 cd "$(dirname "$0")/.."
-mkdir -p dist/workerd
-bun build src/worker.ts --target=bun --format=esm --packages=external \
-	--external 'cloudflare:*' --outfile dist/workerd/worker.mjs
-echo "bundle: $(wc -c < dist/workerd/worker.mjs) bytes"
+bun build src/worker.ts --target=bun --format=esm \
+	--external 'cloudflare:*' \
+	--external '@alchemy.run/frontend-frameworks/*' \
+	--external '@vitejs/*' \
+	--external 'react-devtools-core' \
+	--outfile workerd/worker.mjs
+echo "bundle: $(wc -c < workerd/worker.mjs) bytes"

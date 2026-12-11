@@ -1,18 +1,40 @@
 # Running `apps/ai` on workerd
 
-Measured on the Mac, 2026-12-11 (`workerd 2026-12-09` via `bunx workerd`):
+`workerd 2026-12-09` (installed by `bunx workerd`; no Docker needed). Measured on the Mac.
 
-| Attempt | Result |
-|---|---|
-| `bun build --target=browser` | fails: `react-devtools-core`, `node:module`, `child_process` — all reached through `@alchemy.run/sigil` devtools and `@cloudflare/unenv-preset` |
-| `bun build --target=bun` (inlines packages) | fails: `@alchemy.run/frontend-frameworks/astro/config` at `alchemy/src/Website/AstroOutput.ts:65`, `@vitejs/devtools/config` at `vite/dist/node/chunks/node.js` — alchemy's barrel is on the graph |
-| `bun build --target=bun --packages=external` | **works**: 294 modules, 2 944 800 bytes, `cloudflare:*` external |
-| `wrangler.json` with `nodeModules` | rejected: unknown field; workerd's wrangler.json accepts only `main`, `compatibility_date`, `compatibility_flags`, `vars`, `durable_objects`, `exports`, `migrations`, `kv_namespaces`, `r2_buckets`, `triggers`, `queues`, `workflows`, `d1_databases`, `secrets_store_secrets`, `ratelimits`, `no_bundle`, `assets`, `observability`, … |
+## What works
 
-So the next step is `workerd serve app.capnp` (not wrangler.json), where `nodeModules` is a worker
-field, plus the bindings the worker reads. Binding gaps against the workerd compatibility table:
-Hyperdrive is **No**, so `MAPLE_DB` has to arrive as something else (`pg` over `cloudflare:sockets`).
+`bash build.sh` produces `workerd/worker.mjs` — **21 028 747 bytes, 4 094 modules**, `cloudflare:*`
+external. Three deploy-time imports stay external because they only appear in dynamic imports on
+paths a worker never takes: `@alchemy.run/frontend-frameworks/*` (alchemy's Astro build),
+`@vitejs/*` (devtools), `react-devtools-core` (sigil devtools). Without those externals the bundle
+cannot be produced at all — that is the whole reason `wrangler.json` + `nodeModules` was abandoned:
+this workerd has no `nodeModules` field, so bare specifiers must not survive the bundler.
+
+`workerd serve app.capnp` then parses the config and loads the module graph. Its own words:
 
 ```
-workerd serve app.capnp     # sockets: *:8787 -> service "main"
+service main: Uncaught Error: No such module "ws".           <- transitive, no app import
+warning: A DurableObjectNamespace referenced the class "ChatSessionObject",
+         but no such Durable Object class is exported from the worker.
+service main: durableObjectStorage config refers to a service "do-storage",
+         but no such service is defined.
+service main: The compatibility flag nodejs_compat became the default as of 2026-08-04
 ```
+
+## Four things left, in order
+
+1. `ws` survives as a bare specifier (nothing in `apps/ai` or `packages/*` imports it; it is a
+   transitive optional import). Alias it to an empty stub, or find the dependent and drop it.
+2. `ChatSessionObject` is imported into `worker.ts` and used as a generic argument — never
+   re-exported — so workerd cannot see the class. `export { ChatSessionObject }` is the fix, and it
+   is a one-line change to a file upstream owns.
+3. `durableObjectStorage` needs a disk *service* (`(name = "disk", disk = (path = ".", writable = true))`)
+   rather than a path, per `workerd.capnp`'s `localDisk` designator.
+4. `compatibilityFlags = [ "nodejs_compat" ]` is now the default — drop it.
+
+## Bindings
+
+Hyperdrive does not exist in workerd, so `MAPLE_DB` cannot arrive as it does on Cloudflare: it needs
+the PG connection string plus `pg` over `cloudflare:sockets`. Everything else the worker reads is a
+var or a secret, which capnp takes directly.
