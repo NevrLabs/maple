@@ -203,6 +203,13 @@
 				"maple/no-effect-die": "off"
 			}
 		},
+		// safe-fetch also runs in Workers, where `process` does not exist; its private-network allowlist is
+		// read behind a `typeof process !== "undefined"` guard for that reason. That guard is the point of
+		// the line, so the read stays.
+		{
+			"files": ["lib/safe-fetch/src/index.ts"],
+			"rules": { "effecttsgo/process-env": "off" }
+		},
 		// The uptime exporter also compiles into Workers, where `process` does not exist; its opt-in flag
 		// is read behind a `typeof process !== "undefined"` guard precisely because Config cannot express
 		// "no host globals here". Reading `process.env` is the guarded line itself.
