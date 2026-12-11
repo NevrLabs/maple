@@ -23,7 +23,7 @@ on:
                 required: true
                 default: noovoleum
                 type: choice
-                options: [noovoleum]
+                options: [noovoleum, homelab]
 
 permissions:
     contents: read
@@ -121,6 +121,12 @@ jobs:
                     noovoleum)
                       export VITE_MAPLE_LAB=off VITE_API_BASE_URL=/_api VITE_MAPLE_AUTH_MODE=self_hosted \
                         VITE_MAPLE_OIDC="Noovoleum SSO" VITE_ELECTRIC_SYNC_URL=/_sync \
+                        VITE_INGEST_URL=http://10.100.1.68:3474 VITE_MAPLE_REPLAY=off VITE_MAPLE_CAPTURE=off ;;
+                    homelab)
+                      # The fxcluster LXC's own bundle (`apps/selfhost/dev/build-images.sh`), so the
+                      # lab gets the same flags CI does instead of a build from the dead build host.
+                      export VITE_MAPLE_LAB=on VITE_API_BASE_URL=/_api VITE_MAPLE_AUTH_MODE=self_hosted \
+                        VITE_MAPLE_OIDC=Zitadel VITE_ELECTRIC_SYNC_URL=/_sync \
                         VITE_INGEST_URL=http://10.100.1.68:3474 VITE_MAPLE_REPLAY=off VITE_MAPLE_CAPTURE=off ;;
                     *) echo "::error::unknown flavor $FLAVOR"; exit 1 ;;
                   esac
