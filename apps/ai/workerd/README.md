@@ -38,3 +38,19 @@ service main: The compatibility flag nodejs_compat became the default as of 2026
 Hyperdrive does not exist in workerd, so `MAPLE_DB` cannot arrive as it does on Cloudflare: it needs
 the PG connection string plus `pg` over `cloudflare:sockets`. Everything else the worker reads is a
 var or a secret, which capnp takes directly.
+
+## Where it stands (parked)
+
+Four fixes were attempted after the boot above; two did not take:
+
+- `--alias=ws=./workerd/ws-stub.mjs` — bun still emits `import "ws"`, workerd still refuses to start.
+- `export { ChatSessionObject }` in `worker.ts` — workerd still reports *no such class is exported*,
+  which means `MapleAi.make` composes the module's exports and does not pass an added one through.
+- `durableObjectStorage = (localDisk = "disk")` with `(name = "disk", disk = (path = "do-storage", writable = true))`
+  — workerd exits with `invalid path component; part =` (empty), so the disk-service shape is still wrong.
+- dropping `nodejs_compat` — correct, that one is done.
+
+Three of the four are fights with alchemy's packaging rather than with workerd, which is the signal:
+**the self-host API already runs the AI worker in-process** (`makeMcpFetcher`), so the cheap shim is
+a `ChatSessions` layer over `apps/selfhost/src/ai/do-shim.ts` — no second container, no capnp, no
+bundle. This directory is kept as the measurement, not as the plan.

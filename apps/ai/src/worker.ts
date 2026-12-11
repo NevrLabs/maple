@@ -63,6 +63,9 @@ const props = Effect.gen(function* () {
 	}
 })
 
+// workerd finds a Durable Object only as an export of the entry module.
+export { ChatSessionObject }
+
 export class MapleAi extends Cloudflare.Worker<MapleAi, Cloudflare.WorkerShape, ChatSessionObject>()("ai") {}
 
 export default MapleAi.make(
