@@ -187,6 +187,13 @@
 			"files": ["apps/selfhost/src/ports.ts"],
 			"rules": { "effecttsgo/process-env": "off" }
 		},
+		// The VCS queue's consumer loop: a promise-based seam by design - it drives upstream's unmodified
+		// batch consumer from a Bun timer, so its poll and its 12-hour arm are native timers rather than
+		// Effect schedules; the loop cannot be a fiber while the work under it is a promise.
+		{
+			"files": ["apps/selfhost/src/vcs-queue.ts"],
+			"rules": { "effecttsgo/global-timers": "off" }
+		},
 		// A codegen script: it reflects over the HttpApi definitions synchronously and writes one file.
 		// No Effect runtime runs here, so the console/JSON/Array/String idiom rules have nothing to
 		// migrate; the plain-language rules (typescript/*, maple/*) still apply.
