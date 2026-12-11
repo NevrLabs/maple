@@ -19,6 +19,18 @@ bundle_selfhost() {
   cd $SRC
   ( cd packages/alchemy-maple && $BUN run build >/dev/null 2>&1 )
   $BUN build apps/selfhost/src/api.ts      --target=bun --outfile=$C/app/api.js      "${EXT[@]}" | tail -1
+  # `cloudflare:workers` is a workerd builtin, external to the bundle and unresolvable under Bun.
+  # Nothing in these processes constructs those classes — the chat session runs over the SQLite
+  # shim — so the specifier is pointed at a stub beside the bundle. Bridge until alchemy's
+  # worker-only half separates from the code the session imports.
+  cat > "$C/app/cf-workers.mjs" <<'CFWORKERS'
+export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env } }
+export class WorkerEntrypoint { constructor(ctx, env) { this.ctx = ctx; this.env = env } }
+export class RpcTarget {}
+export class WorkflowEntrypoint {}
+export const env = {}
+CFWORKERS
+  sed -i 's|"cloudflare:workers"|"./cf-workers.mjs"|g' "$C/app/api.js"
   $BUN build apps/selfhost/src/alerting.ts --target=bun --outfile=$C/app/alerting.js "${EXT[@]}" | tail -1
   $BUN build apps/selfhost/src/electric-sync.ts --target=bun --outfile=$C/app/electric-sync.js "${EXT[@]}" | tail -1
   # PATCHES #26: the Twilio log exporter (compose profile twilio).
