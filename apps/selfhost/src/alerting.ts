@@ -7,6 +7,7 @@
  */
 import { Array as A, Cause, Duration, Effect, Option, Record as Rec, Schedule, String as S } from "effect"
 import * as Config from "effect/Config"
+import type { ChatSessionNamespace } from "@maple/backend/platform/chat-sessions"
 import { ALERTING_SCHEDULE } from "../../alerting/src/schedule"
 import { POLLERS_SCHEDULE } from "../../pollers/src/schedule"
 import { selfhostEnv, selfhostStatusBindings } from "./ports"
@@ -34,18 +35,19 @@ const alertingModule = import("../../alerting/src/scheduled")
 const pollersModule = import("../../pollers/src/scheduled")
 
 /** Each Cloudflare worker whose crons this process stands in for; no email sender self-hosted. */
-const WORKERS: Readonly<Record<"alerting" | "pollers", Worker>> = {
+const WORKERS = {
 	alerting: {
 		schedule: ALERTING_SCHEDULE,
-		// oxlint-disable-next-line typescript/no-explicit-any -- runScheduled declares chatSessions required while every layer it feeds takes it absent (chatSessionsLayerIfBound).
-		run: async (cron, lane) => (await alertingModule).runScheduled(cron, lane, env, Option.none(), undefined as any, statusPages) as any,
+		// runScheduled declares chatSessions required; every layer it feeds takes it absent (chatSessionsLayerIfBound).
+		run: async (cron, lane) =>
+			(await alertingModule).runScheduled(cron, lane, env, Option.none(), undefined as unknown as ChatSessionNamespace, statusPages) as unknown as Effect.Effect<unknown, never>,
 	},
 	pollers: {
 		schedule: POLLERS_SCHEDULE,
-		// oxlint-disable-next-line typescript/no-explicit-any -- the returned Effect carries services this scheduler provides per lane, so its error and requirement types are not what runPromise accepts.
-		run: async (cron, lane) => (await pollersModule).runScheduled(cron, lane, env, Option.none()) as any,
+		run: async (cron, lane) =>
+			(await pollersModule).runScheduled(cron, lane, env, Option.none()) as unknown as Effect.Effect<unknown, never>,
 	},
-}
+} satisfies Record<"alerting" | "pollers", Worker>
 type WorkerName = keyof typeof WORKERS
 
 const fire = async (worker: WorkerName, cron: string, at: Date) => {

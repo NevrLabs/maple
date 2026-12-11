@@ -33,7 +33,7 @@ export type QueueStore = Readonly<{
 /** Message bodies cross the database as jsonb text; a body that is not JSON is kept as it came. */
 const JsonText = Schema.fromJsonString(Schema.Unknown)
 const encodeJson = Schema.encodeSync(JsonText)
-const parseJson = (text: string): unknown => Option.getOrUndefined(Schema.decodeUnknownOption(JsonText)(text))
+const parseJson = (text: string): Schema.Json | undefined => Option.getOrUndefined(Schema.decodeOption(JsonText)(text))
 
 export const pgQueueStore = (url: string): QueueStore => {
 	const db = new Bun.SQL(url, { max: 2, idleTimeout: 30 })
@@ -95,7 +95,10 @@ export const memoryQueueStore = (clock: () => number = () => Date.now() / 1000) 
 		},
 		claim: async (limit) => {
 			const now = clock()
-			const due = A.filter([...rows.entries()], ([, r]) => r.visibleAt <= now).sort((a, b) => a[1].visibleAt - b[1].visibleAt || a[1].seq - b[1].seq)
+			const due = A.filter([...rows.entries()], ([, r]) => r.visibleAt <= now).sort((a, b) => {
+				const byVisible = a[1].visibleAt - b[1].visibleAt
+				return byVisible !== 0 ? byVisible : a[1].seq - b[1].seq
+			})
 			return A.map(due.slice(0, limit), ([id, r]) => {
 				r.attempts += 1
 				r.visibleAt = now + LEASE_SECONDS

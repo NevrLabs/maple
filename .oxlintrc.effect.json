@@ -222,7 +222,22 @@
 		// Effect schedules; the loop cannot be a fiber while the work under it is a promise.
 		{
 			"files": ["apps/selfhost/src/vcs-queue.ts"],
-			"rules": { "effecttsgo/global-timers": "off" }
+			// Its public seam takes the caller's layers as `Layer<any, any, never>` (what api.ts passes)
+			// and its Effect calls carry upstream's service types; the any/unknown channels are that seam,
+			// not fork logic.
+			"rules": {
+				"effecttsgo/global-timers": "off",
+				"effecttsgo/any-unknown-in-error-context": "off",
+				"typescript/no-explicit-any": "off",
+				"typescript/no-unsafe-argument": "off",
+				"typescript/no-unsafe-assignment": "off"
+			}
+		},
+		// `makeAppGraphs` and `makeFetch` are upstream's, and their Effects carry `any` in the error
+		// channel; the fork may not edit them, and annotating here would only move the `any` outward.
+		{
+			"files": ["apps/selfhost/src/api.ts"],
+			"rules": { "effecttsgo/any-unknown-in-error-context": "off" }
 		},
 		// A codegen script: it reflects over the HttpApi definitions synchronously and writes one file.
 		// No Effect runtime runs here, so the console/JSON/Array/String idiom rules have nothing to
