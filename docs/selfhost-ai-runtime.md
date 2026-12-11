@@ -121,13 +121,29 @@ Both are "the host supplies it", not logic: the same injection the chat-sessions
 After them the spike should bundle; if it does not, the next error names the next edge and the move
 repeats.
 
+## Better than porting: shim the three primitives
+
+Measured on `apps/ai/src/chat/ChatSession.ts` (1 300 lines of turn/transcript/claim logic): it reads
+exactly three things off its object —
+
+```ts
+ctx.storage.sql.exec<T>(sql, ...params)   // .toArray() / .one()
+ctx.storage.setAlarm(ms) / deleteAlarm() / deleteAll()
+ctx.waitUntil(promise)
+```
+
+so the session does not need to be rewritten at all. Give it those three and it runs on Bun with one
+SQLite file per session id (`apps/selfhost/src/ai/do-shim.ts`, ~100 lines, tested: rows and params,
+`one()` on an empty result throws, an alarm fires once and is replaced by a later `setAlarm`,
+`deleteAlarm` cancels). Upstream keeps its Durable Object; the self-host gets the same class.
+
 ## Slices
 
 0. **Spike** — import `turn-runner` into a Bun entry, drive one investigation turn against PGlite with
    a stub session. Proves the turn has no hidden Worker dependency. *Gate: a test that a pass reaches
    `submit_diagnosis` and writes a diagnosis row.*
-1. **Investigation turns** — `packages/chat-runtime` with the narrow interface, Postgres store,
-   `ChatSessions` layer in `apps/selfhost/src/ports.ts`, `InvestigationStarter` unchanged. *Gate: the
+1. **Investigation turns** — `ChatSessions` layer in `apps/selfhost/src/ports.ts` over the shim
+   (`session(id)` → the `ChatSession` instance in this process), `InvestigationStarter` unchanged. *Gate: the
    "Investigate this incident" button produces a report on a compose stack.*
 2. **Chat surface** — `/api/chat/sessions/:id/{messages,events,history,abort}` served from the same
    store, SSE by poll. *Gate: a chat reply in the UI.*
