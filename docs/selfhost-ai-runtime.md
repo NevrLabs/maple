@@ -1,0 +1,126 @@
+# Self-hosted AI runtime (Bun, single binary)
+
+Why: the self-hosted stack runs investigations, auto-triage and chat only if the `ChatSession` Durable
+Object is reachable. It is not — `apps/selfhost/src/ports.ts:213` leaves the port unbound, so
+`InvestigationStarter` (`packages/backend/src/services/errors/InvestigationStarter.ts:113`) answers
+`no_binding` and the UI reports `agent_unavailable`. A model provider configured in Settings → AI is
+inert there because no turn ever starts.
+
+Decision: port the session to Bun rather than run `apps/ai` under workerd. One process, one binary,
+no Cloudflare Queues/Hyperdrive emulation. Chat, investigations and triage then work anywhere the
+`maple` binary or the self-host container runs.
+
+## What already exists
+
+| Piece | Where | Portable? |
+|---|---|---|
+| The turn itself (agent loop, tools, diagnosis, review) | `apps/ai/src/chat/turn-runner.ts` | Yes — Effect, no Worker APIs on the main path |
+| The runtime layer the turn builds | `apps/ai/src/chat/do-runtime.ts` (`chatPlatformLayer`) | Yes |
+| The session's responsibilities | `apps/ai/src/chat/ChatSession.ts` | **No** — DO storage, alarms, SSE fan-out, RPC |
+| The port callers hold | `packages/backend/src/platform/bindings.ts:333` (`ChatSessions`) | Yes — already an interface |
+| Provider seam (org key, federation, Maple) | `packages/ai-platform/src/Llm.ts` | Yes — Bun already runs it for PR review |
+| Worker-only bits on the turn path | `CodeLoader`, `WorkersAiBinding` | Optional already (`Option`); Bun supplies `none` |
+
+So the work is the middle row: replace the object, keep the turn.
+
+## Shape
+
+```mermaid
+flowchart LR
+  subgraph bun[maple binary / selfhost container]
+    API[apps/selfhost/src/api.ts]
+    PORT[ChatSessions port]
+    STORE[(chat_session_events<br/>chat_session_turns)]
+    TURN[turn-runner<br/>packages/chat-runtime]
+    LLM[ai-platform Llm]
+    API --> PORT --> TURN --> LLM
+    PORT --> STORE
+    TURN --> STORE
+  end
+  subgraph cf[upstream Cloudflare]
+    DO[ChatSession DO]
+    DO --> TURN2[turn-runner]
+    TURN2 --> LLM
+  end
+```
+
+The turn moves to `packages/chat-runtime` and takes a **narrow interface** instead of the DO class:
+
+```ts
+interface ChatSessionState {
+  append(event: ChatEventInput): Promise<number>          // returns the new cursor
+  since(cursor: number): Promise<ReadonlyArray<ChatEvent>>
+  cursor(): Promise<number>
+  holdsTurn(messageId: string): Promise<boolean>
+}
+```
+
+`apps/ai`'s `ChatSession` keeps its Durable Object storage and implements this; the Bun one implements
+it over Postgres. Everything else the DO does today (SSE, proposals, alarms) stays where it is until
+its slice.
+
+## Storage (Postgres, self-host only)
+
+```sql
+CREATE TABLE IF NOT EXISTS selfhost_chat_events (
+  session_id text NOT NULL,
+  cursor     bigint NOT NULL,
+  event      jsonb  NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (session_id, cursor)
+);
+
+CREATE TABLE IF NOT EXISTS selfhost_chat_turn (
+  session_id  text PRIMARY KEY,
+  message_id  text NOT NULL,
+  claimed_at  timestamptz NOT NULL DEFAULT now()
+);
+```
+
+- **Cursor**: `INSERT … (SELECT coalesce(max(cursor),0)+1 …)` inside the session's advisory lock, which
+  is the same `pg_advisory_xact_lock` trick `InvestigationStarter.lockAdmissions` already uses.
+- **One turn per session**: the claim is `INSERT … ON CONFLICT DO NOTHING`; a loser gets `busy`, which
+  is exactly what `StartInvestigationTurnResult` already models.
+- **Streaming**: the Bun API has no `subscribe` consumer for investigations (the pass writes a report,
+  not a token stream), so the first slice ships without SSE. Chat's `/events` endpoint arrives with
+  slice 2, as a `LISTEN`/`NOTIFY` cursor feed or a 250 ms cursor poll — homelab scale makes the poll
+  fine, and it costs one query per open tab.
+
+## Spike: does the turn bundle for Bun? (run)
+
+`bun build` of a one-line entry that imports `runChatSessionTurn` with `--target=bun` fails, and the
+failures are all one cause:
+
+```
+error: Could not resolve: "@alchemy.run/frontend-frameworks/astro/config"
+    at node_modules/alchemy/src/Website/AstroOutput.ts:65
+error: Could not resolve: "cloudflare:workers"
+    at node_modules/alchemy/src/Workers/Workerd/Module.ts:22
+```
+
+The turn's import graph drags Alchemy's deploy-side modules in. The edge is
+`packages/backend/src/platform/chat-sessions.ts` → `@maple/infra/cloudflare` (`resolveWorkerName`,
+`stageDeployment`) and `@maple/infra/worker-runtime`. That file is the *Worker* binding factory; the
+port interface it implements lives in `platform/bindings.ts` and is clean.
+
+So slice 0 has a concrete, small task: make nothing on the turn's path import `chat-sessions.ts`.
+Either the turn takes the port from `bindings.ts` only, or the Worker factory moves to `apps/ai` where
+Alchemy already lives. Until that edge is cut, no Bun entry can import the turn.
+
+## Slices
+
+0. **Spike** — import `turn-runner` into a Bun entry, drive one investigation turn against PGlite with
+   a stub session. Proves the turn has no hidden Worker dependency. *Gate: a test that a pass reaches
+   `submit_diagnosis` and writes a diagnosis row.*
+1. **Investigation turns** — `packages/chat-runtime` with the narrow interface, Postgres store,
+   `ChatSessions` layer in `apps/selfhost/src/ports.ts`, `InvestigationStarter` unchanged. *Gate: the
+   "Investigate this incident" button produces a report on a compose stack.*
+2. **Chat surface** — `/api/chat/sessions/:id/{messages,events,history,abort}` served from the same
+   store, SSE by poll. *Gate: a chat reply in the UI.*
+3. **Proposals and approvals** — `settleProposal` over the event log.
+4. **Packaging** — `apps/selfhost/src/ai.ts` as an entry in `build-images.sh`, and `packages/local-server`
+   exposes the same layer so `scripts/build-local-binary.sh` bakes it into `maple`. *Gate:
+   `maple` starts, investigations run against chDB + PGlite with no network.*
+
+Skipped deliberately: alarms, DO hibernation semantics, cross-process session affinity. A single-tenant
+self-host runs one process; the advisory lock is the whole concurrency story.
