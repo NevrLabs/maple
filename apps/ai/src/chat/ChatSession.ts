@@ -65,7 +65,6 @@ import {
 } from "@maple/domain/chat-session"
 import { type ChatAbortReason, type ChatSessionRpc, isChatAbortReason } from "@maple/domain/chat-session-stub"
 import { type ChatSessionNamespace } from "@maple/backend/platform/chat-sessions"
-import { ChatSessionObject } from "@maple/backend/platform/chat-sessions-worker"
 import type { ChatTranscript } from "@maple/domain/chat-transcript"
 import type { AppliedProposal, ApplyChatProposalInput } from "./apply-proposal"
 import { WorkersAiGateway } from "@maple/ai-platform/workers-ai-http-client"
@@ -1247,9 +1246,14 @@ export const chatSessionRpc = (session: ChatSession) =>
  * class's shape because a class cannot yield its own tag inside its activation; the name says which
  * class it is.
  */
+/**
+ * The namespace, as the session's turn reads it. Structural rather than the Durable Object class:
+ * naming the class here would drag the Worker-only half into every host that bundles this module.
+ */
 const isChatSessionNamespace = (
 	scope: Cloudflare.DurableObject,
-): scope is Cloudflare.DurableObject<ChatSessionObject> => scope.name === "ChatSession"
+): scope is Cloudflare.DurableObject & ChatSessionNamespace & { readonly name: string } =>
+	scope.name === "ChatSession"
 
 /** The part of alchemy's `SqlMigrations` the activation uses; a test applies the files itself. */
 export interface ChatSessionSchema<E, R> {
@@ -1307,18 +1311,3 @@ export const makeChatSessionActivation = <SE, SR, R>(
 export const activateChatSession = makeChatSessionActivation(
 	Cloudflare.SqlMigrations(CHAT_SESSION_MIGRATIONS),
 )
-
-/** The activation, as the layer the host Worker provides. */
-// The activation's requirements are named rather than inferred: `.make` discharges
-// `DurableObjectServices` (all but the gateway) through its own `Exclude`, while inference would widen
-// them into the layer's requirements and surface them all the way up in `alchemy.run.ts`.
-export const ChatSessionLive = ChatSessionObject.make<
-	| Cloudflare.DurableObjectState
-	| Cloudflare.WorkerEnvironment
-	| Cloudflare.Worker
-	| WorkersAiGateway
-	| BoundAiClients
-	| FileSystem.FileSystem
-	| Path.Path
-	// The same layer value the init's bindings hold, so the clients are bound once.
->(activateChatSession).pipe(Layer.provide(BoundAiClients.layer))
