@@ -181,6 +181,18 @@
 				"effecttsgo/crypto-random-uuid": "off"
 			}
 		},
+		// A codegen script: it reflects over the HttpApi definitions synchronously and writes one file.
+		// No Effect runtime runs here, so the console/JSON/Array/String idiom rules have nothing to
+		// migrate; the plain-language rules (typescript/*, maple/*) still apply.
+		{
+			"files": ["apps/selfhost/src/gen-route-table.ts"],
+			"rules": {
+				"effecttsgo/global-console": "off",
+				"effecttsgo/global-json": "off",
+				"effecttsgo/prefer-effect-array": "off",
+				"effecttsgo/prefer-effect-string": "off"
+			}
+		},
 		// Published: `fromEnv()`, `providers()` and the other zero-argument Layer factories are its
 		// public API. Drop the call parens at the next major.
 		{
