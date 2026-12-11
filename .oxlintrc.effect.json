@@ -203,6 +203,13 @@
 				"maple/no-effect-die": "off"
 			}
 		},
+		// The uptime exporter also compiles into Workers, where `process` does not exist; its opt-in flag
+		// is read behind a `typeof process !== "undefined"` guard precisely because Config cannot express
+		// "no host globals here". Reading `process.env` is the guarded line itself.
+		{
+			"files": ["apps/scraper/src/UptimeSpans.ts"],
+			"rules": { "effecttsgo/process-env": "off" }
+		},
 		// The VCS queue's consumer loop: a promise-based seam by design - it drives upstream's unmodified
 		// batch consumer from a Bun timer, so its poll and its 12-hour arm are native timers rather than
 		// Effect schedules; the loop cannot be a fiber while the work under it is a promise.
