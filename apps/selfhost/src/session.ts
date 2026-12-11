@@ -6,6 +6,7 @@
  * display claims the API ignores: `name`, `email`, `idp`. The role is carried as the API's own role names:
  * admin -> `root`, viewer -> `org:member` (non-admin everywhere upstream checks `isAdmin`).
  */
+import { Option, Schema } from "effect"
 import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto"
 
 /**
@@ -31,20 +32,26 @@ export const SESSION_TTL_SECONDS = 12 * 60 * 60
 export const SESSION_MAX_LIFETIME_SECONDS = 7 * 24 * 60 * 60
 
 export type MapleRole = "admin" | "viewer"
-export const ROLE_NAMES: Readonly<Record<MapleRole, string>> = { admin: "root", viewer: "org:member" }
+export const ROLE_NAMES = { admin: "root", viewer: "org:member" } as const satisfies Record<MapleRole, string>
 
-export type SessionClaims = Readonly<{
-	sub: string
-	org_id: string
-	roles: readonly string[]
-	authMode: "self_hosted"
-	iat: number
-	exp?: number
-	session_exp?: number
-	name?: string
-	email?: string
-	idp?: string
-}>
+const HeaderShape = Schema.Struct({ alg: Schema.Literal("HS256") })
+const decodeHeader = Schema.decodeOption(Schema.fromJsonString(HeaderShape))
+
+const ClaimsShape = Schema.Struct({
+	sub: Schema.String,
+	org_id: Schema.String,
+	roles: Schema.Array(Schema.String),
+	authMode: Schema.Literal("self_hosted"),
+	iat: Schema.Number,
+	exp: Schema.optional(Schema.Number),
+	session_exp: Schema.optional(Schema.Number),
+	name: Schema.optional(Schema.String),
+	email: Schema.optional(Schema.String),
+	idp: Schema.optional(Schema.String),
+})
+const decodeClaims = Schema.decodeOption(Schema.fromJsonString(ClaimsShape))
+
+export type SessionClaims = Readonly<typeof ClaimsShape.Type>
 
 const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
 
@@ -61,18 +68,15 @@ export const readSession = (token: string, secret: SessionSecret, nowSeconds: nu
 	const expected = Buffer.from(createHmac("sha256", secret).update(`${h}.${p}`).digest("base64url"))
 	const actual = Buffer.from(s)
 	if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null
-	try {
-		if (JSON.parse(Buffer.from(h, "base64url").toString()).alg !== "HS256") return null
-		const c = JSON.parse(Buffer.from(p, "base64url").toString()) as SessionClaims
-		if (typeof c.sub !== "string" || typeof c.iat !== "number" || c.authMode !== "self_hosted") return null
-		if (c.iat > nowSeconds + 60) return null
-		if (c.exp !== undefined && nowSeconds >= c.exp) return null
-		if (c.session_exp !== undefined && nowSeconds >= c.session_exp) return null
-		if (nowSeconds - c.iat >= SESSION_MAX_LIFETIME_SECONDS) return null
-		return c
-	} catch {
-		return null
-	}
+	const header = Option.getOrUndefined(decodeHeader(Buffer.from(h, "base64url").toString()))
+	if (header === undefined) return null
+	const c = Option.getOrUndefined(decodeClaims(Buffer.from(p, "base64url").toString()))
+	if (c === undefined) return null
+	if (c.iat > nowSeconds + 60) return null
+	if (c.exp !== undefined && nowSeconds >= c.exp) return null
+	if (c.session_exp !== undefined && nowSeconds >= c.session_exp) return null
+	if (nowSeconds - c.iat >= SESSION_MAX_LIFETIME_SECONDS) return null
+	return c
 }
 
 export type Identity = Readonly<{ sub: string; role: MapleRole; name?: string; email?: string; idp?: string }>
@@ -80,21 +84,18 @@ export type Identity = Readonly<{ sub: string; role: MapleRole; name?: string; e
 /** A fresh login: `iat` now, a 12 h token, a 7 d absolute deadline. */
 export const mintSession = (identity: Identity, orgId: string, secret: SessionSecret, nowSeconds: number) => {
 	const sessionExp = nowSeconds + SESSION_MAX_LIFETIME_SECONDS
-	return renewSession(
-		{
-			sub: identity.sub,
-			org_id: orgId,
-			roles: [ROLE_NAMES[identity.role]],
-			authMode: "self_hosted",
-			iat: nowSeconds,
-			session_exp: sessionExp,
-			...(identity.name ? { name: identity.name } : {}),
-			...(identity.email ? { email: identity.email } : {}),
-			...(identity.idp ? { idp: identity.idp } : {}),
-		},
-		secret,
-		nowSeconds,
-	)
+	const claims: { -readonly [K in keyof SessionClaims]: SessionClaims[K] } = {
+		sub: identity.sub,
+		org_id: orgId,
+		roles: [ROLE_NAMES[identity.role]],
+		authMode: "self_hosted",
+		iat: nowSeconds,
+		session_exp: sessionExp,
+	}
+	if (identity.name !== undefined) claims.name = identity.name
+	if (identity.email !== undefined) claims.email = identity.email
+	if (identity.idp !== undefined) claims.idp = identity.idp
+	return renewSession(claims, secret, nowSeconds)
 }
 
 /**
