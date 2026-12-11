@@ -9,9 +9,9 @@
  *
  * Message bodies are never read: a record carries its status, endpoints, error and price only.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import { Record as Rec, String as Str } from "effect"
+import { Option, Record as Rec, Schema, String as Str } from "effect"
 interface TwilioRecord {
 	readonly sid: string
 	readonly status: string
@@ -174,27 +174,35 @@ const keyOf = (record: TwilioRecord) => `${record.sid}|${record.status}|${record
  * unambiguous. Blank and malformed values are the real hazard: Date.parse gives NaN, and a NaN that
  * reaches BigInt() throws a RangeError mid-record. Returns null instead, and callers decide.
  */
+const ZONED = /(?:Z|[+-]\d{2}:?\d{2})$/u
+
 const instant = (value: string | null | undefined): number | null => {
 	const trimmed = value?.trim() ?? ""
-	if (trimmed === "") return null
-	const ms = Date.parse(trimmed)
+	// A timestamp with no zone is read in the host's local time, which is how a lookback window drifts.
+	if (trimmed === "" || !ZONED.test(trimmed)) return null
+	const ms = new Date(trimmed).getTime()
 	return Number.isFinite(ms) ? ms : null
 }
 
 const EMPTY_STATE: State = { messages: { since: null }, calls: { since: null }, seen: [] }
 
+/** The state file's own shape; every field optional so an older file still yields its cursors. */
+const StateShape = Schema.Struct({
+	messages: Schema.optional(Schema.Struct({ since: Schema.NullOr(Schema.String) })),
+	calls: Schema.optional(Schema.Struct({ since: Schema.NullOr(Schema.String) })),
+	seen: Schema.optional(Schema.Array(Schema.String)),
+})
+const decodeState = Schema.decodeOption(Schema.fromJsonString(StateShape))
+
 /** The last tick's state, or an empty one: a missing or damaged file only costs a fresh lookback. */
 export const readState = (path: string | undefined): State => {
-	if (path === undefined) return EMPTY_STATE
-	try {
-		const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<State>
-		return {
-			messages: { since: parsed.messages?.since ?? null },
-			calls: { since: parsed.calls?.since ?? null },
-			seen: parsed.seen ?? [],
-		}
-	} catch {
-		return EMPTY_STATE
+	if (path === undefined || !existsSync(path)) return EMPTY_STATE
+	const parsed = Option.getOrUndefined(decodeState(readFileSync(path, "utf8")))
+	if (parsed === undefined) return EMPTY_STATE
+	return {
+		messages: { since: parsed.messages?.since ?? null },
+		calls: { since: parsed.calls?.since ?? null },
+		seen: parsed.seen ?? [],
 	}
 }
 
