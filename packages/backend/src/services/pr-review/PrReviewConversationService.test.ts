@@ -15,7 +15,7 @@ import {
 	VcsRepoPersistenceError,
 } from "@maple/domain/http"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { Deferred, Effect, Fiber, Layer, Option, Schema, Array as Arr, Stream } from "effect"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindings, PrReviewReplies } from "@maple/db/tables"

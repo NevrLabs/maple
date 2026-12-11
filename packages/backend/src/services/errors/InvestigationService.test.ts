@@ -33,7 +33,7 @@ import {
 } from "@maple/db/tables"
 import type { ChatSessions } from "@maple/backend/platform/bindings"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { Env } from "@maple/backend/platform/Env"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"

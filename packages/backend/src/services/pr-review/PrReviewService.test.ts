@@ -34,7 +34,7 @@ import {
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { PrReviewFindingEmbeddings, PrReviewFindings, PrReviewMergeSteps, PrReviews } from "@maple/db/tables"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { Effect, Layer, Option, Schema, Array as Arr, String as Str, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { Database } from "@maple/backend/platform/DatabaseLive"

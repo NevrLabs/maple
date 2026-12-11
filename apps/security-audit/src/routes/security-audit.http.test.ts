@@ -22,7 +22,7 @@ import {
 	WorkflowCancelError,
 	WorkflowStartError,
 } from "@maple/backend/platform/bindings"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
 import { WorkerPlatformLive } from "@maple/infra/worker-http"
 import {

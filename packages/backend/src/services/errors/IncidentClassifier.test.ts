@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { IncidentTriageRequest, IncidentTriageVerdict } from "@maple/domain/http"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { ConfigProvider, Effect, Layer } from "effect"
 import { Env } from "@maple/backend/platform/Env"
 import { IncidentClassifier } from "./IncidentClassifier"

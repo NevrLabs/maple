@@ -4,7 +4,7 @@
  * `ChatSession.ts` gives; so does the Postgres half, which loads only once a runtime is built.
  */
 import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend/platform/chat-sessions"
-import { envPorts } from "@maple/backend/platform/env-ports"
+import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { runtimeTelemetry } from "@maple/infra/worker-telemetry"
 import { Effect, Layer, Schema } from "effect"
 import { MCP_ANTICIPATED_ERROR_IDENTIFIERS } from "../mcp/expected-failures"
