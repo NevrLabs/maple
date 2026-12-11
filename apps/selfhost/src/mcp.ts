@@ -144,3 +144,16 @@ export const makeMcpFetcher = (env: Record<string, unknown>): InProcessFetcher =
  */
 export const aiWorkerPort = (fetcher: InProcessFetcher): Layer.Layer<AiWorkerFetcher> =>
 	Layer.succeed(AiWorkerFetcher, Option.some(fetcher as never))
+
+/**
+ * The `AI_WORKER` binding over HTTP, for a stack that runs `apps/ai` as its own service (the
+ * workerd container) instead of inside this process. Path, query and method survive the hop,
+ * which is all the ports' forward reads.
+ */
+export const makeHttpFetcher = (baseUrl: string): InProcessFetcher => ({
+	fetch: async (input, init) => {
+		const request = input instanceof Request && init === undefined ? input : new Request(input, init)
+		const url = new URL(request.url)
+		return fetch(new URL(`${url.pathname}${url.search}`, baseUrl), request)
+	},
+})

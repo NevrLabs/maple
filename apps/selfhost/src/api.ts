@@ -8,7 +8,7 @@ import { IsolateAge } from "@maple/infra/isolate-age"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { makeAppGraphs, makeFetch } from "../../api/src/worker/http"
 import { gate } from "./gate"
-import { makeMcpFetcher, aiWorkerPort } from "./mcp"
+import { makeHttpFetcher, makeMcpFetcher, aiWorkerPort } from "./mcp"
 import { handleOidc, OidcRejection, oidcConfigFromEnv } from "./oidc"
 import { mintSession, sessionKey } from "./session"
 import { makeUsersStore, pgSql } from "./users"
@@ -25,7 +25,12 @@ const ports = selfhostPorts(env, vcsStore === null ? undefined : storeProducer(v
 // NevrLabs selfhost (PATCHES #29): `/mcp` is answered in-process (mcp.ts) and published to api's
 // forward path only. The route graph keeps `AiWorkerFetcher` unbound: bound there, an incident open
 // would build a live classifier client against a /internal/triage path this process answers 503.
-const forwardPorts = Layer.merge(ports, aiWorkerPort(makeMcpFetcher(env)))
+// `MAPLE_AI_URL` wins: the AI worker then runs as its own service (workerd) and this process only
+// forwards. Without it the transport stays in-process, which is the single-container case.
+const aiBaseUrl = env.MAPLE_AI_URL
+const aiFetcher =
+	typeof aiBaseUrl === "string" && aiBaseUrl !== "" ? makeHttpFetcher(aiBaseUrl) : makeMcpFetcher(env)
+const forwardPorts = Layer.merge(ports, aiWorkerPort(aiFetcher))
 const port = Number(process.env.PORT ?? 3472)
 
 setSchemaApplyRunner((orgId, runId) => runSchemaApplyInline(orgId, runId, env))
