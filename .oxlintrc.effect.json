@@ -187,6 +187,22 @@
 			"files": ["apps/selfhost/src/ports.ts"],
 			"rules": { "effecttsgo/process-env": "off" }
 		},
+		// The in-process WorkflowStep: `Cloudflare.WorkflowStep.do` is upstream's generic method
+		// (`do<T, E>(options: WorkflowTaskOptions<T, E>)`), and this is the one place the fork implements
+		// it. Its options are upstream-typed, so the port is satisfied through a cast at the layer, and the
+		// member reads the type-aware pass sees come from that cast rather than from fork code.
+		{
+			"files": ["apps/selfhost/src/schema-apply.ts"],
+			"rules": {
+				"typescript/no-explicit-any": "off",
+				"typescript/no-unsafe-argument": "off",
+				"typescript/no-unsafe-assignment": "off",
+				"typescript/no-unsafe-member-access": "off",
+				"typescript/no-unsafe-return": "off",
+				"effecttsgo/any-unknown-in-error-context": "off",
+				"maple/no-effect-die": "off"
+			}
+		},
 		// The VCS queue's consumer loop: a promise-based seam by design - it drives upstream's unmodified
 		// batch consumer from a Bun timer, so its poll and its 12-hour arm are native timers rather than
 		// Effect schedules; the loop cannot be a fiber while the work under it is a promise.

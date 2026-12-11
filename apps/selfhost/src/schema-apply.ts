@@ -39,11 +39,12 @@ const InlineWorkflowStep = Layer.succeed(Cloudflare.WorkflowStep, {
 export const runSchemaApplyInline = (orgId: string, runId: string, env: Record<string, unknown>) =>
 	Effect.runPromise(
 		withPgConnectionScope(runClickHouseSchemaApply({ orgId, runId })).pipe(
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- this function is the entry point: the workflow body has no other caller.
 			Effect.provide(
 				Layer.mergeAll(DatabasePgLive, workerEnvLayer(env), FetchHttpClient.layer, InlineWorkflowStep).pipe(
 					Layer.provideMerge(layerMapleDbConnection(env)),
 				),
 			),
 			Effect.tap((r) => Effect.logInfo("selfhost: schema apply finished", r)),
-		) as Effect.Effect<unknown, unknown, never>,
+		) as Effect.Effect<unknown, unknown>,
 	).then(() => undefined)
