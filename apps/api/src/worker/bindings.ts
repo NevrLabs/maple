@@ -40,7 +40,8 @@ import {
 	sourceMapBucketLayer,
 	type WritableObjectStore,
 } from "@maple/backend/platform/bindings"
-import { bindChatSessions, layerChatSessions } from "@maple/backend/platform/chat-sessions"
+import { layerChatSessions } from "@maple/backend/platform/chat-sessions"
+import { bindChatSessions } from "@maple/backend/platform/chat-sessions-worker"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { envPorts } from "@maple/backend/platform/env-ports"
 import { queueProducer } from "@maple/backend/platform/queue-producer"

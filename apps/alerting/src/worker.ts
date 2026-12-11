@@ -19,7 +19,7 @@ import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/work
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
 import { dischargeRuntimeContext, workerEnvLayer } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
-import { bindChatSessions } from "@maple/backend/platform/chat-sessions"
+import { bindChatSessions } from "@maple/backend/platform/chat-sessions-worker"
 import { bindEmailSender } from "@maple/backend/platform/email-sender"
 import { type ObjectStore, ObjectStoreError } from "@maple/backend/platform/bindings"
 import * as Cloudflare from "@alchemy.run/cloudflare"
