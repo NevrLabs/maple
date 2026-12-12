@@ -1,17 +1,20 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { AuthorizationUnavailableError, OrgId, RoleName, UserId } from "@maple/domain/http"
+import { AuthorizationUnavailableError, InvestigationFreeformSubject, InvestigationId, OrgId, RoleName, UserId } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports-worker"
-import { ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
+import { Clock, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import type { ChatSessionStub } from "@maple/domain/chat-session-stub"
 import { Env } from "@maple/backend/platform/Env"
+import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
 import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
 import { connectorSessionId, MAX_CHAT_SEND_TEXT_CHARS } from "@maple/domain/chat-session"
+import { Investigations } from "@maple/db/tables"
+import * as PG from "@maple-dev/effect-orm/postgres"
 import { ChatConnectorId, ChatConversationKey } from "@maple/primitives"
 import { ChatSessionsRouter } from "./chat-sessions.http"
 
@@ -23,7 +26,34 @@ const USER = Schema.decodeSync(UserId)("user_chat")
 const INTERNAL_TOKEN = "chat-internal-service-token"
 const connectorId = Schema.decodeSync(ChatConnectorId)("testchat")
 const conversationKey = Schema.decodeSync(ChatConversationKey)("c1")
-const SESSION_PATH = `/api/chat/sessions/${encodeURIComponent(`${ORG}:inv-1`)}`
+/** A real investigation row's id: the session id claims it, the seed makes the claim true. */
+const INVESTIGATION_ID = "00000000-0000-4000-8000-000000000001"
+const SESSION_PATH = `/api/chat/sessions/${encodeURIComponent(`${ORG}:inv-${INVESTIGATION_ID}`)}`
+
+/** The row an `inv-` session id needs, so `resolveSession` finds a real investigation behind it. */
+const seedInvestigation = (testDb: TestDb, id: string = INVESTIGATION_ID) =>
+	Effect.gen(function* () {
+		const database = yield* Database
+		const now = yield* Clock.currentTimeMillis
+		yield* database.execute((db) =>
+			db.run(
+				PG.insertInto(Investigations).values({
+					id: Schema.decodeSync(InvestigationId)(id),
+					orgId: ORG,
+					status: "investigating",
+					seededBy: "user",
+					subjectJson: new InvestigationFreeformSubject({
+						type: "freeform",
+						title: "seed",
+						prompt: "seed",
+						contextRefs: [],
+					}),
+					createdAt: now,
+					updatedAt: now,
+				}),
+			),
+		)
+	}).pipe(Effect.provide(testDb.layer))
 
 const config = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
@@ -107,10 +137,11 @@ const send = (
 	handler: (request: Request) => Promise<Response>,
 	headers: Record<string, string>,
 	text = "hello",
+	sessionPath: string = SESSION_PATH,
 ) =>
 	Effect.promise(() =>
 		handler(
-			new Request(`http://api.localhost${SESSION_PATH}/messages`, {
+			new Request(`http://api.localhost${sessionPath}/messages`, {
 				method: "POST",
 				headers: { "content-type": "application/json", ...headers },
 				body: JSON.stringify({ text }),
@@ -183,6 +214,7 @@ describe("ChatSessionsRouter", () => {
 		const testDb = createTestDb(trackedDbs)
 		const turns: Array<BeginTurnInput> = []
 		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb)
 			const key = yield* mintSession(testDb)
 			yield* withHandler(
 				testDb,
@@ -206,6 +238,7 @@ describe("ChatSessionsRouter", () => {
 		const testDb = createTestDb(trackedDbs)
 		const turns: Array<BeginTurnInput> = []
 		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb)
 			const key = yield* mintSession(testDb)
 			yield* withHandler(
 				testDb,
@@ -217,6 +250,59 @@ describe("ChatSessionsRouter", () => {
 					assert.strictEqual(turns.length, 0)
 					const atCap = yield* send(handler, auth, Str.repeat(MAX_CHAT_SEND_TEXT_CHARS)("x"))
 					assert.strictEqual(atCap.status, 202)
+				}),
+			)
+		})
+	})
+
+	it.effect("answers 404 to an investigation nobody created, and starts no turn", () => {
+		// The blocker: a well-formed `<org>:inv-<uuid>` used to reach the session port, and the
+		// self-host shim opens (creates!) that session's SQLite file on its first method call.
+		const testDb = createTestDb(trackedDbs)
+		const turns: Array<BeginTurnInput> = []
+		const missing = Schema.decodeSync(InvestigationId)("00000000-0000-4000-8000-999999999999")
+		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb) // a real investigation exists; the probed id is not it
+			const key = yield* mintSession(testDb)
+			yield* withHandler(
+				testDb,
+				turns,
+				Effect.fnUntraced(function* (handler) {
+					const auth = { authorization: `Bearer ${key}` }
+					const path = `/api/chat/sessions/${encodeURIComponent(`${ORG}:inv-${missing}`)}`
+					const history = yield* Effect.promise(() =>
+						handler(new Request(`http://api.localhost${path}/history`, { headers: auth })),
+					)
+					assert.strictEqual(history.status, 404)
+					const posted = yield* send(handler, auth, "hello", path)
+					assert.strictEqual(posted.status, 404)
+					assert.strictEqual(turns.length, 0)
+				}),
+			)
+		})
+	})
+
+	it.effect("answers 404 to an inv- tab that is not an investigation id at all", () => {
+		const testDb = createTestDb(trackedDbs)
+		const turns: Array<BeginTurnInput> = []
+		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb)
+			const key = yield* mintSession(testDb)
+			yield* withHandler(
+				testDb,
+				turns,
+				Effect.fnUntraced(function* (handler) {
+					const path = `/api/chat/sessions/${encodeURIComponent(`${ORG}:inv-not-a-uuid`)}`
+
+					const history = yield* Effect.promise(() =>
+						handler(
+							new Request(`http://api.localhost${path}/history`, {
+								headers: { authorization: `Bearer ${key}` },
+							}),
+						),
+					)
+					assert.strictEqual(history.status, 404)
+					assert.strictEqual(turns.length, 0)
 				}),
 			)
 		})
@@ -244,6 +330,7 @@ describe("ChatSessionsRouter", () => {
 		const testDb = createTestDb(trackedDbs)
 		const turns: Array<BeginTurnInput> = []
 		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb)
 			const key = yield* mintSession(testDb)
 			yield* withHandler(
 				testDb,
@@ -367,43 +454,49 @@ describe("ChatSessionsRouter", () => {
 	it.effect("lets an analyst read an investigation's thread but not drive or stop it", () => {
 		const testDb = createTestDb(trackedDbs)
 		const turns: Array<BeginTurnInput> = []
-		return withHandler(
-			testDb,
-			turns,
-			Effect.fnUntraced(function* (handler) {
-				const sent = yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })
-				assert.strictEqual(sent.status, 403)
-				assert.strictEqual(turns.length, 0)
-				assert.strictEqual((yield* call(handler, "POST", "/abort")).status, 403)
-				assert.strictEqual((yield* call(handler, "GET", "/history")).status, 200)
-			}),
-			signedInAs("org:analyst", Policy.grantsOf(["org:analyst"])),
-		)
+		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb)
+			return yield* withHandler(
+				testDb,
+				turns,
+				Effect.fnUntraced(function* (handler) {
+					const sent = yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })
+					assert.strictEqual(sent.status, 403)
+					assert.strictEqual(turns.length, 0)
+					assert.strictEqual((yield* call(handler, "POST", "/abort")).status, 403)
+					assert.strictEqual((yield* call(handler, "GET", "/history")).status, 200)
+				}),
+				signedInAs("org:analyst", Policy.grantsOf(["org:analyst"])),
+			)
+		})
 	})
 
 	it.effect("refuses a custom role without telemetry:read the thread's history and events", () => {
 		const testDb = createTestDb(trackedDbs)
 		const turns: Array<BeginTurnInput> = []
-		return withHandler(
-			testDb,
-			turns,
-			Effect.fnUntraced(function* (handler) {
-				for (const path of ["/history", "/events"]) {
-					const response = yield* call(handler, "GET", path)
-					assert.strictEqual(response.status, 403)
-					assert.include(
-						yield* Effect.promise(() => response.text()),
-						Policy.denialFor("telemetry:read").message,
+		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb)
+			return yield* withHandler(
+				testDb,
+				turns,
+				Effect.fnUntraced(function* (handler) {
+					for (const path of ["/history", "/events"]) {
+						const response = yield* call(handler, "GET", path)
+						assert.strictEqual(response.status, 403)
+						assert.include(
+							yield* Effect.promise(() => response.text()),
+							Policy.denialFor("telemetry:read").message,
+						)
+					}
+					assert.strictEqual(
+						(yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })).status,
+						403,
 					)
-				}
-				assert.strictEqual(
-					(yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })).status,
-					403,
-				)
-				assert.strictEqual(turns.length, 0)
-			}),
-			signedInAs("org:custom", ["ai:ask", "investigations:run"]),
-		)
+					assert.strictEqual(turns.length, 0)
+				}),
+				signedInAs("org:custom", ["ai:ask", "investigations:run"]),
+			)
+		})
 	})
 
 	it.effect(
@@ -413,6 +506,7 @@ describe("ChatSessionsRouter", () => {
 			const turns: Array<BeginTurnInput> = []
 			const driver: Policy.Grants = ["telemetry:read", "ai:ask", "investigations:run"]
 			return Effect.gen(function* () {
+				yield* seedInvestigation(testDb)
 				yield* withHandler(
 					testDb,
 					turns,
@@ -501,8 +595,10 @@ describe("ChatSessionsRouter", () => {
 		const readHistory = (stub: () => Partial<ChatSessionStub>) =>
 			Effect.gen(function* () {
 				const result = { status: 0, retryAfter: "", body: "" }
+				const testDb = createTestDb(trackedDbs)
+				yield* seedInvestigation(testDb)
 				yield* withHandler(
-					createTestDb(trackedDbs),
+					testDb,
 					[],
 					Effect.fnUntraced(function* (handler) {
 						const response = yield* call(handler, "GET", "/history")

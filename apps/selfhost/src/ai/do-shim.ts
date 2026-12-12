@@ -32,6 +32,8 @@ export interface DurableObjectCtx {
 		deleteAll(): Promise<void>
 	}
 	waitUntil(promise: Promise<unknown>): void
+	/** The shim's own lifecycle hook (workerd has no equivalent): close the SQLite handle. */
+	close(): void
 }
 
 const cursorOf = <T>(rows: ReadonlyArray<T>, columns: ReadonlyArray<string>): SqlCursor<T> => ({
@@ -79,9 +81,16 @@ export const openSessionCtx = (options: {
 		create: true,
 	})
 	db.exec("PRAGMA journal_mode = WAL")
+	// Closing a SQLite handle checkpoints and drops its WAL sidecars; eviction relies on this.
+	let open = true
 	const waitUntil = options.waitUntil ?? ((promise: Promise<unknown>) => void promise.catch(() => {}))
 	return {
 		id: { name: options.sessionId, toString: () => options.sessionId },
+		close: () => {
+			if (!open) return
+			open = false
+			db.close()
+		},
 		storage: {
 			sql: { exec: execOf(db) },
 			setAlarm: async (at) => {

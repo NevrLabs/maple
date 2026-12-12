@@ -51,4 +51,32 @@ describe("durable object shim", () => {
 		await Bun.sleep(60)
 		expect(fired).toBe(0)
 	})
+
+	test("a multi-statement script executes every statement, comments included", () => {
+		const ctx = ctxFor()
+		// The migration files look exactly like this: comment first, several statements.
+		ctx.storage.sql.exec(
+			"-- the session's schema\nCREATE TABLE t (a INTEGER PRIMARY KEY);\nINSERT INTO t (a) VALUES (1);\nINSERT INTO t (a) VALUES (2);",
+		)
+		expect(ctx.storage.sql.exec<{ a: number }>("SELECT a FROM t ORDER BY a").toArray()).toEqual([
+			{ a: 1 },
+			{ a: 2 },
+		])
+		ctx.close()
+	})
+
+	test("close releases the handle, is idempotent, and a reopen recovers the data", () => {
+		const ctx = ctxFor()
+		ctx.storage.sql.exec("CREATE TABLE t (a INTEGER)")
+		ctx.storage.sql.exec("INSERT INTO t (a) VALUES (7)")
+		ctx.close()
+		ctx.close() // idempotent
+		expect(() => ctx.storage.sql.exec("SELECT a FROM t")).toThrow()
+		// A restart is a fresh open of the same file; the session's own (idempotent) migrations
+		// re-run on top, and what the session wrote is still there.
+		const reopened = openSessionCtx({ dir, sessionId: "org_1:tab_1", onAlarm: () => {} })
+		reopened.storage.sql.exec("CREATE TABLE IF NOT EXISTS t (a INTEGER)")
+		expect(reopened.storage.sql.exec<{ a: number }>("SELECT a FROM t").one().a).toBe(7)
+		reopened.close()
+	})
 })

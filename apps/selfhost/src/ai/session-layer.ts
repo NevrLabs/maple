@@ -26,7 +26,16 @@ export interface ChatSessionsOptions {
 	readonly dir: string
 	readonly env: Record<string, unknown>
 	readonly clients: Layer.Layer<BoundAiClients>
+	/**
+	 * How many session handles may be open at once; the oldest idle one is closed past this.
+	 * # ponytail: a fixed ceiling, not an LRU cache with metrics — raise it if a busy
+	 * self-host instance thrashes, the eviction itself is already the hard part.
+	 */
+	readonly maxOpenSessions?: number
 }
+
+/** Cap on open session handles, so a reader cannot grow them without limit. */
+const DEFAULT_MAX_OPEN_SESSIONS = 64
 
 /**
  * The session's own schema, applied to the shim's SQLite. Two places, because this file runs both
@@ -61,26 +70,75 @@ const buildSession = (options: ChatSessionsOptions, sessionId: string) =>
 					options.clients,
 				]),
 			)
-			return yield* phase
+			const rpc = yield* phase
+			return { rpc, close: () => ctx.close() }
 		}),
 	)
 
-/** One build per id, shared by every view; a failed build is dropped so the next call retries. */
+/** A built session and the hook that releases its SQLite handle. */
+interface BuiltSession {
+	readonly rpc: ChatSessionRpc
+	readonly close: () => void
+}
+
+/**
+ * One build per id, shared by every view; a failed build is dropped so the next call retries.
+ * Insertion order is recency — every touch reinserts — so once the bound is met, the first
+ * entry is the least recently used. Eviction asks the session whether a turn is still running:
+ * its writes go through the captured handle, and closing that under a live turn would fail the
+ * conversation. A running session is re-pinned and asked again on the next build. If every open
+ * session is mid-turn the bound is exceeded by exactly those handles; turns end on their own
+ * idle window, so that ceiling is the number of concurrently live conversations.
+ */
 const instances = (options: ChatSessionsOptions) => {
-	const built = new Map<string, Promise<ChatSessionRpc<unknown>>>()
-	return (sessionId: string) => {
-		const existing = built.get(sessionId)
-		if (existing !== undefined) return existing
+	const maxOpenSessions = options.maxOpenSessions ?? DEFAULT_MAX_OPEN_SESSIONS
+	/** The holder is replaced on every touch, so a queued eviction skips what is in use again. */
+	const built = new Map<string, { readonly started: Promise<BuiltSession> }>()
+	const evictColdest = () => {
+		for (const [id, entry] of built) {
+			if (built.size <= maxOpenSessions) return
+			void entry.started
+				.then(async (builtSession) => {
+					// Re-checked inside: another eviction may already be enough, and a touch
+					// since this pass queued replaced the holder — that session is in use.
+					if (built.get(id) !== entry || built.size <= maxOpenSessions) return
+					const running = await Effect.runPromiseExit(builtSession.rpc.running()).then(
+						(exit) => (exit._tag === "Success" ? exit.value : true),
+					).catch(() => true)
+					if (built.get(id) !== entry || built.size <= maxOpenSessions) return
+					if (running) {
+						built.delete(id)
+						built.set(id, entry)
+						return
+					}
+					built.delete(id)
+					builtSession.close()
+				})
+				.catch(() => {})
+		}
+	}
+	return (sessionId: string): Promise<ChatSessionRpc> => {
+		const entry = built.get(sessionId)
+		if (entry !== undefined) {
+			const touched = { started: entry.started }
+			built.delete(sessionId)
+			built.set(sessionId, touched)
+			return entry.started.then((builtSession) => builtSession.rpc)
+		}
 		const started = buildSession(options, sessionId)
-		built.set(sessionId, started)
-		started.catch(() => built.delete(sessionId))
-		return started
+		const fresh = { started }
+		built.set(sessionId, fresh)
+		started.catch(() => {
+			if (built.get(sessionId) === fresh) built.delete(sessionId)
+		})
+		evictColdest()
+		return started.then((builtSession) => builtSession.rpc)
 	}
 }
 
 /** The rpc, resolving on first call: whose methods are Effects, as `chatSessionClient` reads them. */
-const lazyRpc = (resolve: () => Promise<ChatSessionRpc<unknown>>): ChatSessionRpc<unknown> =>
-	new Proxy({} as ChatSessionRpc<unknown>, {
+const lazyRpc = (resolve: () => Promise<ChatSessionRpc>): ChatSessionRpc =>
+	new Proxy({} as ChatSessionRpc, {
 		get: (_target, method) => (...args: ReadonlyArray<unknown>) =>
 			Effect.flatMap(Effect.promise(resolve), (rpc) =>
 				(rpc[method as keyof ChatSessionRpc<unknown>] as (...a: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown>)(
@@ -98,9 +156,14 @@ export const chatSessionsLayer = (options: ChatSessionsOptions) => {
 }
 
 /** The layer with no model clients: sessions that only read SQLite, for tests and health paths. */
-export const chatSessionsWithoutClients = (dir: string, env: Record<string, unknown> = {}) =>
+export const chatSessionsWithoutClients = (
+	dir: string,
+	env: Record<string, unknown> = {},
+	options: { readonly maxOpenSessions?: number } = {},
+) =>
 	chatSessionsLayer({
 		dir,
 		env,
+		...options,
 		clients: Layer.succeed(BoundAiClients, {} as unknown as BoundAiClients["Service"]),
 	})

@@ -38,9 +38,13 @@ import {
 	type ChatSessionClient,
 } from "@maple/domain/chat-session-stub"
 import { ChatSessions } from "@maple/backend/platform/bindings"
+import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Array as Arr, Context, Effect, Layer, Option, Result, Schema, Stream, String as Str } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import { Investigations } from "@maple/db/tables"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { InvestigationId } from "@maple/primitives"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { Env } from "@maple/backend/platform/Env"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
@@ -222,7 +226,38 @@ const resolveSession = Effect.fn("ChatSessionsRouter.resolveSession")(function* 
 	}
 
 	// The dashboard's only conversation is an investigation's; bot threads and reviews have their own drivers.
-	if (chatSessionKind(sessionId).mode !== "investigate") {
+	const kind = chatSessionKind(sessionId)
+	if (kind.mode !== "investigate") {
+		return { ok: false, failure: problem("Chat session not found", 404) } as const
+	}
+
+	// The id *format* only claims an investigation; a row proves one. Without this read, any
+	// well-formed `<orgId>:inv-<junk>` reached the session port — and a session's first method
+	// call opens its storage, which in the self-host shim creates a SQLite file — so an ordinary
+	// account could mint unbounded never-created conversations in its own org. Same 404 body as
+	// every other miss: whether a conversation exists is itself the secret.
+	const investigationId = yield* Schema.decodeEffect(InvestigationId)(kind.rawId).pipe(
+		Effect.option,
+	)
+	if (Option.isNone(investigationId)) {
+		return { ok: false, failure: problem("Chat session not found", 404) } as const
+	}
+	const database = yield* Database
+	const known = yield* database.execute((db) =>
+		db.run(
+			PG.from(Investigations)
+				.select(($) => ({ id: $.id }))
+				.where(($) => [$.orgId.eq(tenant.orgId), $.id.eq(investigationId.value)])
+				.limit(1),
+		),
+	).pipe(Effect.result)
+	if (Result.isFailure(known)) {
+		return {
+			ok: false,
+			failure: problem("Chat sessions are temporarily unavailable", 503),
+		} as const
+	}
+	if (known.success.length === 0) {
 		return { ok: false, failure: problem("Chat session not found", 404) } as const
 	}
 
@@ -397,8 +432,8 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 	HttpRouter.provideRequest(
 		Layer.effectContext(
 			Effect.map(
-				Effect.context<AuthService | Env | ChatSessions>(),
-				Context.pick(AuthService, Env, ChatSessions),
+				Effect.context<AuthService | Env | ChatSessions | Database>(),
+				Context.pick(AuthService, Env, ChatSessions, Database),
 			),
 		),
 	),

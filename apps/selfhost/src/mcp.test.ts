@@ -51,6 +51,12 @@ test("one fetcher serves history and MCP through the request scope", async () =>
 			MAPLE_API_BASE_URL: "https://monitoring.example",
 		}
 		const fetcher = makeMcpFetcher(env, chatSessionsWithoutClients(dir, env))
+		// resolveSession proves the investigation before anything is built. This suite runs
+		// without a database, so it pins what that means at the self-host boundary: a tab that
+		// is not an investigation id is a 404; a real id whose row cannot be verified answers
+		// the 503, not a crash and not a session. The 200-with-row path is pinned in apps/ai's
+		// route suite, which runs a real (test) database.
+		const unverifiable = `https://monitoring.example/api/chat/sessions/default%3Ainv-${crypto.randomUUID()}/history`
 		const history = "https://monitoring.example/api/chat/sessions/default%3Ainv-1/history"
 		const { token } = mintSession(
 			{ sub: "test", role: "admin" },
@@ -63,9 +69,8 @@ test("one fetcher serves history and MCP through the request scope", async () =>
 		expect((await post(fetcher, "/mcp")).status).toBe(401)
 		const foreign = "https://monitoring.example/api/chat/sessions/other%3Ainv-1/history"
 		expect((await fetcher.fetch(foreign, { headers })).status).toBe(404)
-		const response = await fetcher.fetch(history, { headers })
-		expect(response.status).toBe(200)
-		expect(await response.json()).toEqual({ messages: [], cursor: 0, running: false })
+		expect((await fetcher.fetch(history, { headers })).status).toBe(404)
+		expect((await fetcher.fetch(unverifiable, { headers })).status).toBe(503)
 	} finally {
 		rmSync(dir, { recursive: true, force: true })
 	}
