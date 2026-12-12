@@ -1,21 +1,29 @@
 import { expect, test } from "bun:test"
 import { makeMcpFetcher } from "./mcp"
 
-// `/mcp` is served in-process (PATCHES #29); every other path maple-ai serves stays
-// unavailable here, because self-host runs no Worker and no Durable Object. The forward
-// answers its 503 without building the MCP graph — a chat request must not pay for it.
+// `/mcp` and the chat routes are served in-process (PATCHES #29, #49); everything else maple-ai
+// serves — the internal turn routes, the security audit — stays unavailable, and answers its 503
+// without building a graph, so a stray request never pays for one.
 const post = (fetcher: ReturnType<typeof makeMcpFetcher>, path: string) =>
 	fetcher.fetch(new Request(`https://monitoring.example${path}`, { method: "POST" }))
 
-test("the chat and internal routes stay unavailable, without building the MCP graph", async () => {
+test("the internal routes stay unavailable, without building a graph", async () => {
 	const fetcher = makeMcpFetcher({})
-	for (const path of ["/api/chat/sessions", "/internal/chat/turn", "/internal/mcp/tools", "/api/security-audit/runs"]) {
+	for (const path of ["/internal/chat/turn", "/internal/mcp/tools", "/api/security-audit/runs"]) {
 		const response = await post(fetcher, path)
 		expect(response.status).toBe(503)
 		expect(await response.text()).toBe("maple-ai is unavailable")
 		// A browser's chat call reaches this path: the 503 keeps api's CORS headers.
 		expect(response.headers.get("access-control-allow-origin")).not.toBeNull()
 	}
+})
+
+test("the chat routes are the transport's, not the gate's", async () => {
+	// No sessions given: the chat graph has nothing to answer over, so the 503 comes from the
+	// dispatch. Before PATCHES #49 the gate answered first and the chat graph was never reached.
+	const response = await post(makeMcpFetcher({}), "/api/chat/sessions/org:inv-1/history")
+	expect(response.status).toBe(503)
+	expect(await response.text()).toBe("maple-ai is unavailable")
 })
 
 test("a neighbour of /mcp is not the transport", async () => {
