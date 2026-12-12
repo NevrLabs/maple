@@ -6,15 +6,11 @@
  * is the same class and the same activation — alchemy's `fromDurableObjectState` accepts the shim as
  * a state, so nothing in `apps/ai` changes.
  *
- * Three views over one build, because three consumers need a different shape: the port (`session`,
- * a client over the rpc), the AI worker's own routes (`ChatSessionNamespace`, the raw rpc), and
- * both sharing one instance per id. The port's `session(id)` is synchronous and the build is an
- * Effect, so each method resolves the instance on first call; a session nobody touches is a file
- * that never opens.
+ * The shared layer holds one activation per id. Open its SQLite file only on first use.
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { ChatSessions } from "@maple/backend/platform/bindings"
-import { chatSessionClient, type ChatSessionClient, type ChatSessionRpc } from "@maple/domain/chat-session-stub"
+import { chatSessionClient, type ChatSessionRpc } from "@maple/domain/chat-session-stub"
 import { Effect, Layer, Option } from "effect"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
@@ -93,14 +89,13 @@ const lazyRpc = (resolve: () => Promise<ChatSessionRpc<unknown>>): ChatSessionRp
 			),
 	})
 
-/** The port, as a value: the api's graph and the AI worker's chat routes read the same instance. */
-export const chatSessionsService = (options: ChatSessionsOptions): ChatSessions["Service"] => {
+/** Build once, even when the API and the chat router build their layers in different scopes. */
+export const chatSessionsLayer = (options: ChatSessionsOptions) => {
 	const rpcFor = instances(options)
-	return { session: (sessionId: string) => chatSessionClient(lazyRpc(() => rpcFor(sessionId))) }
+	return Layer.succeed(ChatSessions, {
+		session: (sessionId: string) => chatSessionClient(lazyRpc(() => rpcFor(sessionId))),
+	})
 }
-
-export const chatSessionsLayer = (options: ChatSessionsOptions) =>
-	Layer.effect(ChatSessions, Effect.sync(() => chatSessionsService(options)))
 
 /** The layer with no model clients: sessions that only read SQLite, for tests and health paths. */
 export const chatSessionsWithoutClients = (dir: string, env: Record<string, unknown> = {}) =>
