@@ -48,8 +48,13 @@ const TOOL_CALL_DEADLINE = { deadline: Duration.seconds(85), interruptGrace: Dur
 const unavailable = (): Response =>
 	new Response("maple-ai is unavailable", { status: 503, headers: API_CORS_RESPONSE_HEADERS })
 
+/** Distinct from the gate's 503: this transport answered, and has nothing to answer with. */
+const noSessions = (): Response =>
+	new Response("chat sessions are not configured", { status: 501, headers: API_CORS_RESPONSE_HEADERS })
+
 /** The paths this transport answers, and nothing else: `/mcp`, and the chat routes the api forwards. */
-const servesAi = (path: string): boolean => servesMcp(path) || path.startsWith("/api/chat/")
+export const servesAi = (path: string): boolean =>
+	servesMcp(path) || path.startsWith("/api/chat/")
 
 /** The bridge's per-request entry, typed as api.ts types its own. */
 type Serve = (
@@ -103,7 +108,7 @@ const buildServe = (env: Record<string, unknown>, sessions: ChatSessionsOptions 
 				const { pathname } = new URL((event.input as Request).url)
 				if (servesMcp(pathname)) return transport(event)
 				if (pathname.startsWith("/api/chat/"))
-					return Effect.flatMap(chatTransport, (chat) => chat === null ? Effect.succeed(unavailable()) : chat(event)).pipe(
+					return Effect.flatMap(chatTransport, (chat) => chat === null ? Effect.succeed(noSessions()) : chat(event)).pipe(
 						// Named in the api's log, which is where this deployment's errors are read.
 						Effect.catchAllCause((cause) =>
 							Effect.zipRight(
