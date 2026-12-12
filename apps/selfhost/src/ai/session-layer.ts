@@ -13,7 +13,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import { ChatSessions } from "@maple/backend/platform/bindings"
 import { chatSessionClient, type ChatSessionClient } from "@maple/domain/chat-session-stub"
 import { Effect, Layer, Option } from "effect"
-import { readFileSync, readdirSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { makeChatSessionActivation } from "../../../ai/src/chat/ChatSession"
@@ -29,8 +29,16 @@ export interface ChatSessionsOptions {
 	readonly clients: Layer.Layer<BoundAiClients>
 }
 
-/** The session's own schema, from `apps/ai/migrations/chat-session`, applied to the shim's SQLite. */
-const migrationsDir = fileURLToPath(new URL("../../../ai/migrations/chat-session", import.meta.url))
+/**
+ * The session's own schema, applied to the shim's SQLite. Two places, because this file runs both
+ * from source (`apps/ai/migrations/chat-session`) and from the bundle, where the image copies the
+ * files beside `api.js` as `ai-migrations`. A missing directory is named, not guessed around.
+ */
+const migrationsDir = [
+	fileURLToPath(new URL("./ai-migrations", import.meta.url)),
+	fileURLToPath(new URL("../../../ai/migrations/chat-session", import.meta.url)),
+].find((candidate) => existsSync(candidate))
+if (migrationsDir === undefined) throw new Error("chat session migrations not found beside the bundle")
 
 const buildSession = (options: ChatSessionsOptions, sessionId: string) =>
 	Effect.runPromise(

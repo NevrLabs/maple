@@ -41,6 +41,8 @@ CFWORKERS
   # The preview renderer emits a Wasm asset beside status.js.
   $BUN build apps/selfhost/src/status.ts   --target=bun --outdir="$C/app"            "${EXT[@]}" | tail -1
   cp -r apps/status/src/og-fonts "$C/app/og-fonts"
+  # The chat session applies its own schema at first call; the files ride beside api.js.
+  cp -r apps/ai/migrations/chat-session "$C/app/ai-migrations"
   # migrate.ts resolves ../drizzle from its own file -> place bundle at db/scripts/, assets at db/drizzle.
   mkdir -p $C/app/db/scripts
   $BUN build packages/db/scripts/migrate.ts --target=bun --outfile=$C/app/db/scripts/migrate.js "${EXT[@]}" | tail -1
