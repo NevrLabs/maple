@@ -13,7 +13,7 @@ import { handleOidc, OidcRejection, oidcConfigFromEnv } from "./oidc"
 import { mintSession, sessionKey } from "./session"
 import { makeUsersStore, pgSql } from "./users"
 import { selfhostEnv, selfhostPorts, setSchemaApplyRunner } from "./ports"
-import { chatSessionsLayer, chatSessionsNamespace } from "./ai/session-layer"
+import { chatSessionsLayer } from "./ai/session-layer"
 import { selfhostAiClients } from "./ai/clients"
 import { withRequestContext } from "./request-context"
 import { runSchemaApplyInline } from "./schema-apply"
@@ -38,7 +38,7 @@ const chatSessionsOptions = {
 const aiFetcher =
 	typeof aiBaseUrl === "string" && aiBaseUrl !== ""
 		? makeHttpFetcher(aiBaseUrl)
-		: makeMcpFetcher(env, chatSessionsNamespace(chatSessionsOptions))
+		: makeMcpFetcher(env, chatSessionsOptions)
 // The investigation path asks `ChatSessions` for a session by id. It has to be on the *route*
 // graph's ports, not only on the forward path: `InvestigationService` reads it from there, and with
 // it absent every start answers `no_binding` (the "agent_unavailable" a person sees).

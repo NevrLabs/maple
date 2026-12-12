@@ -14,7 +14,6 @@
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { ChatSessions } from "@maple/backend/platform/bindings"
-import { type ChatSessionNamespace } from "@maple/backend/platform/chat-sessions"
 import { chatSessionClient, type ChatSessionClient, type ChatSessionRpc } from "@maple/domain/chat-session-stub"
 import { Effect, Layer, Option } from "effect"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
@@ -94,25 +93,14 @@ const lazyRpc = (resolve: () => Promise<ChatSessionRpc<unknown>>): ChatSessionRp
 			),
 	})
 
-/** The AI worker's view: ids to rpcs, jurisdiction ignored (one process, one store). */
-export const chatSessionsNamespace = (options: ChatSessionsOptions): ChatSessionNamespace => {
+/** The port, as a value: the api's graph and the AI worker's chat routes read the same instance. */
+export const chatSessionsService = (options: ChatSessionsOptions): ChatSessions["Service"] => {
 	const rpcFor = instances(options)
-	const namespace: ChatSessionNamespace = {
-		getByName: (sessionId: string) => lazyRpc(() => rpcFor(sessionId)),
-		jurisdiction: () => namespace,
-	}
-	return namespace
+	return { session: (sessionId: string) => chatSessionClient(lazyRpc(() => rpcFor(sessionId))) }
 }
 
-/** The port api's own graph reads. */
 export const chatSessionsLayer = (options: ChatSessionsOptions) =>
-	Layer.effect(
-		ChatSessions,
-		Effect.sync(() => {
-			const rpcFor = instances(options)
-			return { session: (sessionId: string) => chatSessionClient(lazyRpc(() => rpcFor(sessionId))) }
-		}),
-	)
+	Layer.effect(ChatSessions, Effect.sync(() => chatSessionsService(options)))
 
 /** The layer with no model clients: sessions that only read SQLite, for tests and health paths. */
 export const chatSessionsWithoutClients = (dir: string, env: Record<string, unknown> = {}) =>

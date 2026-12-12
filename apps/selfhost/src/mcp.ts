@@ -18,16 +18,15 @@
 import { Context, Duration, Effect, Layer, Option, Scope } from "effect"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { API_CORS_RESPONSE_HEADERS } from "@maple/backend/http/api-cors"
-import { type ChatSessionNamespace } from "@maple/backend/platform/chat-sessions"
-import { aiPorts } from "../../ai/src/worker/bindings"
-import { selfhostAiClientValues } from "./ai/clients"
-import { AiWorkerFetcher } from "@maple/backend/platform/bindings"
+import { AiWorkerFetcher, ChatSessions } from "@maple/backend/platform/bindings"
 import { AfterResponse } from "@maple/backend/platform/after-response"
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import { waitUntilOfEvent, WorkerPlatformLive } from "@maple/infra/worker-http"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
-import { buildApp, buildIsolateHandler } from "../../ai/src/worker/http"
+import { buildIsolateHandler } from "../../ai/src/worker/http"
+import { ChatSessionsRouter } from "../../ai/src/routes/chat-sessions.http"
+import { type ChatSessionsOptions, chatSessionsService } from "./ai/session-layer"
 import { McpToolExecutorLoader } from "../../ai/src/mcp/executor-loader"
 import { McpToolCallDeadline } from "../../ai/src/mcp/transport/stateless-http"
 import { AiAuthLive } from "../../ai/src/runtime/auth-graph"
@@ -64,7 +63,7 @@ type Serve = (
  * the event's `waitUntil`. Preflights never arrive here — api's `makeFetch`
  * answers `OPTIONS` before it forwards — and neither does `/health`.
  */
-const buildServe = (env: Record<string, unknown>, namespace: ChatSessionNamespace) =>
+const buildServe = (env: Record<string, unknown>, sessions: ChatSessionsOptions) =>
 	Effect.gen(function* () {
 		const ports = selfhostPorts(env)
 		const transport = yield* buildIsolateHandler(
@@ -78,16 +77,27 @@ const buildServe = (env: Record<string, unknown>, namespace: ChatSessionNamespac
 				Layer.provide(ports),
 			),
 		)
-		// The other routes — chat, the transcript, triage — are a separate graph in the worker.
-		const appPorts = aiPorts(selfhostAiClientValues(), env, Option.none(), namespace)
-		const appTransport = yield* buildApp(Context.empty(), appPorts)
+		// The chat and transcript routes, on their own graph: the worker's router over the sessions
+		// this process already answers, so a transcript reads the file the turn wrote.
+		const chatTransport = yield* buildIsolateHandler(
+			Context.empty(),
+			ChatSessionsRouter.pipe(
+				Layer.provideMerge(AiAuthLive),
+				Layer.provideMerge(WorkerPlatformLive),
+				Layer.provideMerge(DatabasePgLive),
+				Layer.provideMerge(Layer.succeed(ChatSessions, chatSessionsService(sessions))),
+				Layer.provide(ports),
+			),
+		)
 		const fetchEffect = Effect.gen(function* () {
 			const afterResponse = yield* waitUntilOfEvent
 			// `/mcp` keeps its own graph, exactly as the worker wires it; everything else is the app.
-			const dispatch = ((event: Parameters<Serve>[0]) =>
-				servesMcp(new URL((event.input as Request).url).pathname)
-					? transport(event)
-					: appTransport(event)) as Serve
+			const dispatch = ((event: Parameters<Serve>[0]) => {
+				const { pathname } = new URL((event.input as Request).url)
+				if (servesMcp(pathname)) return transport(event)
+				if (pathname.startsWith("/api/chat/")) return chatTransport(event)
+				return Effect.succeed(unavailable())
+			}) as Serve
 			return yield* withPgConnectionScope(dispatch).pipe(
 				Effect.provideService(AfterResponse, afterResponse),
 			)
