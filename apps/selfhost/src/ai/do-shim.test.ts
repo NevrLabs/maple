@@ -19,7 +19,8 @@ describe("durable object shim", () => {
 	test("exec keeps rows and parameters, and one() insists on a row", () => {
 		const ctx = ctxFor()
 		ctx.storage.sql.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY, payload TEXT)")
-		ctx.storage.sql.exec("INSERT INTO events (payload) VALUES (?)", "a")
+		const inserted = ctx.storage.sql.exec<{ seq: number }>("INSERT INTO events (payload) VALUES (?) RETURNING seq", "a")
+		expect(inserted.one().seq).toBe(1)
 		ctx.storage.sql.exec("INSERT INTO events (payload) VALUES (?)", "b")
 		expect(ctx.storage.sql.exec<{ payload: string }>("SELECT payload FROM events ORDER BY seq").toArray()).toEqual([
 			{ payload: "a" },

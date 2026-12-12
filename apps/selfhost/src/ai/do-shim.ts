@@ -51,11 +51,9 @@ const cursorOf = <T>(rows: ReadonlyArray<T>, columns: ReadonlyArray<string>): Sq
 const execOf =
 	(db: Database): SqlExec =>
 	<T>(query: string, ...params: ReadonlyArray<unknown>): SqlCursor<T> => {
-		// Durable Object `exec` runs DDL as well as queries; bun's `query` only prepares statements.
-		if (!/^\s*(select|with|pragma|explain)\b/i.test(query)) {
-			// `exec` takes a whole migration file; `run` takes one statement.
-			if (params.length === 0) db.exec(query)
-			else db.run(query, ...(params as Array<never>))
+		// Migration files contain multiple statements. Single writes can return rows (RETURNING seq).
+		if (params.length === 0 && !/^\s*(select|with|pragma|explain|insert|update|delete|replace)\b/i.test(query)) {
+			db.exec(query)
 			return cursorOf<T>([], [])
 		}
 		const statement = db.query(query)

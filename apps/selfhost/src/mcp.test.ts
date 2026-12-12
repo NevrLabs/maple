@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { chatSessionsWithoutClients } from "./ai/session-layer"
+import { mintSession, sessionKey } from "./session"
 import { makeMcpFetcher, servesAi } from "./mcp"
 
 // `/mcp` and the chat routes are served in-process (PATCHES #29, #49); everything else maple-ai
@@ -28,6 +33,42 @@ test("the gate lets the chat routes through, and nothing else", () => {
 	expect(servesAi("/internal/chat/turn")).toBe(false)
 	expect(servesAi("/api/chat")).toBe(false)
 	expect(servesAi("/mcp-x")).toBe(false)
+})
+
+test("one fetcher serves history and MCP through the request scope", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "chat-http-"))
+	try {
+		const env = {
+			MAPLE_AUTH_MODE: "self_hosted",
+			TINYBIRD_HOST: "https://unused.invalid",
+			TINYBIRD_TOKEN: "unused",
+			MAPLE_INGEST_KEY_ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
+			MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY: Buffer.alloc(32).toString("base64"),
+			MAPLE_SHARE_TOKEN_HMAC_KEY: Buffer.alloc(32).toString("base64"),
+			MAPLE_ROOT_PASSWORD: crypto.randomUUID(),
+			MAPLE_DEFAULT_ORG_ID: "default",
+			MAPLE_PG_URL: "postgres://localhost:1/maple",
+			MAPLE_API_BASE_URL: "https://monitoring.example",
+		}
+		const fetcher = makeMcpFetcher(env, chatSessionsWithoutClients(dir, env))
+		const history = "https://monitoring.example/api/chat/sessions/default%3Ainv-1/history"
+		const { token } = mintSession(
+			{ sub: "test", role: "admin" },
+			"default",
+			sessionKey(env),
+			Math.floor(Date.now() / 1000),
+		)
+		const headers = { authorization: `Bearer ${token}` }
+		expect((await fetcher.fetch(history)).status).toBe(401)
+		expect((await post(fetcher, "/mcp")).status).toBe(401)
+		const foreign = "https://monitoring.example/api/chat/sessions/other%3Ainv-1/history"
+		expect((await fetcher.fetch(foreign, { headers })).status).toBe(404)
+		const response = await fetcher.fetch(history, { headers })
+		expect(response.status).toBe(200)
+		expect(await response.json()).toEqual({ messages: [], cursor: 0, running: false })
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
 })
 
 test("a neighbour of /mcp is not the transport", async () => {
