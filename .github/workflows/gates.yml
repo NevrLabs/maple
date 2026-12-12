@@ -49,7 +49,7 @@ jobs:
             - name: Typecheck workspaces
               run: |
                   set -e
-                  for ws in packages/domain packages/status-page packages/query-engine packages/query-engine-integrations packages/backend packages/views packages/db packages/primitives apps/scraper apps/web apps/api apps/status apps/ai; do
+                  for ws in packages/domain packages/status-page packages/query-engine packages/query-engine-integrations packages/backend packages/views packages/db packages/primitives packages/ai-platform apps/scraper apps/web apps/api apps/status apps/ai apps/alerting apps/pollers; do
                       echo "== typecheck $ws"
                       bun run --cwd "$ws" typecheck
                   done
@@ -96,5 +96,14 @@ jobs:
 
             # The fork carries one migration of its own (PATCHES #13); upstream prunes old snapshots,
             # so its head snapshot has to keep knowing the fork's column.
+            # Run 24: the schedulers the fork drives under Bun (PATCHES #35) and the per-org model provider
+            # (packages/ai-platform) sat under no typecheck or suite here; both met upstream in that merge.
+            - name: Suite — the alerting and pollers schedulers, and the model provider
+              run: |
+                  set -e
+                  bun run --cwd apps/alerting test src/scheduled.test.ts src/tick-dispatch.test.ts
+                  bun run --cwd apps/pollers test src/scheduled.test.ts src/tick-dispatch.test.ts
+                  bun run --cwd packages/ai-platform test
+
             - name: Suite — db tables match the migrations and the head snapshot (PATCHES #13)
               run: bun run --cwd packages/db test src/tables/parity.test.ts
