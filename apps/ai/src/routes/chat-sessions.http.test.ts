@@ -1,5 +1,12 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { AuthorizationUnavailableError, InvestigationFreeformSubject, InvestigationId, OrgId, RoleName, UserId } from "@maple/domain/http"
+import {
+	AuthorizationUnavailableError,
+	InvestigationFreeformSubject,
+	InvestigationId,
+	OrgId,
+	RoleName,
+	UserId,
+} from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports-worker"
@@ -31,15 +38,15 @@ const INVESTIGATION_ID = "00000000-0000-4000-8000-000000000001"
 const SESSION_PATH = `/api/chat/sessions/${encodeURIComponent(`${ORG}:inv-${INVESTIGATION_ID}`)}`
 
 /** The row an `inv-` session id needs, so `resolveSession` finds a real investigation behind it. */
-const seedInvestigation = (testDb: TestDb, id: string = INVESTIGATION_ID) =>
+const seedInvestigation = (testDb: TestDb, orgId = ORG) =>
 	Effect.gen(function* () {
 		const database = yield* Database
 		const now = yield* Clock.currentTimeMillis
 		yield* database.execute((db) =>
 			db.run(
 				PG.insertInto(Investigations).values({
-					id: Schema.decodeSync(InvestigationId)(id),
-					orgId: ORG,
+					id: Schema.decodeSync(InvestigationId)(INVESTIGATION_ID),
+					orgId,
 					status: "investigating",
 					seededBy: "user",
 					subjectJson: new InvestigationFreeformSubject({
@@ -450,6 +457,27 @@ describe("ChatSessionsRouter", () => {
 				}),
 			),
 		)
+
+	it.effect("never opens another org's investigation under the caller's own prefix", () => {
+		const testDb = createTestDb(trackedDbs)
+		let opened = 0
+		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb, Schema.decodeSync(OrgId)("org_other"))
+			yield* withHandler(
+				testDb,
+				[],
+				Effect.fnUntraced(function* (handler) {
+					assert.strictEqual((yield* call(handler, "GET", "/history")).status, 404)
+					assert.strictEqual(opened, 0)
+				}),
+				signedInAs("org:analyst", Policy.grantsOf(["org:analyst"])),
+				() => {
+					opened += 1
+					return makeStub([])
+				},
+			)
+		})
+	})
 
 	it.effect("lets an analyst read an investigation's thread but not drive or stop it", () => {
 		const testDb = createTestDb(trackedDbs)

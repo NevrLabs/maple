@@ -19,15 +19,19 @@ describe("durable object shim", () => {
 	test("exec keeps rows and parameters, and one() insists on a row", () => {
 		const ctx = ctxFor()
 		ctx.storage.sql.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY, payload TEXT)")
-		const inserted = ctx.storage.sql.exec<{ seq: number }>("INSERT INTO events (payload) VALUES (?) RETURNING seq", "a")
+		const inserted = ctx.storage.sql.exec<{ seq: number }>(
+			"INSERT INTO events (payload) VALUES (?) RETURNING seq",
+			"a",
+		)
 		expect(inserted.one().seq).toBe(1)
 		ctx.storage.sql.exec("INSERT INTO events (payload) VALUES (?)", "b")
-		expect(ctx.storage.sql.exec<{ payload: string }>("SELECT payload FROM events ORDER BY seq").toArray()).toEqual([
-			{ payload: "a" },
-			{ payload: "b" },
-		])
+		expect(
+			ctx.storage.sql.exec<{ payload: string }>("SELECT payload FROM events ORDER BY seq").toArray(),
+		).toEqual([{ payload: "a" }, { payload: "b" }])
 		expect(ctx.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM events").one().n).toBe(2)
-		expect(() => ctx.storage.sql.exec("SELECT payload FROM events WHERE seq = 99").one()).toThrow("no rows")
+		expect(() => ctx.storage.sql.exec("SELECT payload FROM events WHERE seq = 99").one()).toThrow(
+			"no rows",
+		)
 	})
 
 	test("an alarm fires once, and a later setAlarm replaces it", async () => {
@@ -52,10 +56,18 @@ describe("durable object shim", () => {
 		expect(fired).toBe(0)
 	})
 
+	test("a migration starting with a write runs every statement", () => {
+		const ctx = ctxFor()
+		ctx.storage.sql.exec("CREATE TABLE old_data (n INTEGER)")
+		ctx.migrate("INSERT INTO old_data VALUES (7); CREATE TABLE new_data AS SELECT n FROM old_data;")
+		expect(ctx.storage.sql.exec<{ n: number }>("SELECT n FROM new_data").one().n).toBe(7)
+		ctx.close()
+	})
+
 	test("a multi-statement script executes every statement, comments included", () => {
 		const ctx = ctxFor()
 		// The migration files look exactly like this: comment first, several statements.
-		ctx.storage.sql.exec(
+		ctx.migrate(
 			"-- the session's schema\nCREATE TABLE t (a INTEGER PRIMARY KEY);\nINSERT INTO t (a) VALUES (1);\nINSERT INTO t (a) VALUES (2);",
 		)
 		expect(ctx.storage.sql.exec<{ a: number }>("SELECT a FROM t ORDER BY a").toArray()).toEqual([

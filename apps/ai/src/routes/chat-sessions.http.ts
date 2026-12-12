@@ -227,37 +227,7 @@ const resolveSession = Effect.fn("ChatSessionsRouter.resolveSession")(function* 
 
 	// The dashboard's only conversation is an investigation's; bot threads and reviews have their own drivers.
 	const kind = chatSessionKind(sessionId)
-	if (kind.mode !== "investigate") {
-		return { ok: false, failure: problem("Chat session not found", 404) } as const
-	}
-
-	// The id *format* only claims an investigation; a row proves one. Without this read, any
-	// well-formed `<orgId>:inv-<junk>` reached the session port — and a session's first method
-	// call opens its storage, which in the self-host shim creates a SQLite file — so an ordinary
-	// account could mint unbounded never-created conversations in its own org. Same 404 body as
-	// every other miss: whether a conversation exists is itself the secret.
-	const investigationId = yield* Schema.decodeEffect(InvestigationId)(kind.rawId).pipe(
-		Effect.option,
-	)
-	if (Option.isNone(investigationId)) {
-		return { ok: false, failure: problem("Chat session not found", 404) } as const
-	}
-	const database = yield* Database
-	const known = yield* database.execute((db) =>
-		db.run(
-			PG.from(Investigations)
-				.select(($) => ({ id: $.id }))
-				.where(($) => [$.orgId.eq(tenant.orgId), $.id.eq(investigationId.value)])
-				.limit(1),
-		),
-	).pipe(Effect.result)
-	if (Result.isFailure(known)) {
-		return {
-			ok: false,
-			failure: problem("Chat sessions are temporarily unavailable", 503),
-		} as const
-	}
-	if (known.success.length === 0) {
+	if (kind.mode !== "investigate" || !Schema.is(InvestigationId)(kind.rawId)) {
 		return { ok: false, failure: problem("Chat session not found", 404) } as const
 	}
 
@@ -272,6 +242,29 @@ const resolveSession = Effect.fn("ChatSessionsRouter.resolveSession")(function* 
 	)
 	if (Option.isSome(missing)) {
 		return { ok: false, failure: problem(Policy.denialFor(missing.value).message, 403) } as const
+	}
+
+	// Verify ownership before opening or creating any session storage.
+	const investigationId = kind.rawId
+	const database = yield* Database
+	const known = yield* database
+		.execute((db) =>
+			db.run(
+				PG.from(Investigations)
+					.select(($) => ({ id: $.id }))
+					.where(($) => [$.orgId.eq(tenant.orgId), $.id.eq(investigationId)])
+					.limit(1),
+			),
+		)
+		.pipe(Effect.result)
+	if (Result.isFailure(known)) {
+		return {
+			ok: false,
+			failure: problem("Chat sessions are temporarily unavailable", 503),
+		} as const
+	}
+	if (known.success.length === 0) {
+		return { ok: false, failure: problem("Chat session not found", 404) } as const
 	}
 
 	const sessions = yield* ChatSessions
@@ -428,7 +421,7 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 	// router was built from into them. The tenant resolver and the Durable Object lookup read
 	// these per request, so hand them over from the build — reading them inside a handler
 	// answered every chat request with a 500 ("Service not found") until 2026-09-08.
-	// Only these three: the whole build context would also hand every request the isolate's Scope.
+	// The whole build context would also hand every request the isolate's Scope.
 	HttpRouter.provideRequest(
 		Layer.effectContext(
 			Effect.map(

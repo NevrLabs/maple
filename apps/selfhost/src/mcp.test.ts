@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { chatSessionsWithoutClients } from "./ai/session-layer"
@@ -71,6 +71,7 @@ test("one fetcher serves history and MCP through the request scope", async () =>
 		expect((await fetcher.fetch(foreign, { headers })).status).toBe(404)
 		expect((await fetcher.fetch(history, { headers })).status).toBe(404)
 		expect((await fetcher.fetch(unverifiable, { headers })).status).toBe(503)
+		expect(readdirSync(dir)).toEqual([])
 	} finally {
 		rmSync(dir, { recursive: true, force: true })
 	}

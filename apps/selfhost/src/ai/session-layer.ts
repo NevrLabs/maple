@@ -15,7 +15,7 @@ import { Effect, Layer, Option } from "effect"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { makeChatSessionActivation } from "../../../ai/src/chat/ChatSession"
+import { ChatSessionError, makeChatSessionActivation } from "../../../ai/src/chat/ChatSession"
 import { WorkersAiGateway } from "../../../../packages/ai-platform/src/WorkersAiHttpClient"
 import { BoundAiClients } from "../../../ai/src/worker/bindings"
 import { openSessionCtx } from "./do-shim"
@@ -26,16 +26,7 @@ export interface ChatSessionsOptions {
 	readonly dir: string
 	readonly env: Record<string, unknown>
 	readonly clients: Layer.Layer<BoundAiClients>
-	/**
-	 * How many session handles may be open at once; the oldest idle one is closed past this.
-	 * # ponytail: a fixed ceiling, not an LRU cache with metrics — raise it if a busy
-	 * self-host instance thrashes, the eviction itself is already the hard part.
-	 */
-	readonly maxOpenSessions?: number
 }
-
-/** Cap on open session handles, so a reader cannot grow them without limit. */
-const DEFAULT_MAX_OPEN_SESSIONS = 64
 
 /**
  * The session's own schema, applied to the shim's SQLite. Two places, because this file runs both
@@ -48,17 +39,17 @@ const migrationsDir = [
 ].find((candidate) => existsSync(candidate))
 if (migrationsDir === undefined) throw new Error("chat session migrations not found beside the bundle")
 
-const buildSession = (options: ChatSessionsOptions, sessionId: string) =>
+const buildSession = (options: ChatSessionsOptions, ctx: ReturnType<typeof openSessionCtx>) =>
 	Effect.runPromise(
 		Effect.gen(function* () {
-			const ctx = openSessionCtx({ dir: options.dir, sessionId, onAlarm: () => {} })
+			ctx.migrate("PRAGMA journal_mode = WAL")
 			// Two phases: the outer resolves state/env/clients, the inner migrates and builds.
 			const phase = yield* makeChatSessionActivation(
 				Effect.succeed({
 					apply: () =>
 						Effect.sync(() => {
 							for (const file of readdirSync(migrationsDir).sort()) {
-								ctx.storage.sql.exec(readFileSync(join(migrationsDir, file), "utf8"))
+								ctx.migrate(readFileSync(join(migrationsDir, file), "utf8"))
 							}
 						}),
 				}),
@@ -71,99 +62,92 @@ const buildSession = (options: ChatSessionsOptions, sessionId: string) =>
 				]),
 			)
 			const rpc = yield* phase
-			return { rpc, close: () => ctx.close() }
+			// ponytail: one process owns the volume. Use native DO ownership for multiple writers.
+			// A cold activation has no live runner, even if its stored claim is recent.
+			yield* rpc.alarm()
+			return rpc
 		}),
 	)
 
-/** A built session and the hook that releases its SQLite handle. */
-interface BuiltSession {
-	readonly rpc: ChatSessionRpc
-	readonly close: () => void
-}
-
-/**
- * One build per id, shared by every view; a failed build is dropped so the next call retries.
- * Insertion order is recency — every touch reinserts — so once the bound is met, the first
- * entry is the least recently used. Eviction asks the session whether a turn is still running:
- * its writes go through the captured handle, and closing that under a live turn would fail the
- * conversation. A running session is re-pinned and asked again on the next build. If every open
- * session is mid-turn the bound is exceeded by exactly those handles; turns end on their own
- * idle window, so that ceiling is the number of concurrently live conversations.
- */
-const instances = (options: ChatSessionsOptions) => {
-	const maxOpenSessions = options.maxOpenSessions ?? DEFAULT_MAX_OPEN_SESSIONS
-	/** The holder is replaced on every touch, so a queued eviction skips what is in use again. */
-	const built = new Map<string, { readonly started: Promise<BuiltSession> }>()
-	const evictColdest = () => {
-		for (const [id, entry] of built) {
-			if (built.size <= maxOpenSessions) return
-			void entry.started
-				.then(async (builtSession) => {
-					// Re-checked inside: another eviction may already be enough, and a touch
-					// since this pass queued replaced the holder — that session is in use.
-					if (built.get(id) !== entry || built.size <= maxOpenSessions) return
-					const running = await Effect.runPromiseExit(builtSession.rpc.running()).then(
-						(exit) => (exit._tag === "Success" ? exit.value : true),
-					).catch(() => true)
-					if (built.get(id) !== entry || built.size <= maxOpenSessions) return
-					if (running) {
-						built.delete(id)
-						built.set(id, entry)
-						return
-					}
-					built.delete(id)
-					builtSession.close()
-				})
-				.catch(() => {})
-		}
+/** Calls, turns and SSE pumps share a handle until the last user finishes. */
+const activate = (options: ChatSessionsOptions, sessionId: string, remove: () => void) => {
+	let users = 0
+	const release = () => {
+		if (--users !== 0) return
+		remove()
+		ctx.close()
 	}
-	return (sessionId: string): Promise<ChatSessionRpc> => {
-		const entry = built.get(sessionId)
-		if (entry !== undefined) {
-			const touched = { started: entry.started }
-			built.delete(sessionId)
-			built.set(sessionId, touched)
-			return entry.started.then((builtSession) => builtSession.rpc)
-		}
-		const started = buildSession(options, sessionId)
-		const fresh = { started }
-		built.set(sessionId, fresh)
-		started.catch(() => {
-			if (built.get(sessionId) === fresh) built.delete(sessionId)
-		})
-		evictColdest()
-		return started.then((builtSession) => builtSession.rpc)
+	const waitUntil = (work: Promise<unknown>) => {
+		users++
+		void work.then(release, release)
 	}
-}
-
-/** The rpc, resolving on first call: whose methods are Effects, as `chatSessionClient` reads them. */
-const lazyRpc = (resolve: () => Promise<ChatSessionRpc>): ChatSessionRpc =>
-	new Proxy({} as ChatSessionRpc, {
-		get: (_target, method) => (...args: ReadonlyArray<unknown>) =>
-			Effect.flatMap(Effect.promise(resolve), (rpc) =>
-				(rpc[method as keyof ChatSessionRpc<unknown>] as (...a: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown>)(
-					...args,
-				),
-			),
+	const ctx = openSessionCtx({
+		dir: options.dir,
+		sessionId,
+		waitUntil,
+		onAlarm: () => waitUntil(ready.then((rpc) => Effect.runPromise(rpc.alarm()))),
 	})
+	const ready = buildSession(options, ctx)
+	waitUntil(ready)
+	return {
+		ready,
+		retain: () => {
+			users++
+		},
+		release,
+	}
+}
 
-/** Build once, even when the API and the chat router build their layers in different scopes. */
+const activationError = (cause: unknown) =>
+	new ChatSessionError({ message: "Could not open chat session", cause })
+
+/** Share activations even when the API and the chat router build in different scopes. */
 export const chatSessionsLayer = (options: ChatSessionsOptions) => {
-	const rpcFor = instances(options)
-	return Layer.succeed(ChatSessions, {
-		session: (sessionId: string) => chatSessionClient(lazyRpc(() => rpcFor(sessionId))),
-	})
+	const active = new Map<string, ReturnType<typeof activate>>()
+	const acquire = (sessionId: string) =>
+		Effect.try({
+			catch: activationError,
+			try: () => {
+				let entry = active.get(sessionId)
+				if (entry === undefined) {
+					entry = activate(options, sessionId, () => active.delete(sessionId))
+					active.set(sessionId, entry)
+				}
+				entry.retain()
+				return entry
+			},
+		})
+	const session = (sessionId: string) => {
+		const call = (method: keyof ChatSessionRpc, args: ReadonlyArray<unknown>) =>
+			Effect.acquireUseRelease(
+				acquire(sessionId),
+				({ ready }) =>
+					Effect.gen(function* () {
+						const rpc = yield* Effect.tryPromise({ try: () => ready, catch: activationError })
+						// SAFETY: chatSessionClient forwards each method's matching argument tuple.
+						const invoke = rpc[method] as (
+							...params: ReadonlyArray<unknown>
+						) => Effect.Effect<unknown>
+						return yield* invoke(...args)
+					}),
+				({ release }) => Effect.sync(release),
+			)
+		return chatSessionClient(
+			new Proxy({} as ChatSessionRpc<unknown>, {
+				get:
+					(_target, method) =>
+					(...args: ReadonlyArray<unknown>) =>
+						call(method as keyof ChatSessionRpc, args),
+			}),
+		)
+	}
+	return Layer.succeed(ChatSessions, { session })
 }
 
 /** The layer with no model clients: sessions that only read SQLite, for tests and health paths. */
-export const chatSessionsWithoutClients = (
-	dir: string,
-	env: Record<string, unknown> = {},
-	options: { readonly maxOpenSessions?: number } = {},
-) =>
+export const chatSessionsWithoutClients = (dir: string, env: Record<string, unknown> = {}) =>
 	chatSessionsLayer({
 		dir,
 		env,
-		...options,
 		clients: Layer.succeed(BoundAiClients, {} as unknown as BoundAiClients["Service"]),
 	})
