@@ -37,8 +37,8 @@ const noAuditQueue = {
 	sendBatch: (_messages: ReadonlyArray<unknown>) => Effect.succeed(undefined),
 }
 
-export const selfhostAiClients = (): Layer.Layer<BoundAiClients> =>
-	Layer.succeed(BoundAiClients, {
+/** The clients as a value: the AI worker's graph takes them where no tag is built. */
+export const selfhostAiClientValues = (): BoundAiClients["Service"] => ({
 		mcpToolsRateLimit: memoryClient(MCP_TOOLS_RATE_LIMIT_REQUESTS, MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS),
 		dataSourceProductionCallLimit: memoryClient(
 			DATA_SOURCE_CALL_LIMITS.production.limit,
@@ -48,6 +48,9 @@ export const selfhostAiClients = (): Layer.Layer<BoundAiClients> =>
 			DATA_SOURCE_CALL_LIMITS.development.limit,
 			DATA_SOURCE_CALL_LIMITS.development.period,
 		),
-		dataSourceSqlQueryLimit: memoryClient(DATA_SOURCE_SQL_QUERY_LIMIT.limit, DATA_SOURCE_SQL_QUERY_LIMIT.period),
-		auditEvents: noAuditQueue,
-	} as unknown as BoundAiClients["Service"])
+	dataSourceSqlQueryLimit: memoryClient(DATA_SOURCE_SQL_QUERY_LIMIT.limit, DATA_SOURCE_SQL_QUERY_LIMIT.period),
+	auditEvents: noAuditQueue,
+}) as unknown as BoundAiClients["Service"]
+
+export const selfhostAiClients = (): Layer.Layer<BoundAiClients> =>
+	Layer.succeed(BoundAiClients, selfhostAiClientValues())
