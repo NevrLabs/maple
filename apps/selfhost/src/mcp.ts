@@ -10,9 +10,10 @@
  * forward, its `/.well-known/oauth-protected-resource/mcp` discovery and its
  * spans stay upstream's, and a client's resource is this origin's `…/mcp`.
  *
- * The chat and transcript routes are the same worker graph, so they are served here too: their
- * sessions are `ChatSession` objects over SQLite files (see `./ai/session-layer`), handed to the
- * graph as the namespace it expects. Nothing is forwarded anywhere.
+ * The chat and triage routes stay unavailable: they run on maple-ai's Durable
+ * Object and its model bindings, which self-host does not have. The tool
+ * executor also stays lazy (`McpToolExecutorLoader`): a cold `initialize` does
+ * not build it, the first `tools/call` does.
  */
 import { Context, Duration, Effect, Layer, Option, Scope } from "effect"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -22,14 +23,21 @@ import { aiPorts } from "../../ai/src/worker/bindings"
 import { selfhostAiClientValues } from "./ai/clients"
 import { AiWorkerFetcher } from "@maple/backend/platform/bindings"
 import { AfterResponse } from "@maple/backend/platform/after-response"
+import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
-import { waitUntilOfEvent } from "@maple/infra/worker-http"
+import { waitUntilOfEvent, WorkerPlatformLive } from "@maple/infra/worker-http"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
-import { buildApp } from "../../ai/src/worker/http"
+import { buildApp, buildIsolateHandler } from "../../ai/src/worker/http"
+import { McpToolExecutorLoader } from "../../ai/src/mcp/executor-loader"
+import { McpToolCallDeadline } from "../../ai/src/mcp/transport/stateless-http"
+import { AiAuthLive } from "../../ai/src/runtime/auth-graph"
+import { McpRoutes } from "../../ai/src/runtime/mcp-http-graph"
+import { selfhostPorts } from "./ports"
 import { withRequestContext } from "./request-context"
 
 /** The one path this process serves; the MCP router registers `/mcp` and Effect's router also answers `/mcp/`. */
 const MCP_PATH = "/mcp"
+const servesMcp = (path: string): boolean => path === MCP_PATH || path === `${MCP_PATH}/`
 
 /**
  * A `tools/call` stops at 85 s, under Cloudflare's 100 s origin read timeout and Bun's 120 s
@@ -58,13 +66,29 @@ type Serve = (
  */
 const buildServe = (env: Record<string, unknown>, namespace: ChatSessionNamespace) =>
 	Effect.gen(function* () {
-		// Every AI worker route, not only `/mcp`: chat and the transcript are the same graph, and a
-		// request the api forwards must find them here.
-		const ports = aiPorts(selfhostAiClientValues(), env, Option.none(), namespace)
-		const transport = yield* buildApp(Context.empty(), ports)
+		const ports = selfhostPorts(env)
+		const transport = yield* buildIsolateHandler(
+			Context.empty(),
+			McpRoutes.pipe(
+				Layer.provideMerge(McpToolExecutorLoader.layer),
+				Layer.provideMerge(AiAuthLive),
+				Layer.provideMerge(WorkerPlatformLive),
+				Layer.provideMerge(DatabasePgLive),
+				Layer.provideMerge(Layer.succeed(McpToolCallDeadline, TOOL_CALL_DEADLINE)),
+				Layer.provide(ports),
+			),
+		)
+		// The other routes — chat, the transcript, triage — are a separate graph in the worker.
+		const appPorts = aiPorts(selfhostAiClientValues(), env, Option.none(), namespace)
+		const appTransport = yield* buildApp(Context.empty(), appPorts)
 		const fetchEffect = Effect.gen(function* () {
 			const afterResponse = yield* waitUntilOfEvent
-			return yield* withPgConnectionScope(transport).pipe(
+			// `/mcp` keeps its own graph, exactly as the worker wires it; everything else is the app.
+			const dispatch = ((event: Parameters<Serve>[0]) =>
+				servesMcp(new URL((event.input as Request).url).pathname)
+					? transport(event)
+					: appTransport(event)) as Serve
+			return yield* withPgConnectionScope(dispatch).pipe(
 				Effect.provideService(AfterResponse, afterResponse),
 			)
 		}).pipe(Effect.provide(ports))
@@ -89,7 +113,7 @@ export type InProcessFetcher = {
  * binding's request. A graph that cannot build answers the api's own 503 and is
  * rebuilt on the next request.
  */
-export const makeMcpFetcher = (env: Record<string, unknown>, namespace: ChatSessionNamespace): InProcessFetcher => {
+export const makeMcpFetcher = (env: Record<string, unknown>): InProcessFetcher => {
 	// The env the MCP graph gets must not carry this binding: a tool that reaches
 	// maple-ai (triage, a chat proposal) has to fail as unavailable, not call
 	// back into its own transport.
@@ -98,7 +122,8 @@ export const makeMcpFetcher = (env: Record<string, unknown>, namespace: ChatSess
 	return {
 		fetch: async (input, init) => {
 			const request = input instanceof Request && init === undefined ? input : new Request(input, init)
-			ready ??= Effect.runPromise(buildServe(graphEnv, namespace)).catch((cause) => {
+			if (!servesMcp(new URL(request.url).pathname)) return unavailable()
+			ready ??= Effect.runPromise(buildServe(graphEnv)).catch((cause) => {
 				// Reject this request and build again on the next one: a port that
 				// only fails at boot (no database yet) must not latch.
 				ready = undefined
