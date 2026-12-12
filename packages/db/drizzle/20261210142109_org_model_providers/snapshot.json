@@ -1,9 +1,9 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "a91b1521e542413f991f60eef75442649698168251cf88cccf5f792833e8d448",
+	"id": "a8e2e1dd4cb0bdd4df2faa9974e305c5f2c0e0a8dd65cad9df7fdbde9e0059db",
 	"prevIds": [
-		"c4c704a935bd80387672723112ec67b2e5eaf9f371047cfeaf08d793cbcd5e9f"
+		"d5cf86474ce9e0fc67b5e81994b435798b5b88f023a08328560e83e608d2da8d"
 	],
 	"entities": [
 		{
@@ -95,6 +95,29 @@
 				"name": "alert_escalation_runs_pkey",
 				"columns": [
 					"id"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "alert_flow_activities",
+			"primaryKey": {
+				"name": "alert_flow_activities_pk",
+				"columns": [
+					"run_id",
+					"name",
+					"attempt"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "alert_flow_deferreds",
+			"primaryKey": {
+				"name": "alert_flow_deferreds_pk",
+				"columns": [
+					"run_id",
+					"name"
 				]
 			}
 		},
@@ -1703,6 +1726,17 @@
 		},
 		{
 			"kind": "table",
+			"name": "vcs_webhook_deliveries",
+			"primaryKey": {
+				"name": "vcs_webhook_deliveries_provider_key_pk",
+				"columns": [
+					"provider",
+					"delivery_key"
+				]
+			}
+		},
+		{
+			"kind": "table",
 			"name": "vercel_connections",
 			"primaryKey": {
 				"name": "vercel_connections_pkey",
@@ -2773,6 +2807,146 @@
 		},
 		{
 			"kind": "column",
+			"table": "alert_flow_activities",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_activities",
+			"name": "run_id",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_activities",
+			"name": "name",
+			"position": 2,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_activities",
+			"name": "attempt",
+			"position": 3,
+			"type": "integer",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_activities",
+			"name": "exit_json",
+			"position": 4,
+			"type": "jsonb",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_activities",
+			"name": "created_at",
+			"position": 5,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_deferreds",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_deferreds",
+			"name": "run_id",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_deferreds",
+			"name": "name",
+			"position": 2,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_deferreds",
+			"name": "node_id",
+			"position": 3,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_deferreds",
+			"name": "exit_json",
+			"position": 4,
+			"type": "jsonb",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_deferreds",
+			"name": "deliver_at",
+			"position": 5,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_deferreds",
+			"name": "created_at",
+			"position": 6,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_deferreds",
+			"name": "completed_at",
+			"position": 7,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
 			"table": "alert_flow_run_steps",
 			"name": "org_id",
 			"position": 0,
@@ -3044,8 +3218,18 @@
 		{
 			"kind": "column",
 			"table": "alert_flow_runs",
-			"name": "started_at",
+			"name": "engine_version",
 			"position": 18,
+			"type": "integer",
+			"notNull": true,
+			"default": "1",
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_flow_runs",
+			"name": "started_at",
+			"position": 19,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -3055,7 +3239,7 @@
 			"kind": "column",
 			"table": "alert_flow_runs",
 			"name": "ended_at",
-			"position": 19,
+			"position": 20,
 			"type": "timestamp with time zone",
 			"notNull": false,
 			"default": null,
@@ -3065,7 +3249,7 @@
 			"kind": "column",
 			"table": "alert_flow_runs",
 			"name": "updated_at",
-			"position": 20,
+			"position": 21,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -23673,6 +23857,36 @@
 		},
 		{
 			"kind": "column",
+			"table": "vcs_webhook_deliveries",
+			"name": "provider",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "vcs_webhook_deliveries",
+			"name": "delivery_key",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "vcs_webhook_deliveries",
+			"name": "expires_at",
+			"position": 2,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
 			"table": "vercel_connections",
 			"name": "id",
 			"position": 0,
@@ -24575,6 +24789,28 @@
 		},
 		{
 			"kind": "index",
+			"table": "alert_flow_activities",
+			"name": "alert_flow_activities_org_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_flow_deferreds",
+			"name": "alert_flow_deferreds_org_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
 			"table": "alert_flow_run_steps",
 			"name": "alert_flow_run_steps_org_idx",
 			"unique": false,
@@ -24617,6 +24853,18 @@
 				"\"incident_id\""
 			],
 			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_flow_runs",
+			"name": "alert_flow_runs_investigation_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\"",
+				"\"investigation_id\""
+			],
+			"where": "\"investigation_id\" is not null and \"status\" in ('running', 'incident_open')"
 		},
 		{
 			"kind": "index",
@@ -27931,6 +28179,17 @@
 			"columns": [
 				"\"repository_id\"",
 				"\"name\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "vcs_webhook_deliveries",
+			"name": "vcs_webhook_deliveries_expires_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"expires_at\""
 			],
 			"where": null
 		},
