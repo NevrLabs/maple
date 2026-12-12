@@ -6,12 +6,16 @@
  * is the same class and the same activation — alchemy's `fromDurableObjectState` accepts the shim as
  * a state, so nothing in `apps/ai` changes.
  *
- * The port's `session(id)` is synchronous and the build is an Effect, so each method resolves the
- * instance on first call; a session that is never touched is never built.
+ * Three views over one build, because three consumers need a different shape: the port (`session`,
+ * a client over the rpc), the AI worker's own routes (`ChatSessionNamespace`, the raw rpc), and
+ * both sharing one instance per id. The port's `session(id)` is synchronous and the build is an
+ * Effect, so each method resolves the instance on first call; a session nobody touches is a file
+ * that never opens.
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { ChatSessions } from "@maple/backend/platform/bindings"
-import { chatSessionClient, type ChatSessionClient } from "@maple/domain/chat-session-stub"
+import { type ChatSessionNamespace } from "@maple/backend/platform/chat-sessions"
+import { chatSessionClient, type ChatSessionClient, type ChatSessionRpc } from "@maple/domain/chat-session-stub"
 import { Effect, Layer, Option } from "effect"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
@@ -62,37 +66,51 @@ const buildSession = (options: ChatSessionsOptions, sessionId: string) =>
 					options.clients,
 				]),
 			)
-			const rpc = yield* phase
-			return chatSessionClient(rpc)
+			return yield* phase
 		}),
 	)
 
-const lazyClient = (resolve: () => Promise<ChatSessionClient>): ChatSessionClient =>
-	new Proxy({} as ChatSessionClient, {
+/** One build per id, shared by every view; a failed build is dropped so the next call retries. */
+const instances = (options: ChatSessionsOptions) => {
+	const built = new Map<string, Promise<ChatSessionRpc<unknown>>>()
+	return (sessionId: string) => {
+		const existing = built.get(sessionId)
+		if (existing !== undefined) return existing
+		const started = buildSession(options, sessionId)
+		built.set(sessionId, started)
+		started.catch(() => built.delete(sessionId))
+		return started
+	}
+}
+
+/** The rpc, resolving on first call: whose methods are Effects, as `chatSessionClient` reads them. */
+const lazyRpc = (resolve: () => Promise<ChatSessionRpc<unknown>>): ChatSessionRpc<unknown> =>
+	new Proxy({} as ChatSessionRpc<unknown>, {
 		get: (_target, method) => (...args: ReadonlyArray<unknown>) =>
-			Effect.flatMap(Effect.promise(resolve), (client) =>
-				(client[method as keyof ChatSessionClient] as (...a: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown>)(
+			Effect.flatMap(Effect.promise(resolve), (rpc) =>
+				(rpc[method as keyof ChatSessionRpc<unknown>] as (...a: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown>)(
 					...args,
 				),
 			),
 	})
 
+/** The AI worker's view: ids to rpcs, jurisdiction ignored (one process, one store). */
+export const chatSessionsNamespace = (options: ChatSessionsOptions): ChatSessionNamespace => {
+	const rpcFor = instances(options)
+	const namespace: ChatSessionNamespace = {
+		getByName: (sessionId: string) => lazyRpc(() => rpcFor(sessionId)),
+		jurisdiction: () => namespace,
+	}
+	return namespace
+}
+
+/** The port api's own graph reads. */
 export const chatSessionsLayer = (options: ChatSessionsOptions) =>
 	Layer.effect(
 		ChatSessions,
 		Effect.sync(() => {
-			const built = new Map<string, Promise<ChatSessionClient>>()
-			return {
-				session: (sessionId: string) => {
-					const existing = built.get(sessionId)
-					if (existing !== undefined) return lazyClient(() => existing)
-					const started = buildSession(options, sessionId)
-					built.set(sessionId, started)
-					// A failed build must not latch: the next call rebuilds.
-					started.catch(() => built.delete(sessionId))
-					return lazyClient(() => started)
-				},
-			}
+			const rpcFor = instances(options)
+			return { session: (sessionId: string) => chatSessionClient(lazyRpc(() => rpcFor(sessionId))) }
 		}),
 	)
 

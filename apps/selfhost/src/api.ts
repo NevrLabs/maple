@@ -13,7 +13,7 @@ import { handleOidc, OidcRejection, oidcConfigFromEnv } from "./oidc"
 import { mintSession, sessionKey } from "./session"
 import { makeUsersStore, pgSql } from "./users"
 import { selfhostEnv, selfhostPorts, setSchemaApplyRunner } from "./ports"
-import { chatSessionsLayer } from "./ai/session-layer"
+import { chatSessionsLayer, chatSessionsNamespace } from "./ai/session-layer"
 import { selfhostAiClients } from "./ai/clients"
 import { withRequestContext } from "./request-context"
 import { runSchemaApplyInline } from "./schema-apply"
@@ -30,19 +30,19 @@ const basePorts = selfhostPorts(env, vcsStore === null ? undefined : storeProduc
 // `MAPLE_AI_URL` wins: the AI worker then runs as its own service (workerd) and this process only
 // forwards. Without it the transport stays in-process, which is the single-container case.
 const aiBaseUrl = env.MAPLE_AI_URL
+const chatSessionsOptions = {
+	dir: process.env.MAPLE_CHAT_SESSIONS_DIR ?? "data/chat-sessions",
+	env,
+	clients: selfhostAiClients(),
+}
 const aiFetcher =
-	typeof aiBaseUrl === "string" && aiBaseUrl !== "" ? makeHttpFetcher(aiBaseUrl) : makeMcpFetcher(env)
+	typeof aiBaseUrl === "string" && aiBaseUrl !== ""
+		? makeHttpFetcher(aiBaseUrl)
+		: makeMcpFetcher(env, chatSessionsNamespace(chatSessionsOptions))
 // The investigation path asks `ChatSessions` for a session by id. It has to be on the *route*
 // graph's ports, not only on the forward path: `InvestigationService` reads it from there, and with
 // it absent every start answers `no_binding` (the "agent_unavailable" a person sees).
-const ports = Layer.merge(
-	basePorts,
-	chatSessionsLayer({
-		dir: process.env.MAPLE_CHAT_SESSIONS_DIR ?? "data/chat-sessions",
-		env,
-		clients: selfhostAiClients(),
-	}),
-)
+const ports = Layer.merge(basePorts, chatSessionsLayer(chatSessionsOptions))
 const forwardPorts = Layer.merge(ports, aiWorkerPort(aiFetcher))
 const port = Number(process.env.PORT ?? 3472)
 
