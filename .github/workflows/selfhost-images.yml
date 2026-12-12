@@ -100,6 +100,8 @@ jobs:
                   export const env = {}
                   CFWORKERS
                   sed -i 's|"cloudflare:workers"|"./cf-workers.mjs"|g' "$C/app/api.js"
+                  # The chat session applies its own schema at first call; the files ride beside api.js.
+                  cp -r apps/ai/migrations/chat-session "$C/app/ai-migrations"
                   bun build apps/selfhost/src/electric-sync.ts --target=bun --outfile="$C/app/electric-sync.js" "${EXT[@]}"
                   # PATCHES #26: the Twilio log exporter (compose profile twilio).
                   bun build apps/selfhost/src/twilio.ts        --target=bun --outfile="$C/app/twilio.js"        "${EXT[@]}"
@@ -338,7 +340,7 @@ jobs:
                     echo "$i $(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$r/$i")" | tee -a "$GITHUB_STEP_SUMMARY"
                   done
                   docker run --rm "$r/maple-selfhost:$t" bun --version
-                  docker run --rm "$r/maple-selfhost:$t" ls /app /app/db /app/ch
+                  docker run --rm "$r/maple-selfhost:$t" ls /app /app/db /app/ch /app/ai-migrations
                   # No env -> "Configuration error", exit 1: proves the binary loads and runs on arm64.
                   out=$(docker run --rm "$r/maple-ingest:$t" 2>&1 || true); echo "$out"
                   grep -q 'Configuration error' <<<"$out"
