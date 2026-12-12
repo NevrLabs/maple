@@ -39,7 +39,7 @@ export const oidcDiscovery = (issuer: string) => ({
 	response_types_supported: ["id_token"],
 	subject_types_supported: ["public"],
 	id_token_signing_alg_values_supported: ["RS256"],
-	claims_supported: ["aud", "exp", "iat", "iss", "sub"],
+	claims_supported: ["aud", "exp", "iat", "iss", "jti", "nbf", "sub"],
 })
 
 /** The signer for a PKCS#8 PEM RSA key. Its `kid` is the key's RFC 7638 thumbprint. */
@@ -79,6 +79,8 @@ export const makeOidcSigner = Effect.fn("makeOidcSigner")(function* (
 			iss: issuer,
 			sub: subject,
 			aud: audience,
+			// A federation rule can enforce single-use tokens; `jti` is what it replay-checks.
+			jti: crypto.randomUUID(),
 			iat,
 			// A minute of allowance for the verifier's clock running behind.
 			nbf: iat - 60,

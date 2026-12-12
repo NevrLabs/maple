@@ -17,6 +17,8 @@ describe("makeAwsOidcSigner", () => {
 				iss: ISSUER,
 				sub: "aws-connection:abc",
 				aud: "sts.amazonaws.com",
+				// Federation rules can replay-check a token; every mint carries its own id.
+				jti: expect.any(String),
 				iat: 1_800_000_000,
 				nbf: 1_799_999_940,
 				exp: 1_800_000_300,
