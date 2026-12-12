@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { makeMcpFetcher } from "./mcp"
+import { makeMcpFetcher, servesAi } from "./mcp"
 
 // `/mcp` and the chat routes are served in-process (PATCHES #29, #49); everything else maple-ai
 // serves — the internal turn routes, the security audit — stays unavailable, and answers its 503
@@ -18,12 +18,16 @@ test("the internal routes stay unavailable, without building a graph", async () 
 	}
 })
 
-test("the chat routes are the transport's, not the gate's", async () => {
-	// No sessions given: the chat graph has nothing to answer over, so the 503 comes from the
-	// dispatch. Before PATCHES #49 the gate answered first and the chat graph was never reached.
-	const response = await post(makeMcpFetcher({}), "/api/chat/sessions/org:inv-1/history")
-	expect(response.status).toBe(503)
-	expect(await response.text()).toBe("maple-ai is unavailable")
+test("the gate lets the chat routes through, and nothing else", () => {
+	// PATCHES #49: the gate answered 503 for every path but `/mcp`, so the chat dispatch inside
+	// `buildServe` could never run and the transcript page had no route at all.
+	expect(servesAi("/mcp")).toBe(true)
+	expect(servesAi("/mcp/")).toBe(true)
+	expect(servesAi("/api/chat/sessions/org:inv-1/history")).toBe(true)
+	expect(servesAi("/api/chat/sessions")).toBe(true)
+	expect(servesAi("/internal/chat/turn")).toBe(false)
+	expect(servesAi("/api/chat")).toBe(false)
+	expect(servesAi("/mcp-x")).toBe(false)
 })
 
 test("a neighbour of /mcp is not the transport", async () => {
