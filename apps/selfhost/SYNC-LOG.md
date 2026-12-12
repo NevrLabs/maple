@@ -2027,3 +2027,116 @@ commits on top of the merge: `851022846f`, `642c1bfe59`, `6fc40c8531`, `7a26d0d6
   `maple-host-metrics/sync21` worktree; named, not deleted); the merged feature branches
   `selfhost-perf-20261208` and `selfhost-perf2-20261208` are the owner's to delete. oxlint debt on the
   fork-ported web files unchanged.
+
+## Run 24 — 2026-12-13 — upstream 282f7ba99a → ccbd4a4513 (upstream split `WarehouseQueryService.ts`)
+
+Status: **COMPLETE — merged, gated (Actions), pushed.** Staging branch `selfhost-up-20261213`; merge
+`07e44dc5ab` (parents `affab79062` selfhost tip + `ccbd4a4513`); gated head `1fc7764588` (three follow-ups on
+top of the merge: `b73f92363e` route table + lock entry, `3ab81a1aeb` snapshot chain, `1fc7764588` gates.yml);
+`selfhost` fast-forwarded `affab79062` → `1fc7764588` (read back). NOT deployed.
+
+- Driver: standing daily probe (T3 scheduled task, 06:00 WIB). `git ls-remote`: `selfhost` `affab79062` (PR #50),
+  upstream/main `ccbd4a4513`. N = `git rev-list --count 282f7ba99a..ccbd4a4513` = 57 commits, 829 files
+  (+139.5k/−34.0k): material.
+- Line reconciled before branching: 54 first-parent commits since run 23's gated head (`f34ad3aefd`) — PRs #6–#50
+  (per-org model provider, ChatSessions over the durable-object shim, `/mcp` on its own graph, the scheduler's
+  pollers lanes, PlanetScale figures) — carried no green `selfhost gates` at their heads (only `Selfhost images`
+  builds; the last green on the branch was `191b17853e`, 2026-12-10), so the gate was dispatched on `selfhost` at
+  the tip first: green https://github.com/NevrLabs/maple/actions/runs/49037813504 at `affab79062`.
+- Incoming range: the query engine split (#3411/#3413 drivers, route resolution and cache policies; #3420/#3412
+  bucket freshness and cached charts), alerting (checks shared per tick #3421, alert flows on effect/workflow #3331,
+  SLO evaluations #3415, default anomaly noise #3400), ingest OTLP receiver and partial success (#3376–#3378,
+  #3339, #3340), cost explorer and dashboard charts (#3424, #3361, #3407), the 3D service map (#3410), infra UX
+  and deploy presets (#3357, #3359, #3382), MCP OTel notes and log filters (#3370, #3371), uptime retry once /
+  20 s timeout (#2772), vcs webhook replay refusal (#3346), effect 4.2.1 + the December patch sweep (#3333), lint
+  `no-manual-undefined-map` (#3390), Effect UI Play tests (#3368). Root catalog: effect `4.2.0` → `4.2.1`, so the
+  fork's `@effect/ai-anthropic` pin follows it.
+- Mirror: origin `main` fast-forwarded `282f7ba99a` → `ccbd4a4513`, pushed, read back.
+- Merge `07e44dc5ab`: 15 conflicts (`git merge-tree --write-tree` listed the same 15 before any worktree
+  existed), none resolved by a whole-file side pick:
+  - `apps/alerting/src/scheduled.ts`, `apps/pollers/src/scheduled.ts`: the fork's `env-ports-worker` import beside
+    upstream's `effect` import line (its tick helpers now come from `makeScheduledTicks`, #35's lanes untouched).
+  - `apps/web/src/context.ts`, `root/session.ts`: upstream's `profilesAccess` beside `requiresSession:
+    sessionRequired()` in both builders (#5).
+  - `package.json`, `bun.lock`: upstream's 4.2.1 catalog plus the fork's `@effect/ai-anthropic` at 4.2.1; the
+    package entry is written from the resolver (below), never by hand.
+  - `kit/query-panel/states.ts`, `pages/metrics/fixture-data.ts`: the line's knip pruning of dead exports stands
+    (upstream's edit to the dead `PANEL_STATES` block goes with it); upstream's new `RESOURCE_KEYS`/`SCOPES` are
+    kept and `TIMESERIES` stays pruned (unused upstream too).
+  - `pages/sources/model/kit/snippets.test.ts`: both sides' tests kept.
+  - `packages/ai-platform/src/Llm.ts`: both sides — the fork's provider branches (`openAiCompatModel`,
+    `anthropicModel`, bare-id limits) beside upstream's review-model fallback (`servedReviewFallback`, #3419).
+  - uptime ×3 (#13): upstream's `writeUptimeRule` taken with the fork's `tier` inside `uptimeRuleFields` at both
+    call sites and in the backfill; the fork's and upstream's new test both kept.
+  - warehouse ×2 (#1): upstream's split taken and the patch re-homed — the insert branch and `insertJsonEachRow`
+    in `warehouse/clickhouse-client.ts` (the function text is the fork's, 3-way merged against upstream's identical
+    copy), the `selfhostWrite` ingest route in `warehouse/route-resolution.ts` (`makeResolveRoute({ …,
+    selfhostWrite })`), the `CLICKHOUSE_WRITE_*` read in `WarehouseQueryService.make`. The fork's two driver tests
+    moved beside upstream's into `clickhouse-client.test.ts` (the read-only test now runs on the gateway kind, as
+    the fork had it), one route test added in `route-resolution.test.ts`; `WarehouseQueryService.test.ts` is
+    upstream's. PATCHES #1 lists the three homes; the run-24 reconciliation section carries the path rule.
+- Survival sweep (`282f7ba99a` → `affab79062`, 47 overlap files): MISSING lines only the lock's two and
+  `package.json`'s one version lines (4.2.0 → 4.2.1), the two `...uptimeRuleFields({` spreads that now sit inside
+  `writeUptimeRule`, `WarehouseQueryService.ts`'s 125 (every one found, whitespace-insensitive, in the three split
+  files) and its test file's 25 (all in `clickhouse-client.test.ts`). No MISSING-FILE; every other fork-added line
+  on the overlap files is present.
+- Mirror case: upstream's new `pages/alerts/rule-editor/play.ts` (a Play test host granting `allPermissions`) and
+  the `dashboard-widget-units` lab entry name the role predicates as fixtures only; no new route gate. Ports parity
+  (`Layer.succeed` names, `bindings.ts` vs `ports.ts`): `bindings.ts` unchanged; the three `serviceOption` gaps stand.
+  Wire surfaces: only `packages/auth/package.json`'s version. No tsconfig flag change in the gated workspaces.
+  `packageManager` bun 1.4.5 == `build-images.sh`'s `oven/bun:1.4.5-slim`.
+- Gate-caught on the merge: https://github.com/NevrLabs/maple/actions/runs/49039198723 was red at `07e44dc5ab` on
+  one step, the db parity suite — upstream's two new migrations arrived with snapshots pointing at upstream's id
+  of the snapshot the fork had recomputed (run 23), and the fork's `org_model_providers` pointed at its own copy,
+  so the folder held two leaves and `db:check` refused. Fixed `3ab81a1aeb`: `tier` written into both upstream
+  snapshots, the chain relinked in migration order (`org_clickhouse_access_credentials` →
+  `alert_flow_workflow_journal` → `vcs_webhook_deliveries` → `org_model_providers`), ids recomputed as the kit
+  does, the head carrying both sides' tables (2801 entities). That run stays as evidence.
+- Regenerated (MacBook `~/ci/maple-gates/regen-24`…`regen-24c`, ledgers assert `head=`): route table 750 → 754
+  routes — the model-provider group's three, which the line had carried unregenerated since PR #12, and upstream's
+  `queryEngine.profileDimensions`; none removed; oxfmt'd, committed `b73f92363e`. `apps/ai` MCP tool descriptors
+  byte-identical to the textual merge. Lock: the first install on the hand-resolved lock re-resolved everything
+  (v2 format, 656 lines) because the `@effect/ai-anthropic@4.2.1` entry was missing; with that one line written
+  from the resolver the install is byte-identical (sha256 `7c39f751…`, the same on the hosted runner's artifact).
+  Mac disk: the standing checkout's install took the Data volume from 3.9 GB to 0.5 GB free; `mac-clean-safe2.sh
+  -- apply` (finished gate trees, day-old temp entries; the no-ask set) had freed 2.2 GB before it.
+- Pre-dispatch on the MacBook: typechecks ×16 green (the gate's 13 plus `packages/ai-platform`, `apps/alerting`,
+  `apps/pollers`); the selfhost glue through the api tsconfig shows 71 errors at the head against 80 at the tip
+  with no (file, code) new — the 9 tip-only ones are the SDK-build phantoms — and the two `mcp.ts` lines below are
+  the same at both ends; `db:check` ok; db parity 5/5; `apps/selfhost` bun 90/90; backend warehouse 288 passed /
+  568 skipped, uptime 75/75, ai-platform 121/121, web `snippets`/session/context/metrics 84/84, the schedulers'
+  `scheduled` + `tick-dispatch` suites 18/18 and 16/16.
+- Gates — GitHub Actions `selfhost gates`, workflow_dispatch on the staging branch, green run
+  https://github.com/NevrLabs/maple/actions/runs/49041069849 at `1fc7764588` (headSha == branch head at dispatch
+  and on the completed run; 23:36:28–23:48:43Z, attempt 1). Typechecks ×16 green; suites: query-engine infra +
+  containers 123/123, chart units 4/4, query-engine-integrations 513/513 (SQL catalog baseline ✓), backend setup
+  audit + Cloudflare 647 passed / 1 skipped, backend warehouse 288 passed / 568 skipped (real-CH e2e, env-gated),
+  backend cost 478/478, domain status-page 78/78, status-page package 118/118, backend uptime alerts + claim
+  fence + status-pages 173/173, scraper uptime spans 14/14, `apps/selfhost` bun 90 + 2 (status bundle), web
+  6407/6407 (677 files), **new step** alerting schedulers 18/18, pollers schedulers 16/16, model provider
+  121/121, db parity 5/5. Bundles step green. The fast-forward push touched `gates.yml`, so the push trigger
+  started a second run at the same head (49042280459), evidence only.
+- `gates.yml` (`1fc7764588`): typechecks `packages/ai-platform`, `apps/alerting` and `apps/pollers`, and runs the
+  two schedulers' `scheduled` + `tick-dispatch` suites and the model-provider suite — the three surfaces this
+  merge met upstream on, none of which the gate had covered (the bundle step only resolves imports).
+- bun.lock: the green run's `bun-lock` artifact byte-identical to the committed lock (sha256 `7c39f751…`) — no
+  lock commit beyond the one entry in `b73f92363e`.
+- Deploy notes (owner gate, not done): 2 PG migrations, both additive — `alert_flow_workflow_journal` (tables
+  `alert_flow_activities`, `alert_flow_deferreds`, column `alert_flow_runs.engine_version`, three indexes incl. one
+  partial) and `vcs_webhook_deliveries` (table, index). Migration folder 269 → 271 (run 23's 268, the fork's
+  `org_model_providers` from PR #12 → 269, these two → 271); none of the three is applied on a deployment yet.
+  No ClickHouse migration, so `ch-retention` need not rerun (PATCHES #21).
+  Runtime bump: effect 4.2.1 everywhere (`@effect/*` with it, `@effect/ai-anthropic` 4.2.1). The alert
+  flow engine now runs on effect/workflow (#3331): existing flow runs are re-driven by the new journal tables.
+  Security-audit writes stay unavailable self-hosted (run 23). Collector image build still parked (upstream #3183).
+- Leftovers:
+  - Pre-existing on the line, not this merge: `apps/selfhost/src/mcp.ts:113–114` calls `Effect.catchAllCause` and
+    `Effect.zipRight`; neither is exported by effect 4.2.0 or 4.2.1, so the `/api/chat/*` failure path throws
+    instead of answering `unavailable()`. Invisible to the gate (`apps/selfhost` is bundled, not typechecked).
+    PR #51 (`fix/selfhost-http-effects`, head `f3c4393458`, its own gate green 49036883979) was open on this
+    surface during the run; it now merges onto `1fc7764588`.
+  - MacBook Data volume at 100%: 545 MiB free after this run. The no-ask cleanup is spent; the rest (`~/ci/*`
+    trees ~65 GB, `~/Library/Caches` 20 GB, the bun cache 11 GB) is an owner cleanup round. The next MacBook gate
+    or image build needs it first.
+  - `selfhost-up-20261203` (run 21) still on origin; the merged feature branches are the owner's to delete.
+    `gates.yml` step labels still say "(PATCHES #28)" over suites that are upstream's own tests.

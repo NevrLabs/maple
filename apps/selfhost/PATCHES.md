@@ -2,6 +2,34 @@
 
 Keep this list minimal; every entry is a merge conflict risk.
 
+## Upstream merge reconciliation — run 24 (2026-12-13): upstream split `WarehouseQueryService.ts`
+
+Merge onto upstream `ccbd4a4513` (fork base `282f7ba99a`). Upstream #3411/#3413 moved the warehouse drivers and
+the route out of `packages/backend/src/services/warehouse/WarehouseQueryService.ts` into sibling files, so every
+#1 path in the run-23 section and in the entry below reads through this rule: the driver, and the fork's insert
+branch `insertJsonEachRow`, → `warehouse/clickhouse-client.ts`; the ingest branch of `resolveRoute`, the fork's
+`selfhostWrite` route, → `warehouse/route-resolution.ts` (`makeResolveRoute({ …, selfhostWrite })`); the
+`CLICKHOUSE_WRITE_USER`/`_PASSWORD` read stays in `WarehouseQueryService.make` and is passed in from there. The
+fork's two driver tests moved with upstream's into `clickhouse-client.test.ts`, and the route has one test of its
+own in `route-resolution.test.ts`.
+
+- #1: as above. A plain `bun install` on the merged lock is byte-identical again: the catalog line is upstream's
+  4.2.1 for `@effect/ai-anthropic` too, and the package entry is written from the resolver, never by hand.
+- #13: upstream moved the backing rule's claim and write into `writeUptimeRule` (`uptime-rule.ts`, built on
+  `makeManagedRuleWriter`); `tier` enters `uptimeRuleFields` at both call sites and in the backfill as before.
+  Upstream's two new migrations arrived with snapshots that pointed at upstream's id of the snapshot the fork had
+  recomputed, so the folder held two leaves. The chain now runs in migration order — `org_clickhouse_access_credentials`
+  → `alert_flow_workflow_journal` → `vcs_webhook_deliveries` → `org_model_providers` — with `tier` in all four and
+  the head carrying both sides' tables (ids recomputed as the kit does; `db:check` and the parity suite cover it).
+- #5: upstream's `profilesAccess` sits beside `requiresSession: sessionRequired()` in `context.ts` and both
+  builders in `root/session.ts`; the viewer rule itself is unchanged.
+- #35: upstream extracted the schedulers' tick helpers into `makeScheduledTicks` (`platform/scheduled-tick.ts`);
+  both `scheduled.ts` files keep the fork's `env-ports-worker` import beside it.
+- The per-org model provider (fork PRs #12/#13, no entry here): its `Llm.ts` branches sit beside upstream's
+  review-model fallback (#3419), and the root catalog pins `@effect/ai-anthropic` at upstream's effect 4.2.1.
+- `gates.yml`: typechecks `packages/ai-platform`, `apps/alerting` and `apps/pollers`, and runs the two schedulers'
+  suites and the model-provider suite; none of the three was covered before.
+
 ## Upstream merge reconciliation — run 23 (2026-12-09): upstream flattened `src/native`
 
 Merge onto upstream `282f7ba99a` (fork base `9ce8182c72`). Upstream #3330 flattened `apps/web/src/native/**`
@@ -144,8 +172,12 @@ notifications), service-map rollups and the audit log were silently dropped
 `INSERT INTO <db>.<table> FORMAT JSONEachRow`. Without `CLICKHOUSE_WRITE_USER` behaviour is byte-for-byte
 upstream. Reads still use the SELECT-only runtime user.
 
-**Verify after rebase:** `bun run --cwd packages/backend typecheck`; alert rule `/v2/alerts/rules/:id/checks`
-returns 200 with rows; `SELECT count() FROM maple.alert_checks` grows each minute.
+**Where (since run 24):** `warehouse/clickhouse-client.ts` (the insert branch), `warehouse/route-resolution.ts`
+(the ingest route), `WarehouseQueryService.ts` (the write-credential read) — see the run-24 reconciliation above.
+
+**Verify after rebase:** `bun run --cwd packages/backend typecheck`; `bun run --cwd packages/backend test
+src/services/warehouse` (the route test and the two driver tests are the fork's); alert rule
+`/v2/alerts/rules/:id/checks` returns 200 with rows; `SELECT count() FROM maple.alert_checks` grows each minute.
 
 ## #2 — same-origin API / sync URLs (web)
 
@@ -449,7 +481,8 @@ upstream-created monitor).
 - `apps/api/src/routes/v2/uptime-monitors.http.ts` — maps `tier` both ways.
 - `packages/backend/src/services/alerts/AlertRuleModel.ts` — `uptimeRuleFields({ tier })`.
 - `packages/backend/src/services/uptime/UptimeMonitorsService.ts` — reads/writes `tier`; a tier change rewrites the
-  backing rule. `UptimeAlertSource.ts` — rule backfill honours the tier.
+  backing rule (through upstream's `writeUptimeRule` since run 24). `UptimeAlertSource.ts` — rule backfill honours
+  the tier.
 - Tests: `UptimeMonitorsService.test.ts` ("backs a core monitor with a critical rule and keeps an info monitor's rule
   disabled"), `AlertsService.uptime.test.ts` ("an info monitor that is down opens no incident, and demoting a core one
   resolves it"). Both red when the mapping is removed; the first also when the tier-change detection is removed.
