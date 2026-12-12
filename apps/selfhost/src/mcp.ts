@@ -48,6 +48,9 @@ const TOOL_CALL_DEADLINE = { deadline: Duration.seconds(85), interruptGrace: Dur
 const unavailable = (): Response =>
 	new Response("maple-ai is unavailable", { status: 503, headers: API_CORS_RESPONSE_HEADERS })
 
+/** The paths this transport answers, and nothing else: `/mcp`, and the chat routes the api forwards. */
+const servesAi = (path: string): boolean => servesMcp(path) || path.startsWith("/api/chat/")
+
 /** The bridge's per-request entry, typed as api.ts types its own. */
 type Serve = (
 	event: Cloudflare.Workers.WorkerEvent,
@@ -63,7 +66,7 @@ type Serve = (
  * the event's `waitUntil`. Preflights never arrive here — api's `makeFetch`
  * answers `OPTIONS` before it forwards — and neither does `/health`.
  */
-const buildServe = (env: Record<string, unknown>, sessions: ChatSessionsOptions) =>
+const buildServe = (env: Record<string, unknown>, sessions: ChatSessionsOptions | undefined) =>
 	Effect.gen(function* () {
 		const ports = selfhostPorts(env)
 		const transport = yield* buildIsolateHandler(
@@ -79,15 +82,19 @@ const buildServe = (env: Record<string, unknown>, sessions: ChatSessionsOptions)
 		)
 		// The chat and transcript routes, on their own graph: the worker's router over the sessions
 		// this process already answers, so a transcript reads the file the turn wrote.
-		const chatTransport = yield* buildIsolateHandler(
-			Context.empty(),
-			ChatSessionsRouter.pipe(
-				Layer.provideMerge(AiAuthLive),
-				Layer.provideMerge(WorkerPlatformLive),
-				Layer.provideMerge(DatabasePgLive),
-				Layer.provideMerge(Layer.succeed(ChatSessions, chatSessionsService(sessions))),
-				Layer.provide(ports),
-			),
+		const chatTransport = yield* Effect.cached(
+			sessions === undefined
+				? Effect.succeed(null)
+				: buildIsolateHandler(
+				Context.empty(),
+				ChatSessionsRouter.pipe(
+					Layer.provideMerge(AiAuthLive),
+					Layer.provideMerge(WorkerPlatformLive),
+					Layer.provideMerge(DatabasePgLive),
+					Layer.provideMerge(Layer.succeed(ChatSessions, chatSessionsService(sessions))),
+						Layer.provide(ports),
+					),
+				),
 		)
 		const fetchEffect = Effect.gen(function* () {
 			const afterResponse = yield* waitUntilOfEvent
@@ -95,7 +102,16 @@ const buildServe = (env: Record<string, unknown>, sessions: ChatSessionsOptions)
 			const dispatch = ((event: Parameters<Serve>[0]) => {
 				const { pathname } = new URL((event.input as Request).url)
 				if (servesMcp(pathname)) return transport(event)
-				if (pathname.startsWith("/api/chat/")) return chatTransport(event)
+				if (pathname.startsWith("/api/chat/"))
+					return Effect.flatMap(chatTransport, (chat) => chat === null ? Effect.succeed(unavailable()) : chat(event)).pipe(
+						// Named in the api's log, which is where this deployment's errors are read.
+						Effect.catchAllCause((cause) =>
+							Effect.zipRight(
+								Effect.logError(`selfhost: chat route ${pathname} failed`, cause),
+								Effect.succeed(unavailable()),
+							),
+						),
+					)
 				return Effect.succeed(unavailable())
 			}) as Serve
 			return yield* withPgConnectionScope(dispatch).pipe(
@@ -123,7 +139,10 @@ export type InProcessFetcher = {
  * binding's request. A graph that cannot build answers the api's own 503 and is
  * rebuilt on the next request.
  */
-export const makeMcpFetcher = (env: Record<string, unknown>): InProcessFetcher => {
+export const makeMcpFetcher = (
+	env: Record<string, unknown>,
+	sessions?: ChatSessionsOptions,
+): InProcessFetcher => {
 	// The env the MCP graph gets must not carry this binding: a tool that reaches
 	// maple-ai (triage, a chat proposal) has to fail as unavailable, not call
 	// back into its own transport.
@@ -132,8 +151,8 @@ export const makeMcpFetcher = (env: Record<string, unknown>): InProcessFetcher =
 	return {
 		fetch: async (input, init) => {
 			const request = input instanceof Request && init === undefined ? input : new Request(input, init)
-			if (!servesMcp(new URL(request.url).pathname)) return unavailable()
-			ready ??= Effect.runPromise(buildServe(graphEnv)).catch((cause) => {
+			if (!servesAi(new URL(request.url).pathname)) return unavailable()
+			ready ??= Effect.runPromise(buildServe(graphEnv, sessions)).catch((cause) => {
 				// Reject this request and build again on the next one: a port that
 				// only fails at boot (no database yet) must not latch.
 				ready = undefined
