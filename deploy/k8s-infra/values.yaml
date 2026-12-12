@@ -184,6 +184,7 @@ presets:
                 metrics:
                     system.memory.utilization:
                         enabled: true
+            paging: {}
             disk:
                 exclude:
                     devices:
@@ -332,6 +333,10 @@ presets:
         # Off by default — enable on EKS clusters that use Fargate.
         enabled: false
         collectionInterval: 30s
+    # Container stdout and stderr, read from /var/log/pods on each node and
+    # narrowed by include and exclude below. Off because it is usually the
+    # largest source of ingest volume.
+    # Turn on with: --set presets.podLogs.enabled=true
     podLogs:
         enabled: false
         startAt: end
@@ -346,9 +351,35 @@ presets:
         operators:
             - id: container-parser
               type: container
+    # Kubernetes events (scheduling, image pulls, OOM kills, probe failures) as
+    # log records. Low volume. Off because it adds a cluster-wide read of
+    # events.k8s.io to the cluster collector's ClusterRole.
+    # Turn on with: --set presets.k8sEvents.enabled=true
     k8sEvents:
         enabled: false
+        # Empty watches every namespace.
         namespaces: []
+    # GKE Autopilot forbids hostPath mounts on `/`, `/var/log`, and hostPort
+    # bindings. Enabling this preset disables hostMetrics, hostPath mounts,
+    # and hostPorts automatically so the DaemonSet passes Autopilot admission.
+    gkeAutopilot:
+        enabled: false
+    # NVIDIA GPU node telemetry via DCGM Exporter. When enabled, the cluster
+    # collector scrapes dcgm-exporter pods on port 9400 for DCGM_FI_DEV_*
+    # metrics and the agent DaemonSet tolerates `nvidia.com/gpu` tainted nodes.
+    gpuMetrics:
+        enabled: false
+        collectionInterval: 30s
+        dcgmPort: 9400
+    # Export OTel Collector internal metrics (`otelcol_receiver_*`,
+    # `otelcol_exporter_send_failed_*`, `otelcol_exporter_queue_size`, etc.)
+    # to Maple so collector drops and queue pressure are visible. Low volume:
+    # one small set of series per collector pod, so it grows with node count.
+    # Turn on with: --set presets.collectorSelfTelemetry.enabled=true
+    collectorSelfTelemetry:
+        enabled: false
+        # Periodic reader interval in milliseconds (OTel SDK declarative config).
+        intervalMs: 60000
 
 # Auto-instrumentation glue — bundles the OpenTelemetry Operator and ships a
 # pre-baked Instrumentation CR (`maple-default`). The CR injects ONLY env vars

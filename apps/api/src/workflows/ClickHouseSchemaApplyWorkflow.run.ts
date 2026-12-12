@@ -23,10 +23,10 @@ import {
 	featureSupportedByVersion,
 	migrations as clickHouseMigrations,
 	migrationFailureIsSkippable,
-	parseEmittedStatement,
-	performanceOnlySearchColumns,
+	parseDesiredTables,
 	qualifyStatementForDatabase,
 	quoteClickHouseIdentifier,
+	quoteClickHouseString,
 	recordFeatureSql,
 	recordMigrationSql,
 	selectAppliedVersionsSql,
@@ -534,41 +534,19 @@ export const execPlannedStep = <E, R>(
 	return runZeroKeyRepair(repair, exec).pipe(Effect.as(""))
 }
 
-const parseDesiredTables = (): ReadonlyArray<DesiredTable> => {
-	const out: DesiredTable[] = []
-	for (const stmt of clickHouseMigrations[0]?.statements ?? []) {
-		if (typeof stmt !== "string") continue
-		const parsed = parseEmittedStatement(stmt)
-		if (!parsed) continue
-		out.push({
-			name: parsed.name,
-			kind: parsed.kind,
-			columns:
-				parsed.kind === "table"
-					? Arr.filter(
-							parsed.columns,
-							(column) => !performanceOnlySearchColumns.has(`${parsed.name}.${column.name}`),
-						)
-					: [],
-			createStatement: stmt,
-		})
-	}
-	return out
-}
-
 const fetchActualSchema = (
 	cfg: ChConfig,
 ): Effect.Effect<Map<string, ActualTable>, ClickHouseExecError, HttpClient.HttpClient> =>
 	Effect.gen(function* () {
-		const dbLit = Str.replace(/'/g, "''")(cfg.database)
+		const dbLit = quoteClickHouseString(cfg.database)
 		const tablesBody = yield* execClickHouse(
 			cfg,
-			`SELECT name, engine FROM system.tables WHERE database = '${dbLit}' FORMAT JSONEachRow`,
+			`SELECT name, engine FROM system.tables WHERE database = ${dbLit} FORMAT JSONEachRow`,
 		)
 		const tableRows = parseTableRows(tablesBody)
 		const columnsBody = yield* execClickHouse(
 			cfg,
-			`SELECT table, name, type FROM system.columns WHERE database = '${dbLit}' FORMAT JSONEachRow`,
+			`SELECT table, name, type FROM system.columns WHERE database = ${dbLit} FORMAT JSONEachRow`,
 		)
 		const columnRows = parseColumnRows(columnsBody)
 		const colsByTable = new Map<string, Array<{ name: string; type: string }>>()
@@ -1050,10 +1028,10 @@ const applySchema = (fence: RunFence) =>
 								? yield* durableStep(
 										`feature-${feature.id}:inspect`,
 										Effect.gen(function* () {
-											const table = Str.replace(/'/g, "''")(sortingKeyRequirement.table)
+											const table = quoteClickHouseString(sortingKeyRequirement.table)
 											const result = yield* execClickHouse(
 												cfg,
-												`SELECT sorting_key FROM system.tables WHERE database = currentDatabase() AND name = '${table}' FORMAT JSONEachRow`,
+												`SELECT sorting_key FROM system.tables WHERE database = currentDatabase() AND name = ${table} FORMAT JSONEachRow`,
 											)
 											const row = parseSortingKeyRows(result)[0]
 											return (
