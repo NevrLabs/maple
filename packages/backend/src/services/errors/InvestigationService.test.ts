@@ -38,6 +38,7 @@ import { Env } from "@maple/backend/platform/Env"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { InvestigationService } from "./InvestigationService"
+import { InvestigationStarter, START_FAILED_ERROR } from "./InvestigationStarter"
 import { STALE_MS } from "./investigation-stale"
 
 const createdDbs: TestDb[] = []
@@ -764,6 +765,45 @@ describe("InvestigationService", () => {
 			assert.isNull(live.progress)
 			assert.strictEqual((yield* service.submitDiagnosis(ORG, id, report, 2)).status, "diagnosed")
 		}).pipe(Effect.provide(harness.layer))
+	})
+
+	it.effect("keeps a retryable start's error note on the pass that asked for it", () => {
+		const session = { onBegin: () => Promise.resolve() }
+		const chat = chatSessionHarness(session)
+		const harness = makeHarness(chat.env, chat.chatSessions)
+		// The service never asks for a retryable start; the alert flow runner does, through the starter.
+		const starterLayer = InvestigationStarter.layer.pipe(
+			Layer.provide(harness.testDb.layer),
+			Layer.provide(chat.chatSessions),
+		)
+		return Effect.gen(function* () {
+			const service = yield* InvestigationService
+			const starter = yield* InvestigationStarter
+			const started = yield* service.createAndStartInvestigation(
+				ORG,
+				NOBODY,
+				freeformRequest("durable kickoff"),
+			)
+			const input = {
+				orgId: ORG,
+				investigationId: started.id,
+				subject: started.subject,
+				snapshot: started.snapshot,
+				startedBy: { kind: "producer", producer: "incident_triage" } as const,
+				nowMs: yield* Clock.currentTimeMillis,
+				retryable: true,
+				messageId: "retry-1",
+			}
+			// Reserved for a pass that is not this row's: its note must not reach the row.
+			session.onBegin = () => Promise.reject(new Error("session unreachable"))
+			const later = yield* starter.startTurn({ ...input, investigationPass: 2 })
+			assert.deepStrictEqual(later, { started: false, reason: "error" })
+			assert.isNull((yield* service.getInvestigation(ORG, started.id)).error)
+			// The row's own pass is noted, so a reader can tell a pending retry from a live turn.
+			const own = yield* starter.startTurn({ ...input, investigationPass: 1 })
+			assert.deepStrictEqual(own, { started: false, reason: "error" })
+			assert.strictEqual((yield* service.getInvestigation(ORG, started.id)).error, START_FAILED_ERROR)
+		}).pipe(Effect.provide([harness.layer, starterLayer]))
 	})
 
 	it.effect("refunds a busy restart without reverting a follow-up diagnosis", () => {

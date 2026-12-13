@@ -222,6 +222,8 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 										$.orgId.eq(orgId),
 										$.id.eq(investigationId),
 										$.status.eq("investigating"),
+										// A pending retry belongs to the pass that asked for it, as every other write does.
+										$.autonomousTurns.eq(input.investigationPass ?? 1),
 										...(error === null ? [$.error.isNotNull()] : []),
 									]),
 							),
@@ -242,7 +244,7 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 					buildIncidentContextMessage(AUTONOMOUS_KICKOFF_LEAD, input.subject, input.snapshot),
 					"",
 				)
-			// The pass travels with the turn: everything it writes to the row is fenced on it.
+				// The pass travels with the turn: everything it writes to the row is fenced on it.
 				const turnRequest: Parameters<typeof stub.beginTurn>[0] =
 					input.messageId === undefined
 						? {
