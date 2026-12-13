@@ -90,6 +90,12 @@ export const openRouterKeySlot: SecretSlot<OrgRef> = {
 	binding: orgBinding,
 }
 
+/** The key an org's own model endpoint is reached with; absent for a federated credential. */
+export const modelProviderKeySlot: SecretSlot<OrgRef> = {
+	name: "org_model_providers.key",
+	binding: orgBinding,
+}
+
 /** The management key an org's OpenRouter spend is read with; the table is one row per org. */
 export const openRouterCostKeySlot: SecretSlot<OrgRef> = {
 	name: "openrouter_cost_connections.key",

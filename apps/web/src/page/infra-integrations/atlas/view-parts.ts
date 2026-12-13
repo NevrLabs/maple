@@ -6,6 +6,7 @@ import { empty, emptyDescription, emptyHeader, emptyMedia, emptyTitle } from "@m
 import { icon } from "@maple/views/ui/icon"
 import { meter, segmentedBar } from "@maple/views/ui/meter"
 import { miniBars } from "@maple/views/ui/mini-bars"
+import { stripClass } from "@maple/views/ui/rule"
 import { skeleton } from "@maple/views/ui/skeleton"
 import { hstack, vstack } from "@maple/views/ui/stack"
 import { statusDot } from "@maple/views/ui/status-dot"
@@ -167,7 +168,7 @@ const row = <M>(h: HtmlBuilder<M>, node: AtlasNode, now: number): Html => {
 		h,
 		{
 			gap: "4",
-			className: cn("border-b border-border-subtle px-4 py-2.5 last:border-0", down && "opacity-50"),
+			className: cn(stripClass("row"), down && "opacity-50"),
 			attributes: [h.Key(node.host), h.DataAttribute("atlas-node", shortName(node)), h.DataAttribute("atlas-node-state", down ? "down" : "up")],
 		},
 		[

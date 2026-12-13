@@ -17,6 +17,7 @@ import { HttpOpenAiCostLive } from "@/routes/internal/openai-cost.http"
 import { HttpGithubCostLive } from "@/routes/internal/github-cost.http"
 import { HttpOpenRouterCostLive } from "@/routes/internal/openrouter-cost.http"
 import { HttpOpenRouterKeyLive } from "@/routes/internal/openrouter-key.http"
+import { HttpModelProviderLive } from "@/routes/internal/model-provider.http"
 import { HttpPlanetScaleCostLive } from "@/routes/internal/planetscale-cost.http"
 import { HttpServiceMapWorldLive } from "@/routes/internal/service-map-world.http"
 import { HttpVercelCostLive } from "@/routes/internal/vercel-cost.http"
@@ -28,6 +29,7 @@ import { HttpV2SharePublicLive } from "@/routes/v2/share.http"
 import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { HttpDemoLive } from "@/routes/internal/demo.http"
 import { AwsOidcRouter } from "@/routes/aws-oidc.http"
+import { ModelsOidcRouter } from "@/routes/models-oidc.http"
 import { DiscoveryRouter, instanceApiV2, NotFoundRouter } from "@/routes/discovery.http"
 import { HttpDigestLive } from "@/routes/internal/digest.http"
 import { HttpCodeReviewLive } from "@/routes/internal/code-review.http"
@@ -183,6 +185,7 @@ const ApiInternalRoutes = HttpApiBuilder.layer(MapleInternalApi).pipe(
 			HttpPlanetScaleCostLive,
 			HttpOpenRouterCostLive,
 			HttpOpenRouterKeyLive,
+			HttpModelProviderLive,
 			HttpServiceMapWorldLive,
 			HttpVercelCostLive,
 		),
@@ -276,6 +279,7 @@ const RawRoutes = rawRoutes<Layer.Success<ApiPortsLayer>>()(
 		DocsV2Route,
 		DiscoveryRouter,
 		AwsOidcRouter,
+		ModelsOidcRouter,
 		// Last by convention only — find-my-way ranks the wildcard below every other
 		// route regardless of registration order.
 		NotFoundRouter,

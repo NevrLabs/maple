@@ -279,9 +279,12 @@ Object namespace.
 
 The agent runs on OpenRouter by default and needs `OPENROUTER_API_KEY`. Set
 `MAPLE_LLM_PROVIDER=workers-ai` to run it on the Workers AI `AI` binding instead, which needs a
-Cloudflare account with Workers AI through an alchemy profile (`bunx alchemy login`). The default
-model ids live in `apps/ai/src/platform/Llm.ts`. Override them per provider with
-`MAPLE_TRIAGE_MODEL_OPENROUTER` or `MAPLE_TRIAGE_MODEL_WORKERS_AI`.
+Cloudflare account with Workers AI through an alchemy profile (`bunx alchemy login`). Set
+`MAPLE_LLM_PROVIDER=openai` with `OPENAI_API_KEY` and `OPENAI_BASE_URL` to run it on any
+OpenAI-compatible endpoint instead — OpenAI, vLLM, LiteLLM, Ollama, a gateway, or Claude through
+Anthropic's `https://api.anthropic.com/v1` compatibility endpoint. The default model ids live in
+`apps/ai/src/platform/Llm.ts`; override them per provider with `MAPLE_TRIAGE_MODEL_OPENROUTER`,
+`MAPLE_TRIAGE_MODEL_WORKERS_AI` or `MAPLE_TRIAGE_MODEL_OPENAI`.
 
 > **`MAPLE_ORG_ID_OVERRIDE` breaks the investigation chat.** It pins every API request to
 > one org, but the browser addresses the session as `<clerk org>:<tab>`. With the

@@ -17,6 +17,7 @@ import { GithubCostApiGroup } from "./github-cost"
 import { IntegrationsApiGroup } from "./integrations"
 import { OpenRouterCostApiGroup } from "./openrouter-cost"
 import { OpenRouterKeyApiGroup } from "./openrouter-key"
+import { ModelProviderApiGroup } from "./model-provider"
 import { PlanetScaleCostApiGroup } from "./planetscale-cost"
 import { OrgClickHouseSettingsApiGroup } from "./org-clickhouse-settings"
 import {
@@ -68,6 +69,7 @@ export class MapleInternalApi extends HttpApi.make("MapleInternalApi")
 	.add(IntegrationsApiGroup)
 	.add(McpInternalApiGroup)
 	.add(OpenRouterKeyApiGroup)
+	.add(ModelProviderApiGroup)
 	.add(OpenRouterCostApiGroup)
 	.add(CloudflareCostApiGroup)
 	.add(AnthropicCostApiGroup)

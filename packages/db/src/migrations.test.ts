@@ -575,7 +575,7 @@ describe("bundled migrations", () => {
 
 	it("moves a live GCP refusal hold out of the lease and keeps the poll order", async () => {
 		const pg = new PGlite()
-		await pg.exec(readMigrationSqlBefore("gcp_metrics_hold"))
+		await pg.exec(readMigrationSqlBefore("org_model_providers"))
 		await pg.query(
 			`INSERT INTO sources (id, org_id, name, platform, kind, created_at, updated_at)
 			VALUES ('src_g', 'org_1', 'GCP', 'gcp', 'pull', now(), now())`,
@@ -592,7 +592,7 @@ describe("bundled migrations", () => {
 		await connector("ticking", "now() + interval '2 minutes'")
 		await connector("polled", "now() - interval '1 hour'")
 
-		await pg.exec(readMigrationSql("gcp_metrics_hold"))
+		await pg.exec(readMigrationSql("org_model_providers"))
 
 		const rows = await pg.query<{
 			id: string
@@ -617,7 +617,9 @@ describe("bundled migrations", () => {
 
 	it("moves live Vercel and Supabase-logs holds out of the lease and leaves live leases", async () => {
 		const pg = new PGlite()
-		await pg.exec(readMigrationSqlBefore("poller_hold_vercel_supabase"))
+		// The tables and the moves are one migration now, so the schema goes on first; the moves are
+		// replayed after the fixtures, which is the state a deployed database is in.
+		await pg.exec(readMigrationSqlBefore("org_model_providers") + readMigrationSql("org_model_providers"))
 		await pg.query(
 			`INSERT INTO sources (id, org_id, name, platform, kind, created_at, updated_at) VALUES
 				('src_v1', 'org_1', 'Vercel', 'vercel', 'pull', now(), now()),
@@ -649,7 +651,9 @@ describe("bundled migrations", () => {
 		await project("p_held", "now() + interval '60 minutes'")
 		await project("p_ticking", "now() + interval '2 minutes'")
 
-		await pg.exec(readMigrationSql("poller_hold_vercel_supabase"))
+		for (const statement of Str.split("--> statement-breakpoint")(readMigrationSql("org_model_providers"))) {
+			if (Str.startsWith("UPDATE")(Str.trim(statement))) await pg.exec(statement)
+		}
 
 		const minutes = (column: string) => `round(extract(epoch FROM ${column} - now()) / 60)::int`
 		const vercelRows = await pg.query(

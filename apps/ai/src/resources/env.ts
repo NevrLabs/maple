@@ -18,12 +18,21 @@ export const aiConfiguredEnv = (input: {
 		// Also the GitHub App reader the source and sandbox tools resolve repositories through, and
 		// the Search Console client its tools need to report a connectable org.
 		mapleServerEnv(input.stage, input.region, input.domains),
-		// `MAPLE_LLM_PROVIDER` picks OpenRouter (default) or Workers AI (`@/platform/Llm`).
+		// `MAPLE_LLM_PROVIDER` picks OpenRouter (default), Workers AI or any OpenAI-compatible
+		// endpoint (`@/platform/Llm`).
 		optionalPlain("MAPLE_LLM_PROVIDER"),
 		optionalPlain("MAPLE_TRIAGE_MODEL_OPENROUTER"),
 		optionalPlain("MAPLE_TRIAGE_MODEL_WORKERS_AI"),
 		optionalPlain("MAPLE_REVIEW_MODEL_OPENROUTER"),
 		Secrets.OpenRouterApiKey.optional,
+		// The bring-your-own-key path: the endpoint's URL, and its key.
+		optionalPlain("MAPLE_TRIAGE_MODEL_OPENAI"),
+		optionalPlain("OPENAI_BASE_URL"),
+		Secrets.OpenAiApiKey.optional,
+		// Anthropic's own Messages API: prompt caching and tool schemas honoured, not the compat shim.
+		optionalPlain("MAPLE_TRIAGE_MODEL_ANTHROPIC"),
+		optionalPlain("ANTHROPIC_BASE_URL"),
+		Secrets.AnthropicApiKey.optional,
 		// Decision model, on Workers AI via the gateway binding (`layerDecisionModel`).
 		optionalPlain("MAPLE_DECISION_MODEL"),
 		// Maple's own org: the only one `list_maple_feedback` reads across orgs for.
