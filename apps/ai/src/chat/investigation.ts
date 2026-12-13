@@ -5,6 +5,7 @@ import {
 	type InvestigationDataCorruptionError,
 	type InvestigationNotFoundError,
 	type InvestigationPersistenceError,
+	type InvestigationTransitionError,
 	normalizeTriageSubmission,
 	SubmitDiagnosisRequest,
 } from "@maple/domain/http"
@@ -19,7 +20,10 @@ export type SubmitDiagnosis = (
 	request: SubmitDiagnosisRequest,
 ) => Effect.Effect<
 	unknown,
-	InvestigationPersistenceError | InvestigationNotFoundError | InvestigationDataCorruptionError
+	| InvestigationPersistenceError
+	| InvestigationNotFoundError
+	| InvestigationDataCorruptionError
+	| InvestigationTransitionError
 >
 
 /**

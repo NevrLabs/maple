@@ -183,7 +183,10 @@ export interface InvestigationServiceApi {
 		investigationPass?: number,
 	) => Effect.Effect<
 		InvestigationDocument,
-		InvestigationPersistenceError | InvestigationNotFoundError | InvestigationDataCorruptionError
+		| InvestigationPersistenceError
+		| InvestigationNotFoundError
+		| InvestigationDataCorruptionError
+		| InvestigationTransitionError
 	>
 	/**
 	 * Record what the running pass is doing. The caller owns accumulation and write rate (the table
@@ -1010,6 +1013,22 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				// all when reached over internal RPC, which never populates those fields.
 
 				const updated = yield* loadRow(orgId, id)
+				// A report refused because a newer pass owns the row was not recorded. Say so: a caller that
+				// reads any document as success ends its pass believing the report landed.
+				if (
+					outcome === "dropped" &&
+					investigationPass !== undefined &&
+					updated !== undefined &&
+					updated.autonomousTurns !== investigationPass
+				) {
+					return yield* new InvestigationTransitionError({
+						message:
+							"This investigation was restarted: a newer pass owns it, and this report was not recorded.",
+						investigationId: id,
+						fromStatus: "investigating",
+						toStatus: request.partial === true ? "inconclusive" : "diagnosed",
+					})
+				}
 				return yield* documentFor(orgId, updated ?? row)
 			})
 

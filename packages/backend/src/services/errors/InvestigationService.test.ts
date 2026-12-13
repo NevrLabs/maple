@@ -760,7 +760,12 @@ describe("InvestigationService", () => {
 			yield* service.failInvestigation(ORG, id, "late abort", 1)
 			yield* service.recordProgress(ORG, id, { stepCount: 1, steps: [], updatedAt: now }, 1)
 			const report = new SubmitDiagnosisRequest({ report: sampleReport() })
-			const live = yield* service.submitDiagnosis(ORG, id, report, 1)
+			// A refused report is refused by name: a caller that read the unchanged document as success
+			// would end its pass believing the report had landed.
+			const refused = yield* Effect.flip(service.submitDiagnosis(ORG, id, report, 1))
+			assert.instanceOf(refused, InvestigationTransitionError)
+			assert.include(refused.message, "was not recorded")
+			const live = yield* service.getInvestigation(ORG, id)
 			assert.strictEqual(live.status, "investigating")
 			assert.isNull(live.progress)
 			assert.strictEqual((yield* service.submitDiagnosis(ORG, id, report, 2)).status, "diagnosed")
