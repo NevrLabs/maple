@@ -1252,6 +1252,134 @@ describe("InvestigationService", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect(
+		"settles the badge a refused restart put back, when the sweep's settlement skipped the row",
+		() => {
+			const gate = { busy: false, onBegin: () => Promise.resolve() }
+			const chat = chatSessionHarness(gate)
+			const testDb = createTestDb(createdDbs)
+			// Looks before every statement of the read that sweeps, and acts once the sweep has failed the row.
+			let calls = 0
+			let armed: { readonly at: number; readonly hook: Effect.Effect<void> } | undefined
+			const racing = Layer.effect(
+				Database,
+				Effect.gen(function* () {
+					const database = yield* Database
+					return Database.of({
+						execute: (fn) =>
+							Effect.suspend(() => {
+								calls += 1
+								const pending = armed
+								if (pending === undefined || calls !== pending.at) return database.execute(fn)
+								armed = undefined
+								return Effect.andThen(pending.hook, database.execute(fn))
+							}),
+					})
+				}),
+			).pipe(Layer.provide(testDb.layer))
+			const layer = InvestigationService.layer.pipe(
+				Layer.provideMerge(racing),
+				Layer.provideMerge(Env.layer),
+				Layer.provide(testConfig()),
+				Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
+			)
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const service = yield* InvestigationService
+				const now = yield* Clock.currentTimeMillis
+				const INCIDENT_ID = "5e5e5e5e-0000-4000-8000-000000000007"
+				const incidentId = Schema.decodeSync(AnomalyIncidentId)(INCIDENT_ID)
+				yield* database.execute((db) =>
+					db.run(
+						PG.insertInto(AnomalyIncidents).values({
+							id: incidentId,
+							orgId: ORG,
+							detectorKey: "error_rate:checkout:late-sweep",
+							signalType: "error_rate",
+							serviceName: "checkout",
+							status: "open",
+							severity: "warning",
+							openedValue: 12,
+							baselineMedian: 1,
+							baselineSigma: 0.5,
+							thresholdValue: 4,
+							lastObservedValue: 12,
+							firstTriggeredAt: now,
+							lastTriggeredAt: now,
+							triageStatus: "pending",
+							dedupeKey: "swept-refunded",
+							createdAt: now,
+							updatedAt: now,
+						}),
+					),
+				)
+				const { id } = yield* service.createAndStartInvestigation(
+					ORG,
+					NOBODY,
+					new InvestigationCreateRequest({
+						subject: new InvestigationIncidentSubject({
+							type: "incident",
+							incidentKind: "anomaly",
+							incidentId: INCIDENT_ID,
+						}),
+					}),
+				)
+				yield* TestClock.setTime(now + STALE_MS + 1)
+				const triage = database
+					.execute((db) =>
+						db.run(
+							PG.from(AnomalyIncidents)
+								.select("triageStatus")
+								.where(($) => [$.id.eq(incidentId)]),
+						),
+					)
+					.pipe(Effect.map((rows) => rows[0]?.triageStatus))
+				const run = database
+					.execute((db) =>
+						db.run(
+							PG.from(Investigations)
+								.select("status", "autonomousTurns")
+								.where(($) => [$.id.eq(id)]),
+						),
+					)
+					.pipe(Effect.map((rows) => rows[0]))
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<InvestigationService>())
+
+				// The session is busy, and says so only once the restart has reserved the row. The sweep's
+				// settlement runs in between, finds the row `investigating`, and settles nothing.
+				let release: () => void = () => undefined
+				let announce: () => void = () => undefined
+				const taken = new Promise<void>((resolve) => (announce = resolve))
+				let restart: Promise<unknown> = Promise.resolve()
+				gate.busy = true
+				const look: Effect.Effect<void> = Effect.gen(function* () {
+					const row = yield* run.pipe(Effect.orDie)
+					if (row?.status !== "failed") {
+						armed = { at: calls + 1, hook: look }
+						return
+					}
+					gate.onBegin = () => {
+						announce()
+						return new Promise<void>((resolve) => (release = resolve))
+					}
+					restart = runPromise(service.restartInvestigation(ORG, id, NOBODY)).catch(() => undefined)
+					yield* Effect.promise(() => taken)
+				})
+				armed = { at: calls + 1, hook: look }
+
+				yield* service.getInvestigation(ORG, id).pipe(Effect.asVoid)
+				assert.isUndefined(armed)
+				assert.strictEqual(yield* triage, "pending")
+				release()
+				yield* Effect.promise(() => restart)
+				const after = yield* run.pipe(Effect.orDie)
+				assert.strictEqual(after?.status, "failed")
+				assert.strictEqual(after?.autonomousTurns, 1)
+				assert.strictEqual(yield* triage, "skipped")
+			}).pipe(Effect.provide(layer))
+		},
+	)
+
 	it.effect("leaves a restarted badge pending when an older resolution reaches it late", () => {
 		const chat = chatSessionHarness()
 		const testDb = createTestDb(createdDbs)

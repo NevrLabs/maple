@@ -449,11 +449,24 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				).pipe(Effect.ignore({ log: "Warn", message: "Failed to settle anomaly triage status" }))
 			}
 
-			// Puts back what a start re-armed, when no pass is running to settle it. Only a badge still `pending`.
-			const restoreAnomalyTriage = (orgId: OrgId, prior: PriorTriage, db: MapleDb) =>
+			// Puts back what a start re-armed, when no pass is running to settle it. Only a badge still `pending`,
+			// and to the value it had before, unless that value was itself unsettled and the row goes back to a
+			// status that settles it: the start can take the row before the sweep's projection arrives, and the
+			// projection then skips the row. A badge left `pending` beside a failed run says work is coming.
+			const restoreAnomalyTriage = (
+				orgId: OrgId,
+				prior: PriorTriage,
+				db: MapleDb,
+				status: InvestigationStatus,
+			) =>
 				db.run(
 					PG.update(AnomalyIncidents)
-						.set({ triageStatus: prior.triageStatus })
+						.set({
+							triageStatus:
+								prior.triageStatus === "none" || prior.triageStatus === "pending"
+									? triageStatusFor(status)
+									: prior.triageStatus,
+						})
 						.where(($) => [$.orgId.eq(orgId), $.id.eq(prior.id), $.triageStatus.eq("pending")]),
 				)
 
@@ -536,7 +549,8 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 										})
 										.where(($) => [$.orgId.eq(orgId), $.id.eq(doc.id)]),
 								)
-								if (priorTriage) yield* restoreAnomalyTriage(orgId, priorTriage, db)
+								if (priorTriage)
+									yield* restoreAnomalyTriage(orgId, priorTriage, db, doc.status)
 							}),
 						),
 					)
@@ -561,7 +575,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 								)
 								if (row?.status !== "failed" || row.autonomousTurns !== autonomousTurns)
 									return
-								yield* restoreAnomalyTriage(orgId, priorTriage, db)
+								yield* restoreAnomalyTriage(orgId, priorTriage, db, "failed")
 							}),
 						),
 					)
