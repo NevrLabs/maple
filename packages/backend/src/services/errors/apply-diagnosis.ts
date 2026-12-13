@@ -162,9 +162,9 @@ const writeDiagnosis = (orm: MapleDb, input: ApplyDiagnosisInput) =>
 							$.orgId.eq(input.orgId),
 							$.id.eq(input.investigationId),
 							$.status.in_(...from),
-							input.investigationPass === undefined
-								? undefined
-								: $.autonomousTurns.eq(input.investigationPass),
+							...(input.investigationPass === undefined
+								? []
+								: [$.autonomousTurns.eq(input.investigationPass)]),
 						])
 						.returning("id"),
 				),
@@ -300,9 +300,9 @@ const writeInconclusive = (orm: MapleDb, input: ApplyInconclusiveInput) =>
 						$.orgId.eq(input.orgId),
 						$.id.eq(input.investigationId),
 						$.status.in_(...from),
-						input.investigationPass === undefined
-							? undefined
-							: $.autonomousTurns.eq(input.investigationPass),
+						...(input.investigationPass === undefined
+							? []
+							: [$.autonomousTurns.eq(input.investigationPass)]),
 					])
 					.returning("id"),
 			),

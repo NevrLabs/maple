@@ -1011,9 +1011,9 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 								$.orgId.eq(orgId),
 								$.id.eq(id),
 								$.status.eq("investigating"),
-								investigationPass === undefined
-									? undefined
-									: $.autonomousTurns.eq(investigationPass),
+								...(investigationPass === undefined
+									? []
+									: [$.autonomousTurns.eq(investigationPass)]),
 							]),
 					),
 				)
@@ -1032,9 +1032,9 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 								$.orgId.eq(orgId),
 								$.id.eq(id),
 								$.status.eq("investigating"),
-								investigationPass === undefined
-									? undefined
-									: $.autonomousTurns.eq(investigationPass),
+								...(investigationPass === undefined
+									? []
+									: [$.autonomousTurns.eq(investigationPass)]),
 							])
 							.returning("incidentKind", "incidentId"),
 					),
