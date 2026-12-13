@@ -1491,6 +1491,73 @@ describe("InvestigationService", () => {
 		}).pipe(Effect.provide(layer))
 	})
 
+	it.effect("restores `none` when a busy restart leaves an unstarted anomaly investigation", () => {
+		const session = { busy: false, onBegin: (): Promise<void> => Promise.resolve() }
+		const chat = chatSessionHarness(session)
+		const harness = makeHarness(chat.env, chat.chatSessions)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const service = yield* InvestigationService
+			const now = yield* Clock.currentTimeMillis
+			const INCIDENT_ID = "5e5e5e5e-0000-4000-8000-000000000008"
+			const incidentId = Schema.decodeSync(AnomalyIncidentId)(INCIDENT_ID)
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AnomalyIncidents).values({
+						id: incidentId,
+						orgId: ORG,
+						detectorKey: "error_rate:checkout:unstarted",
+						signalType: "error_rate",
+						serviceName: "checkout",
+						status: "open",
+						severity: "warning",
+						openedValue: 12,
+						baselineMedian: 1,
+						baselineSigma: 0.5,
+						thresholdValue: 4,
+						lastObservedValue: 12,
+						firstTriggeredAt: now,
+						lastTriggeredAt: now,
+						triageStatus: "none",
+						dedupeKey: "unstarted",
+						createdAt: now,
+						updatedAt: now,
+					}),
+				),
+			)
+			// Created but never started: the detector has not asked for triage, and with no pass
+			// running nothing will ever settle a `pending` the refused restart leaves behind.
+			const { id } = yield* service.createInvestigation(
+				ORG,
+				null,
+				new InvestigationCreateRequest({
+					subject: new InvestigationIncidentSubject({
+						type: "incident",
+						incidentKind: "anomaly",
+						incidentId: INCIDENT_ID,
+					}),
+				}),
+			)
+			const triage = database
+				.execute((db) =>
+					db.run(
+						PG.from(AnomalyIncidents)
+							.select("triageStatus")
+							.where(($) => [$.id.eq(incidentId)]),
+					),
+				)
+				.pipe(Effect.map((rows) => rows[0]?.triageStatus))
+			assert.strictEqual(yield* triage, "none")
+
+			session.busy = true
+			const refused = yield* Effect.flip(service.restartInvestigation(ORG, id, NOBODY))
+			assert.instanceOf(refused, InvestigationStartFailedError)
+			const after = yield* service.getInvestigation(ORG, id)
+			assert.strictEqual(after.startedAt, null)
+			assert.strictEqual(yield* triage, "none")
+		}).pipe(Effect.provide(harness.layer))
+	})
+
 	it.effect("keeps the failure when the badge settlement fails", () => {
 		const chat = chatSessionHarness()
 		const testDb = createTestDb(createdDbs)

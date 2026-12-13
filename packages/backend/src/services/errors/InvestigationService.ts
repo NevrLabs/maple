@@ -453,6 +453,8 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 			// and to the value it had before, unless that value was itself unsettled and the row goes back to a
 			// status that settles it: the start can take the row before the sweep's projection arrives, and the
 			// projection then skips the row. A badge left `pending` beside a failed run says work is coming.
+			// A row that goes back to `investigating` (never started) settles nothing, so there the prior value
+			// stands: `none` is the detector not having asked yet.
 			const restoreAnomalyTriage = (
 				orgId: OrgId,
 				prior: PriorTriage,
@@ -463,9 +465,10 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					PG.update(AnomalyIncidents)
 						.set({
 							triageStatus:
-								prior.triageStatus === "none" || prior.triageStatus === "pending"
-									? triageStatusFor(status)
-									: prior.triageStatus,
+								status === "investigating" ||
+								(prior.triageStatus !== "none" && prior.triageStatus !== "pending")
+									? prior.triageStatus
+									: triageStatusFor(status),
 						})
 						.where(($) => [$.orgId.eq(orgId), $.id.eq(prior.id), $.triageStatus.eq("pending")]),
 				)
@@ -567,11 +570,13 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							db,
 							orgId,
 							Effect.gen(function* () {
+								// Locked: a status change that commits first then projects its own badge afterwards.
 								const [row] = yield* db.run(
 									PG.from(Investigations)
 										.select("status", "autonomousTurns")
 										.where(($) => [$.orgId.eq(orgId), $.id.eq(doc.id)])
-										.limit(1),
+										.limit(1)
+										.forUpdate(),
 								)
 								if (row?.status !== "failed" || row.autonomousTurns !== autonomousTurns)
 									return
