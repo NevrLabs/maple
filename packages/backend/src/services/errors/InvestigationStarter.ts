@@ -76,7 +76,7 @@ export interface StartInvestigationTurnInput {
 
 export type StartInvestigationTurnResult =
 	| { readonly started: true }
-	/** `busy`: the session already has a turn in flight, so the pass is already under way. */
+	/** `busy`: this pass did not start. A follow-up may own the session instead. */
 	| { readonly started: false; readonly reason: "no_binding" | "busy" | "error" }
 
 export interface InvestigationStarterApi {
@@ -84,8 +84,7 @@ export interface InvestigationStarterApi {
 		input: AdmitInvestigationInput<A>,
 	) => Effect.Effect<InvestigationAdmission<A>, DatabaseError>
 	/**
-	 * Kick off the pass. A missing binding or a turn that could not be claimed marks the row
-	 * `failed` with a retryable reason and says so on the span.
+	 * A missing binding or RPC failure marks the row failed. On `busy` the caller owns its reservation.
 	 */
 	readonly startTurn: (
 		input: StartInvestigationTurnInput,

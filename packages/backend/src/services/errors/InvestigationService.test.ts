@@ -512,12 +512,16 @@ describe("InvestigationService", () => {
 	 * investigation's session. The real object also runs the turn inside itself; nothing here does,
 	 * which is the point.
 	 */
-	const chatSessionHarness = (options?: { readonly busy?: boolean }) => {
+	const chatSessionHarness = (options?: {
+		readonly busy?: boolean
+		readonly onBegin?: () => Promise<void>
+	}) => {
 		const beginTurns: Array<{ messageId: string; text: string; origin: ChatTurnOrigin }> = []
 		const chatSessions = fakeChatSessionsLayer(() => ({
 			history: async () => [],
 			beginTurn: async (input: { messageId: string; text: string; origin: ChatTurnOrigin }) => {
 				beginTurns.push({ messageId: input.messageId, text: input.text, origin: input.origin })
+				await options?.onBegin?.()
 				return options?.busy === true
 					? undefined
 					: { cursor: 0, messageId: input.messageId, turnMessageId: input.messageId }
@@ -831,7 +835,8 @@ describe("InvestigationService", () => {
 	})
 
 	it.effect("keeps an anomaly's triage status in step with its investigation", () => {
-		const chat = chatSessionHarness()
+		const session = { busy: true, onBegin: () => Promise.resolve() }
+		const chat = chatSessionHarness(session)
 		const harness = makeHarness(chat.env, chat.chatSessions)
 		return Effect.gen(function* () {
 			const database = yield* Database
@@ -904,8 +909,25 @@ describe("InvestigationService", () => {
 			yield* service.updateStatus(ORG, manual.id, "resolved")
 			assert.deepStrictEqual(yield* statuses, ["completed", "skipped", "skipped"])
 
+			// A follow-up owns the slot: a refused restart must not spend a pass or re-arm triage.
+			const run = database.execute((db) =>
+				db.run(
+					PG.from(Investigations)
+						.select("status", "error", "startedAt", "updatedAt", "autonomousTurns")
+						.where(($) => [$.id.eq(failed.id)]),
+				),
+			)
+			const before = yield* run
+			yield* TestClock.setTime(now + 1000)
+			const refused = yield* Effect.flip(service.restartInvestigation(ORG, failed.id, NOBODY))
+			assert.instanceOf(refused, InvestigationStartFailedError)
+			assert.deepStrictEqual(yield* run, before)
+			assert.deepStrictEqual(yield* statuses, ["completed", "skipped", "skipped"])
+
 			// A retry is triaging again, and its diagnosis completes it.
+			session.busy = false
 			yield* service.restartInvestigation(ORG, failed.id, NOBODY)
+			assert.strictEqual((yield* run)[0]?.autonomousTurns, 1)
 			assert.deepStrictEqual(yield* statuses, ["completed", "pending", "skipped"])
 			yield* service.submitDiagnosis(
 				ORG,
@@ -913,6 +935,12 @@ describe("InvestigationService", () => {
 				new SubmitDiagnosisRequest({ report: sampleReport() }),
 			)
 			assert.deepStrictEqual(yield* statuses, ["completed", "completed", "skipped"])
+
+			// A pass can settle before beginTurn returns. Do not overwrite its verdict with pending.
+			const runPromise = Effect.runPromiseWith(yield* Effect.context<InvestigationService>())
+			session.onBegin = () => runPromise(service.failInvestigation(ORG, failed.id, "fast failure"))
+			yield* service.restartInvestigation(ORG, failed.id, NOBODY)
+			assert.deepStrictEqual(yield* statuses, ["completed", "skipped", "skipped"])
 		}).pipe(Effect.provide(harness.layer))
 	})
 
@@ -971,6 +999,11 @@ describe("InvestigationService", () => {
 				service.createAndStartInvestigation(ORG, NOBODY, freeformRequest("err_busy")),
 			)
 			assert.instanceOf(error, InvestigationStartFailedError)
+			const database = yield* Database
+			const rows = yield* database.execute((db) =>
+				db.run(PG.from(Investigations).select("startedAt", "autonomousTurns")),
+			)
+			assert.deepStrictEqual(rows, [{ startedAt: null, autonomousTurns: 0 }])
 		}).pipe(Effect.provide(harness.layer))
 	})
 

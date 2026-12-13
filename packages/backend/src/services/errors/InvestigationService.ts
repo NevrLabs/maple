@@ -419,6 +419,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				doc: InvestigationDocument,
 				nowMs: number,
 				by: ManualStarter,
+				autonomousTurns: number,
 			) {
 				const author = doc.createdBy ?? by.userId
 				const started = yield* starter
@@ -440,16 +441,45 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					})
 					.pipe(Effect.mapError(makePersistenceError))
 				if (started.started) return
+				if (started.reason === "busy") {
+					// A follow-up can own the slot. Undo only our reservation, never a later pass or verdict.
+					yield* dbExecute((db) =>
+						admitManualStart(
+							db,
+							orgId,
+							db.run(
+								PG.update(Investigations)
+									.set({
+										status: doc.status,
+										error: doc.error,
+										startedAt:
+											doc.startedAt === null
+												? null
+												: DateTime.toEpochMillis(DateTime.makeUnsafe(doc.startedAt)),
+										updatedAt: DateTime.toEpochMillis(DateTime.makeUnsafe(doc.updatedAt)),
+										autonomousTurns: autonomousTurns - 1,
+									})
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.eq(doc.id),
+										$.status.eq("investigating"),
+										$.startedAt.eq(nowMs),
+										$.autonomousTurns.eq(autonomousTurns),
+									]),
+							),
+						),
+					)
+					return yield* new InvestigationStartFailedError({
+						message: "This investigation already has a turn in flight.",
+					})
+				}
 				if (started.reason === "no_binding") {
 					return yield* new InvestigationAgentUnavailableError({
 						message: "The investigation agent is temporarily unavailable.",
 					})
 				}
 				return yield* new InvestigationStartFailedError({
-					message:
-						started.reason === "busy"
-							? "This investigation already has a turn in flight."
-							: "The investigation agent could not start a turn.",
+					message: "The investigation agent could not start a turn.",
 				})
 			})
 
@@ -599,7 +629,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					}
 					const doc = yield* createInvestigation(orgId, userId, request)
 					// A manual start spends the day's budget but is never refused by it.
-					const claimed = yield* dbExecute((db) =>
+					const [claimed] = yield* dbExecute((db) =>
 						admitManualStart(
 							db,
 							orgId,
@@ -616,11 +646,12 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 										$.status.eq("investigating"),
 										$.startedAt.isNull(),
 									])
-									.returning("id"),
+									.returning("autonomousTurns"),
 							),
 						),
 					)
-					if (claimed.length === 0) return doc
+					if (!claimed) return doc
+					yield* sendAutonomousTurn(orgId, doc, nowMs, by, claimed.autonomousTurns)
 					// Maple's own `investigation_started` product event, projected from this span.
 					yield* Effect.annotateCurrentSpan(
 						productEventSpanAttributes({
@@ -630,7 +661,6 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							props: { subject_type: request.subject.type },
 						}),
 					)
-					yield* sendAutonomousTurn(orgId, doc, nowMs, by)
 					return yield* getInvestigation(orgId, doc.id).pipe(
 						Effect.catchTag("@maple/http/investigations/InvestigationNotFoundError", () =>
 							Effect.fail(
@@ -676,12 +706,17 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 											$.id.eq(id),
 											// Only from the status read above, so a concurrent resolve is a conflict.
 											$.status.eq(existing.status),
+											$.updatedAt.eq(
+												DateTime.toEpochMillis(
+													DateTime.makeUnsafe(existing.updatedAt),
+												),
+											),
 											PG.or(
 												$.status.in_(...from),
 												PG.and($.status.eq("investigating"), $.startedAt.isNull()),
 											),
 										])
-										.returning("incidentKind", "incidentId"),
+										.returning("incidentKind", "incidentId", "autonomousTurns"),
 								),
 						),
 					),
@@ -700,14 +735,38 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						),
 					),
 				)
-				yield* settleAnomalyTriage(orgId, [restarted], "investigating", nowMs)
-				const restarting = new InvestigationDocument({
-					...existing,
-					status: "investigating",
-					error: null,
-					updatedAt: decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(nowMs))),
-				})
-				yield* sendAutonomousTurn(orgId, restarting, nowMs, by)
+				yield* sendAutonomousTurn(orgId, existing, nowMs, by, restarted.autonomousTurns)
+				if (restarted.incidentKind === "anomaly") {
+					// The pass can settle before beginTurn replies. Project its current verdict under lock.
+					const anomaly = decodeAnomalyIncidentId(restarted.incidentId)
+					if (Option.isSome(anomaly)) {
+						yield* dbExecute((db) =>
+							db.transaction(
+								Effect.gen(function* () {
+									const [pass] = yield* db.run(
+										PG.from(Investigations)
+											.select("status", "updatedAt")
+											.where(($) => [
+												$.orgId.eq(orgId),
+												$.id.eq(id),
+												$.autonomousTurns.eq(restarted.autonomousTurns),
+											])
+											.forUpdate(),
+									)
+									if (!pass) return
+									yield* db.run(
+										PG.update(AnomalyIncidents)
+											.set({
+												triageStatus: triageStatusFor(pass.status),
+												updatedAt: pass.updatedAt,
+											})
+											.where(($) => [$.orgId.eq(orgId), $.id.eq(anomaly.value)]),
+									)
+								}),
+							),
+						).pipe(Effect.ignore({ log: "Warn", message: "Failed to re-arm anomaly triage" }))
+					}
+				}
 				return yield* getInvestigation(orgId, id)
 			})
 
