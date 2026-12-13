@@ -1184,6 +1184,74 @@ describe("InvestigationService", () => {
 			assert.strictEqual(yield* triage, "completed")
 		}).pipe(Effect.provide(layer))
 	})
+
+	it.effect("settles a swept anomaly's badge as skipped when nothing took the row", () => {
+		const chat = chatSessionHarness()
+		const layer = InvestigationService.layer.pipe(
+			Layer.provideMerge(createTestDb(createdDbs).layer),
+			Layer.provideMerge(Env.layer),
+			Layer.provide(testConfig()),
+			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
+		)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const service = yield* InvestigationService
+			const now = yield* Clock.currentTimeMillis
+			const INCIDENT_ID = "5e5e5e5e-0000-4000-8000-000000000006"
+			const incidentId = Schema.decodeSync(AnomalyIncidentId)(INCIDENT_ID)
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AnomalyIncidents).values({
+						id: incidentId,
+						orgId: ORG,
+						detectorKey: "error_rate:checkout:late-sweep",
+						signalType: "error_rate",
+						serviceName: "checkout",
+						status: "open",
+						severity: "warning",
+						openedValue: 12,
+						baselineMedian: 1,
+						baselineSigma: 0.5,
+						thresholdValue: 4,
+						lastObservedValue: 12,
+						firstTriggeredAt: now,
+						lastTriggeredAt: now,
+						triageStatus: "pending",
+						dedupeKey: "swept-alone",
+						createdAt: now,
+						updatedAt: now,
+					}),
+				),
+			)
+			const { id } = yield* service.createAndStartInvestigation(
+				ORG,
+				NOBODY,
+				new InvestigationCreateRequest({
+					subject: new InvestigationIncidentSubject({
+						type: "incident",
+						incidentKind: "anomaly",
+						incidentId: INCIDENT_ID,
+					}),
+				}),
+			)
+			const triage = database
+				.execute((db) =>
+					db.run(
+						PG.from(AnomalyIncidents)
+							.select("triageStatus")
+							.where(($) => [$.id.eq(incidentId)]),
+					),
+				)
+				.pipe(Effect.map((rows) => rows[0]?.triageStatus))
+			assert.strictEqual(yield* triage, "pending")
+
+			// The sweep fails the run from a read; its badge follows with no restart in between.
+			yield* TestClock.setTime(now + STALE_MS + 1)
+			yield* service.getInvestigation(ORG, id).pipe(Effect.asVoid)
+			assert.strictEqual(yield* triage, "skipped")
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("leaves a restarted badge pending when an older resolution reaches it late", () => {
 		const chat = chatSessionHarness()
 		const testDb = createTestDb(createdDbs)
