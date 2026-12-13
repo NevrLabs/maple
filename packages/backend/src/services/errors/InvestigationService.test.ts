@@ -772,6 +772,93 @@ describe("InvestigationService", () => {
 		}).pipe(Effect.provide(harness.layer))
 	})
 
+	it.effect(
+		"refuses a dropped report even when the newer reservation is refunded before it is answered",
+		() => {
+			const session = { busy: false, onBegin: (): Promise<void> => Promise.resolve() }
+			const chat = chatSessionHarness(session)
+			const testDb = createTestDb(createdDbs)
+			// Looks before every statement of the report, and acts once its write has been refused.
+			let calls = 0
+			let armed: { readonly at: number; readonly hook: Effect.Effect<void> } | undefined
+			const racing = Layer.effect(
+				Database,
+				Effect.gen(function* () {
+					const database = yield* Database
+					return Database.of({
+						execute: (fn) =>
+							Effect.suspend(() => {
+								calls += 1
+								const pending = armed
+								if (pending === undefined || calls !== pending.at) return database.execute(fn)
+								armed = undefined
+								return Effect.andThen(pending.hook, database.execute(fn))
+							}),
+					})
+				}),
+			).pipe(Layer.provide(testDb.layer))
+			const layer = InvestigationService.layer.pipe(
+				Layer.provideMerge(racing),
+				Layer.provideMerge(Env.layer),
+				Layer.provide(testConfig()),
+				Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
+			)
+			return Effect.gen(function* () {
+				const database = yield* Database
+				const service = yield* InvestigationService
+				const { id } = yield* service.createAndStartInvestigation(
+					ORG,
+					NOBODY,
+					freeformRequest("report during a refused restart"),
+				)
+				yield* service.failInvestigation(ORG, id, "no_diagnosis: the pass ended in prose")
+				const runPromise = Effect.runPromiseWith(yield* Effect.context<InvestigationService>())
+				// What the refused restart's rollback does to the row: it refunds the reserved pass and
+				// puts the prior status back. Here that lands between the report's refused write and its answer.
+				const rollback = database
+					.execute((db) =>
+						db.run(
+							PG.update(Investigations)
+								.set({ status: "failed", autonomousTurns: 1 })
+								.where(($) => [$.orgId.eq(ORG), $.id.eq(id)]),
+						),
+					)
+					.pipe(Effect.orDie, Effect.asVoid)
+				let filed: unknown
+				session.onBegin = async () => {
+					// The report reads the row, writes, then reads its answer back: act before that last read.
+					armed = { at: calls + 3, hook: rollback }
+					// `flip` succeeds with a refusal, and fails with the document of an acknowledged report.
+					filed = await runPromise(
+						Effect.flip(
+							service.submitDiagnosis(
+								ORG,
+								id,
+								new SubmitDiagnosisRequest({ report: sampleReport() }),
+								1,
+							),
+						),
+					).catch((acknowledged: unknown) => acknowledged)
+				}
+				// The session refuses this restart, but only once its kickoff is under way.
+				session.busy = true
+				const refused = yield* Effect.flip(service.restartInvestigation(ORG, id, NOBODY))
+				assert.instanceOf(refused, InvestigationStartFailedError)
+				assert.isUndefined(armed)
+				assert.instanceOf(
+					filed,
+					InvestigationTransitionError,
+					"the dropped report was acknowledged as recorded",
+				)
+				assert.include(filed.message, "was not recorded")
+				// Nothing was recorded: the row is where the rollback left it.
+				const after = yield* service.getInvestigation(ORG, id)
+				assert.strictEqual(after.status, "failed")
+				assert.isNull(after.report)
+			}).pipe(Effect.provide(layer))
+		},
+	)
+
 	it.effect("keeps a retryable start's error note on the pass that asked for it", () => {
 		const session = { onBegin: () => Promise.resolve() }
 		const chat = chatSessionHarness(session)

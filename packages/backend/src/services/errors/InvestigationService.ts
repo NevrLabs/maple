@@ -1015,12 +1015,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				const updated = yield* loadRow(orgId, id)
 				// A report refused because a newer pass owns the row was not recorded. Say so: a caller that
 				// reads any document as success ends its pass believing the report landed.
-				if (
-					outcome === "dropped" &&
-					investigationPass !== undefined &&
-					updated !== undefined &&
-					updated.autonomousTurns !== investigationPass
-				) {
+				if (outcome === "superseded") {
 					return yield* new InvestigationTransitionError({
 						message:
 							"This investigation was restarted: a newer pass owns it, and this report was not recorded.",
