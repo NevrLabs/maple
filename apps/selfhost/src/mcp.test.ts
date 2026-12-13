@@ -65,10 +65,16 @@ test("one fetcher serves history and MCP through the request scope", async () =>
 			Math.floor(Date.now() / 1000),
 		)
 		const headers = { authorization: `Bearer ${token}` }
-		expect((await fetcher.fetch(history)).status).toBe(401)
+		const unauthorized = await fetcher.fetch(history)
+		expect(unauthorized.status).toBe(401)
+		// A dashboard on another origin than `MAPLE_API_BASE_URL` reads these answers in a browser,
+		// so the chat graph carries the API's CORS headers like the MCP graph does.
+		expect(unauthorized.headers.get("access-control-allow-origin")).toBe("*")
 		expect((await post(fetcher, "/mcp")).status).toBe(401)
 		const foreign = "https://monitoring.example/api/chat/sessions/other%3Ainv-1/history"
-		expect((await fetcher.fetch(foreign, { headers })).status).toBe(404)
+		const notYours = await fetcher.fetch(foreign, { headers })
+		expect(notYours.status).toBe(404)
+		expect(notYours.headers.get("access-control-allow-origin")).toBe("*")
 		expect((await fetcher.fetch(history, { headers })).status).toBe(404)
 		expect((await fetcher.fetch(unverifiable, { headers })).status).toBe(503)
 		expect(readdirSync(dir)).toEqual([])

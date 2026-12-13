@@ -35,7 +35,7 @@ import type { ChatSessions } from "@maple/backend/platform/bindings"
 import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
 import { envPorts } from "@maple/backend/platform/env-ports-worker"
 import { Env } from "@maple/backend/platform/Env"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
 import { InvestigationService } from "./InvestigationService"
 import { InvestigationStarter, START_FAILED_ERROR } from "./InvestigationStarter"
@@ -401,25 +401,34 @@ describe("InvestigationService", () => {
 		}).pipe(Effect.provide(harness.layer))
 	})
 
-	it.effect("drops a diagnosis that arrives after the run failed", () =>
+	it.effect("refuses a diagnosis that arrives after the run failed, and records nothing", () =>
 		Effect.gen(function* () {
 			const service = yield* InvestigationService
 			const created = yield* service.createInvestigation(ORG, null, freeformRequest("late report"))
 			yield* service.failInvestigation(ORG, created.id, "diagnosis_timeout: swept")
 
-			const doc = yield* service.submitDiagnosis(
-				ORG,
-				created.id,
-				new SubmitDiagnosisRequest({ report: sampleReport() }),
+			// A late report is not recorded, and the caller is told so rather than handed the
+			// unchanged document as if it had landed.
+			const late = yield* Effect.flip(
+				service.submitDiagnosis(
+					ORG,
+					created.id,
+					new SubmitDiagnosisRequest({ report: sampleReport() }),
+				),
 			)
-			assert.strictEqual(doc.status, "failed")
-			assert.isNull(doc.report)
-			const partial = yield* service.submitDiagnosis(
-				ORG,
-				created.id,
-				new SubmitDiagnosisRequest({ report: sampleReport(), partial: true }),
+			assert.instanceOf(late, InvestigationTransitionError)
+			assert.include(late.message, "was not recorded")
+			const partial = yield* Effect.flip(
+				service.submitDiagnosis(
+					ORG,
+					created.id,
+					new SubmitDiagnosisRequest({ report: sampleReport(), partial: true }),
+				),
 			)
-			assert.strictEqual(partial.status, "failed")
+			assert.instanceOf(partial, InvestigationTransitionError)
+			const after = yield* service.getInvestigation(ORG, created.id)
+			assert.strictEqual(after.status, "failed")
+			assert.isNull(after.report)
 		}).pipe(Effect.provide(makeLayer())),
 	)
 
@@ -851,6 +860,8 @@ describe("InvestigationService", () => {
 					"the dropped report was acknowledged as recorded",
 				)
 				assert.include(filed.message, "was not recorded")
+				// The refusal must come from the write seeing the newer pass, not from a same-pass status drop.
+				assert.include(filed.message, "a newer pass owns it")
 				// Nothing was recorded: the row is where the rollback left it.
 				const after = yield* service.getInvestigation(ORG, id)
 				assert.strictEqual(after.status, "failed")
@@ -878,6 +889,29 @@ describe("InvestigationService", () => {
 			// The old pass then files its report: the row is its own again, but no longer takes one.
 			const refused = yield* Effect.flip(
 				service.submitDiagnosis(ORG, id, new SubmitDiagnosisRequest({ report: sampleReport() }), 1),
+			)
+			assert.instanceOf(refused, InvestigationTransitionError)
+			assert.include(refused.message, "was not recorded")
+			const after = yield* service.getInvestigation(ORG, id)
+			assert.strictEqual(after.status, "failed")
+			assert.isNull(after.report)
+		}).pipe(Effect.provide(harness.layer))
+	})
+
+	it.effect("refuses an unrecorded report from an attended follow-up too", () => {
+		const chat = chatSessionHarness()
+		const harness = makeHarness(chat.env, chat.chatSessions)
+		return Effect.gen(function* () {
+			const service = yield* InvestigationService
+			const { id } = yield* service.createAndStartInvestigation(
+				ORG,
+				NOBODY,
+				freeformRequest("attended report on a failed row"),
+			)
+			yield* service.failInvestigation(ORG, id, "no_diagnosis: the pass ended in prose")
+			// A follow-up carries no autonomous pass, and the row no longer takes a report.
+			const refused = yield* Effect.flip(
+				service.submitDiagnosis(ORG, id, new SubmitDiagnosisRequest({ report: sampleReport() })),
 			)
 			assert.instanceOf(refused, InvestigationTransitionError)
 			assert.include(refused.message, "was not recorded")
@@ -1148,6 +1182,227 @@ describe("InvestigationService", () => {
 			// The newer pass's diagnosis completes it.
 			yield* service.submitDiagnosis(ORG, id, new SubmitDiagnosisRequest({ report: sampleReport() }), 2)
 			assert.strictEqual(yield* triage, "completed")
+		}).pipe(Effect.provide(layer))
+	})
+	it.effect("leaves a restarted badge pending when an older resolution reaches it late", () => {
+		const chat = chatSessionHarness()
+		const testDb = createTestDb(createdDbs)
+		// Looks before every statement of the status change, and acts once it has resolved the row.
+		let calls = 0
+		let armed: { readonly at: number; readonly hook: Effect.Effect<void> } | undefined
+		const racing = Layer.effect(
+			Database,
+			Effect.gen(function* () {
+				const database = yield* Database
+				return Database.of({
+					execute: (fn) =>
+						Effect.suspend(() => {
+							calls += 1
+							const pending = armed
+							if (pending === undefined || calls !== pending.at) return database.execute(fn)
+							armed = undefined
+							return Effect.andThen(pending.hook, database.execute(fn))
+						}),
+				})
+			}),
+		).pipe(Layer.provide(testDb.layer))
+		const layer = InvestigationService.layer.pipe(
+			Layer.provideMerge(racing),
+			Layer.provideMerge(Env.layer),
+			Layer.provide(testConfig()),
+			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
+		)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const service = yield* InvestigationService
+			const now = yield* Clock.currentTimeMillis
+			const INCIDENT_ID = "6f6f6f6f-0000-4000-8000-000000000006"
+			const incidentId = Schema.decodeSync(AnomalyIncidentId)(INCIDENT_ID)
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AnomalyIncidents).values({
+						id: incidentId,
+						orgId: ORG,
+						detectorKey: "error_rate:checkout:late-resolve",
+						signalType: "error_rate",
+						serviceName: "checkout",
+						status: "open",
+						severity: "warning",
+						openedValue: 12,
+						baselineMedian: 1,
+						baselineSigma: 0.5,
+						thresholdValue: 4,
+						lastObservedValue: 12,
+						firstTriggeredAt: now,
+						lastTriggeredAt: now,
+						triageStatus: "pending",
+						dedupeKey: "late-resolve",
+						createdAt: now,
+						updatedAt: now,
+					}),
+				),
+			)
+			const { id } = yield* service.createAndStartInvestigation(
+				ORG,
+				NOBODY,
+				new InvestigationCreateRequest({
+					subject: new InvestigationIncidentSubject({
+						type: "incident",
+						incidentKind: "anomaly",
+						incidentId: INCIDENT_ID,
+					}),
+				}),
+			)
+			yield* service.failInvestigation(ORG, id, "no_diagnosis: the pass ended in prose")
+			const triage = database
+				.execute((db) =>
+					db.run(
+						PG.from(AnomalyIncidents)
+							.select("triageStatus")
+							.where(($) => [$.id.eq(incidentId)]),
+					),
+				)
+				.pipe(Effect.map((rows) => rows[0]?.triageStatus))
+			const run = database
+				.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("status", "autonomousTurns")
+							.where(($) => [$.id.eq(id)]),
+					),
+				)
+				.pipe(Effect.map((rows) => rows[0]))
+
+			// Once the row is resolved, and before that settles the badge, a restart takes the row
+			// and re-arms the badge for its own pass.
+			const look: Effect.Effect<void> = Effect.gen(function* () {
+				const row = yield* run.pipe(Effect.orDie)
+				if (row?.status !== "resolved") {
+					armed = { at: calls + 1, hook: look }
+					return
+				}
+				yield* service.restartInvestigation(ORG, id, NOBODY).pipe(Effect.orDie, Effect.asVoid)
+			})
+			armed = { at: calls + 1, hook: look }
+
+			yield* service.updateStatus(ORG, id, "resolved").pipe(Effect.asVoid)
+			assert.isUndefined(armed)
+			assert.strictEqual((yield* run.pipe(Effect.orDie))?.autonomousTurns, 2)
+			assert.strictEqual(yield* triage, "pending")
+			// The newer pass's diagnosis completes it.
+			yield* service.submitDiagnosis(ORG, id, new SubmitDiagnosisRequest({ report: sampleReport() }), 2)
+			assert.strictEqual(yield* triage, "completed")
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("keeps the failure when the badge settlement fails", () => {
+		const chat = chatSessionHarness()
+		const testDb = createTestDb(createdDbs)
+		// Looks before every statement of the read that sweeps, and drops the connection under the
+		// badge settlement, once the sweep has failed the row.
+		let calls = 0
+		let armed: { readonly at: number; readonly hook: Effect.Effect<void, DatabaseError> } | undefined
+		const racing = Layer.effect(
+			Database,
+			Effect.gen(function* () {
+				const database = yield* Database
+				return Database.of({
+					execute: (fn) =>
+						Effect.suspend(() => {
+							calls += 1
+							const pending = armed
+							if (pending === undefined || calls !== pending.at) return database.execute(fn)
+							armed = undefined
+							return Effect.andThen(pending.hook, database.execute(fn))
+						}),
+				})
+			}),
+		).pipe(Layer.provide(testDb.layer))
+		const layer = InvestigationService.layer.pipe(
+			Layer.provideMerge(racing),
+			Layer.provideMerge(Env.layer),
+			Layer.provide(testConfig()),
+			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
+		)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const service = yield* InvestigationService
+			const now = yield* Clock.currentTimeMillis
+			const INCIDENT_ID = "7a7a7a7a-0000-4000-8000-000000000007"
+			const incidentId = Schema.decodeSync(AnomalyIncidentId)(INCIDENT_ID)
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AnomalyIncidents).values({
+						id: incidentId,
+						orgId: ORG,
+						detectorKey: "error_rate:checkout:dropped-settle",
+						signalType: "error_rate",
+						serviceName: "checkout",
+						status: "open",
+						severity: "warning",
+						openedValue: 12,
+						baselineMedian: 1,
+						baselineSigma: 0.5,
+						thresholdValue: 4,
+						lastObservedValue: 12,
+						firstTriggeredAt: now,
+						lastTriggeredAt: now,
+						triageStatus: "pending",
+						dedupeKey: "dropped-settle",
+						createdAt: now,
+						updatedAt: now,
+					}),
+				),
+			)
+			const { id } = yield* service.createAndStartInvestigation(
+				ORG,
+				NOBODY,
+				new InvestigationCreateRequest({
+					subject: new InvestigationIncidentSubject({
+						type: "incident",
+						incidentKind: "anomaly",
+						incidentId: INCIDENT_ID,
+					}),
+				}),
+			)
+			yield* TestClock.setTime(now + STALE_MS + 1)
+			const triage = database
+				.execute((db) =>
+					db.run(
+						PG.from(AnomalyIncidents)
+							.select("triageStatus")
+							.where(($) => [$.id.eq(incidentId)]),
+					),
+				)
+				.pipe(Effect.map((rows) => rows[0]?.triageStatus))
+			const run = database
+				.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("status", "autonomousTurns")
+							.where(($) => [$.id.eq(id)]),
+					),
+				)
+				.pipe(Effect.map((rows) => rows[0]))
+
+			const drop: Effect.Effect<void, DatabaseError> = Effect.gen(function* () {
+				const row = yield* run.pipe(Effect.orDie)
+				if (row?.status !== "failed") {
+					armed = { at: calls + 1, hook: drop }
+					return
+				}
+				return yield* new DatabaseError({
+					message: "connection dropped",
+					cause: new Error("connection dropped"),
+				})
+			})
+			armed = { at: calls + 1, hook: drop }
+
+			// The failure is committed before the badge is touched, so the read answers with it.
+			const settled = yield* service.getInvestigation(ORG, id)
+			assert.isUndefined(armed)
+			assert.strictEqual(settled.status, "failed")
+			assert.strictEqual(yield* triage, "pending")
 		}).pipe(Effect.provide(layer))
 	})
 

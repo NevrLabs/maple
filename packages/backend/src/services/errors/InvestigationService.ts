@@ -393,55 +393,61 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 			const isStale = (row: StoredInvestigationRow, nowMs: number): boolean =>
 				isInvestigationStale(row, nowMs)
 
-			/**
-			 * The statement that settles an anomaly's triage badge; nothing when no run is anchored on one.
-			 * Settling only moves a triage not yet settled (a diagnosis can beat the detector's `pending`),
-			 * so a late or manual change cannot overwrite one. A restart re-arms it.
-			 */
-			const settleAnomalyTriageIn = (
-				db: MapleDb,
+			// An anomaly's AI triage is an investigation anchored on the incident: a (re)start
+			// re-arms it, and the run's first settled status settles it once. Display-only: the status
+			// it projects is already committed, so a failed settle is logged and dropped. It locks the
+			// investigation rows that are still in that status and settles only theirs: a restart that
+			// has since taken a row and re-armed its badge keeps its own, whoever's status change
+			// arrives late.
+			const settleAnomalyTriage = (
 				orgId: OrgId,
 				runs: ReadonlyArray<Pick<InvestigationRow, "incidentKind" | "incidentId">>,
 				status: InvestigationStatus,
 				nowMs: number,
 			) => {
-				const triageStatus = triageStatusFor(status)
-				const [first, ...rest] = Arr.getSomes(
+				const incidents = Arr.getSomes(
 					Arr.map(runs, (run) =>
 						run.incidentKind === "anomaly" && run.incidentId !== null
 							? decodeAnomalyIncidentId(run.incidentId)
 							: Option.none(),
 					),
 				)
-				if (first === undefined) return Effect.void
-				return db
-					.run(
-						PG.update(AnomalyIncidents)
-							.set({ triageStatus, updatedAt: nowMs })
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.id.in_(first, ...rest),
-								triageStatus === "pending"
-									? undefined
-									: $.triageStatus.in_("none", "pending"),
-							]),
-					)
-					.pipe(Effect.asVoid)
+				if (incidents.length === 0) return Effect.void
+				const triageStatus = triageStatusFor(status)
+				return dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const taken = yield* db.run(
+								PG.from(Investigations)
+									.select("incidentId")
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.incidentKind.eq("anomaly"),
+										$.incidentId.in_(...incidents),
+										$.status.eq(status),
+									])
+									.forUpdate(),
+							)
+							const live = new Set(Arr.map(taken, (row) => row.incidentId))
+							const settled = Arr.filter(incidents, (id) => live.has(id))
+							if (settled.length === 0) return
+							// Settling only moves a triage not yet settled (a diagnosis can beat the
+							// detector's `pending`), so a late or manual change cannot overwrite one.
+							yield* db.run(
+								PG.update(AnomalyIncidents)
+									.set({ triageStatus, updatedAt: nowMs })
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.in_(...settled),
+										triageStatus === "pending"
+											? undefined
+											: $.triageStatus.in_("none", "pending"),
+									]),
+							)
+						}),
+					),
+				).pipe(Effect.ignore({ log: "Warn", message: "Failed to settle anomaly triage status" }))
 			}
-
-			// An anomaly's AI triage is an investigation anchored on the incident: a (re)start
-			// re-arms it, and the run's first settled status settles it once. Display-only, so a settle
-			// on its own is best effort. A caller that writes the rows settles the badge inside that
-			// transaction instead, where a restart cannot re-arm it in between.
-			const settleAnomalyTriage = (
-				orgId: OrgId,
-				runs: ReadonlyArray<Pick<InvestigationRow, "incidentKind" | "incidentId">>,
-				status: InvestigationStatus,
-				nowMs: number,
-			) =>
-				dbExecute((db) => settleAnomalyTriageIn(db, orgId, runs, status, nowMs)).pipe(
-					Effect.ignore({ log: "Warn", message: "Failed to settle anomaly triage status" }),
-				)
 
 			// Puts back what a start re-armed, when no pass is running to settle it. Only a badge still `pending`.
 			const restoreAnomalyTriage = (orgId: OrgId, prior: PriorTriage, db: MapleDb) =>
@@ -452,15 +458,8 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				)
 
 			const failStaleInvestigations = Effect.fnUntraced(function* (orgId: OrgId, nowMs: number) {
-				// One transaction: the badge settles with the failure that caused it, so a restart cannot
-				// re-arm it in between and have its own badge settled as skipped.
-				yield* dbExecute((db) =>
-					db.transaction(
-						Effect.andThen(sweepAbandonedInvestigations(db, nowMs, orgId), (failed) =>
-							settleAnomalyTriageIn(db, orgId, failed, "failed", nowMs),
-						),
-					),
-				)
+				const failed = yield* dbExecute((db) => sweepAbandonedInvestigations(db, nowMs, orgId))
+				yield* settleAnomalyTriage(orgId, failed, "failed", nowMs)
 			})
 
 			/**
@@ -1036,11 +1035,11 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				// all when reached over internal RPC, which never populates those fields.
 
 				const updated = yield* loadRow(orgId, id)
-				// A pass's report that did not land was not recorded, whatever kept it out: a newer pass
-				// owns the row, or the row no longer takes one (failed by the stale sweep or by its own
-				// restart's rollback, resolved by a person). Say so: a caller that reads any document as
-				// success ends its pass believing the report landed.
-				if (investigationPass !== undefined && outcome !== "applied") {
+				// A report that did not land was not recorded, whatever kept it out: a newer pass owns the
+				// row, or the row no longer takes one (failed by the stale sweep or by a restart's rollback,
+				// resolved by a person). Say so, for a pass and for an attended follow-up alike: a caller
+				// that reads any document as success ends its turn believing the report landed.
+				if (outcome !== "applied") {
 					const superseded = outcome === "superseded"
 					return yield* new InvestigationTransitionError({
 						message: superseded
@@ -1085,27 +1084,22 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 			)(function* (orgId, id, error, investigationPass) {
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.investigation.id": id })
 				const nowMs = yield* Clock.currentTimeMillis
-				// One transaction, so the badge settles with the failure that caused it.
-				yield* dbExecute((db) =>
-					db.transaction(
-						Effect.andThen(
-							db.run(
-								PG.update(Investigations)
-									.set({ status: "failed", error, updatedAt: nowMs })
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.id.eq(id),
-										$.status.eq("investigating"),
-										...(investigationPass === undefined
-											? []
-											: [$.autonomousTurns.eq(investigationPass)]),
-									])
-									.returning("incidentKind", "incidentId"),
-							),
-							(failed) => settleAnomalyTriageIn(db, orgId, failed, "failed", nowMs),
-						),
+				const failed = yield* dbExecute((db) =>
+					db.run(
+						PG.update(Investigations)
+							.set({ status: "failed", error, updatedAt: nowMs })
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(id),
+								$.status.eq("investigating"),
+								...(investigationPass === undefined
+									? []
+									: [$.autonomousTurns.eq(investigationPass)]),
+							])
+							.returning("incidentKind", "incidentId"),
 					),
 				)
+				yield* settleAnomalyTriage(orgId, failed, "failed", nowMs)
 			})
 
 			return {

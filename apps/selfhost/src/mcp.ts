@@ -1,7 +1,8 @@
 /** Self-host AI binding. Select a router before building its HTTP Effect; only the outer bridge handles Worker events. */
 import { Context, Duration, Effect, Layer, Option, Scope } from "effect"
+import { HttpRouter } from "effect/http"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { API_CORS_RESPONSE_HEADERS } from "@maple/backend/http/api-cors"
+import { API_CORS_OPTIONS, API_CORS_RESPONSE_HEADERS } from "@maple/backend/http/api-cors"
 import { AiWorkerFetcher, type ChatSessions } from "@maple/backend/platform/bindings"
 import { provideAfterResponse } from "@maple/backend/platform/after-response"
 import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
@@ -54,7 +55,11 @@ const buildServe = (env: Record<string, unknown>, sessions?: Layer.Layer<ChatSes
 						Layer.provide(McpToolExecutorLoader.layer),
 						Layer.provide(Layer.succeed(McpToolCallDeadline, TOOL_CALL_DEADLINE)),
 					)
-				: ChatSessionsRouter.pipe(Layer.provide(sessions))
+				: ChatSessionsRouter.pipe(
+						Layer.provide(sessions),
+						// A dashboard on another origin than `MAPLE_API_BASE_URL` reads these answers in a browser.
+						Layer.provideMerge(HttpRouter.cors(API_CORS_OPTIONS)),
+					)
 		const transport = yield* buildIsolateHandler(
 			Context.empty(),
 			routes.pipe(
