@@ -69,7 +69,7 @@ import { interruptOnAbort, makeTurnObservability, turnSpanAttributes } from "./t
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 import { type PhaseTurn, runAutonomousPhases } from "./autonomous-phases"
 import { makeUnfinishedSettler, runAutonomousTurn, settleAbandonedTurn, settleRow } from "./autonomous-settle"
-import { AGENTS, type AgentDefinition, isAutonomousTurn, sessionOf } from "./agents"
+import { AGENTS, type AgentDefinition, investigationPassOf, isAutonomousTurn, sessionOf } from "./agents"
 import { profileForTurn } from "./profiles"
 import type { SessionRepositoryScope } from "./maple-toolkit"
 import { runChatTurn } from "./run"
@@ -347,6 +347,8 @@ export const runChatSessionTurn = (
 		const annotateTurn = () => Effect.annotateCurrentSpan(turnSpanAttributes(observability, input.signal))
 
 		const investigationId = row?.kind === "investigate" ? row.id : undefined
+		// A swept pass outlives its row: fence what it writes on the pass it was reserved for.
+		const investigationPass = investigationPassOf(origin)
 		const prReviewId = row?.kind === "pr-review" ? row.id : undefined
 		const prReplyId = row?.kind === "pr-reply" ? row.id : undefined
 
@@ -461,6 +463,7 @@ export const runChatSessionTurn = (
 											tenant.orgId,
 											investigationId,
 											error,
+											investigationPass,
 										),
 								}),
 						...(prReplyId === undefined
@@ -816,7 +819,12 @@ export const runChatSessionTurn = (
 								heartbeat: INVESTIGATION_PROGRESS_HEARTBEAT,
 								write: (record) =>
 									withDbBurst(
-										investigations.recordProgress(tenant.orgId, investigationId, record),
+										investigations.recordProgress(
+											tenant.orgId,
+											investigationId,
+											record,
+											investigationPass,
+										),
 									).pipe(
 										Effect.catch((error) =>
 											Effect.logWarning("Could not record investigation progress").pipe(
@@ -853,6 +861,7 @@ export const runChatSessionTurn = (
 											tenant.orgId,
 											investigationId,
 											request,
+											investigationPass,
 										),
 									),
 								),

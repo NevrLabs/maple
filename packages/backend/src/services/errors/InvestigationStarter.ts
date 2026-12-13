@@ -69,6 +69,7 @@ export interface StartInvestigationTurnInput {
 	 * subject. Decides what the pass may reach that takes a role, so every caller says which.
 	 */
 	readonly startedBy: AutonomousTurnStarter
+	readonly investigationPass?: number
 	readonly nowMs: number
 	/** Extra span attributes merged into every outcome annotation. */
 	readonly annotations?: Record<string, string>
@@ -197,6 +198,7 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 										$.orgId.eq(orgId),
 										$.id.eq(investigationId),
 										$.status.in_(...INVESTIGATION_TRANSITIONS.fail.from),
+										$.autonomousTurns.eq(input.investigationPass ?? 1),
 									]),
 							),
 						)
@@ -227,7 +229,12 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 							roles: [],
 							authMode: "self_hosted",
 						}),
-						origin: { kind: "autonomous", startedBy: input.startedBy },
+						// The pass travels with the turn: everything it writes to the row is fenced on it.
+						origin: {
+							kind: "autonomous",
+							startedBy: input.startedBy,
+							investigationPass: input.investigationPass ?? 1,
+						},
 					}),
 				)
 

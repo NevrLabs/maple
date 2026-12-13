@@ -578,6 +578,7 @@ describe("InvestigationService", () => {
 				)
 				assert.deepStrictEqual(chat.beginTurns[0]?.origin, {
 					kind: "autonomous",
+					investigationPass: 1,
 					startedBy: {
 						kind: "person",
 						userId: ENGINEER.userId,
@@ -606,6 +607,7 @@ describe("InvestigationService", () => {
 			// restart lends them the engineer's credential as a ceiling, never as their role.
 			assert.deepStrictEqual(chat.beginTurns[1]?.origin, {
 				kind: "autonomous",
+				investigationPass: 2,
 				startedBy: {
 					kind: "person",
 					userId: MEMBER.userId,
@@ -631,6 +633,7 @@ describe("InvestigationService", () => {
 			yield* service.restartInvestigation(ORG, started.id, ENGINEER)
 			assert.deepStrictEqual(chat.beginTurns[1]?.origin, {
 				kind: "autonomous",
+				investigationPass: 2,
 				startedBy: {
 					kind: "person",
 					userId: ENGINEER.userId,
@@ -737,6 +740,67 @@ describe("InvestigationService", () => {
 			const restarted = yield* service.restartInvestigation(ORG, started.id, NOBODY)
 			assert.strictEqual(restarted.status, "investigating")
 			assert.lengthOf(chat.beginTurns, 2)
+		}).pipe(Effect.provide(harness.layer))
+	})
+
+	it.effect("ignores writes from a swept pass after a replacement starts", () => {
+		const chat = chatSessionHarness()
+		const harness = makeHarness(chat.env, chat.chatSessions)
+		return Effect.gen(function* () {
+			const service = yield* InvestigationService
+			const now = yield* Clock.currentTimeMillis
+			const { id } = yield* service.createAndStartInvestigation(
+				ORG,
+				NOBODY,
+				freeformRequest("slow pass"),
+			)
+			yield* TestClock.setTime(now + STALE_MS + 1)
+			yield* service.restartInvestigation(ORG, id, NOBODY)
+			yield* service.failInvestigation(ORG, id, "late abort", 1)
+			yield* service.recordProgress(ORG, id, { stepCount: 1, steps: [], updatedAt: now }, 1)
+			const report = new SubmitDiagnosisRequest({ report: sampleReport() })
+			const live = yield* service.submitDiagnosis(ORG, id, report, 1)
+			assert.strictEqual(live.status, "investigating")
+			assert.isNull(live.progress)
+			assert.strictEqual((yield* service.submitDiagnosis(ORG, id, report, 2)).status, "diagnosed")
+		}).pipe(Effect.provide(harness.layer))
+	})
+
+	it.effect("refunds a busy restart without reverting a follow-up diagnosis", () => {
+		const session = { busy: false, onBegin: () => Promise.resolve() }
+		const chat = chatSessionHarness(session)
+		const harness = makeHarness(chat.env, chat.chatSessions)
+		return Effect.gen(function* () {
+			const service = yield* InvestigationService
+			const database = yield* Database
+			const started = yield* service.createAndStartInvestigation(ORG, NOBODY, freeformRequest("busy"))
+			yield* service.failInvestigation(ORG, started.id, "failed")
+			const runPromise = Effect.runPromiseWith(yield* Effect.context<InvestigationService>())
+			session.busy = true
+			session.onBegin = () =>
+				runPromise(
+					service
+						.submitDiagnosis(
+							ORG,
+							started.id,
+							new SubmitDiagnosisRequest({ report: sampleReport() }),
+						)
+						.pipe(Effect.asVoid),
+				)
+			yield* TestClock.setTime((yield* Clock.currentTimeMillis) + 1000)
+			const refused = yield* Effect.flip(service.restartInvestigation(ORG, started.id, NOBODY))
+			assert.instanceOf(refused, InvestigationStartFailedError)
+			const doc = yield* service.getInvestigation(ORG, started.id)
+			assert.strictEqual(doc.status, "diagnosed")
+			assert.strictEqual(doc.startedAt, started.startedAt)
+			const [row] = yield* database.execute((db) =>
+				db.run(
+					PG.from(Investigations)
+						.select("autonomousTurns")
+						.where(($) => [$.id.eq(started.id)]),
+				),
+			)
+			assert.strictEqual(row?.autonomousTurns, 1)
 		}).pipe(Effect.provide(harness.layer))
 	})
 
@@ -938,8 +1002,19 @@ describe("InvestigationService", () => {
 
 			// A pass can settle before beginTurn returns. Do not overwrite its verdict with pending.
 			const runPromise = Effect.runPromiseWith(yield* Effect.context<InvestigationService>())
-			session.onBegin = () => runPromise(service.failInvestigation(ORG, failed.id, "fast failure"))
+			let duringKickoff: ReadonlyArray<string> = []
+			session.onBegin = async () => {
+				duringKickoff = await runPromise(statuses)
+				await runPromise(service.failInvestigation(ORG, failed.id, "fast failure"))
+			}
 			yield* service.restartInvestigation(ORG, failed.id, NOBODY)
+			assert.deepStrictEqual(duringKickoff, ["completed", "pending", "skipped"])
+			assert.deepStrictEqual(yield* statuses, ["completed", "skipped", "skipped"])
+
+			// A start that fails outright leaves no pass to settle the badge it re-armed: put it back.
+			session.onBegin = () => Promise.reject(new Error("session unreachable"))
+			const failedStart = yield* Effect.flip(service.restartInvestigation(ORG, failed.id, NOBODY))
+			assert.instanceOf(failedStart, InvestigationStartFailedError)
 			assert.deepStrictEqual(yield* statuses, ["completed", "skipped", "skipped"])
 		}).pipe(Effect.provide(harness.layer))
 	})

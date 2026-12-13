@@ -70,6 +70,7 @@ export const subjectTypeOf = (subjectJson: unknown): Option.Option<Investigation
 export interface ApplyDiagnosisInput {
 	readonly orgId: OrgId
 	readonly investigationId: InvestigationId
+	readonly investigationPass?: number | undefined
 	readonly report: AiTriageResult
 	/** Linked error issue, when the subject has one. Null skips the issue-side writes. */
 	readonly issueId: string | null
@@ -161,6 +162,9 @@ const writeDiagnosis = (orm: MapleDb, input: ApplyDiagnosisInput) =>
 							$.orgId.eq(input.orgId),
 							$.id.eq(input.investigationId),
 							$.status.in_(...from),
+							input.investigationPass === undefined
+								? undefined
+								: $.autonomousTurns.eq(input.investigationPass),
 						])
 						.returning("id"),
 				),
@@ -238,6 +242,7 @@ export const applyDiagnosisWrites: (
 export interface ApplyInconclusiveInput {
 	readonly orgId: OrgId
 	readonly investigationId: InvestigationId
+	readonly investigationPass?: number | undefined
 	/** The partial: what was ruled out, what could not be checked, the weak lead. */
 	readonly report: AiTriageResult
 	readonly model: string | null
@@ -295,6 +300,9 @@ const writeInconclusive = (orm: MapleDb, input: ApplyInconclusiveInput) =>
 						$.orgId.eq(input.orgId),
 						$.id.eq(input.investigationId),
 						$.status.in_(...from),
+						input.investigationPass === undefined
+							? undefined
+							: $.autonomousTurns.eq(input.investigationPass),
 					])
 					.returning("id"),
 			),

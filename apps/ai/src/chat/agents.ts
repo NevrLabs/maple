@@ -241,6 +241,13 @@ export const isAutonomousTurn = (row: SessionRow | undefined, origin: ChatTurnOr
 	row !== undefined && origin.kind === "autonomous"
 
 /**
+ * The pass an autonomous turn writes for, from its origin: what the runner fences its writes on.
+ * `undefined` for any other turn, and for one recorded before passes travelled with turns.
+ */
+export const investigationPassOf = (origin: ChatTurnOrigin): number | undefined =>
+	origin.kind === "autonomous" ? origin.investigationPass : undefined
+
+/**
  * A Maple agent record as a finite policy.
  *
  * Every ceiling comes from the agent's own `budget` and from `./budgets.ts`, which is still the one
