@@ -859,6 +859,34 @@ describe("InvestigationService", () => {
 		},
 	)
 
+	it.effect("refuses a report the row's status dropped, for the pass that still owns the row", () => {
+		const session = { busy: false, onBegin: (): Promise<void> => Promise.resolve() }
+		const chat = chatSessionHarness(session)
+		const harness = makeHarness(chat.env, chat.chatSessions)
+		return Effect.gen(function* () {
+			const service = yield* InvestigationService
+			const { id } = yield* service.createAndStartInvestigation(
+				ORG,
+				NOBODY,
+				freeformRequest("report after a refused restart"),
+			)
+			yield* service.failInvestigation(ORG, id, "no_diagnosis: the pass ended in prose")
+			// The session refuses the restart, which puts the row back on the old pass, still failed.
+			session.busy = true
+			const refusedRestart = yield* Effect.flip(service.restartInvestigation(ORG, id, NOBODY))
+			assert.instanceOf(refusedRestart, InvestigationStartFailedError)
+			// The old pass then files its report: the row is its own again, but no longer takes one.
+			const refused = yield* Effect.flip(
+				service.submitDiagnosis(ORG, id, new SubmitDiagnosisRequest({ report: sampleReport() }), 1),
+			)
+			assert.instanceOf(refused, InvestigationTransitionError)
+			assert.include(refused.message, "was not recorded")
+			const after = yield* service.getInvestigation(ORG, id)
+			assert.strictEqual(after.status, "failed")
+			assert.isNull(after.report)
+		}).pipe(Effect.provide(harness.layer))
+	})
+
 	it.effect("keeps a retryable start's error note on the pass that asked for it", () => {
 		const session = { onBegin: () => Promise.resolve() }
 		const chat = chatSessionHarness(session)
@@ -1007,6 +1035,117 @@ describe("InvestigationService", () => {
 			assert.strictEqual((yield* run)?.autonomousTurns, 2)
 			assert.strictEqual(yield* triage, "pending")
 			// The newer pass's diagnosis still completes it.
+			yield* service.submitDiagnosis(ORG, id, new SubmitDiagnosisRequest({ report: sampleReport() }), 2)
+			assert.strictEqual(yield* triage, "completed")
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("leaves a restarted badge pending when the stale sweep's failure reaches it late", () => {
+		const chat = chatSessionHarness()
+		const testDb = createTestDb(createdDbs)
+		// Looks before every statement of the read that sweeps, and acts once the sweep has failed the row.
+		let calls = 0
+		let armed: { readonly at: number; readonly hook: Effect.Effect<void> } | undefined
+		const racing = Layer.effect(
+			Database,
+			Effect.gen(function* () {
+				const database = yield* Database
+				return Database.of({
+					execute: (fn) =>
+						Effect.suspend(() => {
+							calls += 1
+							const pending = armed
+							if (pending === undefined || calls !== pending.at) return database.execute(fn)
+							armed = undefined
+							return Effect.andThen(pending.hook, database.execute(fn))
+						}),
+				})
+			}),
+		).pipe(Layer.provide(testDb.layer))
+		const layer = InvestigationService.layer.pipe(
+			Layer.provideMerge(racing),
+			Layer.provideMerge(Env.layer),
+			Layer.provide(testConfig()),
+			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
+		)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const service = yield* InvestigationService
+			const now = yield* Clock.currentTimeMillis
+			const INCIDENT_ID = "5e5e5e5e-0000-4000-8000-000000000005"
+			const incidentId = Schema.decodeSync(AnomalyIncidentId)(INCIDENT_ID)
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AnomalyIncidents).values({
+						id: incidentId,
+						orgId: ORG,
+						detectorKey: "error_rate:checkout:late-sweep",
+						signalType: "error_rate",
+						serviceName: "checkout",
+						status: "open",
+						severity: "warning",
+						openedValue: 12,
+						baselineMedian: 1,
+						baselineSigma: 0.5,
+						thresholdValue: 4,
+						lastObservedValue: 12,
+						firstTriggeredAt: now,
+						lastTriggeredAt: now,
+						triageStatus: "pending",
+						dedupeKey: "late-sweep",
+						createdAt: now,
+						updatedAt: now,
+					}),
+				),
+			)
+			const { id } = yield* service.createAndStartInvestigation(
+				ORG,
+				NOBODY,
+				new InvestigationCreateRequest({
+					subject: new InvestigationIncidentSubject({
+						type: "incident",
+						incidentKind: "anomaly",
+						incidentId: INCIDENT_ID,
+					}),
+				}),
+			)
+			yield* TestClock.setTime(now + STALE_MS + 1)
+			const triage = database
+				.execute((db) =>
+					db.run(
+						PG.from(AnomalyIncidents)
+							.select("triageStatus")
+							.where(($) => [$.id.eq(incidentId)]),
+					),
+				)
+				.pipe(Effect.map((rows) => rows[0]?.triageStatus))
+			const run = database
+				.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("status", "autonomousTurns")
+							.where(($) => [$.id.eq(id)]),
+					),
+				)
+				.pipe(Effect.map((rows) => rows[0]))
+
+			// Once the sweep has failed the row, and before that failure reaches the badge, a restart
+			// takes the row and re-arms the badge for its own pass.
+			const look: Effect.Effect<void> = Effect.gen(function* () {
+				const row = yield* run.pipe(Effect.orDie)
+				if (row?.status !== "failed") {
+					armed = { at: calls + 1, hook: look }
+					return
+				}
+				yield* service.restartInvestigation(ORG, id, NOBODY).pipe(Effect.orDie, Effect.asVoid)
+			})
+			armed = { at: calls + 1, hook: look }
+
+			yield* service.getInvestigation(ORG, id).pipe(Effect.asVoid)
+			assert.isUndefined(armed)
+			assert.strictEqual((yield* run.pipe(Effect.orDie))?.autonomousTurns, 2)
+			assert.strictEqual(yield* triage, "pending")
+			// The newer pass's diagnosis completes it.
 			yield* service.submitDiagnosis(ORG, id, new SubmitDiagnosisRequest({ report: sampleReport() }), 2)
 			assert.strictEqual(yield* triage, "completed")
 		}).pipe(Effect.provide(layer))
