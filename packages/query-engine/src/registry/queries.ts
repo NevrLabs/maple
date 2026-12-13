@@ -59,7 +59,7 @@ import type {
 	SecurityExposureRequest,
 	SecurityRuntimesRequest,
 } from "@maple/domain/http/query-engine"
-import { Match, String as Str } from "effect"
+import { Match } from "effect"
 import { SESSION_LIVE_WINDOW_SECONDS } from "@maple/domain/query-engine"
 import { MAX_TIMESERIES_POINTS } from "@maple/query-client"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "../datetime"
@@ -226,14 +226,7 @@ export const listLogs = defineQuery({
 	profile: "list",
 	// TS resolves this before inferring Payload from the three-argument compile.
 	settings: (payload: ListLogsRequest) => (payload.search ? LOGS_BODY_SEARCH_SETTINGS : undefined),
-	// Log-context panels pass the selected log's exact sub-second timestamp as one bound;
-	// snapping it would collide neighboring logs onto the same cached page.
-	cache: (payload: ListLogsRequest, nowMs: number) => {
-		const policy = timeRangeCache(payload, nowMs)
-		return Str.includes(".")(payload.startTime) || Str.includes(".")(payload.endTime)
-			? { ...policy, snapWindowSeconds: 0 }
-			: policy
-	},
+	cache: timeRangeCache,
 	capabilityAware: true,
 	compile: (payload: ListLogsRequest, orgId: OrgId, capabilities) =>
 		CH.compile(
@@ -296,6 +289,7 @@ export const listMetrics = defineQuery({
 				serviceName: payload.service,
 				metricType: payload.metricType,
 				search: payload.search,
+				exactName: payload.exactName,
 				limit: payload.limit,
 				offset: payload.offset,
 			}),
@@ -721,6 +715,9 @@ const profileScope = (payload: ProfileSampleTypesRequest): CH.ProfileScopeOpts =
 	environment: payload.deploymentEnv !== undefined,
 	trace: payload.traceId !== undefined,
 	...(payload.spanIds !== undefined && { spanIds: payload.spanIds }),
+	serviceVersion: payload.serviceVersion !== undefined,
+	instance: payload.serviceInstanceId !== undefined,
+	...(payload.attributes !== undefined && { attributes: payload.attributes }),
 })
 
 const profileParams = (payload: ProfileSampleTypesRequest, orgId: OrgId) => ({
@@ -728,6 +725,8 @@ const profileParams = (payload: ProfileSampleTypesRequest, orgId: OrgId) => ({
 	...(payload.serviceName !== undefined && { serviceName: payload.serviceName }),
 	...(payload.deploymentEnv !== undefined && { environment: payload.deploymentEnv }),
 	...(payload.traceId !== undefined && { traceId: payload.traceId }),
+	...(payload.serviceVersion !== undefined && { serviceVersion: payload.serviceVersion }),
+	...(payload.serviceInstanceId !== undefined && { serviceInstanceId: payload.serviceInstanceId }),
 })
 
 /** The sample types a service or a trace's spans sent, a row per unit, heaviest first. */
@@ -752,14 +751,25 @@ export const profileStacks = defineQuery({
 			CH.profileStacksQuery({
 				...profileScope(payload),
 				unit: true,
+				function: payload.functionName !== undefined,
 				...(payload.limit !== undefined && { limit: payload.limit }),
 			}),
 			{
 				...profileParams(payload, orgId),
 				sampleType: payload.sampleType,
 				sampleUnit: payload.sampleUnit,
+				...(payload.functionName !== undefined && { functionName: payload.functionName }),
 			},
 		),
+})
+
+/** The processes, pods and threads a scope's samples came from: what its filters offer. */
+export const profileDimensions = defineQuery({
+	id: "profileDimensions",
+	profile: "aggregation",
+	cache: timeRangeCache,
+	compile: (payload: ProfileSampleTypesRequest, orgId: OrgId) =>
+		CH.compile(CH.profileDimensionsQuery(profileScope(payload)), profileParams(payload, orgId)),
 })
 
 export const servicePlatforms = defineQuery({
@@ -982,11 +992,11 @@ export const webAnalyticsEventsRaw = defineQuery(webAnalyticsEventsDef(false))
 const webAnalyticsBreakdownsDef = (useProductEvents: boolean) => ({
 	id: "webAnalyticsBreakdowns" as const,
 	profile: "aggregation" as const,
-	// Bound memory across the UNION fan-out.
+	// Bound memory across the per-facet fan-out.
 	settings: { maxThreads: 4 },
 	cache: timeRangeCache,
 	compile: (payload: WebAnalyticsBreakdownsRequest, orgId: OrgId) =>
-		CH.compileUnion(
+		CH.compile(
 			CH.webAnalyticsBreakdownsQuery({
 				...webAnalyticsFilters(payload, useProductEvents),
 				limitPerDimension: payload.limitPerDimension,

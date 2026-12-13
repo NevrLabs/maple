@@ -50,7 +50,14 @@ import {
 } from "./errors"
 import { IssueEscalationPolicies, IssueEscalations } from "./escalations"
 import { AlertEscalationRuns, AlertMemberNotifications, EscalationChains } from "./escalation-chains"
-import { AlertFlowRuns, AlertFlowRunSteps, AlertFlows, AlertFlowVersions } from "./alert-flows"
+import {
+	AlertFlowActivities,
+	AlertFlowDeferreds,
+	AlertFlowRuns,
+	AlertFlowRunSteps,
+	AlertFlows,
+	AlertFlowVersions,
+} from "./alert-flows"
 import { OnCallOverrides, OnCallSchedules } from "./oncall-schedules"
 import { AwsConnections } from "./aws-connections"
 import { CloudSecurityFindings, CloudSecurityServiceStates } from "./cloud-security"
@@ -141,6 +148,7 @@ import {
 	PrReviewReplies,
 	PrReviewEdits,
 	PrReviewSettings,
+	VcsWebhookDeliveries,
 } from "./vcs"
 import { VercelConnections, VercelDeployments, VercelProjects } from "./vercel"
 
@@ -284,6 +292,8 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	AlertFlowVersions,
 	AlertFlowRuns,
 	AlertFlowRunSteps,
+	AlertFlowActivities,
+	AlertFlowDeferreds,
 	AlertMemberNotifications,
 	OnCallSchedules,
 	OnCallOverrides,
@@ -393,6 +403,7 @@ export const allTables: ReadonlyArray<PgSchemaTable<string, ColumnDefs>> = [
 	PrReviewReplies,
 	PrReviewEdits,
 	PrReviewSettings,
+	VcsWebhookDeliveries,
 	VercelConnections,
 	VercelProjects,
 	VercelDeployments,

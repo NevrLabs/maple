@@ -25,6 +25,7 @@ import {
 import type { ActualTable, DesiredTable, TableDiffEntry } from "@maple/domain/clickhouse"
 import { EdgeCacheService, sharedAcrossPartitions } from "@maple/cache"
 import * as PG from "@maple-dev/effect-orm/postgres"
+import { escapeClickHouseString } from "@maple-dev/effect-orm/sql"
 import {
 	OrgClickHouseSchemaApplyRuns,
 	OrgClickHouseSettings,
@@ -668,6 +669,30 @@ export const normalizeHttpUrl = (raw: string): Effect.Effect<string, OrgClickHou
 		),
 	)
 
+const CLICKHOUSE_DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/
+
+export const validateClickHouseDatabase = (
+	raw: string,
+): Effect.Effect<string, OrgClickHouseSettingsValidationError> => {
+	const dbName = Str.trim(raw)
+	if (dbName.length === 0) {
+		return Effect.fail(
+			new OrgClickHouseSettingsValidationError({
+				message: "ClickHouse database is required",
+			}),
+		)
+	}
+	if (!CLICKHOUSE_DATABASE_NAME.test(dbName)) {
+		return Effect.fail(
+			new OrgClickHouseSettingsValidationError({
+				message:
+					"ClickHouse database name must start with a letter, digit, or underscore and contain only letters, digits, underscores, or hyphens (max 128 characters)",
+			}),
+		)
+	}
+	return Effect.succeed(dbName)
+}
+
 export const validateClickHouseCredentialTransport = (
 	url: string,
 	password: string,
@@ -709,36 +734,6 @@ const decodeStatus = (raw: string | null | undefined): "connected" | "error" | n
  * so a managed org's cold request never compiles it.
  */
 export const loadClickHouseSchema = Effect.promise(() => import("@maple/domain/clickhouse"))
-
-type ClickHouseSchemaModule = Effect.Success<typeof loadClickHouseSchema>
-
-const parseDesiredTables = ({
-	migrations: clickHouseMigrations,
-	parseEmittedStatement,
-	performanceOnlySearchColumns,
-}: ClickHouseSchemaModule): ReadonlyArray<DesiredTable> => {
-	const out: DesiredTable[] = []
-	for (const stmt of clickHouseMigrations[0]?.statements ?? []) {
-		// The snapshot (migration 0001) is pure DDL strings; backfill specs (only
-		// in later migrations) carry no desired-table shape, so skip them.
-		if (typeof stmt !== "string") continue
-		const parsed = parseEmittedStatement(stmt)
-		if (!parsed) continue
-		out.push({
-			name: parsed.name,
-			kind: parsed.kind,
-			columns:
-				parsed.kind === "table"
-					? Arr.filter(
-							parsed.columns,
-							(column) => !performanceOnlySearchColumns.has(`${parsed.name}.${column.name}`),
-						)
-					: [],
-			createStatement: stmt,
-		})
-	}
-	return out
-}
 
 export interface ClickHouseExecConfig {
 	readonly url: string
@@ -949,12 +944,13 @@ const decodeColumnRow = Schema.decodeUnknownOption(
 
 const fetchActualSchema = (client: HttpClient.HttpClient, config: ClickHouseExecConfig) =>
 	Effect.gen(function* () {
+		const dbLit = escapeClickHouseString(config.database)
 		// Tables: name + engine. Engine="MaterializedView" → MV; everything else → table.
-		const tablesSql = `SELECT name, engine FROM system.tables WHERE database = '${Str.replace(/'/g, "''")(config.database)}' FORMAT JSONEachRow`
+		const tablesSql = `SELECT name, engine FROM system.tables WHERE database = '${dbLit}' FORMAT JSONEachRow`
 		const tablesText = yield* execClickHouseWithClient(client, config, tablesSql)
 		const tableRows = parseJsonEachRow(tablesText, decodeTableRow)
 
-		const columnsSql = `SELECT table, name, type FROM system.columns WHERE database = '${Str.replace(/'/g, "''")(config.database)}' FORMAT JSONEachRow`
+		const columnsSql = `SELECT table, name, type FROM system.columns WHERE database = '${dbLit}' FORMAT JSONEachRow`
 		const columnsText = yield* execClickHouseWithClient(client, config, columnsSql)
 		const columnRows = parseJsonEachRow(columnsText, decodeColumnRow)
 
@@ -1017,7 +1013,7 @@ export class OrgClickHouseSettingsService extends Context.Service<
 			const cached = yield* Ref.get(desiredTablesCache)
 			if (cached) return cached
 			const schema = yield* loadClickHouseSchema
-			const parsed = parseDesiredTables(schema)
+			const parsed = schema.parseDesiredTables()
 			yield* Ref.set(desiredTablesCache, parsed)
 			return parsed
 		})
@@ -1231,20 +1227,19 @@ export class OrgClickHouseSettingsService extends Context.Service<
 
 			const url = yield* normalizeHttpUrl(payload.url)
 			const user = Str.trim(payload.user)
-			const dbName = Str.trim(payload.database)
 			if (user.length === 0) {
 				return yield* new OrgClickHouseSettingsValidationError({
 					message: "ClickHouse user is required",
 				})
 			}
-			if (dbName.length === 0) {
-				return yield* new OrgClickHouseSettingsValidationError({
-					message: "ClickHouse database is required",
-				})
-			}
-
 			// Reuse stored secrets on blank re-save only when endpoint identifiers are unchanged.
 			const existingRow = yield* selectActiveRow(orgId)
+			// A saved name from before the allowlist stays valid, so its credentials can still rotate.
+			const keepsStoredDatabase =
+				Option.isSome(existingRow) && existingRow.value.chDatabase === Str.trim(payload.database)
+			const dbName = keepsStoredDatabase
+				? Str.trim(payload.database)
+				: yield* validateClickHouseDatabase(payload.database)
 			const sameEndpoint =
 				Option.isSome(existingRow) &&
 				existingRow.value.chUrl === url &&
