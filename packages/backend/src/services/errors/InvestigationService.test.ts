@@ -806,6 +806,120 @@ describe("InvestigationService", () => {
 		}).pipe(Effect.provide([harness.layer, starterLayer]))
 	})
 
+	it.effect("leaves the badge with the newer reservation when a failed start comes in late", () => {
+		const session = { onBegin: (): Promise<void> => Promise.reject(new Error("session unreachable")) }
+		const chat = chatSessionHarness(session)
+		const testDb = createTestDb(createdDbs)
+		// Looks before every statement of the failing restart, and acts once its start has failed the row.
+		let calls = 0
+		let armed: { readonly at: number; readonly hook: Effect.Effect<void> } | undefined
+		const racing = Layer.effect(
+			Database,
+			Effect.gen(function* () {
+				const database = yield* Database
+				return Database.of({
+					execute: (fn) =>
+						Effect.suspend(() => {
+							calls += 1
+							const pending = armed
+							if (pending === undefined || calls !== pending.at) return database.execute(fn)
+							armed = undefined
+							return Effect.andThen(pending.hook, database.execute(fn))
+						}),
+				})
+			}),
+		).pipe(Layer.provide(testDb.layer))
+		const layer = InvestigationService.layer.pipe(
+			Layer.provideMerge(racing),
+			Layer.provideMerge(Env.layer),
+			Layer.provide(testConfig()),
+			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
+		)
+		return Effect.gen(function* () {
+			const database = yield* Database
+			const service = yield* InvestigationService
+			const now = yield* Clock.currentTimeMillis
+			const INCIDENT_ID = "4d4d4d4d-0000-4000-8000-000000000004"
+			const incidentId = Schema.decodeSync(AnomalyIncidentId)(INCIDENT_ID)
+			yield* database.execute((db) =>
+				db.run(
+					PG.insertInto(AnomalyIncidents).values({
+						id: incidentId,
+						orgId: ORG,
+						detectorKey: "error_rate:checkout:late",
+						signalType: "error_rate",
+						serviceName: "checkout",
+						status: "open",
+						severity: "warning",
+						openedValue: 12,
+						baselineMedian: 1,
+						baselineSigma: 0.5,
+						thresholdValue: 4,
+						lastObservedValue: 12,
+						firstTriggeredAt: now,
+						lastTriggeredAt: now,
+						triageStatus: "skipped",
+						dedupeKey: "late",
+						createdAt: now,
+						updatedAt: now,
+					}),
+				),
+			)
+			const { id } = yield* service.createInvestigation(
+				ORG,
+				null,
+				new InvestigationCreateRequest({
+					subject: new InvestigationIncidentSubject({
+						type: "incident",
+						incidentKind: "anomaly",
+						incidentId: INCIDENT_ID,
+					}),
+				}),
+			)
+			yield* service.failInvestigation(ORG, id, "no_diagnosis: the pass ended in prose")
+			const triage = database
+				.execute((db) =>
+					db.run(
+						PG.from(AnomalyIncidents)
+							.select("triageStatus")
+							.where(($) => [$.id.eq(incidentId)]),
+					),
+				)
+				.pipe(Effect.map((rows) => rows[0]?.triageStatus))
+			const run = database
+				.execute((db) =>
+					db.run(
+						PG.from(Investigations)
+							.select("status", "autonomousTurns")
+							.where(($) => [$.id.eq(id)]),
+					),
+				)
+				.pipe(Effect.map((rows) => rows[0]))
+
+			// Once the restart's own start has failed its reservation, and before the badge is put
+			// back, a newer restart takes the row for its own pass.
+			const look: Effect.Effect<void> = Effect.gen(function* () {
+				const row = yield* run.pipe(Effect.orDie)
+				if (row?.status !== "failed" || row.autonomousTurns !== 1) {
+					armed = { at: calls + 1, hook: look }
+					return
+				}
+				session.onBegin = () => Promise.resolve()
+				yield* service.restartInvestigation(ORG, id, NOBODY).pipe(Effect.orDie, Effect.asVoid)
+			})
+			armed = { at: calls + 1, hook: look }
+
+			const failure = yield* Effect.flip(service.restartInvestigation(ORG, id, NOBODY))
+			assert.instanceOf(failure, InvestigationStartFailedError)
+			assert.isUndefined(armed)
+			assert.strictEqual((yield* run)?.autonomousTurns, 2)
+			assert.strictEqual(yield* triage, "pending")
+			// The newer pass's diagnosis still completes it.
+			yield* service.submitDiagnosis(ORG, id, new SubmitDiagnosisRequest({ report: sampleReport() }), 2)
+			assert.strictEqual(yield* triage, "completed")
+		}).pipe(Effect.provide(layer))
+	})
+
 	it.effect("refunds a busy restart without reverting a follow-up diagnosis", () => {
 		const session = { busy: false, onBegin: () => Promise.resolve() }
 		const chat = chatSessionHarness(session)

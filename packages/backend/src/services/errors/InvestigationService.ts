@@ -520,7 +520,27 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					})
 				}
 				// The starter failed the row: nothing is running to settle the badge the reservation re-armed.
-				if (priorTriage) yield* dbExecute((db) => restoreAnomalyTriage(orgId, priorTriage, db))
+				// Put it back under the admission lock, and only while the row is still that failed
+				// reservation: a restart that already took it re-armed the badge for its own pass.
+				if (priorTriage) {
+					yield* dbExecute((db) =>
+						admitManualStart(
+							db,
+							orgId,
+							Effect.gen(function* () {
+								const [row] = yield* db.run(
+									PG.from(Investigations)
+										.select("status", "autonomousTurns")
+										.where(($) => [$.orgId.eq(orgId), $.id.eq(doc.id)])
+										.limit(1),
+								)
+								if (row?.status !== "failed" || row.autonomousTurns !== autonomousTurns)
+									return
+								yield* restoreAnomalyTriage(orgId, priorTriage, db)
+							}),
+						),
+					)
+				}
 				if (started.reason === "no_binding") {
 					return yield* new InvestigationAgentUnavailableError({
 						message: "The investigation agent is temporarily unavailable.",
