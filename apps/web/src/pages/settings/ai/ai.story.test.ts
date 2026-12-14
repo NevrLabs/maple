@@ -408,4 +408,35 @@ describe("AI tab", () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
+
+	it("a card picked while another card's save is in flight does not replace the draft being saved", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				// Switching the org from Anthropic to an OpenAI key; the save is in flight.
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-1" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				s.keepPending(SaveModelProvider)
+				// The stored Anthropic row is still the row while the save runs: its card must not seed over the draft.
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				expect(s.model.providerDraft).toMatchObject({ apiKey: "sk-1", credential: "api_key" })
+				expect(s.model.draftEditedFor).toBe("openai")
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
 })

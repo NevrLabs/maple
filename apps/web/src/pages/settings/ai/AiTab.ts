@@ -268,13 +268,17 @@ const seededDraft = ($: Step, provider: Provider): Partial<AiTabModel> => {
 	return { providerDraft: providerDraftOf({ ...$.model, picked: null }, valueOf($.queries.provider)) }
 }
 
-/** Managed while the key is in use asks before removing it; otherwise the pick opens its card. */
+/**
+ * Managed while the key is in use asks before removing it; otherwise the pick opens its card. A card
+ * picked while a save is in flight keeps the draft as it is: the save reads what was submitted, and the
+ * draft's owner stays, so a card's stored values never replace a draft that is being saved.
+ */
 const picked = ($: Step, provider: Provider): Partial<AiTabModel> =>
 	provider === "managed" && isKeyInUse($.queries)
 		? $.model.keyWrite !== "Idle"
 			? {}
 			: { isRemoveOpen: true }
-		: { picked: provider, ...seededDraft($, provider) }
+		: { picked: provider, ...($.model.providerWrite === "Idle" ? seededDraft($, provider) : undefined) }
 
 const saveLimits = ($: Step) => {
 	const triage = valueOf($.queries.triage)
