@@ -204,6 +204,30 @@ describe("AI tab", () => {
 				})
 				s.resolve(SaveModelProvider, Msg.SavedProvider())
 				s.resolve(ShowToast, Component.noop)
+		}),
+	))
+
+	it("a saved row's card saves without a click naming it first", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, { orgId: "org_parity", grants: ADMIN, isTriageAvailable: true })
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				// The row found on Noovoleum (2026-12-14): workload identity with no endpoint.
+				s.loaded("provider", providerDocument("anthropic", undefined, "workload_identity"))
+				// Its card shows as picked through the fallback while `picked` is still null.
+				expect(s.model.picked).toBeNull()
+				s.send(Msg.PickedCredential({ credential: "workload_identity" }))
+				s.send(Msg.ChangedProviderField({ field: "baseUrl", value: "https://models.example.test" }))
+				// The repair saves: it must not vanish for want of a click on the card already on screen.
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				expect(argsOf(s)).toMatchObject({
+					provider: "anthropic",
+					credential: "workload_identity",
+					baseUrl: "https://models.example.test",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
 			}),
 		))
 })

@@ -286,7 +286,10 @@ const update: Update = {
 			? $.model
 			: $.evolve({ providerDraft: { ...$.model.providerDraft, [field]: value } }),
 	SubmittedProvider: ($) => {
-		const choice = $.model.picked
+		// The card on screen is the one to save: a saved row's shows as picked before a click names it.
+		const savedRow = valueOf($.queries.provider)
+		const saved: Provider | null = savedRow === null || savedRow.provider === "maple" ? null : savedRow.provider
+		const choice = $.model.picked ?? (isKeyInUse($.queries) ? null : saved)
 		// OpenRouter's key has its own table; this form covers the other three.
 		if (choice !== "openai" && choice !== "anthropic" && choice !== "custom") return $.model
 		if ($.model.providerWrite !== "Idle") return $.model

@@ -47,6 +47,7 @@ import {
 	type LlmCallTags,
 	type LlmSettings,
 	type ResolvedModel,
+	withOrgModelProvider,
 } from "./Llm"
 
 interface CapturedRequest {
@@ -214,6 +215,44 @@ describe("resolveTriageModel — OpenRouter attribution", () => {
 			expect(captured.body).not.toHaveProperty("session_id")
 			expect(captured.body).not.toHaveProperty("trace")
 			expect(captured.body).not.toHaveProperty("cache_control")
+		}),
+	)
+})
+
+describe("an org's named row on the wire — the endpoint and credential the row names", () => {
+	it.live("anthropic: the request goes to the row's gateway, signed with the row's credential", () =>
+		Effect.gen(function* () {
+			const settings = withOrgModelProvider(
+				{ ANTHROPIC_API_KEY: Redacted.make("deployment-key") },
+				{
+					provider: "anthropic",
+					protocol: "anthropic",
+					baseUrl: "https://gateway.example.test",
+					credential: Redacted.make("org-token"),
+				},
+			)
+			// The clients are built from these settings, as a turn does for an org row; built from the
+			// deployment's, the request would carry the deployment's key to Anthropic's own API.
+			const captured = yield* captureRequest(settings)
+			expect(captured.url).toContain("https://gateway.example.test")
+			expect(captured.headers["x-api-key"]).toBe("org-token")
+		}),
+	)
+
+	it.live("openai: the request goes to the row's gateway, as a bearer of the row's key", () =>
+		Effect.gen(function* () {
+			const settings = withOrgModelProvider(
+				{ OPENAI_API_KEY: Redacted.make("deployment-key") },
+				{
+					provider: "openai",
+					protocol: "openai",
+					baseUrl: "https://gateway.example.test/v1",
+					credential: Redacted.make("org-key"),
+				},
+			)
+			const captured = yield* captureRequest(settings)
+			expect(captured.url).toContain("https://gateway.example.test/v1")
+			expect(captured.headers.authorization).toBe("Bearer org-key")
 		}),
 	)
 })

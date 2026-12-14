@@ -283,6 +283,7 @@ export const runChatSessionTurn = (
 				layerDecisionModelFromConfig,
 				FindingEmbedderFromConfigLive,
 				layerLlmFromConfig,
+				layerLlm,
 				layerOpenRouterClient,
 				loadLlmSettings,
 				resolveReviewModel,
@@ -757,6 +758,14 @@ export const runChatSessionTurn = (
 				const history = input.session.history()
 				// Rebuilt from the turn's settings so the org's key, when there is one, replaces the runtime's.
 				const openRouterClient = layerOpenRouterClient(settings)
+				// A named row's clients too: the runtime's would send the deployment's key to the
+				// deployment's endpoint, whatever endpoint and credential the row names.
+				const namedClient =
+					providerChoice !== undefined &&
+					providerChoice.credential !== undefined &&
+					providerChoice.provider !== "openrouter"
+						? layerLlm(settings)
+						: undefined
 
 				// The session recorded the user's message before the run started, so the transcript's tail is
 				// this run's input rather than part of its history.
@@ -949,8 +958,12 @@ export const runChatSessionTurn = (
 							}
 							input.session.append(event)
 						},
-						// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the turn's OpenRouter client is built per turn from its settings
-					}).pipe(Effect.provide(openRouterClient))
+					}).pipe(
+						// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the turn's clients are built per turn from its settings
+						Effect.provide(openRouterClient),
+						// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the named row's clients are built per turn from its settings
+						(run) => (namedClient === undefined ? run : Effect.provide(run, namedClient)),
+					)
 
 				// `autonomous` implies a row, so this is the row's agent's completion; the narrowing is for the compiler.
 				const rowCompletion = row === undefined ? undefined : AGENTS[row.kind].completion

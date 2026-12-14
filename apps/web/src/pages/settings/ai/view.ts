@@ -279,6 +279,8 @@ const DraftField = (
 		placeholder: string
 		description: string
 		type?: "text" | "password"
+		/** The browser's own check: a submit that lacks the value stops with its message. */
+		isRequired?: boolean
 	}>,
 ) => {
 	const value = options.model.providerDraft[options.field]
@@ -297,6 +299,7 @@ const DraftField = (
 				type: options.type ?? "text",
 				autocomplete: "off",
 				placeholder: options.placeholder,
+				...(options.isRequired === true ? { required: "required" } : undefined),
 			})
 			.disabled(options.model.providerWrite === "Saving")
 			.value(value)
@@ -374,13 +377,16 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 					field: "baseUrl",
 					label: "Endpoint URL",
 					placeholder: "https://api.example.com/v1",
+					isRequired: isFederated,
 					// A federated token is only good against a gateway of the org's own, whichever
 					// card it is picked on; a provider's own API would refuse it on every pass.
 					// Plain HTTP is allowed for a gateway inside a trusted network, never hidden:
 					// a captured token can be replayed until it expires.
 					description: isCustom
 						? "Any gateway speaking this shape. It must be http(s)."
-						: "Leave empty for the provider's own API. With workload identity it is your gateway, the one verifying this deployment's JWKS; use HTTPS outside a trusted network, as a token sent over plain HTTP can be captured and replayed until it expires.",
+						: isFederated
+							? "Required with workload identity: your gateway, the one verifying this deployment's JWKS. Use HTTPS outside a trusted network, as a token sent over plain HTTP can be captured and replayed until it expires."
+							: "Leave empty for the provider's own API; a gateway here receives the key.",
 				}),
 			DraftField(h, {
 				model,

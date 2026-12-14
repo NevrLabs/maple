@@ -34,6 +34,7 @@ export const providerDocument = (
 	provider: "maple" | "openai" | "anthropic" | "custom" = "maple",
 	/** The deployment's issuer; null stands for a deployment that cannot sign at all. */
 	issuer: string | null = "https://api.maple.test/_api/oidc/models",
+	credential: "api_key" | "workload_identity" = "api_key",
 ) =>
 	Schema.decodeSync(ModelProviderDocument)({
 		provider,
@@ -41,8 +42,8 @@ export const providerDocument = (
 		baseUrl: provider === "custom" ? "https://api.example.com/v1" : null,
 		model: null,
 		usesMapleAccount: provider === "maple",
-		credential: "api_key",
-		keyHint: provider === "maple" ? null : "a1b2",
+		credential,
+		keyHint: provider === "maple" || credential === "workload_identity" ? null : "a1b2",
 		oidcIssuer: issuer,
 		oidcAudience: issuer === null ? null : "maple-models",
 		updatedAt: null,
