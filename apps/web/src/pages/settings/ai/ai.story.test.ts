@@ -183,4 +183,27 @@ describe("AI tab", () => {
 				expect(s.pending).toHaveLength(0)
 			}),
 		))
+
+	it("workload identity on a named provider needs its endpoint, and keeps that provider in the request", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.send(Msg.PickedCredential({ credential: "workload_identity" }))
+				s.send(Msg.SubmittedProvider())
+				// Nothing was sent: the token is only good against a gateway of the org's own, and the
+				// provider's own API would refuse it on every pass (2026-12-14: `no_diagnosis` each time).
+				expect(s.pending).toHaveLength(0)
+				s.send(Msg.ChangedProviderField({ field: "baseUrl", value: "https://models.example.test" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The named provider stays: it is the token's subject, so the gateway can tell who calls.
+				expect(argsOf(s)).toMatchObject({
+					provider: "anthropic",
+					credential: "workload_identity",
+					baseUrl: "https://models.example.test",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
 })

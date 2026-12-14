@@ -106,9 +106,9 @@ export class SaveModelProvider extends Command.Service<SaveModelProvider>()("ai/
 	static readonly layer = this.toLayer(
 		Effect.map(
 			MapleInternalApiClient,
-			(client) =>
-				(args) =>
-					client.modelProvider.set({
+			(client) => (args) =>
+				client.modelProvider
+					.set({
 						payload: new ModelProviderUpdateRequest({
 							provider: args.provider,
 							protocol: args.protocol,
@@ -117,7 +117,8 @@ export class SaveModelProvider extends Command.Service<SaveModelProvider>()("ai/
 							...(args.model === undefined ? undefined : { model: args.model }),
 							...(args.apiKey === undefined ? undefined : { apiKey: args.apiKey }),
 						}),
-					}).pipe(
+					})
+					.pipe(
 						Effect.match({
 							onSuccess: () => Msg.SavedProvider(),
 							onFailure: (error) => Msg.FailedSaveProvider({ error: errorText(error) }),
@@ -279,8 +280,7 @@ const update: Update = {
 	ClickedRetryKey: ($) => $.run(RetryAiReads.make({ read: "key" })),
 	PickedCredential: ($, { credential }) =>
 		$.evolve({ providerDraft: { ...$.model.providerDraft, credential } }),
-	PickedProtocol: ($, { protocol }) =>
-		$.evolve({ providerDraft: { ...$.model.providerDraft, protocol } }),
+	PickedProtocol: ($, { protocol }) => $.evolve({ providerDraft: { ...$.model.providerDraft, protocol } }),
 	ChangedProviderField: ($, { field, value }) =>
 		$.model.providerWrite === "Saving"
 			? $.model
@@ -297,6 +297,8 @@ const update: Update = {
 		const credential: CredentialMode = draft.credential
 		// A custom endpoint has no default to fall back on, and a key is what the mode promises.
 		if (choice === "custom" && baseUrl === "") return $.model
+		// A federated token is only good against a gateway of the org's own.
+		if (credential === "workload_identity" && baseUrl === "") return $.model
 		if (credential === "api_key" && apiKey === "") return $.model
 		return $.evolve({ providerWrite: "Saving" }).run(
 			SaveModelProvider.make({
@@ -321,13 +323,9 @@ const update: Update = {
 			? $.model
 			: $.evolve({ providerWrite: "Removing" }).run(RemoveModelProvider.make({})),
 	RemovedProvider: ($) =>
-		$.evolve({ providerWrite: "Idle", picked: null }).run(
-			toast("success", "Switched to Maple managed"),
-		),
+		$.evolve({ providerWrite: "Idle", picked: null }).run(toast("success", "Switched to Maple managed")),
 	FailedRemoveProvider: ($, { error }) =>
-		$.evolve({ providerWrite: "Idle" }).run(
-			toast("error", "Couldn't remove the provider", error),
-		),
+		$.evolve({ providerWrite: "Idle" }).run(toast("error", "Couldn't remove the provider", error)),
 	ClickedRetryTriage: ($) => $.run(RetryAiReads.make({ read: "triage" })),
 	PickedProvider: ($, { provider }) => $.evolve(picked($, provider)),
 	MovedProvider: ($, { provider, id }) =>

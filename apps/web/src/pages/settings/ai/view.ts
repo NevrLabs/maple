@@ -269,7 +269,6 @@ const KeyPanel = (h: H, ctx: AiCtx, current: OpenRouterKeyDocument): ReadonlyArr
 	return [KeyForm(h, ctx, current.configured)]
 }
 
-
 /** A text input of the own-endpoint form, with the kit's field state as KeyForm builds it. */
 const DraftField = (
 	h: H,
@@ -341,7 +340,9 @@ const WorkloadIdentityGuide = (
 					] as ReadonlyArray<readonly [string, string]>
 				).map(([label, value]) =>
 					HStack(h, { gap: "2", as: "span" }).children(
-						Typography(h, { size: "xs", tone: "muted", className: "w-16 shrink-0" }).children(label),
+						Typography(h, { size: "xs", tone: "muted", className: "w-16 shrink-0" }).children(
+							label,
+						),
 						Typography(h, { size: "xs", mono: true, className: "break-all" }).children(value),
 					),
 				),
@@ -364,13 +365,17 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 		.class(vstackClass({ gap: "3" }))
 		.on("submit", Msg.SubmittedProvider(), { preventDefault: true })
 		.children(
-			isCustom &&
+			(isCustom || isFederated) &&
 				DraftField(h, {
 					model,
 					field: "baseUrl",
 					label: "Endpoint URL",
 					placeholder: "https://api.example.com/v1",
-					description: "Any gateway speaking this shape. It must be http(s).",
+					// A federated token is only good against a gateway of the org's own, whichever
+					// card it is picked on; a provider's own API would refuse it on every pass.
+					description: isCustom
+						? "Any gateway speaking this shape. It must be http(s)."
+						: "Your gateway, verifying this deployment's JWKS. Required with workload identity; a provider's own API takes an API key instead.",
 				}),
 			DraftField(h, {
 				model,
@@ -410,11 +415,9 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 					},
 					["API key"],
 				).on("click", Msg.PickedCredential({ credential: "api_key" })),
-				Button(
-					h,
-					{ variant: isFederated ? "secondary" : "ghost", size: "sm", type: "button" },
-					["Workload identity"],
-				).on("click", Msg.PickedCredential({ credential: "workload_identity" })),
+				Button(h, { variant: isFederated ? "secondary" : "ghost", size: "sm", type: "button" }, [
+					"Workload identity",
+				]).on("click", Msg.PickedCredential({ credential: "workload_identity" })),
 			),
 			isFederated
 				? WorkloadIdentityGuide(h, {
@@ -454,8 +457,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 const ProviderChoice = (h: H, ctx: AiCtx, current: OpenRouterKeyDocument): ReadonlyArray<Content> => {
 	const isInUse = current.entitled && current.configured
 	const savedRow = valueOf(ctx.queries.provider)
-	const saved: Provider =
-		savedRow === null || savedRow.provider === "maple" ? "managed" : savedRow.provider
+	const saved: Provider = savedRow === null || savedRow.provider === "maple" ? "managed" : savedRow.provider
 	const selected: Provider = ctx.model.picked ?? (isInUse ? "openrouter" : saved)
 	return [
 		RadioGroup(h, { label: "Model provider", className: gridClass({ sm: 2, gap: "3" }) }).children(

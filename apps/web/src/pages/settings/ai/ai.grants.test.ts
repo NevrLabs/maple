@@ -77,48 +77,71 @@ describe("/settings AI grants", () => {
 		).resolves.toBeUndefined()
 	})
 
-it("picks a provider by clicking its card", async () => {
-	await expect(
-		run(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(seededAiTab({ picked: null }), {
-					orgId: "org_parity",
-					grants: BOTH,
-					isTriageAvailable: true,
-				})
-				s.loaded("key", keyDocument(false, false))
-				s.loaded("triage", triageDocument())
-				s.loaded("provider", providerDocument())
-				const identity = HtmlLocator.role("button", { name: "Workload identity" })
-				s.expect(identity).toBeAbsent()
-				s.click(HtmlLocator.role("radio", { name: /Your Anthropic key/ }))
-				// The pick opens that card's own form, which is what a click that only moved the
-				// highlight would never do.
-				s.expect(identity).toExist()
-			}),
-		),
-	).resolves.toBeUndefined()
-})
+	it("picks a provider by clicking its card", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(seededAiTab({ picked: null }), {
+						orgId: "org_parity",
+						grants: BOTH,
+						isTriageAvailable: true,
+					})
+					s.loaded("key", keyDocument(false, false))
+					s.loaded("triage", triageDocument())
+					s.loaded("provider", providerDocument())
+					const identity = HtmlLocator.role("button", { name: "Workload identity" })
+					s.expect(identity).toBeAbsent()
+					s.click(HtmlLocator.role("radio", { name: /Your Anthropic key/ }))
+					// The pick opens that card's own form, which is what a click that only moved the
+					// highlight would never do.
+					s.expect(identity).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
 
-it("shows the federation contract in the card, subject included", async () => {
-	await expect(
-		run(
-			Effect.gen(function* () {
-				const s = yield* HtmlScene.make(seededAiTab({ picked: "custom" }), {
-					orgId: "org_parity",
-					grants: BOTH,
-					isTriageAvailable: true,
-				})
-				s.loaded("key", keyDocument(false, false))
-				s.loaded("triage", triageDocument())
-				s.loaded("provider", providerDocument())
-				s.click(HtmlLocator.role("button", { name: "Workload identity" }))
-				// The tutorial the setup needs: what to trust, and which subject to pin.
-				s.expect(Locator.text("https://api.maple.test/_api/oidc/models")).toExist()
-				s.expect(Locator.text("maple-models")).toExist()
-				s.expect(Locator.text("org:org_parity:custom:model")).toExist()
-			}),
-		),
-	).resolves.toBeUndefined()
-})
+	it("shows the federation contract in the card, subject included", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(seededAiTab({ picked: "custom" }), {
+						orgId: "org_parity",
+						grants: BOTH,
+						isTriageAvailable: true,
+					})
+					s.loaded("key", keyDocument(false, false))
+					s.loaded("triage", triageDocument())
+					s.loaded("provider", providerDocument())
+					s.click(HtmlLocator.role("button", { name: "Workload identity" }))
+					// The tutorial the setup needs: what to trust, and which subject to pin.
+					s.expect(Locator.text("https://api.maple.test/_api/oidc/models")).toExist()
+					s.expect(Locator.text("maple-models")).toExist()
+					s.expect(Locator.text("org:org_parity:custom:model")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("asks for the endpoint when workload identity is picked on a named provider", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(seededAiTab({ picked: "anthropic" }), {
+						orgId: "org_parity",
+						grants: BOTH,
+						isTriageAvailable: true,
+					})
+					s.loaded("key", keyDocument(false, false))
+					s.loaded("triage", triageDocument())
+					s.loaded("provider", providerDocument())
+					const endpoint = HtmlLocator.role("textbox", { name: "Endpoint URL" })
+					// With an API key the provider's own API is the endpoint: nothing to type.
+					s.expect(endpoint).toBeAbsent()
+					s.click(HtmlLocator.role("button", { name: "Workload identity" }))
+					// The token is only good against a gateway of the org's own, so the form takes its URL.
+					s.expect(endpoint).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
 })
