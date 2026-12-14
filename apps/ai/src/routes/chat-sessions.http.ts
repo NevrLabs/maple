@@ -38,9 +38,13 @@ import {
 	type ChatSessionClient,
 } from "@maple/domain/chat-session-stub"
 import { ChatSessions } from "@maple/backend/platform/bindings"
+import { Database } from "@maple/backend/platform/DatabaseLive"
 import { Array as Arr, Context, Effect, Layer, Option, Result, Schema, Stream, String as Str } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import { Investigations } from "@maple/db/tables"
+import * as PG from "@maple-dev/effect-orm/postgres"
+import { InvestigationId } from "@maple/primitives"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
 import { Env } from "@maple/backend/platform/Env"
 import { readBoundedText } from "@maple/backend/http/bounded-body"
@@ -222,7 +226,8 @@ const resolveSession = Effect.fn("ChatSessionsRouter.resolveSession")(function* 
 	}
 
 	// The dashboard's only conversation is an investigation's; bot threads and reviews have their own drivers.
-	if (chatSessionKind(sessionId).mode !== "investigate") {
+	const kind = chatSessionKind(sessionId)
+	if (kind.mode !== "investigate" || !Schema.is(InvestigationId)(kind.rawId)) {
 		return { ok: false, failure: problem("Chat session not found", 404) } as const
 	}
 
@@ -237,6 +242,29 @@ const resolveSession = Effect.fn("ChatSessionsRouter.resolveSession")(function* 
 	)
 	if (Option.isSome(missing)) {
 		return { ok: false, failure: problem(Policy.denialFor(missing.value).message, 403) } as const
+	}
+
+	// Verify ownership before opening or creating any session storage.
+	const investigationId = kind.rawId
+	const database = yield* Database
+	const known = yield* database
+		.execute((db) =>
+			db.run(
+				PG.from(Investigations)
+					.select(($) => ({ id: $.id }))
+					.where(($) => [$.orgId.eq(tenant.orgId), $.id.eq(investigationId)])
+					.limit(1),
+			),
+		)
+		.pipe(Effect.result)
+	if (Result.isFailure(known)) {
+		return {
+			ok: false,
+			failure: problem("Chat sessions are temporarily unavailable", 503),
+		} as const
+	}
+	if (known.success.length === 0) {
+		return { ok: false, failure: problem("Chat session not found", 404) } as const
 	}
 
 	const sessions = yield* ChatSessions
@@ -393,12 +421,12 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 	// router was built from into them. The tenant resolver and the Durable Object lookup read
 	// these per request, so hand them over from the build — reading them inside a handler
 	// answered every chat request with a 500 ("Service not found") until 2026-09-08.
-	// Only these three: the whole build context would also hand every request the isolate's Scope.
+	// The whole build context would also hand every request the isolate's Scope.
 	HttpRouter.provideRequest(
 		Layer.effectContext(
 			Effect.map(
-				Effect.context<AuthService | Env | ChatSessions>(),
-				Context.pick(AuthService, Env, ChatSessions),
+				Effect.context<AuthService | Env | ChatSessions | Database>(),
+				Context.pick(AuthService, Env, ChatSessions, Database),
 			),
 		),
 	),

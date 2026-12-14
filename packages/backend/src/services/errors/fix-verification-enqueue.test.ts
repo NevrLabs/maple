@@ -187,6 +187,7 @@ describe("enqueueFixVerification", () => {
 			assert.include(chat.turns[0]?.text ?? "", PR_URL)
 			assert.deepStrictEqual(chat.turns[0]?.origin, {
 				kind: "autonomous",
+				investigationPass: 1,
 				startedBy: { kind: "producer", producer: "fix_verification" },
 			})
 			const database = yield* Database

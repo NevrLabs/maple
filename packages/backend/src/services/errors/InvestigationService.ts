@@ -27,6 +27,7 @@ import { AnomalyIncidentId, ErrorIssueId, InvestigationId, type RoleName } from 
 import { decideManualStatusChange, INVESTIGATION_TRANSITIONS } from "@maple/domain/investigation-lifecycle"
 import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event-attributes"
 
+import type { MapleDb } from "@maple/db/client"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertFlowRuns, AnomalyIncidents, Investigations, type InvestigationRow } from "@maple/db/tables"
 import {
@@ -89,6 +90,9 @@ const decodeAnomalyIncidentId = Schema.decodeUnknownOption(AnomalyIncidentId)
 
 const triageStatusFor = (status: InvestigationStatus): AnomalyTriageStatus =>
 	status === "investigating" ? "pending" : status === "failed" ? "skipped" : "completed"
+
+/** An anomaly's triage badge before a start re-armed it, put back when that start does not happen. */
+type PriorTriage = { readonly id: AnomalyIncidentId; readonly triageStatus: AnomalyTriageStatus }
 
 const makePersistenceError = makePersistenceErrorMapper(
 	InvestigationPersistenceError,
@@ -176,9 +180,13 @@ export interface InvestigationServiceApi {
 		orgId: OrgId,
 		id: InvestigationId,
 		request: SubmitDiagnosisRequest,
+		investigationPass?: number,
 	) => Effect.Effect<
 		InvestigationDocument,
-		InvestigationPersistenceError | InvestigationNotFoundError | InvestigationDataCorruptionError
+		| InvestigationPersistenceError
+		| InvestigationNotFoundError
+		| InvestigationDataCorruptionError
+		| InvestigationTransitionError
 	>
 	/**
 	 * Record what the running pass is doing. The caller owns accumulation and write rate (the table
@@ -188,6 +196,7 @@ export interface InvestigationServiceApi {
 		orgId: OrgId,
 		id: InvestigationId,
 		progress: InvestigationProgress,
+		investigationPass?: number,
 	) => Effect.Effect<void, InvestigationPersistenceError>
 	/**
 	 * Record that the autonomous pass ended without a diagnosis. Only a row still
@@ -197,6 +206,7 @@ export interface InvestigationServiceApi {
 		orgId: OrgId,
 		id: InvestigationId,
 		error: string,
+		investigationPass?: number,
 	) => Effect.Effect<void, InvestigationPersistenceError>
 }
 
@@ -384,38 +394,84 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				isInvestigationStale(row, nowMs)
 
 			// An anomaly's AI triage is an investigation anchored on the incident: a (re)start
-			// re-arms it, and the run's first settled status settles it once. Display-only.
+			// re-arms it, and the run's first settled status settles it once. Display-only: the status
+			// it projects is already committed, so a failed settle is logged and dropped. It locks the
+			// investigation rows that are still in that status and settles only theirs: a restart that
+			// has since taken a row and re-armed its badge keeps its own, whoever's status change
+			// arrives late.
 			const settleAnomalyTriage = (
 				orgId: OrgId,
 				runs: ReadonlyArray<Pick<InvestigationRow, "incidentKind" | "incidentId">>,
 				status: InvestigationStatus,
 				nowMs: number,
 			) => {
-				const triageStatus = triageStatusFor(status)
-				const [first, ...rest] = Arr.getSomes(
+				const incidents = Arr.getSomes(
 					Arr.map(runs, (run) =>
 						run.incidentKind === "anomaly" && run.incidentId !== null
 							? decodeAnomalyIncidentId(run.incidentId)
 							: Option.none(),
 					),
 				)
-				if (first === undefined) return Effect.void
-				// Settling only moves a triage not yet settled (a diagnosis can beat the detector's
-				// `pending`), so a late or manual change cannot overwrite one. A restart re-arms it.
+				if (incidents.length === 0) return Effect.void
+				const triageStatus = triageStatusFor(status)
 				return dbExecute((db) =>
-					db.run(
-						PG.update(AnomalyIncidents)
-							.set({ triageStatus, updatedAt: nowMs })
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.id.in_(first, ...rest),
-								triageStatus === "pending"
-									? undefined
-									: $.triageStatus.in_("none", "pending"),
-							]),
+					db.transaction(
+						Effect.gen(function* () {
+							const taken = yield* db.run(
+								PG.from(Investigations)
+									.select("incidentId")
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.incidentKind.eq("anomaly"),
+										$.incidentId.in_(...incidents),
+										$.status.eq(status),
+									])
+									.forUpdate(),
+							)
+							const live = new Set(Arr.map(taken, (row) => row.incidentId))
+							const settled = Arr.filter(incidents, (id) => live.has(id))
+							if (settled.length === 0) return
+							// Settling only moves a triage not yet settled (a diagnosis can beat the
+							// detector's `pending`), so a late or manual change cannot overwrite one.
+							yield* db.run(
+								PG.update(AnomalyIncidents)
+									.set({ triageStatus, updatedAt: nowMs })
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.id.in_(...settled),
+										triageStatus === "pending"
+											? undefined
+											: $.triageStatus.in_("none", "pending"),
+									]),
+							)
+						}),
 					),
 				).pipe(Effect.ignore({ log: "Warn", message: "Failed to settle anomaly triage status" }))
 			}
+
+			// Puts back what a start re-armed, when no pass is running to settle it. Only a badge still `pending`,
+			// and to the value it had before, unless that value was itself unsettled and the row goes back to a
+			// status that settles it: the start can take the row before the sweep's projection arrives, and the
+			// projection then skips the row. A badge left `pending` beside a failed run says work is coming.
+			// A row that goes back to `investigating` (never started) settles nothing, so there the prior value
+			// stands: `none` is the detector not having asked yet.
+			const restoreAnomalyTriage = (
+				orgId: OrgId,
+				prior: PriorTriage,
+				db: MapleDb,
+				status: InvestigationStatus,
+			) =>
+				db.run(
+					PG.update(AnomalyIncidents)
+						.set({
+							triageStatus:
+								status === "investigating" ||
+								(prior.triageStatus !== "none" && prior.triageStatus !== "pending")
+									? prior.triageStatus
+									: triageStatusFor(status),
+						})
+						.where(($) => [$.orgId.eq(orgId), $.id.eq(prior.id), $.triageStatus.eq("pending")]),
+				)
 
 			const failStaleInvestigations = Effect.fnUntraced(function* (orgId: OrgId, nowMs: number) {
 				const failed = yield* dbExecute((db) => sweepAbandonedInvestigations(db, nowMs, orgId))
@@ -432,12 +488,15 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				doc: InvestigationDocument,
 				nowMs: number,
 				by: ManualStarter,
+				autonomousTurns: number,
+				priorTriage?: PriorTriage,
 			) {
 				const author = doc.createdBy ?? by.userId
 				const started = yield* starter
 					.startTurn({
 						orgId,
 						investigationId: doc.id,
+						investigationPass: autonomousTurns,
 						subject: doc.subject,
 						snapshot: doc.snapshot,
 						// Whoever wrote the subject and snapshot answers for the pass, held to the credential
@@ -453,16 +512,86 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					})
 					.pipe(Effect.mapError(makePersistenceError))
 				if (started.started) return
+				if (started.reason === "busy") {
+					// A follow-up can own the slot. Undo only our reservation, never a later pass or verdict.
+					yield* dbExecute((db) =>
+						admitManualStart(
+							db,
+							orgId,
+							Effect.gen(function* () {
+								// Refund the quota fields even if a follow-up already filed a report.
+								const [pass] = yield* db.run(
+									PG.update(Investigations)
+										.set({
+											startedAt:
+												doc.startedAt === null
+													? null
+													: DateTime.toEpochMillis(
+															DateTime.makeUnsafe(doc.startedAt),
+														),
+											autonomousTurns: autonomousTurns - 1,
+										})
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.id.eq(doc.id),
+											$.startedAt.eq(nowMs),
+											$.autonomousTurns.eq(autonomousTurns),
+										])
+										.returning("status"),
+								)
+								// The UPDATE holds the row lock through both restorations.
+								if (pass?.status !== "investigating") return
+								yield* db.run(
+									PG.update(Investigations)
+										.set({
+											status: doc.status,
+											error: doc.error,
+											updatedAt: DateTime.toEpochMillis(
+												DateTime.makeUnsafe(doc.updatedAt),
+											),
+										})
+										.where(($) => [$.orgId.eq(orgId), $.id.eq(doc.id)]),
+								)
+								if (priorTriage)
+									yield* restoreAnomalyTriage(orgId, priorTriage, db, doc.status)
+							}),
+						),
+					)
+					return yield* new InvestigationStartFailedError({
+						message: "This investigation already has a turn in flight.",
+					})
+				}
+				// The starter failed the row: nothing is running to settle the badge the reservation re-armed.
+				// Put it back under the admission lock, and only while the row is still that failed
+				// reservation: a restart that already took it re-armed the badge for its own pass.
+				if (priorTriage) {
+					yield* dbExecute((db) =>
+						admitManualStart(
+							db,
+							orgId,
+							Effect.gen(function* () {
+								// Locked: a status change that commits first then projects its own badge afterwards.
+								const [row] = yield* db.run(
+									PG.from(Investigations)
+										.select("status", "autonomousTurns")
+										.where(($) => [$.orgId.eq(orgId), $.id.eq(doc.id)])
+										.limit(1)
+										.forUpdate(),
+								)
+								if (row?.status !== "failed" || row.autonomousTurns !== autonomousTurns)
+									return
+								yield* restoreAnomalyTriage(orgId, priorTriage, db, "failed")
+							}),
+						),
+					)
+				}
 				if (started.reason === "no_binding") {
 					return yield* new InvestigationAgentUnavailableError({
 						message: "The investigation agent is temporarily unavailable.",
 					})
 				}
 				return yield* new InvestigationStartFailedError({
-					message:
-						started.reason === "busy"
-							? "This investigation already has a turn in flight."
-							: "The investigation agent could not start a turn.",
+					message: "The investigation agent could not start a turn.",
 				})
 			})
 
@@ -612,7 +741,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					}
 					const doc = yield* createInvestigation(orgId, userId, request)
 					// A manual start spends the day's budget but is never refused by it.
-					const claimed = yield* dbExecute((db) =>
+					const [claimed] = yield* dbExecute((db) =>
 						admitManualStart(
 							db,
 							orgId,
@@ -629,11 +758,12 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 										$.status.eq("investigating"),
 										$.startedAt.isNull(),
 									])
-									.returning("id"),
+									.returning("autonomousTurns"),
 							),
 						),
 					)
-					if (claimed.length === 0) return doc
+					if (!claimed) return doc
+					yield* sendAutonomousTurn(orgId, doc, nowMs, by, claimed.autonomousTurns)
 					// Maple's own `investigation_started` product event, projected from this span.
 					yield* Effect.annotateCurrentSpan(
 						productEventSpanAttributes({
@@ -643,7 +773,6 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 							props: { subject_type: request.subject.type },
 						}),
 					)
-					yield* sendAutonomousTurn(orgId, doc, nowMs, by)
 					return yield* getInvestigation(orgId, doc.id).pipe(
 						Effect.catchTag("@maple/http/investigations/InvestigationNotFoundError", () =>
 							Effect.fail(
@@ -667,36 +796,66 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					admitManualStart(
 						db,
 						orgId,
-						transitionRow(
-							{
-								table: "investigations",
-								id,
-								from: INVESTIGATION_TRANSITIONS.restart.from,
-								to: "investigating",
-							},
-							(from) =>
-								db.run(
-									PG.update(Investigations)
-										.set(($) => ({
-											status: "investigating",
-											error: null,
-											startedAt: nowMs,
-											autonomousTurns: $.autonomousTurns.add(1),
-											updatedAt: nowMs,
-										}))
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.id.eq(id),
-											// Only from the status read above, so a concurrent resolve is a conflict.
-											$.status.eq(existing.status),
-											PG.or(
-												$.status.in_(...from),
-												PG.and($.status.eq("investigating"), $.startedAt.isNull()),
-											),
-										])
-										.returning("incidentKind", "incidentId"),
-								),
-						),
+						Effect.gen(function* () {
+							const pass = yield* transitionRow(
+								{
+									table: "investigations",
+									id,
+									from: INVESTIGATION_TRANSITIONS.restart.from,
+									to: "investigating",
+								},
+								(from) =>
+									db.run(
+										PG.update(Investigations)
+											.set(($) => ({
+												status: "investigating",
+												error: null,
+												startedAt: nowMs,
+												autonomousTurns: $.autonomousTurns.add(1),
+												updatedAt: nowMs,
+											}))
+											.where(($) => [
+												$.orgId.eq(orgId),
+												$.id.eq(id),
+												// Only from the status read above, so a concurrent resolve is a conflict.
+												$.status.eq(existing.status),
+												$.updatedAt.eq(
+													DateTime.toEpochMillis(
+														DateTime.makeUnsafe(existing.updatedAt),
+													),
+												),
+												PG.or(
+													$.status.in_(...from),
+													PG.and(
+														$.status.eq("investigating"),
+														$.startedAt.isNull(),
+													),
+												),
+											])
+											.returning("incidentKind", "incidentId", "autonomousTurns"),
+									),
+							)
+							// Commit pending with the reservation: there is no post-RPC projection to lose.
+							const anomaly =
+								pass.incidentKind === "anomaly"
+									? decodeAnomalyIncidentId(pass.incidentId)
+									: Option.none()
+							if (Option.isNone(anomaly))
+								return { autonomousTurns: pass.autonomousTurns, priorTriage: undefined }
+							const [priorTriage] = yield* db.run(
+								PG.from(AnomalyIncidents)
+									.select("id", "triageStatus")
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(anomaly.value)])
+									.forUpdate(),
+							)
+							if (priorTriage)
+								yield* db.run(
+									PG.update(AnomalyIncidents)
+										.set({ triageStatus: "pending" })
+										.where(($) => [$.orgId.eq(orgId), $.id.eq(priorTriage.id)]),
+								)
+							return { autonomousTurns: pass.autonomousTurns, priorTriage }
+						}),
 					),
 				).pipe(
 					Effect.catchTag("@maple/backend/TransitionConflictError", () =>
@@ -713,14 +872,14 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						),
 					),
 				)
-				yield* settleAnomalyTriage(orgId, [restarted], "investigating", nowMs)
-				const restarting = new InvestigationDocument({
-					...existing,
-					status: "investigating",
-					error: null,
-					updatedAt: decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(nowMs))),
-				})
-				yield* sendAutonomousTurn(orgId, restarting, nowMs, by)
+				yield* sendAutonomousTurn(
+					orgId,
+					existing,
+					nowMs,
+					by,
+					restarted.autonomousTurns,
+					restarted.priorTriage,
+				)
 				return yield* getInvestigation(orgId, id)
 			})
 
@@ -791,7 +950,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 			 */
 			const submitDiagnosis: InvestigationServiceApi["submitDiagnosis"] = Effect.fn(
 				"InvestigationService.submitDiagnosis",
-			)(function* (orgId, id, request) {
+			)(function* (orgId, id, request, investigationPass) {
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.investigation.id": id })
 				const nowMs = yield* Clock.currentTimeMillis
 				const row = yield* loadRow(orgId, id)
@@ -816,6 +975,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						? applyInconclusiveWrites({
 								orgId,
 								investigationId: id,
+								investigationPass,
 								report: result,
 								model,
 								inputTokens,
@@ -825,6 +985,7 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						: applyDiagnosisWrites({
 								orgId,
 								investigationId: id,
+								investigationPass,
 								report: result,
 								issueId: row.issueId ?? null,
 								subjectType: subjectTypeOf(row.subjectJson),
@@ -893,12 +1054,27 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 				// all when reached over internal RPC, which never populates those fields.
 
 				const updated = yield* loadRow(orgId, id)
+				// A report that did not land was not recorded, whatever kept it out: a newer pass owns the
+				// row, or the row no longer takes one (failed by the stale sweep or by a restart's rollback,
+				// resolved by a person). Say so, for a pass and for an attended follow-up alike: a caller
+				// that reads any document as success ends its turn believing the report landed.
+				if (outcome !== "applied") {
+					const superseded = outcome === "superseded"
+					return yield* new InvestigationTransitionError({
+						message: superseded
+							? "This investigation was restarted: a newer pass owns it, and this report was not recorded."
+							: `This investigation is ${updated?.status ?? "no longer investigating"}; this report was not recorded.`,
+						investigationId: id,
+						fromStatus: superseded ? "investigating" : (updated?.status ?? "failed"),
+						toStatus: request.partial === true ? "inconclusive" : "diagnosed",
+					})
+				}
 				return yield* documentFor(orgId, updated ?? row)
 			})
 
 			const recordProgress: InvestigationServiceApi["recordProgress"] = Effect.fn(
 				"InvestigationService.recordProgress",
-			)(function* (orgId, id, progress) {
+			)(function* (orgId, id, progress, investigationPass) {
 				yield* Effect.annotateCurrentSpan({
 					orgId,
 					"maple.investigation.id": id,
@@ -910,21 +1086,35 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 					db.run(
 						PG.update(Investigations)
 							.set({ progressJson: progress })
-							.where(($) => [$.orgId.eq(orgId), $.id.eq(id), $.status.eq("investigating")]),
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(id),
+								$.status.eq("investigating"),
+								...(investigationPass === undefined
+									? []
+									: [$.autonomousTurns.eq(investigationPass)]),
+							]),
 					),
 				)
 			})
 
 			const failInvestigation: InvestigationServiceApi["failInvestigation"] = Effect.fn(
 				"InvestigationService.failInvestigation",
-			)(function* (orgId, id, error) {
+			)(function* (orgId, id, error, investigationPass) {
 				yield* Effect.annotateCurrentSpan({ orgId, "maple.investigation.id": id })
 				const nowMs = yield* Clock.currentTimeMillis
 				const failed = yield* dbExecute((db) =>
 					db.run(
 						PG.update(Investigations)
 							.set({ status: "failed", error, updatedAt: nowMs })
-							.where(($) => [$.orgId.eq(orgId), $.id.eq(id), $.status.eq("investigating")])
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.id.eq(id),
+								$.status.eq("investigating"),
+								...(investigationPass === undefined
+									? []
+									: [$.autonomousTurns.eq(investigationPass)]),
+							])
 							.returning("incidentKind", "incidentId"),
 					),
 				)

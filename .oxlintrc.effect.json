@@ -153,6 +153,7 @@
 			// The plain-TS modules of the selfhost app: no Effect import, so the Effect-idiom rules have
 			// nothing to migrate yet. Real TS-safety rules (typescript/*, maple/*) stay on for these files.
 			"files": [
+				"apps/selfhost/src/ai/do-shim.ts",
 				"apps/selfhost/src/cron.test.ts",
 				"apps/selfhost/src/gate.test.ts",
 				"apps/selfhost/src/gate.ts",

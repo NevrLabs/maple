@@ -526,6 +526,11 @@ export const ChatTurnOrigin = Schema.Union([
 		kind: Schema.Literal("autonomous"),
 		startedBy: Schema.optionalKey(AutonomousTurnStarter),
 		/**
+		 * The pass (`autonomousTurns`) the turn was reserved for. Its writes to the investigation row are
+		 * fenced on it, so a swept pass cannot land on its replacement. Absent on turns recorded before it.
+		 */
+		investigationPass: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+		/**
 		 * Where a pull request pass posts: a public repository's comments are world-readable, so its
 		 * pass reads no telemetry. Absent reads as public; set it with {@link pullRequestTurnOrigin}.
 		 */

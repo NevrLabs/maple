@@ -23,7 +23,7 @@ import { DASHBOARD_AUTHORING_TOOLS } from "./approval-permission"
 import { MUTATING_TOOL_NAMES } from "./permissions"
 import type { TenantContext } from "@maple/domain/http"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import { AGENTS, agentForSession, isAutonomousTurn, sessionOf } from "./agents"
+import { AGENTS, agentForSession, investigationPassOf, isAutonomousTurn, sessionOf } from "./agents"
 import { profileForTenant, profileForTurn, toolSurfaceForApproval } from "./profiles"
 import { CONNECTOR_SYSTEM_PROMPT } from "./prompts"
 import { buildChatToolkit } from "./maple-toolkit"
@@ -109,6 +109,13 @@ describe("sessionOf", () => {
 		assert.isTrue(isAutonomousTurn(row, { kind: "autonomous" }))
 		assert.isFalse(isAutonomousTurn(row, { kind: "app" }))
 		assert.isFalse(isAutonomousTurn(row, CONNECTOR_ORIGIN))
+	})
+
+	it("reads the pass a turn writes for from its own origin", () => {
+		assert.strictEqual(investigationPassOf({ kind: "autonomous", investigationPass: 2 }), 2)
+		// Recorded before passes travelled with turns: its writes stay unfenced.
+		assert.isUndefined(investigationPassOf({ kind: "autonomous" }))
+		assert.isUndefined(investigationPassOf({ kind: "app" }))
 	})
 })
 

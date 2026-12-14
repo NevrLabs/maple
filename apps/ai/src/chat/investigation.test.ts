@@ -4,10 +4,12 @@
  */
 import type { ChatTurnOrigin } from "@maple/domain/chat-session"
 import { MAPLE_NATIVE_SESSION_ID_ATTR } from "@maple/domain/gen-ai"
-import { ChatConnectorId, ExternalUserId } from "@maple/primitives"
+import { InvestigationTransitionError } from "@maple/domain/http"
+import { ChatConnectorId, ExternalUserId, InvestigationId } from "@maple/primitives"
 import { Effect, Schema } from "effect"
 import { assert, describe, it } from "vitest"
 import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
+import { MapleToolFailure } from "../mcp/tools/llm-tools"
 import { type CompletionRun, SUBMIT_DIAGNOSIS } from "./completion"
 import { diagnosisCompletion, type SubmitDiagnosis } from "./investigation"
 import { makeRunUsage } from "./usage"
@@ -89,5 +91,32 @@ describe("diagnosisCompletion", () => {
 		assert.include(String(attributes?.get("gen_ai.tool.description")), "structured diagnosis")
 		// The same session identity every other tool span carries, so the call files under its turn.
 		assert.equal(attributes?.get(MAPLE_NATIVE_SESSION_ID_ATTR), "session-1")
+	})
+
+	/**
+	 * A report the service refused (a newer pass owns the investigation) is not a recorded diagnosis.
+	 * The pass that wrote it has to hear that, or it ends believing its report landed.
+	 */
+	it("answers a refused report with the refusal, and stays unsubmitted", async () => {
+		const completion = diagnosisCompletion({ kind: "autonomous" }, () =>
+			Effect.fail(
+				new InvestigationTransitionError({
+					message:
+						"This investigation was restarted; a newer pass owns it, and this report was not recorded.",
+					investigationId: Schema.decodeSync(InvestigationId)(
+						"0f4d2c8e-0000-4000-8000-000000000051",
+					),
+					fromStatus: "investigating",
+					toStatus: "diagnosed",
+				}),
+			),
+		)?.(runFor())
+		assert.isDefined(completion)
+		const failure = await Effect.runPromise(
+			Effect.flip(completion.handlers[SUBMIT_DIAGNOSIS](sampleSubmission())),
+		)
+		assert.instanceOf(failure, MapleToolFailure)
+		assert.include(failure.message, "was not recorded")
+		assert.isFalse(completion.submitted())
 	})
 })

@@ -24,6 +24,8 @@ export interface SqlCursor<T> extends Iterable<T> {
 export type SqlExec = <T>(query: string, ...params: ReadonlyArray<unknown>) => SqlCursor<T>
 
 export interface DurableObjectCtx {
+	migrate(script: string): void
+	close(): void
 	readonly id: { readonly name: string; readonly toString: () => string }
 	readonly storage: {
 		readonly sql: { readonly exec: SqlExec }
@@ -51,20 +53,10 @@ const cursorOf = <T>(rows: ReadonlyArray<T>, columns: ReadonlyArray<string>): Sq
 const execOf =
 	(db: Database): SqlExec =>
 	<T>(query: string, ...params: ReadonlyArray<unknown>): SqlCursor<T> => {
-		// Durable Object `exec` runs DDL as well as queries; bun's `query` only prepares statements.
-		if (!/^\s*(select|with|pragma|explain)\b/i.test(query)) {
-			// `exec` takes a whole migration file; `run` takes one statement.
-			if (params.length === 0) db.exec(query)
-			else db.run(query, ...(params as Array<never>))
-			return cursorOf<T>([], [])
-		}
 		const statement = db.query(query)
 		const rows = (statement.all(...(params as Array<never>)) as ReadonlyArray<T>) ?? []
 		return cursorOf(rows, statement.columnNames)
 	}
-
-/** Alarms live in this process: one timer per session, replaced on every `setAlarm`. */
-const alarms = new Map<string, ReturnType<typeof setTimeout>>()
 
 /**
  * Open (or reopen) the object for `sessionId`. `onAlarm` runs when a timer the session armed fires;
@@ -77,35 +69,43 @@ export const openSessionCtx = (options: {
 	readonly waitUntil?: (promise: Promise<unknown>) => void
 }): DurableObjectCtx => {
 	mkdirSync(options.dir, { recursive: true })
-	const db = new Database(join(options.dir, `${options.sessionId.replace(/[^A-Za-z0-9_-]/g, "_")}.sqlite`), {
-		create: true,
-	})
-	db.exec("PRAGMA journal_mode = WAL")
+	const db = new Database(
+		join(options.dir, `${options.sessionId.replace(/[^A-Za-z0-9_-]/g, "_")}.sqlite`),
+		{
+			create: true,
+		},
+	)
+	let alarm: ReturnType<typeof setTimeout> | undefined
+	let open = true
+	const close = () => {
+		if (!open) return
+		open = false
+		clearTimeout(alarm)
+		db.close()
+	}
 	const waitUntil = options.waitUntil ?? ((promise: Promise<unknown>) => void promise.catch(() => {}))
 	return {
+		close,
+		migrate: (script) => {
+			db.run(script)
+		},
 		id: { name: options.sessionId, toString: () => options.sessionId },
 		storage: {
 			sql: { exec: execOf(db) },
 			setAlarm: async (at) => {
-				const existing = alarms.get(options.sessionId)
-				if (existing !== undefined) clearTimeout(existing)
-				const delay = Math.max(0, at - Date.now())
-				alarms.set(
-					options.sessionId,
-					setTimeout(() => {
-						alarms.delete(options.sessionId)
-						options.onAlarm()
-					}, delay),
-				)
+				clearTimeout(alarm)
+				alarm = setTimeout(options.onAlarm, Math.max(0, at - Date.now()))
 			},
 			deleteAlarm: async () => {
-				const existing = alarms.get(options.sessionId)
-				if (existing !== undefined) clearTimeout(existing)
-				alarms.delete(options.sessionId)
+				clearTimeout(alarm)
 			},
 			deleteAll: async () => {
-				db.exec("PRAGMA writable_schema = ON")
-				db.close()
+				db.transaction(() => {
+					db.run(`DROP TABLE IF EXISTS events;
+						DROP TABLE IF EXISTS session;
+						DROP TABLE IF EXISTS history_snapshot;
+						DROP TABLE IF EXISTS review_checkpoints;`)
+				})()
 			},
 		},
 		waitUntil,

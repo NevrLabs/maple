@@ -30,19 +30,19 @@ const basePorts = selfhostPorts(env, vcsStore === null ? undefined : storeProduc
 // `MAPLE_AI_URL` wins: the AI worker then runs as its own service (workerd) and this process only
 // forwards. Without it the transport stays in-process, which is the single-container case.
 const aiBaseUrl = env.MAPLE_AI_URL
-const chatSessionsOptions = {
+const sessions = chatSessionsLayer({
 	dir: process.env.MAPLE_CHAT_SESSIONS_DIR ?? "data/chat-sessions",
 	env,
 	clients: selfhostAiClients(),
-}
+})
 const aiFetcher =
 	typeof aiBaseUrl === "string" && aiBaseUrl !== ""
 		? makeHttpFetcher(aiBaseUrl)
-		: makeMcpFetcher(env, chatSessionsOptions)
+		: makeMcpFetcher(env, sessions)
 // The investigation path asks `ChatSessions` for a session by id. It has to be on the *route*
 // graph's ports, not only on the forward path: `InvestigationService` reads it from there, and with
 // it absent every start answers `no_binding` (the "agent_unavailable" a person sees).
-const ports = Layer.merge(basePorts, chatSessionsLayer(chatSessionsOptions))
+const ports = Layer.merge(basePorts, sessions)
 const forwardPorts = Layer.merge(ports, aiWorkerPort(aiFetcher))
 const port = Number(process.env.PORT ?? 3472)
 

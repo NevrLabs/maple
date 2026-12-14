@@ -243,6 +243,7 @@ describe("maybeEnqueueTriage", () => {
 			// Raised by the incident, so no person answers for what the pass reads.
 			assert.deepStrictEqual(turn.origin, {
 				kind: "autonomous",
+				investigationPass: 1,
 				startedBy: { kind: "producer", producer: "incident_triage" },
 			})
 

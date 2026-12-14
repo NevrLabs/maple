@@ -70,6 +70,7 @@ export const subjectTypeOf = (subjectJson: unknown): Option.Option<Investigation
 export interface ApplyDiagnosisInput {
 	readonly orgId: OrgId
 	readonly investigationId: InvestigationId
+	readonly investigationPass?: number | undefined
 	readonly report: AiTriageResult
 	/** Linked error issue, when the subject has one. Null skips the issue-side writes. */
 	readonly issueId: string | null
@@ -96,32 +97,70 @@ export interface ApplyDiagnosisInput {
 	readonly subjectType: Option.Option<InvestigationSubjectType>
 }
 
-/** Whether a diagnosis or partial actually reached the row. */
-export type DiagnosisOutcome = "applied" | "dropped"
+/** Whether a diagnosis or partial actually reached the row, or a newer pass owned it. */
+export type DiagnosisOutcome = "applied" | "dropped" | "superseded"
+
+/** What both publishers share: the row they write, and the pass they are fenced to. */
+interface LateWriteTarget {
+	readonly orgId: OrgId
+	readonly investigationId: InvestigationId
+	readonly investigationPass?: number | undefined
+}
 
 /**
  * A report outside the transition's `from` set (a run the stale sweep failed, or one a person
- * resolved) keeps its state: the late write is dropped, not applied.
+ * resolved) keeps its state: the late write is dropped, not applied. A report fenced to a pass
+ * the row no longer holds is refused outright (`superseded`), so no caller reads the unchanged
+ * row as a recorded report.
+ *
+ * The row is locked first and both answers come from that locked read, in the write's own
+ * transaction: a refused restart refunds the pass counter, and an answer re-derived after the
+ * write could see the old pass number again.
  */
 const dropLateWrite = (
-	investigationId: InvestigationId,
+	orm: MapleDb,
+	input: LateWriteTarget,
 	to: InvestigationStatus,
 	from: Arr.NonEmptyReadonlyArray<InvestigationStatus>,
 	write: (
 		from: Arr.NonEmptyReadonlyArray<InvestigationStatus>,
 	) => Effect.Effect<ReadonlyArray<unknown>, MapleDbError>,
 ): Effect.Effect<DiagnosisOutcome, MapleDbError> =>
-	transitionRow({ table: "investigations", id: investigationId, from, to }, write).pipe(
-		Effect.as<DiagnosisOutcome>("applied"),
-		Effect.catchTag("@maple/backend/TransitionConflictError", (conflict) =>
-			Effect.gen(function* () {
-				yield* Effect.annotateCurrentSpan({ "maple.investigation.late_write_dropped": to })
-				yield* Effect.logWarning("Dropped a late investigation write").pipe(
-					Effect.annotateLogs({ investigationId, to, message: conflict.message }),
-				)
-				return "dropped" as const
-			}),
-		),
+	orm.transaction(
+		Effect.gen(function* () {
+			const [owner] = yield* orm.run(
+				PG.from(Investigations)
+					.select("status", "autonomousTurns")
+					.where(($) => [$.orgId.eq(input.orgId), $.id.eq(input.investigationId)])
+					.forUpdate(),
+			)
+			if (
+				input.investigationPass !== undefined &&
+				owner !== undefined &&
+				owner.autonomousTurns !== input.investigationPass
+			) {
+				return "superseded" as const
+			}
+			return yield* transitionRow(
+				{ table: "investigations", id: input.investigationId, from, to },
+				write,
+			).pipe(
+				Effect.as<DiagnosisOutcome>("applied"),
+				Effect.catchTag("@maple/backend/TransitionConflictError", (conflict) =>
+					Effect.gen(function* () {
+						yield* Effect.annotateCurrentSpan({ "maple.investigation.late_write_dropped": to })
+						yield* Effect.logWarning("Dropped a late investigation write").pipe(
+							Effect.annotateLogs({
+								investigationId: input.investigationId,
+								to,
+								message: conflict.message,
+							}),
+						)
+						return "dropped" as const
+					}),
+				),
+			)
+		}),
 	)
 
 /**
@@ -136,7 +175,8 @@ const writeDiagnosis = (orm: MapleDb, input: ApplyDiagnosisInput) =>
 		const now = input.nowMs
 
 		const landed = yield* dropLateWrite(
-			input.investigationId,
+			orm,
+			input,
 			"diagnosed",
 			INVESTIGATION_TRANSITIONS.diagnose.from,
 			(from) =>
@@ -161,11 +201,14 @@ const writeDiagnosis = (orm: MapleDb, input: ApplyDiagnosisInput) =>
 							$.orgId.eq(input.orgId),
 							$.id.eq(input.investigationId),
 							$.status.in_(...from),
+							...(input.investigationPass === undefined
+								? []
+								: [$.autonomousTurns.eq(input.investigationPass)]),
 						])
 						.returning("id"),
 				),
 		)
-		if (landed === "dropped") return landed
+		if (landed !== "applied") return landed
 
 		if (!input.issueId) return landed
 		// See `subjectType` above: a verification's report must not re-rank the issue.
@@ -238,6 +281,7 @@ export const applyDiagnosisWrites: (
 export interface ApplyInconclusiveInput {
 	readonly orgId: OrgId
 	readonly investigationId: InvestigationId
+	readonly investigationPass?: number | undefined
 	/** The partial: what was ruled out, what could not be checked, the weak lead. */
 	readonly report: AiTriageResult
 	readonly model: string | null
@@ -269,35 +313,34 @@ export interface ApplyInconclusiveInput {
  *   render in a destructive box. The report replaces it.
  */
 const writeInconclusive = (orm: MapleDb, input: ApplyInconclusiveInput) =>
-	dropLateWrite(
-		input.investigationId,
-		"inconclusive",
-		INVESTIGATION_TRANSITIONS.concludePartial.from,
-		(from) =>
-			orm.run(
-				PG.update(Investigations)
-					.set({
-						status: "inconclusive",
-						reportJson: input.report,
-						severity: null,
-						// Always low, whatever the report says. Nothing was established, and a
-						// partial that claims medium confidence in a lead is a promotion nobody
-						// made, reintroduced one layer down.
-						confidence: "low",
-						model: input.model,
-						inputTokens: input.inputTokens,
-						outputTokens: input.outputTokens,
-						error: null,
-						diagnosedAt: null,
-						updatedAt: input.nowMs,
-					})
-					.where(($) => [
-						$.orgId.eq(input.orgId),
-						$.id.eq(input.investigationId),
-						$.status.in_(...from),
-					])
-					.returning("id"),
-			),
+	dropLateWrite(orm, input, "inconclusive", INVESTIGATION_TRANSITIONS.concludePartial.from, (from) =>
+		orm.run(
+			PG.update(Investigations)
+				.set({
+					status: "inconclusive",
+					reportJson: input.report,
+					severity: null,
+					// Always low, whatever the report says. Nothing was established, and a
+					// partial that claims medium confidence in a lead is a promotion nobody
+					// made, reintroduced one layer down.
+					confidence: "low",
+					model: input.model,
+					inputTokens: input.inputTokens,
+					outputTokens: input.outputTokens,
+					error: null,
+					diagnosedAt: null,
+					updatedAt: input.nowMs,
+				})
+				.where(($) => [
+					$.orgId.eq(input.orgId),
+					$.id.eq(input.investigationId),
+					$.status.in_(...from),
+					...(input.investigationPass === undefined
+						? []
+						: [$.autonomousTurns.eq(input.investigationPass)]),
+				])
+				.returning("id"),
+		),
 	)
 
 /**

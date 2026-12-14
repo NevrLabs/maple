@@ -69,6 +69,7 @@ export interface StartInvestigationTurnInput {
 	 * subject. Decides what the pass may reach that takes a role, so every caller says which.
 	 */
 	readonly startedBy: AutonomousTurnStarter
+	readonly investigationPass?: number
 	readonly nowMs: number
 	/** Optional deterministic user message id so replayed kickoffs cannot start a second turn. */
 	readonly messageId?: string
@@ -84,7 +85,7 @@ export interface StartInvestigationTurnInput {
 
 export type StartInvestigationTurnResult =
 	| { readonly started: true }
-	/** `busy`: the session already has a turn in flight, so the pass is already under way. */
+	/** `busy`: this pass did not start. A follow-up may own the session instead. */
 	| { readonly started: false; readonly reason: "no_binding" | "busy" | "error" }
 
 export interface InvestigationStarterApi {
@@ -92,8 +93,7 @@ export interface InvestigationStarterApi {
 		input: AdmitInvestigationInput<A>,
 	) => Effect.Effect<InvestigationAdmission<A>, DatabaseError>
 	/**
-	 * Kick off the pass. A missing binding or a turn that could not be claimed marks the row
-	 * `failed` with a retryable reason and says so on the span.
+	 * A missing binding or RPC failure marks the row failed. On `busy` the caller owns its reservation.
 	 */
 	readonly startTurn: (
 		input: StartInvestigationTurnInput,
@@ -206,6 +206,7 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 										$.orgId.eq(orgId),
 										$.id.eq(investigationId),
 										$.status.in_(...INVESTIGATION_TRANSITIONS.fail.from),
+										$.autonomousTurns.eq(input.investigationPass ?? 1),
 									]),
 							),
 						)
@@ -221,6 +222,8 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 										$.orgId.eq(orgId),
 										$.id.eq(investigationId),
 										$.status.eq("investigating"),
+										// A pending retry belongs to the pass that asked for it, as every other write does.
+										$.autonomousTurns.eq(input.investigationPass ?? 1),
 										...(error === null ? [$.error.isNotNull()] : []),
 									]),
 							),
@@ -241,6 +244,7 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 					buildIncidentContextMessage(AUTONOMOUS_KICKOFF_LEAD, input.subject, input.snapshot),
 					"",
 				)
+				// The pass travels with the turn: everything it writes to the row is fenced on it.
 				const turnRequest: Parameters<typeof stub.beginTurn>[0] =
 					input.messageId === undefined
 						? {
@@ -253,7 +257,11 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 									roles: [],
 									authMode: "self_hosted",
 								}),
-								origin: { kind: "autonomous", startedBy: input.startedBy },
+								origin: {
+									kind: "autonomous",
+									startedBy: input.startedBy,
+									investigationPass: input.investigationPass ?? 1,
+								},
 							}
 						: {
 								sessionId,
@@ -265,7 +273,11 @@ export class InvestigationStarter extends Context.Service<InvestigationStarter, 
 									roles: [],
 									authMode: "self_hosted",
 								}),
-								origin: { kind: "autonomous", startedBy: input.startedBy },
+								origin: {
+									kind: "autonomous",
+									startedBy: input.startedBy,
+									investigationPass: input.investigationPass ?? 1,
+								},
 								dedupeMessageId: true,
 							}
 				const claimed = yield* Effect.exit(stub.beginTurn(turnRequest))
