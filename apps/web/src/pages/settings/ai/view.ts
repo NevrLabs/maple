@@ -361,11 +361,14 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 	const { model } = ctx
 	const isCustom = picked === "custom"
 	const isFederated = model.providerDraft.credential === "workload_identity"
+	// An endpoint already typed stays on screen under an API key too: the save would still send the
+	// key there, so it must stay where it can be seen and cleared, never ride along unseen.
+	const hasEndpoint = Str.trim(model.providerDraft.baseUrl) !== ""
 	return h.form
 		.class(vstackClass({ gap: "3" }))
 		.on("submit", Msg.SubmittedProvider(), { preventDefault: true })
 		.children(
-			(isCustom || isFederated) &&
+			(isCustom || isFederated || hasEndpoint) &&
 				DraftField(h, {
 					model,
 					field: "baseUrl",
@@ -375,7 +378,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 					// card it is picked on; a provider's own API would refuse it on every pass.
 					description: isCustom
 						? "Any gateway speaking this shape. It must be http(s)."
-						: "Your gateway, verifying this deployment's JWKS. Required with workload identity; a provider's own API takes an API key instead.",
+						: "Leave empty for the provider's own API. With workload identity it is your gateway, the one verifying this deployment's JWKS.",
 				}),
 			DraftField(h, {
 				model,

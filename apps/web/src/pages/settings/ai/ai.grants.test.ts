@@ -144,4 +144,27 @@ describe("/settings AI grants", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
+	it("keeps a typed endpoint on screen after switching back to API key, so a key is never saved to an unseen gateway", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* HtmlScene.make(seededAiTab({ picked: "anthropic" }), {
+						orgId: "org_parity",
+						grants: BOTH,
+						isTriageAvailable: true,
+					})
+					s.loaded("key", keyDocument(false, false))
+					s.loaded("triage", triageDocument())
+					s.loaded("provider", providerDocument())
+					const endpoint = HtmlLocator.role("textbox", { name: "Endpoint URL" })
+					s.click(HtmlLocator.role("button", { name: "Workload identity" }))
+					s.type(endpoint, "https://models.example.test")
+					s.click(HtmlLocator.role("button", { name: "API key" }))
+					// The save would still carry that URL with the key: it stays visible, where it can be cleared.
+					s.expect(endpoint).toHaveValue("https://models.example.test")
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
 })
