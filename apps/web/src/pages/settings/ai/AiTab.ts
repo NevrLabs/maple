@@ -258,13 +258,12 @@ type Step = Parameters<Update["ClickedSaveLimits"]>[0]
 
 /**
  * A saved row's card picked by a click starts from what the row stores, as it did before the click:
- * an empty draft would otherwise save blanks over the stored endpoint and model. A draft that already
- * holds edits is left alone.
+ * an empty draft would otherwise save blanks over the stored endpoint and model. A draft that was
+ * edited on its card is left alone, so fields an administrator cleared on purpose stay cleared.
  */
 const seededDraft = ($: Step, provider: Provider): Partial<AiTabModel> => {
-	const draft = $.model.providerDraft
 	const saved = savedProviderOf(valueOf($.queries.provider))
-	if (saved !== provider || draft.baseUrl !== "" || draft.model !== "" || draft.apiKey !== "") return {}
+	if (saved !== provider || $.model.isDraftEdited) return {}
 	return { providerDraft: providerDraftOf({ ...$.model, picked: null }, valueOf($.queries.provider)) }
 }
 
@@ -300,11 +299,13 @@ const update: Update = {
 	PickedCredential: ($, { credential }) =>
 		$.evolve({
 			...adoptCard($),
+			isDraftEdited: true,
 			providerDraft: { ...providerDraftOf($.model, valueOf($.queries.provider)), credential },
 		}),
 	PickedProtocol: ($, { protocol }) =>
 		$.evolve({
 			...adoptCard($),
+			isDraftEdited: true,
 			providerDraft: { ...providerDraftOf($.model, valueOf($.queries.provider)), protocol },
 		}),
 	ChangedProviderField: ($, { field, value }) =>
@@ -312,6 +313,7 @@ const update: Update = {
 			? $.model
 			: $.evolve({
 					...adoptCard($),
+					isDraftEdited: true,
 					providerDraft: {
 						...providerDraftOf($.model, valueOf($.queries.provider)),
 						[field]: value,
@@ -348,6 +350,8 @@ const update: Update = {
 	SavedProvider: ($) =>
 		$.evolve({
 			providerWrite: "Idle",
+			// Saved as drafted: a later click on the card starts from what the row now stores.
+			isDraftEdited: false,
 			providerDraft: { ...$.model.providerDraft, apiKey: "" },
 		}).run(toast("success", "Model provider saved")),
 	FailedSaveProvider: ($, { error }) =>
@@ -357,7 +361,9 @@ const update: Update = {
 			? $.model
 			: $.evolve({ providerWrite: "Removing" }).run(RemoveModelProvider.make({})),
 	RemovedProvider: ($) =>
-		$.evolve({ providerWrite: "Idle", picked: null }).run(toast("success", "Switched to Maple managed")),
+		$.evolve({ providerWrite: "Idle", picked: null, isDraftEdited: false }).run(
+			toast("success", "Switched to Maple managed"),
+		),
 	FailedRemoveProvider: ($, { error }) =>
 		$.evolve({ providerWrite: "Idle" }).run(toast("error", "Couldn't remove the provider", error)),
 	ClickedRetryTriage: ($) => $.run(RetryAiReads.make({ read: "triage" })),

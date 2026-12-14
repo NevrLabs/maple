@@ -303,4 +303,41 @@ describe("AI tab", () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
+
+	it("fields an administrator cleared on a saved card stay cleared across a switch away and back", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("openai", undefined, "api_key", {
+						baseUrl: "https://gw.example.test",
+						model: "gpt-x",
+					}),
+				)
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				// Both cleared on purpose: the provider's own API and its default model from now on.
+				s.send(Msg.ChangedProviderField({ field: "baseUrl", value: "" }))
+				s.send(Msg.ChangedProviderField({ field: "model", value: "" }))
+				s.send(Msg.PickedProvider({ provider: "managed" }))
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-new" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The cleared fields are not seeded back from the row: the edit was deliberate.
+				expect(argsOf(s)).toEqual({
+					provider: "openai",
+					protocol: "openai",
+					credential: "api_key",
+					apiKey: "sk-new",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
 })

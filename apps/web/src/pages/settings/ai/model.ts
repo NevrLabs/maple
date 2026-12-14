@@ -62,6 +62,8 @@ export const AiTabModel = Schema.Struct({
 	/** A pick only opens a card; the provider changes when a key is saved or removed. */
 	picked: Schema.NullOr(Provider),
 	isReplacing: Schema.Boolean,
+	/** The own-endpoint draft was edited on its card: a saved row's values no longer seed it, so fields an administrator cleared stay cleared. */
+	isDraftEdited: Schema.Boolean,
 	keyDraft: Schema.String,
 	isKeyFocused: Schema.Boolean,
 	isKeyTouched: Schema.Boolean,
@@ -86,6 +88,7 @@ export type AiTabModel = typeof AiTabModel.Type
 export const AI_TAB_ENTRY: AiTabModel = {
 	picked: null,
 	isReplacing: false,
+	isDraftEdited: false,
 	keyDraft: "",
 	isKeyFocused: false,
 	isKeyTouched: false,
