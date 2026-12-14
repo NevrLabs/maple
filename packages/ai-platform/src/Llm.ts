@@ -232,6 +232,11 @@ export const llmSettingsConfig = Config.all({
 	/** The `anthropic` provider, and any endpoint that speaks the Messages API. */
 	ANTHROPIC_API_KEY: optionalSecret("ANTHROPIC_API_KEY"),
 	ANTHROPIC_BASE_URL: optionalTrimmed("ANTHROPIC_BASE_URL"),
+	/**
+	 * `true` sends the `anthropic` key as `Authorization: Bearer` as well as `x-api-key`: for a gateway
+	 * that verifies tokens and reads the bearer. Anthropic's own API takes only `x-api-key`.
+	 */
+	ANTHROPIC_BEARER_AUTH: optionalTrimmed("ANTHROPIC_BEARER_AUTH"),
 	/** Decision model id, overriding {@link DEFAULT_DECISION_MODEL}. */
 	MAPLE_DECISION_MODEL: optionalTrimmed("MAPLE_DECISION_MODEL"),
 	/** Maple's own org: the only one whose model and tool spans carry the conversation. */
@@ -1103,6 +1108,8 @@ export interface OrgModelProviderChoice {
 	readonly model?: string
 	/** A stored key, or the OIDC token minted for a federated row: both travel as a bearer. */
 	readonly credential?: Redacted.Redacted
+	/** The credential is a minted token: on the Anthropic shape it must also go out as `Authorization`. */
+	readonly isToken?: boolean
 }
 
 /**
@@ -1125,14 +1132,17 @@ export const withOrgModelProvider = (
 				ANTHROPIC_API_KEY: choice.credential,
 				// No endpoint means the provider's own API, said the form: never the deployment's endpoint.
 				ANTHROPIC_BASE_URL: choice.baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL,
-				...(choice.model === undefined ? undefined : { MAPLE_TRIAGE_MODEL_ANTHROPIC: choice.model }),
+				// Nor its model: the deployment's alias means nothing away from the deployment's gateway.
+				MAPLE_TRIAGE_MODEL_ANTHROPIC: choice.model ?? DEFAULT_ANTHROPIC_MODEL,
+				// A minted token is a bearer whatever the shape; Anthropic's client sends a key in `x-api-key` only.
+				ANTHROPIC_BEARER_AUTH: choice.isToken === true ? "true" : "false",
 			}
 		: {
 				...settings,
 				MAPLE_LLM_PROVIDER: "openai",
 				OPENAI_API_KEY: choice.credential,
 				OPENAI_BASE_URL: choice.baseUrl ?? DEFAULT_OPENAI_BASE_URL,
-				...(choice.model === undefined ? undefined : { MAPLE_TRIAGE_MODEL_OPENAI: choice.model }),
+				MAPLE_TRIAGE_MODEL_OPENAI: choice.model ?? DEFAULT_OPENAI_MODEL,
 			}
 }
 
@@ -1155,13 +1165,28 @@ export const layerLlm = (
 	// reaches it, and everything else goes out over the network as usual.
 	const http = layerWorkersAi(workersAi).pipe(Layer.provide(FetchHttpClient.layer))
 	const openAi = openAiCompatEndpoint(settings, accountId)
+	const anthropicKey = readSecret(settings, "ANTHROPIC_API_KEY") ?? Redacted.make("")
 	return Layer.mergeAll(
 		layerOpenRouterClient(settings, http),
 		OpenAiClient.layer({ apiKey: openAi.apiKey, apiUrl: openAi.apiUrl }).pipe(Layer.provide(http)),
 		// Native Messages API, for the `anthropic` provider and a custom endpoint of that shape.
 		AnthropicClient.layer({
-			apiKey: readSecret(settings, "ANTHROPIC_API_KEY") ?? Redacted.make(""),
+			apiKey: anthropicKey,
 			apiUrl: readString(settings, "ANTHROPIC_BASE_URL") ?? DEFAULT_ANTHROPIC_BASE_URL,
+			// `ANTHROPIC_BEARER_AUTH`: the key also travels as `Authorization: Bearer`, for a gateway that
+			// verifies tokens. Anthropic's own API wants only `x-api-key`, which the client always sets.
+			...(readLowerString(settings, "ANTHROPIC_BEARER_AUTH") === "true"
+				? {
+						transformClient: (client: HttpClient.HttpClient) =>
+							HttpClient.mapRequest(client, (request) =>
+								HttpClientRequest.setHeader(
+									request,
+									"authorization",
+									`Bearer ${Redacted.value(anthropicKey)}`,
+								),
+							),
+					}
+				: undefined),
 		}).pipe(Layer.provide(http)),
 	)
 }

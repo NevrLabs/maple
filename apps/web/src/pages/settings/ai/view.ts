@@ -355,7 +355,7 @@ const WorkloadIdentityGuide = (
 					as: "p",
 					className: "leading-relaxed",
 				}).children(
-					"Verify RS256 against the JWKS, then check iss, aud and exp. A token is minted per run and lasts 15 minutes; nothing is stored. OpenAI and Anthropic do not accept third-party OIDC — point this at a gateway you run.",
+					"Verify RS256 against the JWKS, then check iss, aud and exp. A token is minted per run, lasts 15 minutes and arrives as `Authorization: Bearer` on either shape; nothing is stored. OpenAI and Anthropic do not accept third-party OIDC — point this at a gateway you run.",
 				),
 			)
 
