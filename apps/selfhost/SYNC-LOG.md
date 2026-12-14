@@ -2140,3 +2140,26 @@ top of the merge: `b73f92363e` route table + lock entry, `3ab81a1aeb` snapshot c
     or image build needs it first.
   - `selfhost-up-20261203` (run 21) still on origin; the merged feature branches are the owner's to delete.
     `gates.yml` step labels still say "(PATCHES #28)" over suites that are upstream's own tests.
+
+## Deploy — 2026-12-14 — PR #51 on CT130 (COMPLETE) and Noovoleum (staged, unmerged) — owner go: "keep going until it's deployed on fxcluster and noov"
+
+- PR #51 (`fix/selfhost-http-effects`) merged at `694fd0876f` into `d0f42cee22fa` (tree identical to the gated head; `selfhost gates`
+  49125475264 on the head, 49189127796 on the tip). Ten CodeRabbit rounds, all inline threads resolved except the session-slot race,
+  which the owner took as a follow-up: Kaneo IT-87 (task.noovoleum.site, IT board). Fork CI stays red on nine base-owned lanes.
+  The independent reviewer route (devin-swe) returned no reply three times; no second model was substituted.
+- Images: NevrLabs/maple 49189134301 (noovoleum) and 49189130756 (homelab) on `d0f42cee`. selfhost `d0f42cee@sha256:2a415d95…`,
+  web `d0f42cee-noovoleum@sha256:8607a27f…`, web `d0f42cee-homelab@sha256:29530373…`; index digests carry amd64 + arm64.
+  `smoke arm64` red in the noovoleum run with the by-design `Configuration error: MAPLE_INTERNAL_ORG_ID is required`; green in the
+  homelab run.
+- CT130: pulled from ghcr on the guest (image IDs equal the registry digests; its web already ran the Actions homelab flavor).
+  PBS snapshot `pbs-deepvault:backup/ct/130/2026-12-14T01:07:33Z`. Rehearsal on the production dump with this exact image: restore
+  ok, 269 -> 271, 171 -> 174 public tables, `alert_flow_runs.engine_version integer NOT NULL DEFAULT 1`. Cutover 01:17:03-01:17:53Z
+  (writers down 29 s): api/alerting/scraper/electric-sync/migrate + web on `d0f42cee`; status, ingest and collector unchanged.
+  Setup Health 36/10, same IDs and counts before and after; restarts 0 (`status` restart=1 is from 2026-12-13); incidents since the
+  window 0/0/0; `/_api/health` 200; chat history for a well-formed session id, anonymous: 401 + `access-control-allow-origin: *`
+  (the PR's CORS on the chat graph); `/mcp` initialize, anonymous: 401 + Bearer challenge. Rollback:
+  `/opt/maple/backups/feature-20261214T010716Z/compose.override.pre-feature.yaml`.
+- Noovoleum: infra-deploy-docker #219 (head `f404e82a`, validate-pr green): selfhost x7 + web to the digests above, `COMMIT_SHA`
+  `d0f42cee22fa`; ingest `70b4bda4` and collector `57032169` kept on purpose (ingest inputs changed in the range, but moving the
+  company intake is its own rollout). NOT merged at this commit: the production-dump rehearsal, baseline readback, recreate
+  announcement and acceptance all need an AWS SSO session, which had expired on the agent host. A later commit records the merge.
