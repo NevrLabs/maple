@@ -256,13 +256,25 @@ type Impl = Parameters<typeof AiTabDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ClickedSaveLimits: unknown }>
 type Step = Parameters<Update["ClickedSaveLimits"]>[0]
 
+/**
+ * A saved row's card picked by a click starts from what the row stores, as it did before the click:
+ * an empty draft would otherwise save blanks over the stored endpoint and model. A draft that already
+ * holds edits is left alone.
+ */
+const seededDraft = ($: Step, provider: Provider): Partial<AiTabModel> => {
+	const draft = $.model.providerDraft
+	const saved = savedProviderOf(valueOf($.queries.provider))
+	if (saved !== provider || draft.baseUrl !== "" || draft.model !== "" || draft.apiKey !== "") return {}
+	return { providerDraft: providerDraftOf({ ...$.model, picked: null }, valueOf($.queries.provider)) }
+}
+
 /** Managed while the key is in use asks before removing it; otherwise the pick opens its card. */
 const picked = ($: Step, provider: Provider): Partial<AiTabModel> =>
 	provider === "managed" && isKeyInUse($.queries)
 		? $.model.keyWrite !== "Idle"
 			? {}
 			: { isRemoveOpen: true }
-		: { picked: provider }
+		: { picked: provider, ...seededDraft($, provider) }
 
 const saveLimits = ($: Step) => {
 	const triage = valueOf($.queries.triage)

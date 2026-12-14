@@ -267,4 +267,40 @@ describe("AI tab", () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
+
+	it("returning to a saved row's card by click starts from what is stored", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "api_key", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				// Away to Maple managed and back: the card is now named by a click, so the fallback no longer fills it.
+				s.send(Msg.PickedProvider({ provider: "managed" }))
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-new" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The replacement key is the only change: the stored endpoint and model ride along.
+				expect(argsOf(s)).toEqual({
+					provider: "anthropic",
+					protocol: "anthropic",
+					credential: "api_key",
+					baseUrl: "https://gw.example.test",
+					model: "claude-x",
+					apiKey: "sk-new",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
 })
