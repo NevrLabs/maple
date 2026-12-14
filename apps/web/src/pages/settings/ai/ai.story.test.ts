@@ -340,4 +340,72 @@ describe("AI tab", () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
+
+	it("an edit on another card does not stop the saved card from loading what its row stores", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				// A key typed on the OpenAI card, never saved.
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-openai" }))
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.send(Msg.ChangedProviderField({ field: "model", value: "claude-y" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The saved Anthropic card started from its own row: the other card's key and shape stayed there.
+				expect(argsOf(s)).toEqual({
+					provider: "anthropic",
+					protocol: "anthropic",
+					credential: "workload_identity",
+					baseUrl: "https://gw.example.test",
+					model: "claude-y",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("a save is not reseeded from the row the refetch has not replaced yet", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				s.send(Msg.ChangedProviderField({ field: "model", value: "claude-y" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+				// Away and back before the provider read has returned the saved row.
+				s.send(Msg.PickedProvider({ provider: "managed" }))
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The draft still holds what was just saved, not the row's pre-save model.
+				expect(argsOf(s)).toMatchObject({ provider: "anthropic", model: "claude-y" })
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
 })
