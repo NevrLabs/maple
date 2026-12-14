@@ -738,20 +738,17 @@ export const resolveTriageModel = (
 			genAiContentOf(settings, tags),
 		)
 	return openRouterModel(
-				readString(settings, "MAPLE_TRIAGE_MODEL_OPENROUTER") ??
-					(openRouterRegion(settings) === "eu"
-						? EU_DEFAULT_OPENROUTER_MODEL
-						: DEFAULT_OPENROUTER_MODEL),
-				tags,
-				// No effort. This resolver serves chat, AI triage *and* the validator, so a number
-				// picked here would retune three stages with different shapes at once.
-				{
-					unattended,
-					providerOrder: openRouterProviderOrder(settings),
-					content: genAiContentOf(settings, tags),
-				},
-			)
-
+		readString(settings, "MAPLE_TRIAGE_MODEL_OPENROUTER") ??
+			(openRouterRegion(settings) === "eu" ? EU_DEFAULT_OPENROUTER_MODEL : DEFAULT_OPENROUTER_MODEL),
+		tags,
+		// No effort. This resolver serves chat, AI triage *and* the validator, so a number
+		// picked here would retune three stages with different shapes at once.
+		{
+			unattended,
+			providerOrder: openRouterProviderOrder(settings),
+			content: genAiContentOf(settings, tags),
+		},
+	)
 }
 
 /** The organization's pick, when this region serves it: the EU endpoint 404s a model it lacks. */
@@ -1126,14 +1123,15 @@ export const withOrgModelProvider = (
 				...settings,
 				MAPLE_LLM_PROVIDER: "anthropic",
 				ANTHROPIC_API_KEY: choice.credential,
-				...(choice.baseUrl === undefined ? undefined : { ANTHROPIC_BASE_URL: choice.baseUrl }),
+				// No endpoint means the provider's own API, said the form: never the deployment's endpoint.
+				ANTHROPIC_BASE_URL: choice.baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL,
 				...(choice.model === undefined ? undefined : { MAPLE_TRIAGE_MODEL_ANTHROPIC: choice.model }),
 			}
 		: {
 				...settings,
 				MAPLE_LLM_PROVIDER: "openai",
 				OPENAI_API_KEY: choice.credential,
-				...(choice.baseUrl === undefined ? undefined : { OPENAI_BASE_URL: choice.baseUrl }),
+				OPENAI_BASE_URL: choice.baseUrl ?? DEFAULT_OPENAI_BASE_URL,
 				...(choice.model === undefined ? undefined : { MAPLE_TRIAGE_MODEL_OPENAI: choice.model }),
 			}
 }

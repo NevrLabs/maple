@@ -36,7 +36,7 @@ import { gridClass } from "@maple/views/kit/grid.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Option, String as Str } from "effect"
-import type { AiTabModel } from "./model"
+import { type AiTabModel, providerDraftOf } from "./model"
 import { denialReason } from "../../../kit/session-grants"
 import { limitsUpdate, PASSES_PER_DAY_LIMITS, parseDailyLimit, RUNS_PER_DAY_LIMITS } from "./ai-triage-limits"
 import { GatedControl } from "../../../kit/GatedControl"
@@ -362,18 +362,22 @@ const WorkloadIdentityGuide = (
 /** The form the three own-endpoint cards share, with `custom` also choosing a wire shape. */
 const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom") => {
 	const { model } = ctx
+	// A saved row's card shows what is stored until a click names it; the fields and buttons read
+	// that draft, so what is on screen is what a save would send.
+	const draft = providerDraftOf(model, valueOf(ctx.queries.provider))
+	const formModel = { ...model, providerDraft: draft }
 	const isCustom = picked === "custom"
-	const isFederated = model.providerDraft.credential === "workload_identity"
+	const isFederated = draft.credential === "workload_identity"
 	// An endpoint already typed stays on screen under an API key too: the save would still send the
 	// key there, so it must stay where it can be seen and cleared, never ride along unseen.
-	const hasEndpoint = Str.trim(model.providerDraft.baseUrl) !== ""
+	const hasEndpoint = Str.trim(draft.baseUrl) !== ""
 	return h.form
 		.class(vstackClass({ gap: "3" }))
 		.on("submit", Msg.SubmittedProvider(), { preventDefault: true })
 		.children(
 			(isCustom || isFederated || hasEndpoint) &&
 				DraftField(h, {
-					model,
+					model: formModel,
 					field: "baseUrl",
 					label: "Endpoint URL",
 					placeholder: "https://api.example.com/v1",
@@ -389,7 +393,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 							: "Leave empty for the provider's own API; a gateway here receives the key.",
 				}),
 			DraftField(h, {
-				model,
+				model: formModel,
 				field: "model",
 				label: "Model id",
 				placeholder: isCustom ? "their-model-name" : "the provider's default",
@@ -400,7 +404,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 					Button(
 						h,
 						{
-							variant: model.providerDraft.protocol === "openai" ? "secondary" : "ghost",
+							variant: draft.protocol === "openai" ? "secondary" : "ghost",
 							size: "sm",
 							type: "button",
 						},
@@ -409,7 +413,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 					Button(
 						h,
 						{
-							variant: model.providerDraft.protocol === "anthropic" ? "secondary" : "ghost",
+							variant: draft.protocol === "anthropic" ? "secondary" : "ghost",
 							size: "sm",
 							type: "button",
 						},
@@ -420,7 +424,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 				Button(
 					h,
 					{
-						variant: model.providerDraft.credential === "api_key" ? "secondary" : "ghost",
+						variant: draft.credential === "api_key" ? "secondary" : "ghost",
 						size: "sm",
 						type: "button",
 					},
@@ -438,7 +442,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 						audience: valueOf(ctx.queries.provider)?.oidcAudience ?? null,
 					})
 				: DraftField(h, {
-						model,
+						model: formModel,
 						field: "apiKey",
 						label: "API key",
 						placeholder: "sk-...",

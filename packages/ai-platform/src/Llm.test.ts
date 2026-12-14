@@ -255,6 +255,23 @@ describe("an org's named row on the wire — the endpoint and credential the row
 			expect(captured.headers.authorization).toBe("Bearer org-key")
 		}),
 	)
+
+	it.live("a blank endpoint is the provider's own API, never the deployment's endpoint", () =>
+		Effect.gen(function* () {
+			const settings = withOrgModelProvider(
+				{
+					ANTHROPIC_API_KEY: Redacted.make("deployment-key"),
+					ANTHROPIC_BASE_URL: "https://deployment-gateway.example.test",
+				},
+				{ provider: "anthropic", protocol: "anthropic", credential: Redacted.make("org-token") },
+			)
+			const captured = yield* captureRequest(settings)
+			// The form promised the provider's own API; the deployment's key and gateway stay out of it.
+			expect(captured.url).toContain("https://api.anthropic.com")
+			expect(captured.url).not.toContain("deployment-gateway")
+			expect(captured.headers["x-api-key"]).toBe("org-token")
+		}),
+	)
 })
 
 const WireBlock = Schema.Struct({ text: Schema.String, cache_control: Schema.optionalKey(Schema.Unknown) })

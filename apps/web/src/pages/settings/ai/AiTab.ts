@@ -36,7 +36,9 @@ import {
 	isKeyInUse,
 	isLimitsSettled,
 	limitsDraftOf,
+	providerDraftOf,
 	savedLimits,
+	savedProviderOf,
 	valueOf,
 } from "./model"
 import { aiTabView } from "./view"
@@ -276,24 +278,41 @@ const saveLimits = ($: Step) => {
 	)
 }
 
+/** A change on a saved row's card names that card: from then on its stored settings are the draft. */
+const adoptCard = ($: Step): Partial<AiTabModel> => ({
+	picked: $.model.picked ?? savedProviderOf(valueOf($.queries.provider)),
+})
+
 const update: Update = {
 	ClickedRetryKey: ($) => $.run(RetryAiReads.make({ read: "key" })),
 	PickedCredential: ($, { credential }) =>
-		$.evolve({ providerDraft: { ...$.model.providerDraft, credential } }),
-	PickedProtocol: ($, { protocol }) => $.evolve({ providerDraft: { ...$.model.providerDraft, protocol } }),
+		$.evolve({
+			...adoptCard($),
+			providerDraft: { ...providerDraftOf($.model, valueOf($.queries.provider)), credential },
+		}),
+	PickedProtocol: ($, { protocol }) =>
+		$.evolve({
+			...adoptCard($),
+			providerDraft: { ...providerDraftOf($.model, valueOf($.queries.provider)), protocol },
+		}),
 	ChangedProviderField: ($, { field, value }) =>
 		$.model.providerWrite === "Saving"
 			? $.model
-			: $.evolve({ providerDraft: { ...$.model.providerDraft, [field]: value } }),
+			: $.evolve({
+					...adoptCard($),
+					providerDraft: {
+						...providerDraftOf($.model, valueOf($.queries.provider)),
+						[field]: value,
+					},
+				}),
 	SubmittedProvider: ($) => {
 		// The card on screen is the one to save: a saved row's shows as picked before a click names it.
 		const savedRow = valueOf($.queries.provider)
-		const saved: Provider | null = savedRow === null || savedRow.provider === "maple" ? null : savedRow.provider
-		const choice = $.model.picked ?? (isKeyInUse($.queries) ? null : saved)
+		const choice = $.model.picked ?? (isKeyInUse($.queries) ? null : savedProviderOf(savedRow))
 		// OpenRouter's key has its own table; this form covers the other three.
 		if (choice !== "openai" && choice !== "anthropic" && choice !== "custom") return $.model
 		if ($.model.providerWrite !== "Idle") return $.model
-		const draft = $.model.providerDraft
+		const draft = providerDraftOf($.model, savedRow)
 		const baseUrl = Str.trim(draft.baseUrl)
 		const modelId = Str.trim(draft.model)
 		const apiKey = Str.trim(draft.apiKey)

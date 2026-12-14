@@ -174,6 +174,26 @@ export const isKeyInUse = (queries: Pick<AiQueries, "key">): boolean => {
 	return key !== null && key.entitled && key.configured
 }
 
+/** The named provider a saved row is, or null for Maple managed. */
+export const savedProviderOf = (row: ModelProviderDocument | null): Provider | null =>
+	row === null || row.provider === "maple" ? null : row.provider
+
+/**
+ * The own-endpoint draft as its card shows it. A saved row's card is selected before any click names
+ * it, so until then it shows what is stored: a change typed there keeps the rest instead of blanking
+ * it. The stored key is never echoed back, so an API-key row asks for the key again on a save.
+ */
+export const providerDraftOf = (model: AiTabModel, row: ModelProviderDocument | null): ProviderDraft =>
+	model.picked === null && row !== null && row.provider !== "maple"
+		? {
+				baseUrl: row.baseUrl ?? "",
+				model: row.model ?? "",
+				apiKey: "",
+				credential: row.credential,
+				protocol: row.protocol,
+			}
+		: model.providerDraft
+
 const savedLimitsOf = (triage: AiTriageSettingsDocument): LimitsDraft => ({
 	maxRunsPerDay: String(triage.maxRunsPerDay),
 	maxPassesPerDay: String(triage.maxPassesPerDay),

@@ -204,13 +204,17 @@ describe("AI tab", () => {
 				})
 				s.resolve(SaveModelProvider, Msg.SavedProvider())
 				s.resolve(ShowToast, Component.noop)
-		}),
-	))
+			}),
+		))
 
 	it("a saved row's card saves without a click naming it first", () =>
 		run(
 			Effect.gen(function* () {
-				const s = yield* Story.make(AiTab, { orgId: "org_parity", grants: ADMIN, isTriageAvailable: true })
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
 				s.loaded("key", keyDocument(false, false))
 				s.loaded("triage", triageDocument())
 				// The row found on Noovoleum (2026-12-14): workload identity with no endpoint.
@@ -225,6 +229,39 @@ describe("AI tab", () => {
 					provider: "anthropic",
 					credential: "workload_identity",
 					baseUrl: "https://models.example.test",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("a saved row's card shows what is stored, and a change typed on it keeps the rest", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				// Only the model is edited, on a card no click has named yet.
+				s.send(Msg.ChangedProviderField({ field: "model", value: "claude-y" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The stored credential and endpoint ride along: the edit changed the model and nothing else.
+				expect(argsOf(s)).toEqual({
+					provider: "anthropic",
+					protocol: "anthropic",
+					credential: "workload_identity",
+					baseUrl: "https://gw.example.test",
+					model: "claude-y",
 				})
 				s.resolve(SaveModelProvider, Msg.SavedProvider())
 				s.resolve(ShowToast, Component.noop)

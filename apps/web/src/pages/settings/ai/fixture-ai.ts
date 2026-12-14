@@ -1,9 +1,5 @@
 /** The AI tab's fixtures: the OpenRouter key in each standing, and the auto-triage settings. */
-import {
-	AiTriageSettingsDocument,
-	ModelProviderDocument,
-	OpenRouterKeyDocument,
-} from "@maple/domain/http"
+import { AiTriageSettingsDocument, ModelProviderDocument, OpenRouterKeyDocument } from "@maple/domain/http"
 import { Schema } from "effect"
 
 export const keyDocument = (entitled: boolean, configured: boolean) =>
@@ -35,12 +31,14 @@ export const providerDocument = (
 	/** The deployment's issuer; null stands for a deployment that cannot sign at all. */
 	issuer: string | null = "https://api.maple.test/_api/oidc/models",
 	credential: "api_key" | "workload_identity" = "api_key",
+	/** What a saved row stores, for a card that shows a row already in use. */
+	saved: { readonly baseUrl?: string | null; readonly model?: string | null } = {},
 ) =>
 	Schema.decodeSync(ModelProviderDocument)({
 		provider,
 		protocol: provider === "anthropic" ? "anthropic" : "openai",
-		baseUrl: provider === "custom" ? "https://api.example.com/v1" : null,
-		model: null,
+		baseUrl: saved.baseUrl ?? (provider === "custom" ? "https://api.example.com/v1" : null),
+		model: saved.model ?? null,
 		usesMapleAccount: provider === "maple",
 		credential,
 		keyHint: provider === "maple" || credential === "workload_identity" ? null : "a1b2",
