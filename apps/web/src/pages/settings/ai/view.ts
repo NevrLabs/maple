@@ -376,9 +376,11 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 					placeholder: "https://api.example.com/v1",
 					// A federated token is only good against a gateway of the org's own, whichever
 					// card it is picked on; a provider's own API would refuse it on every pass.
+					// Plain HTTP is allowed for a gateway inside a trusted network, never hidden:
+					// a captured token can be replayed until it expires.
 					description: isCustom
 						? "Any gateway speaking this shape. It must be http(s)."
-						: "Leave empty for the provider's own API. With workload identity it is your gateway, the one verifying this deployment's JWKS.",
+						: "Leave empty for the provider's own API. With workload identity it is your gateway, the one verifying this deployment's JWKS; use HTTPS outside a trusted network, as a token sent over plain HTTP can be captured and replayed until it expires.",
 				}),
 			DraftField(h, {
 				model,
