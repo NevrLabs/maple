@@ -437,6 +437,48 @@ describe("AI tab", () => {
 				expect(s.model.draftEditedFor).toBe("openai")
 				s.resolve(SaveModelProvider, Msg.SavedProvider())
 				s.resolve(ShowToast, Component.noop)
+				// Once the save settles, the selected card starts from its own stored values.
+				expect(s.model.draftEditedFor).toBe("anthropic")
+				expect(s.model.providerDraft).toMatchObject({
+					baseUrl: "https://gw.example.test",
+					model: "claude-x",
+					credential: "workload_identity",
+				})
+			}),
+		))
+
+	it("a card selected while another card's save fails starts from what it stores, not from the failed draft", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-1" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				s.keepPending(SaveModelProvider)
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.resolve(SaveModelProvider, Msg.FailedSaveProvider({ error: "boom" }))
+				s.resolve(ShowToast, Component.noop)
+				// The failed OpenAI key is not the Anthropic card's draft: a save here sends what Anthropic stores.
+				expect(s.model.providerDraft).toMatchObject({
+					baseUrl: "https://gw.example.test",
+					model: "claude-x",
+					apiKey: "",
+					credential: "workload_identity",
+				})
+				expect(s.model.draftEditedFor).toBe("anthropic")
 			}),
 		))
 })

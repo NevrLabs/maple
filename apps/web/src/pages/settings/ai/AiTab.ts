@@ -16,7 +16,7 @@ import { Effect, type Layer, Schema, Stream, String as Str } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { buildCheckoutSuccessUrl } from "../../../kit/billing/checkout-return"
 import { limitsUpdate } from "./ai-triage-limits"
-import type { CredentialMode, Provider } from "./model"
+import type { CredentialMode, Provider, ProviderDraft } from "./model"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { RefreshCustomer, toast } from "../../../app-requests"
 import {
@@ -262,10 +262,10 @@ type Step = Parameters<Update["ClickedSaveLimits"]>[0]
  * edited on this card is left alone, so fields an administrator cleared on purpose stay cleared and a
  * saved draft is not reseeded from a row that has not caught up yet.
  */
-const seededDraft = ($: Step, provider: Provider): Partial<AiTabModel> => {
+const seededDraft = ($: Step, provider: Provider): ProviderDraft | null => {
 	const saved = savedProviderOf(valueOf($.queries.provider))
-	if (saved !== provider || $.model.draftEditedFor === provider) return {}
-	return { providerDraft: providerDraftOf({ ...$.model, picked: null }, valueOf($.queries.provider)) }
+	if (saved !== provider || $.model.draftEditedFor === provider) return null
+	return providerDraftOf({ ...$.model, picked: null }, valueOf($.queries.provider))
 }
 
 /**
@@ -278,7 +278,24 @@ const picked = ($: Step, provider: Provider): Partial<AiTabModel> =>
 		? $.model.keyWrite !== "Idle"
 			? {}
 			: { isRemoveOpen: true }
-		: { picked: provider, ...($.model.providerWrite === "Idle" ? seededDraft($, provider) : undefined) }
+		: {
+				picked: provider,
+				providerDraft:
+					$.model.providerWrite === "Idle"
+						? (seededDraft($, provider) ?? $.model.providerDraft)
+						: $.model.providerDraft,
+			}
+
+/**
+ * When a save settles, the card selected meanwhile starts over as its pick would have outside a save:
+ * from what is stored when that is its row, else from an empty draft. The card that was saved never
+ * leaves its draft on another card.
+ */
+const settledPick = ($: Step): Partial<AiTabModel> => {
+	const card = $.model.picked
+	if (card === null || $.model.draftEditedFor === card) return {}
+	return { providerDraft: seededDraft($, card) ?? { ...AI_TAB_ENTRY.providerDraft }, draftEditedFor: card }
+}
 
 const saveLimits = ($: Step) => {
 	const triage = valueOf($.queries.triage)
@@ -354,9 +371,12 @@ const update: Update = {
 		$.evolve({
 			providerWrite: "Idle",
 			providerDraft: { ...$.model.providerDraft, apiKey: "" },
+			...settledPick($),
 		}).run(toast("success", "Model provider saved")),
 	FailedSaveProvider: ($, { error }) =>
-		$.evolve({ providerWrite: "Idle" }).run(toast("error", "Couldn't save the provider", error)),
+		$.evolve({ providerWrite: "Idle", ...settledPick($) }).run(
+			toast("error", "Couldn't save the provider", error),
+		),
 	ClickedRemoveProvider: ($) =>
 		$.model.providerWrite !== "Idle"
 			? $.model
