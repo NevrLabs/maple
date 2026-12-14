@@ -2190,3 +2190,38 @@ top of the merge: `b73f92363e` route table + lock entry, `3ab81a1aeb` snapshot c
   Known noise only: `MAPLE_SESSION_SIGNING_SECRET is not set`, `Workers cache unavailable`, `incident classifier is not
   available`, and the `maple-backup-run-770eb2e2db5c` one-off Up since 11-27.
 - Rollback: revert #219. The two migrations are additive; the previous image ignores the new tables and column.
+## Deploy — 2026-12-14T20:31Z / 20:36Z — PR #52 on CT130 and Noovoleum — COMPLETE — owner go: "keep going until it's deployed on fxcluster and noov"
+
+PR #52 merged into `selfhost` as `89529b463df0` at 20:13:11Z (gated head `be3d73288f0e`, gates 49356169513 green; upstream CI red
+only on the base-owned lanes, triaged per head; every inline review finding fixed with a red-then-green story test; architecture
+findings dispositioned: rotation conflict check = Kaneo IT-88, the rest by design). Images from `selfhost-images.yml` on that sha
+(noovoleum run 49382225596, homelab run 49382236097; every `manifest` job green, `smoke arm64` red by design):
+`maple-selfhost:89529b46@sha256:595097d2…`, `maple-web:89529b46-noovoleum@sha256:6edbe560…`, `maple-web:89529b46-homelab@sha256:157aae6b…`.
+No Postgres or ClickHouse migration in the range `d0f42cee..89529b46` (PG ledger stays 271, CH 79); secrets files, the fork
+compose file and the ingest/collector inputs are unchanged.
+
+- CT130 (fxcluster): images pulled from ghcr on the guest (image IDs == index digests), PBS snapshot
+  `pbs-deepvault:backup/ct/130/2026-12-14T20:16:03Z`, backup `/opt/maple/backups/pr52-20261214T201601Z` (copies, manifests,
+  `hot-pre-89529b46.dump`, `quiesced-pre-89529b46.dump` + sha256, `compose.override.pre-feature.yaml` = rollback). Rehearsal on
+  the hot dump with this image: 271 -> 271 migrations, 174 tables, "Up to date". Cutover 20:31:17-20:31:47Z, writers down 16 s.
+  Verified: api/alerting/scraper/electric-sync/migrate + web on 89529b46, untouched services keep image and StartedAt, restarts 0
+  (`status` keeps its pre-existing 1), PG 271, api/alerting error lines 0 since start, health 10 fail IDs unchanged (same counts),
+  `/_api/health` 200, `/_api/internal/model-provider` 401, `/mcp` 401 + challenge, `/api/chat/*` reaches the in-process chat router;
+  bundle receipts: `api.js` carries the validation and failure copy, one web asset carries the PR #52 endpoint copy.
+- Noovoleum: dump `20261214T201736Z` (`backup --once`, checksums OK) rehearsed on the MacBook with the pinned digest (arm64 leg):
+  271 -> 271, 174 public tables, `migrate_rc=0`, "Up to date". Baseline 20:17Z: 18/18 pins == running, restarts 0, PG 271, CH 79,
+  error-level 0. Supervisor thread answered "No window … Merge away" (20:34Z). infra-deploy-docker #220 squash-merged as
+  `b4b83c32fa` at 20:35:04Z (head `51830e19fa`, three checks green, CodeRabbit no findings); `Deploy Infrastructure` run
+  49386540392 on that sha. Acceptance 20:37Z and 20:41Z: 18/18 on pinned images, restarts 0, PG 271, CH 79, `migrate-gate: PASS
+  (no pending)`, `ch-retention` readback ok, error-level 0 on api/alerting/electric-sync/status/ingest (scraper: two
+  `Maple API unreachable` transport errors between its start and the api listening, rollout order), freshness 4-33 s, alerting
+  `/health` ok on all four worker-prefixed schedules, bundle receipts as on CT130; routes: `/health` 200, `GET`/`PUT
+  /internal/model-provider` 401, `/api/selfhost/users` 401, control 404, `/mcp` 401 + Bearer challenge.
+- Open for the administrator (both deployments): the stored org provider row predates the validation and is not rewritten by a
+  deploy — Noovoleum's is `anthropic | workload_identity | <empty endpoint> | claude-sonnt-5-5`. Until it is re-saved with an
+  endpoint of the org's own (or switched to an API key / Maple managed), investigations on that row keep failing; with #52 the
+  failure row now names the reason. The set-time validation refuses the row from now on.
+- Rollback: CT130 = `compose.override.pre-feature.yaml` + `up -d`; Noovoleum = revert #220. No migration to undo.
+- Records: talos `~/deploy/maple/STATUS.md` (`fork-deploy pr52-89529b46 … COMPLETE` ×2), Noovoleum ledger
+  (`89529b46 DEPLOYED+VERIFIED`). Prod dump copies deleted from this host and the MacBook after the rehearsal.
+
