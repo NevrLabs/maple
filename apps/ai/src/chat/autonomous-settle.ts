@@ -10,6 +10,50 @@ import { abortReason, type TurnObservability } from "./turn-outcome"
 /** What the investigation row records when the turn was stopped before its report. */
 export const NO_DIAGNOSIS_INTERRUPTED =
 	"interrupted: the run was stopped before it submitted a diagnosis; retry"
+/** What the investigation row records when its pass filed nothing and nothing says why. */
+export const NO_DIAGNOSIS_ERROR =
+	"no_diagnosis: the agent ended its pass without submitting a diagnosis; retry"
+
+/**
+ * Why a pass that failed stopped, in the words its investigation records. Only the reasons an
+ * autonomous pass raises on its own; the pull request's copy (`PR_REVIEW_FAILURE_COPY`) speaks of
+ * reports and of OpenRouter, and an investigation's reader has none of that.
+ */
+const INVESTIGATION_FAILURE_COPY: ReadonlyMap<PrReviewFailureReason, string> = new Map([
+	["time_limit", "the pass ran out of time before it submitted a diagnosis; retry"],
+	[
+		"step_limit",
+		"the pass used up its tool-call or token allowance before it submitted a diagnosis; retry",
+	],
+	["context_limit", "the investigation did not fit in the model's context"],
+	["stuck", "its tool calls kept failing, so the pass was stopped; retry"],
+	["model_error", "the model provider returned an error; retry"],
+	["provider_unavailable", "the model provider was unavailable or rate limited; retry"],
+	[
+		"service_misconfigured",
+		"Maple could not use its own model provider; nothing is wrong with this investigation",
+	],
+	[
+		"org_key_rejected",
+		"the model provider rejected this organization's credential; an admin can replace it in the organization's model provider settings",
+	],
+	["org_key_no_credits", "this organization's model provider credential has run out of credits"],
+	["agent_error", "the pass failed with an error; retry"],
+])
+
+const failureSentence = (reason: PrReviewFailureReason): Option.Option<string> =>
+	Option.map(Option.fromUndefinedOr(INVESTIGATION_FAILURE_COPY.get(reason)), (copy) => `${reason}: ${copy}`)
+
+/**
+ * The investigation row's `error` for why its pass stopped: the reason's tag and its sentence when a
+ * phase named one, `no_diagnosis` when nothing did. A rejected credential must not read as an agent
+ * that chose not to submit (2026-12-14: every retry on one deployment ended in that sentence).
+ */
+export const investigationFailureError = (reason: PrReviewFailureReason | undefined): string =>
+	Option.getOrElse(
+		Option.flatMap(Option.fromUndefinedOr(reason), failureSentence),
+		() => NO_DIAGNOSIS_ERROR,
+	)
 /** What the reply row records when its turn was evicted: a reply is never started again. */
 export const NO_REPLY_INTERRUPTED = "interrupted: the run was restarted before it submitted an answer"
 /** How long a row write that settles an unfinished turn may take; it can run in a finalizer. */

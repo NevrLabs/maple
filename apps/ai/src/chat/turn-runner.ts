@@ -68,7 +68,13 @@ import type { MakeCompletion } from "./completion"
 import { interruptOnAbort, makeTurnObservability, turnSpanAttributes } from "./turn-outcome"
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 import { type PhaseTurn, runAutonomousPhases } from "./autonomous-phases"
-import { makeUnfinishedSettler, runAutonomousTurn, settleAbandonedTurn, settleRow } from "./autonomous-settle"
+import {
+	investigationFailureError,
+	makeUnfinishedSettler,
+	runAutonomousTurn,
+	settleAbandonedTurn,
+	settleRow,
+} from "./autonomous-settle"
 import { AGENTS, type AgentDefinition, investigationPassOf, isAutonomousTurn, sessionOf } from "./agents"
 import { profileForTurn } from "./profiles"
 import type { SessionRepositoryScope } from "./maple-toolkit"
@@ -122,8 +128,6 @@ export interface RunChatSessionTurnInput extends ChatRuntimeInput {
  */
 const METERING_TIMEOUT = "5 seconds"
 
-/** What the row records when the pass and its close-out both ended in prose or on an error. */
-const NO_DIAGNOSIS_ERROR = "no_diagnosis: the agent ended its pass without submitting a diagnosis; retry"
 const NO_REPLY_ERROR = "no_reply: the agent ended its pass without submitting an answer"
 const PULL_REQUEST_UNREADABLE = "The pull request this session is about could not be read."
 
@@ -408,7 +412,9 @@ export const runChatSessionTurn = (
 
 		const turnBody = (
 			orgKey: Option.Option<Redacted.Redacted>,
-			providerChoice: import("@maple/backend/services/org/model-provider-choice").OrgModelCredential | undefined,
+			providerChoice:
+				| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
+				| undefined,
 		) =>
 			Effect.gen(function* () {
 				// Either credential means the org pays its own way, never Maple's credits.
@@ -986,7 +992,10 @@ export const runChatSessionTurn = (
 										.pipe(Effect.tap(() => clearCheckpoint)),
 							})
 						}
-						yield* failUnfinished(outcome.failure() ?? "no_report", NO_DIAGNOSIS_ERROR)
+						yield* failUnfinished(
+							outcome.failure() ?? "no_report",
+							investigationFailureError(outcome.failure()),
+						)
 						input.session.endTurn(input.messageId, outcome.ending(rowCompletion.noReportMessage))
 					}),
 				)
@@ -1002,7 +1011,11 @@ export const runChatSessionTurn = (
 					const key = yield* (yield* OrgOpenRouterKeyService).resolveForRun(tenant.orgId)
 					const row = yield* (yield* OrgModelProviderService).resolveForRun(tenant.orgId)
 					const choice = yield* Option.match(row, {
-						onNone: () => Effect.succeed<import("@maple/backend/services/org/model-provider-choice").OrgModelCredential | undefined>(undefined),
+						onNone: () =>
+							Effect.succeed<
+								| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
+								| undefined
+							>(undefined),
 						onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(input.env)),
 					})
 					// Either credential means the org pays its own way, never Maple's credits.
@@ -1044,13 +1057,7 @@ export const runChatSessionTurn = (
 									meterTurn(input, payer, origin, usage, { ownKey: ownAccount }),
 							}),
 							withPgConnectionScope(
-								recordReviewCost(
-									reviews,
-									tenant.orgId,
-									prReviewId,
-									usage,
-									ownAccount,
-								),
+								recordReviewCost(reviews, tenant.orgId, prReviewId, usage, ownAccount),
 							),
 						),
 					),

@@ -4,10 +4,12 @@ import { Deferred, Effect, Fiber } from "effect"
 import { assert, describe, it } from "vitest"
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 import {
+	NO_DIAGNOSIS_ERROR,
 	NO_DIAGNOSIS_INTERRUPTED,
 	makeUnfinishedSettler,
 	runAutonomousTurn,
 	NO_REPLY_INTERRUPTED,
+	investigationFailureError,
 	settleAbandoned,
 	settleAbandonedTurn,
 } from "./autonomous-settle"
@@ -206,5 +208,46 @@ describe("settleAbandonedTurn", () => {
 		)
 
 		assert.deepEqual(made, [])
+	})
+})
+
+describe("an unfinished investigation's error", () => {
+	it("stays `no_diagnosis` when the pass simply filed nothing", () => {
+		assert.strictEqual(investigationFailureError(undefined), NO_DIAGNOSIS_ERROR)
+		assert.strictEqual(investigationFailureError("no_report"), NO_DIAGNOSIS_ERROR)
+		assert.match(NO_DIAGNOSIS_ERROR, /^no_diagnosis: /)
+	})
+
+	it("names why a pass that failed stopped, under its reason's own tag", () => {
+		// 2026-12-14, Noovoleum: a provider that rejected the org's credential read as
+		// "the agent ended its pass without submitting a diagnosis" on every retry.
+		const rejected = investigationFailureError("org_key_rejected")
+		assert.match(rejected, /^org_key_rejected: /)
+		assert.include(rejected, "credential")
+		assert.match(investigationFailureError("time_limit"), /^time_limit: /)
+		assert.match(investigationFailureError("provider_unavailable"), /^provider_unavailable: /)
+	})
+
+	it("is what the settler writes on the investigation row, with the review kept to its tag", async () => {
+		const writes: Array<string> = []
+		const settler = makeUnfinishedSettler({
+			outcome: makeAutonomousOutcome(),
+			signal: undefined,
+			observability: makeTurnObservability(),
+			rows: {
+				failInvestigation: (error: string) =>
+					Effect.sync(() => void writes.push(`investigation:${error}`)),
+				failReview: (reason: PrReviewFailureReason) =>
+					Effect.sync(() => void writes.push(`review:${reason}`)),
+			},
+		})
+		const reason = "org_key_rejected"
+
+		await Effect.runPromise(settler.failUnfinished(reason, investigationFailureError(reason)))
+
+		assert.lengthOf(writes, 2)
+		assert.match(writes[0] ?? "", /^investigation:org_key_rejected: /)
+		assert.notInclude(writes[0] ?? "", "without submitting a diagnosis")
+		assert.strictEqual(writes[1], "review:org_key_rejected")
 	})
 })
