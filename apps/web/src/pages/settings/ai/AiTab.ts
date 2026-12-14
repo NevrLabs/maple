@@ -269,28 +269,25 @@ const seededDraft = ($: Step, provider: Provider): ProviderDraft | null => {
 }
 
 /**
- * Managed while the key is in use asks before removing it; otherwise the pick opens its card. A card
- * picked while a save is in flight keeps the draft as it is: the save reads what was submitted, and the
- * draft's owner stays, so a card's stored values never replace a draft that is being saved.
+ * Managed while the key is in use asks before removing it; otherwise the pick opens its card. Outside
+ * a save it starts from what the card stores and owns that draft from then on, so the card edited
+ * before reloads its own row next time instead of skipping its reseed. A card picked while a save is in
+ * flight keeps the draft as it is: the save reads what was submitted, and the draft's owner stays.
  */
 const picked = ($: Step, provider: Provider): Partial<AiTabModel> =>
 	provider === "managed" && isKeyInUse($.queries)
 		? $.model.keyWrite !== "Idle"
 			? {}
 			: { isRemoveOpen: true }
-		: {
-				picked: provider,
-				providerDraft:
-					$.model.providerWrite === "Idle"
-						? (seededDraft($, provider) ?? $.model.providerDraft)
-						: $.model.providerDraft,
-			}
+		: seededPick($, provider)
 
-/**
- * When a save settles, the card selected meanwhile starts over as its pick would have outside a save:
- * from what is stored when that is its row, else from an empty draft. The card that was saved never
- * leaves its draft on another card.
- */
+const seededPick = ($: Step, provider: Provider): Partial<AiTabModel> => {
+	const draft = $.model.providerWrite === "Idle" ? seededDraft($, provider) : null
+	return draft === null
+		? { picked: provider }
+		: { picked: provider, providerDraft: draft, draftEditedFor: provider }
+}
+
 const settledPick = ($: Step): Partial<AiTabModel> => {
 	const card = $.model.picked
 	if (card === null || $.model.draftEditedFor === card) return {}

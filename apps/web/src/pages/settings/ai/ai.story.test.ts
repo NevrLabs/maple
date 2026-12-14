@@ -481,4 +481,41 @@ describe("AI tab", () => {
 				expect(s.model.draftEditedFor).toBe("anthropic")
 			}),
 		))
+
+	it("a card seeded by a pick owns its draft, so the card saved before reloads its own row after the refresh", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				// Switching the org from Anthropic to an OpenAI key; the save lands before the provider read refreshes.
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-1" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+				// The stale row still says Anthropic: its card seeds from it and owns that draft.
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				expect(s.model.draftEditedFor).toBe("anthropic")
+				// The refresh lands with the saved OpenAI row; its card must reload that row, not keep Anthropic's.
+				s.loaded(
+					"provider",
+					providerDocument("openai", "sk-1", "api_key", { baseUrl: "", model: "gpt-x" }),
+				)
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				expect(s.model.providerDraft).toMatchObject({ model: "gpt-x", credential: "api_key" })
+				expect(s.model.draftEditedFor).toBe("openai")
+			}),
+		))
 })
