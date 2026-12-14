@@ -68,7 +68,13 @@ import type { MakeCompletion } from "./completion"
 import { interruptOnAbort, makeTurnObservability, turnSpanAttributes } from "./turn-outcome"
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 import { type PhaseTurn, runAutonomousPhases } from "./autonomous-phases"
-import { makeUnfinishedSettler, runAutonomousTurn, settleAbandonedTurn, settleRow } from "./autonomous-settle"
+import {
+	investigationFailureError,
+	makeUnfinishedSettler,
+	runAutonomousTurn,
+	settleAbandonedTurn,
+	settleRow,
+} from "./autonomous-settle"
 import { AGENTS, type AgentDefinition, investigationPassOf, isAutonomousTurn, sessionOf } from "./agents"
 import { profileForTurn } from "./profiles"
 import type { SessionRepositoryScope } from "./maple-toolkit"
@@ -122,8 +128,6 @@ export interface RunChatSessionTurnInput extends ChatRuntimeInput {
  */
 const METERING_TIMEOUT = "5 seconds"
 
-/** What the row records when the pass and its close-out both ended in prose or on an error. */
-const NO_DIAGNOSIS_ERROR = "no_diagnosis: the agent ended its pass without submitting a diagnosis; retry"
 const NO_REPLY_ERROR = "no_reply: the agent ended its pass without submitting an answer"
 const PULL_REQUEST_UNREADABLE = "The pull request this session is about could not be read."
 
@@ -279,6 +283,7 @@ export const runChatSessionTurn = (
 				layerDecisionModelFromConfig,
 				FindingEmbedderFromConfigLive,
 				layerLlmFromConfig,
+				layerLlm,
 				layerOpenRouterClient,
 				loadLlmSettings,
 				resolveReviewModel,
@@ -408,7 +413,9 @@ export const runChatSessionTurn = (
 
 		const turnBody = (
 			orgKey: Option.Option<Redacted.Redacted>,
-			providerChoice: import("@maple/backend/services/org/model-provider-choice").OrgModelCredential | undefined,
+			providerChoice:
+				| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
+				| undefined,
 		) =>
 			Effect.gen(function* () {
 				// Either credential means the org pays its own way, never Maple's credits.
@@ -751,6 +758,14 @@ export const runChatSessionTurn = (
 				const history = input.session.history()
 				// Rebuilt from the turn's settings so the org's key, when there is one, replaces the runtime's.
 				const openRouterClient = layerOpenRouterClient(settings)
+				// A named row's clients too: the runtime's would send the deployment's key to the
+				// deployment's endpoint, whatever endpoint and credential the row names.
+				const namedClient =
+					providerChoice !== undefined &&
+					providerChoice.credential !== undefined &&
+					providerChoice.provider !== "openrouter"
+						? layerLlm(settings)
+						: undefined
 
 				// The session recorded the user's message before the run started, so the transcript's tail is
 				// this run's input rather than part of its history.
@@ -943,8 +958,12 @@ export const runChatSessionTurn = (
 							}
 							input.session.append(event)
 						},
-						// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the turn's OpenRouter client is built per turn from its settings
-					}).pipe(Effect.provide(openRouterClient))
+					}).pipe(
+						// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the turn's clients are built per turn from its settings
+						Effect.provide(openRouterClient),
+						// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the named row's clients are built per turn from its settings
+						(run) => (namedClient === undefined ? run : Effect.provide(run, namedClient)),
+					)
 
 				// `autonomous` implies a row, so this is the row's agent's completion; the narrowing is for the compiler.
 				const rowCompletion = row === undefined ? undefined : AGENTS[row.kind].completion
@@ -986,7 +1005,10 @@ export const runChatSessionTurn = (
 										.pipe(Effect.tap(() => clearCheckpoint)),
 							})
 						}
-						yield* failUnfinished(outcome.failure() ?? "no_report", NO_DIAGNOSIS_ERROR)
+						yield* failUnfinished(
+							outcome.failure() ?? "no_report",
+							investigationFailureError(outcome.failure()),
+						)
 						input.session.endTurn(input.messageId, outcome.ending(rowCompletion.noReportMessage))
 					}),
 				)
@@ -1002,7 +1024,11 @@ export const runChatSessionTurn = (
 					const key = yield* (yield* OrgOpenRouterKeyService).resolveForRun(tenant.orgId)
 					const row = yield* (yield* OrgModelProviderService).resolveForRun(tenant.orgId)
 					const choice = yield* Option.match(row, {
-						onNone: () => Effect.succeed<import("@maple/backend/services/org/model-provider-choice").OrgModelCredential | undefined>(undefined),
+						onNone: () =>
+							Effect.succeed<
+								| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
+								| undefined
+							>(undefined),
 						onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(input.env)),
 					})
 					// Either credential means the org pays its own way, never Maple's credits.
@@ -1044,13 +1070,7 @@ export const runChatSessionTurn = (
 									meterTurn(input, payer, origin, usage, { ownKey: ownAccount }),
 							}),
 							withPgConnectionScope(
-								recordReviewCost(
-									reviews,
-									tenant.orgId,
-									prReviewId,
-									usage,
-									ownAccount,
-								),
+								recordReviewCost(reviews, tenant.orgId, prReviewId, usage, ownAccount),
 							),
 						),
 					),

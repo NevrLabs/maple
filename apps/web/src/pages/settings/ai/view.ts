@@ -36,7 +36,7 @@ import { gridClass } from "@maple/views/kit/grid.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Option, String as Str } from "effect"
-import type { AiTabModel } from "./model"
+import { type AiTabModel, providerDraftOf } from "./model"
 import { denialReason } from "../../../kit/session-grants"
 import { limitsUpdate, PASSES_PER_DAY_LIMITS, parseDailyLimit, RUNS_PER_DAY_LIMITS } from "./ai-triage-limits"
 import { GatedControl } from "../../../kit/GatedControl"
@@ -269,7 +269,6 @@ const KeyPanel = (h: H, ctx: AiCtx, current: OpenRouterKeyDocument): ReadonlyArr
 	return [KeyForm(h, ctx, current.configured)]
 }
 
-
 /** A text input of the own-endpoint form, with the kit's field state as KeyForm builds it. */
 const DraftField = (
 	h: H,
@@ -280,6 +279,8 @@ const DraftField = (
 		placeholder: string
 		description: string
 		type?: "text" | "password"
+		/** The browser's own check: a submit that lacks the value stops with its message. */
+		isRequired?: boolean
 	}>,
 ) => {
 	const value = options.model.providerDraft[options.field]
@@ -298,6 +299,7 @@ const DraftField = (
 				type: options.type ?? "text",
 				autocomplete: "off",
 				placeholder: options.placeholder,
+				...(options.isRequired === true ? { required: "required" } : undefined),
 			})
 			.disabled(options.model.providerWrite === "Saving")
 			.value(value)
@@ -341,7 +343,9 @@ const WorkloadIdentityGuide = (
 					] as ReadonlyArray<readonly [string, string]>
 				).map(([label, value]) =>
 					HStack(h, { gap: "2", as: "span" }).children(
-						Typography(h, { size: "xs", tone: "muted", className: "w-16 shrink-0" }).children(label),
+						Typography(h, { size: "xs", tone: "muted", className: "w-16 shrink-0" }).children(
+							label,
+						),
 						Typography(h, { size: "xs", mono: true, className: "break-all" }).children(value),
 					),
 				),
@@ -351,29 +355,45 @@ const WorkloadIdentityGuide = (
 					as: "p",
 					className: "leading-relaxed",
 				}).children(
-					"Verify RS256 against the JWKS, then check iss, aud and exp. A token is minted per run and lasts 15 minutes; nothing is stored. OpenAI and Anthropic do not accept third-party OIDC — point this at a gateway you run.",
+					"Verify RS256 against the JWKS, then check iss, aud and exp. A token is minted per run, lasts 15 minutes and arrives as `Authorization: Bearer` on either shape; nothing is stored. OpenAI and Anthropic do not accept third-party OIDC — point this at a gateway you run.",
 				),
 			)
 
 /** The form the three own-endpoint cards share, with `custom` also choosing a wire shape. */
 const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom") => {
 	const { model } = ctx
+	// A saved row's card shows what is stored until a click names it; the fields and buttons read
+	// that draft, so what is on screen is what a save would send.
+	const draft = providerDraftOf(model, valueOf(ctx.queries.provider))
+	const formModel = { ...model, providerDraft: draft }
 	const isCustom = picked === "custom"
-	const isFederated = model.providerDraft.credential === "workload_identity"
+	const isFederated = draft.credential === "workload_identity"
+	// An endpoint already typed stays on screen under an API key too: the save would still send the
+	// key there, so it must stay where it can be seen and cleared, never ride along unseen.
+	const hasEndpoint = Str.trim(draft.baseUrl) !== ""
 	return h.form
 		.class(vstackClass({ gap: "3" }))
 		.on("submit", Msg.SubmittedProvider(), { preventDefault: true })
 		.children(
-			isCustom &&
+			(isCustom || isFederated || hasEndpoint) &&
 				DraftField(h, {
-					model,
+					model: formModel,
 					field: "baseUrl",
 					label: "Endpoint URL",
 					placeholder: "https://api.example.com/v1",
-					description: "Any gateway speaking this shape. It must be http(s).",
+					isRequired: isFederated,
+					// A federated token is only good against a gateway of the org's own, whichever
+					// card it is picked on; a provider's own API would refuse it on every pass.
+					// Plain HTTP is allowed for a gateway inside a trusted network, never hidden:
+					// a captured token can be replayed until it expires.
+					description: isCustom
+						? "Any gateway speaking this shape. It must be http(s)."
+						: isFederated
+							? "Required with workload identity: your gateway, the one verifying this deployment's JWKS. Use HTTPS outside a trusted network, as a token sent over plain HTTP can be captured and replayed until it expires."
+							: "Leave empty for the provider's own API; a gateway here receives the key.",
 				}),
 			DraftField(h, {
-				model,
+				model: formModel,
 				field: "model",
 				label: "Model id",
 				placeholder: isCustom ? "their-model-name" : "the provider's default",
@@ -384,7 +404,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 					Button(
 						h,
 						{
-							variant: model.providerDraft.protocol === "openai" ? "secondary" : "ghost",
+							variant: draft.protocol === "openai" ? "secondary" : "ghost",
 							size: "sm",
 							type: "button",
 						},
@@ -393,7 +413,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 					Button(
 						h,
 						{
-							variant: model.providerDraft.protocol === "anthropic" ? "secondary" : "ghost",
+							variant: draft.protocol === "anthropic" ? "secondary" : "ghost",
 							size: "sm",
 							type: "button",
 						},
@@ -404,17 +424,15 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 				Button(
 					h,
 					{
-						variant: model.providerDraft.credential === "api_key" ? "secondary" : "ghost",
+						variant: draft.credential === "api_key" ? "secondary" : "ghost",
 						size: "sm",
 						type: "button",
 					},
 					["API key"],
 				).on("click", Msg.PickedCredential({ credential: "api_key" })),
-				Button(
-					h,
-					{ variant: isFederated ? "secondary" : "ghost", size: "sm", type: "button" },
-					["Workload identity"],
-				).on("click", Msg.PickedCredential({ credential: "workload_identity" })),
+				Button(h, { variant: isFederated ? "secondary" : "ghost", size: "sm", type: "button" }, [
+					"Workload identity",
+				]).on("click", Msg.PickedCredential({ credential: "workload_identity" })),
 			),
 			isFederated
 				? WorkloadIdentityGuide(h, {
@@ -424,7 +442,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 						audience: valueOf(ctx.queries.provider)?.oidcAudience ?? null,
 					})
 				: DraftField(h, {
-						model,
+						model: formModel,
 						field: "apiKey",
 						label: "API key",
 						placeholder: "sk-...",
@@ -454,8 +472,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 const ProviderChoice = (h: H, ctx: AiCtx, current: OpenRouterKeyDocument): ReadonlyArray<Content> => {
 	const isInUse = current.entitled && current.configured
 	const savedRow = valueOf(ctx.queries.provider)
-	const saved: Provider =
-		savedRow === null || savedRow.provider === "maple" ? "managed" : savedRow.provider
+	const saved: Provider = savedRow === null || savedRow.provider === "maple" ? "managed" : savedRow.provider
 	const selected: Provider = ctx.model.picked ?? (isInUse ? "openrouter" : saved)
 	return [
 		RadioGroup(h, { label: "Model provider", className: gridClass({ sm: 2, gap: "3" }) }).children(

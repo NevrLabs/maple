@@ -16,7 +16,7 @@ import { Effect, type Layer, Schema, Stream, String as Str } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { buildCheckoutSuccessUrl } from "../../../kit/billing/checkout-return"
 import { limitsUpdate } from "./ai-triage-limits"
-import type { CredentialMode, Provider } from "./model"
+import type { CredentialMode, Provider, ProviderDraft } from "./model"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { RefreshCustomer, toast } from "../../../app-requests"
 import {
@@ -36,7 +36,9 @@ import {
 	isKeyInUse,
 	isLimitsSettled,
 	limitsDraftOf,
+	providerDraftOf,
 	savedLimits,
+	savedProviderOf,
 	valueOf,
 } from "./model"
 import { aiTabView } from "./view"
@@ -106,9 +108,9 @@ export class SaveModelProvider extends Command.Service<SaveModelProvider>()("ai/
 	static readonly layer = this.toLayer(
 		Effect.map(
 			MapleInternalApiClient,
-			(client) =>
-				(args) =>
-					client.modelProvider.set({
+			(client) => (args) =>
+				client.modelProvider
+					.set({
 						payload: new ModelProviderUpdateRequest({
 							provider: args.provider,
 							protocol: args.protocol,
@@ -117,7 +119,8 @@ export class SaveModelProvider extends Command.Service<SaveModelProvider>()("ai/
 							...(args.model === undefined ? undefined : { model: args.model }),
 							...(args.apiKey === undefined ? undefined : { apiKey: args.apiKey }),
 						}),
-					}).pipe(
+					})
+					.pipe(
 						Effect.match({
 							onSuccess: () => Msg.SavedProvider(),
 							onFailure: (error) => Msg.FailedSaveProvider({ error: errorText(error) }),
@@ -253,13 +256,43 @@ type Impl = Parameters<typeof AiTabDef.make>[0]
 type Update = Extract<Impl["update"], { readonly ClickedSaveLimits: unknown }>
 type Step = Parameters<Update["ClickedSaveLimits"]>[0]
 
-/** Managed while the key is in use asks before removing it; otherwise the pick opens its card. */
+/**
+ * A saved row's card picked by a click starts from what the row stores, as it did before the click:
+ * an empty draft would otherwise save blanks over the stored endpoint and model. A draft that was
+ * edited on this card is left alone, so fields an administrator cleared on purpose stay cleared and a
+ * saved draft is not reseeded from a row that has not caught up yet.
+ */
+const seededDraft = ($: Step, provider: Provider): ProviderDraft | null => {
+	const saved = savedProviderOf(valueOf($.queries.provider))
+	if (saved !== provider || $.model.draftEditedFor === provider) return null
+	return providerDraftOf({ ...$.model, picked: null }, valueOf($.queries.provider))
+}
+
+/**
+ * Managed while the key is in use asks before removing it; otherwise the pick opens its card. Outside
+ * a save it starts from what the card stores and owns that draft from then on, so the card edited
+ * before reloads its own row next time instead of skipping its reseed. A card picked while a save is in
+ * flight keeps the draft as it is: the save reads what was submitted, and the draft's owner stays.
+ */
 const picked = ($: Step, provider: Provider): Partial<AiTabModel> =>
 	provider === "managed" && isKeyInUse($.queries)
 		? $.model.keyWrite !== "Idle"
 			? {}
 			: { isRemoveOpen: true }
-		: { picked: provider }
+		: seededPick($, provider)
+
+const seededPick = ($: Step, provider: Provider): Partial<AiTabModel> => {
+	const draft = $.model.providerWrite === "Idle" ? seededDraft($, provider) : null
+	return draft === null
+		? { picked: provider }
+		: { picked: provider, providerDraft: draft, draftEditedFor: provider }
+}
+
+const settledPick = ($: Step): Partial<AiTabModel> => {
+	const card = $.model.picked
+	if (card === null || $.model.draftEditedFor === card) return {}
+	return { providerDraft: seededDraft($, card) ?? { ...AI_TAB_ENTRY.providerDraft }, draftEditedFor: card }
+}
 
 const saveLimits = ($: Step) => {
 	const triage = valueOf($.queries.triage)
@@ -275,28 +308,50 @@ const saveLimits = ($: Step) => {
 	)
 }
 
+/** A change on a card names it and makes its draft the one being edited; on a saved row's card that draft starts from what the row stores. */
+const adoptCard = ($: Step): Partial<AiTabModel> => {
+	const card = $.model.picked ?? savedProviderOf(valueOf($.queries.provider))
+	return { picked: card, draftEditedFor: card }
+}
+
 const update: Update = {
 	ClickedRetryKey: ($) => $.run(RetryAiReads.make({ read: "key" })),
 	PickedCredential: ($, { credential }) =>
-		$.evolve({ providerDraft: { ...$.model.providerDraft, credential } }),
+		$.evolve({
+			...adoptCard($),
+			providerDraft: { ...providerDraftOf($.model, valueOf($.queries.provider)), credential },
+		}),
 	PickedProtocol: ($, { protocol }) =>
-		$.evolve({ providerDraft: { ...$.model.providerDraft, protocol } }),
+		$.evolve({
+			...adoptCard($),
+			providerDraft: { ...providerDraftOf($.model, valueOf($.queries.provider)), protocol },
+		}),
 	ChangedProviderField: ($, { field, value }) =>
 		$.model.providerWrite === "Saving"
 			? $.model
-			: $.evolve({ providerDraft: { ...$.model.providerDraft, [field]: value } }),
+			: $.evolve({
+					...adoptCard($),
+					providerDraft: {
+						...providerDraftOf($.model, valueOf($.queries.provider)),
+						[field]: value,
+					},
+				}),
 	SubmittedProvider: ($) => {
-		const choice = $.model.picked
+		// The card on screen is the one to save: a saved row's shows as picked before a click names it.
+		const savedRow = valueOf($.queries.provider)
+		const choice = $.model.picked ?? (isKeyInUse($.queries) ? null : savedProviderOf(savedRow))
 		// OpenRouter's key has its own table; this form covers the other three.
 		if (choice !== "openai" && choice !== "anthropic" && choice !== "custom") return $.model
 		if ($.model.providerWrite !== "Idle") return $.model
-		const draft = $.model.providerDraft
+		const draft = providerDraftOf($.model, savedRow)
 		const baseUrl = Str.trim(draft.baseUrl)
 		const modelId = Str.trim(draft.model)
 		const apiKey = Str.trim(draft.apiKey)
 		const credential: CredentialMode = draft.credential
 		// A custom endpoint has no default to fall back on, and a key is what the mode promises.
 		if (choice === "custom" && baseUrl === "") return $.model
+		// A federated token is only good against a gateway of the org's own.
+		if (credential === "workload_identity" && baseUrl === "") return $.model
 		if (credential === "api_key" && apiKey === "") return $.model
 		return $.evolve({ providerWrite: "Saving" }).run(
 			SaveModelProvider.make({
@@ -313,21 +368,22 @@ const update: Update = {
 		$.evolve({
 			providerWrite: "Idle",
 			providerDraft: { ...$.model.providerDraft, apiKey: "" },
+			...settledPick($),
 		}).run(toast("success", "Model provider saved")),
 	FailedSaveProvider: ($, { error }) =>
-		$.evolve({ providerWrite: "Idle" }).run(toast("error", "Couldn't save the provider", error)),
+		$.evolve({ providerWrite: "Idle", ...settledPick($) }).run(
+			toast("error", "Couldn't save the provider", error),
+		),
 	ClickedRemoveProvider: ($) =>
 		$.model.providerWrite !== "Idle"
 			? $.model
 			: $.evolve({ providerWrite: "Removing" }).run(RemoveModelProvider.make({})),
 	RemovedProvider: ($) =>
-		$.evolve({ providerWrite: "Idle", picked: null }).run(
+		$.evolve({ providerWrite: "Idle", picked: null, draftEditedFor: null }).run(
 			toast("success", "Switched to Maple managed"),
 		),
 	FailedRemoveProvider: ($, { error }) =>
-		$.evolve({ providerWrite: "Idle" }).run(
-			toast("error", "Couldn't remove the provider", error),
-		),
+		$.evolve({ providerWrite: "Idle" }).run(toast("error", "Couldn't remove the provider", error)),
 	ClickedRetryTriage: ($) => $.run(RetryAiReads.make({ read: "triage" })),
 	PickedProvider: ($, { provider }) => $.evolve(picked($, provider)),
 	MovedProvider: ($, { provider, id }) =>

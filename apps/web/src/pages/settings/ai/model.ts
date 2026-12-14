@@ -62,6 +62,8 @@ export const AiTabModel = Schema.Struct({
 	/** A pick only opens a card; the provider changes when a key is saved or removed. */
 	picked: Schema.NullOr(Provider),
 	isReplacing: Schema.Boolean,
+	/** The card whose draft was edited: a saved row seeds its own card again only once the edits belong to another card, so fields an administrator cleared on purpose stay cleared and the committed values are not reseeded from a stale row. */
+	draftEditedFor: Schema.NullOr(Provider),
 	keyDraft: Schema.String,
 	isKeyFocused: Schema.Boolean,
 	isKeyTouched: Schema.Boolean,
@@ -86,6 +88,7 @@ export type AiTabModel = typeof AiTabModel.Type
 export const AI_TAB_ENTRY: AiTabModel = {
 	picked: null,
 	isReplacing: false,
+	draftEditedFor: null,
 	keyDraft: "",
 	isKeyFocused: false,
 	isKeyTouched: false,
@@ -173,6 +176,26 @@ export const isKeyInUse = (queries: Pick<AiQueries, "key">): boolean => {
 	const key = valueOf(queries.key)
 	return key !== null && key.entitled && key.configured
 }
+
+/** The named provider a saved row is, or null for Maple managed. */
+export const savedProviderOf = (row: ModelProviderDocument | null): Provider | null =>
+	row === null || row.provider === "maple" ? null : row.provider
+
+/**
+ * The own-endpoint draft as its card shows it. A saved row's card is selected before any click names
+ * it, so until then it shows what is stored: a change typed there keeps the rest instead of blanking
+ * it. The stored key is never echoed back, so an API-key row asks for the key again on a save.
+ */
+export const providerDraftOf = (model: AiTabModel, row: ModelProviderDocument | null): ProviderDraft =>
+	model.picked === null && row !== null && row.provider !== "maple"
+		? {
+				baseUrl: row.baseUrl ?? "",
+				model: row.model ?? "",
+				apiKey: "",
+				credential: row.credential,
+				protocol: row.protocol,
+			}
+		: model.providerDraft
 
 const savedLimitsOf = (triage: AiTriageSettingsDocument): LimitsDraft => ({
 	maxRunsPerDay: String(triage.maxRunsPerDay),

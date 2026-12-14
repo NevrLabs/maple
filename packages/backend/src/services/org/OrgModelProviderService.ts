@@ -6,12 +6,7 @@ import {
 	type ModelProviderUpdateRequest,
 	ModelProviderValidationError,
 } from "@maple/domain/http"
-import {
-	ModelCredential,
-	ModelProvider,
-	ModelProtocol,
-	modelProtocolFor,
-} from "@maple/domain/model-provider"
+import { ModelCredential, ModelProvider, ModelProtocol, modelProtocolFor } from "@maple/domain/model-provider"
 import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
 import { type OrgId, type UserId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -62,9 +57,7 @@ export interface OrgModelProviderServiceApi {
 		request: ModelProviderUpdateRequest,
 	) => Effect.Effect<
 		ModelProviderDocument,
-		| ModelProviderPersistenceError
-		| ModelProviderValidationError
-		| ModelProviderFederationUnavailableError
+		ModelProviderPersistenceError | ModelProviderValidationError | ModelProviderFederationUnavailableError
 	>
 	readonly remove: (orgId: OrgId) => Effect.Effect<ModelProviderDocument, ModelProviderPersistenceError>
 	/** The org's choice, or `None` for Maple's own account. Never fails: a broken row is Maple's. */
@@ -96,14 +89,16 @@ export class OrgModelProviderService extends Context.Service<
 
 		const loadRow = (orgId: OrgId) =>
 			dbExecute((db) =>
-				db
-					.run(PG.from(OrgModelProviders).select().where(($) => [$.orgId.eq(orgId)]).limit(1)),
+				db.run(
+					PG.from(OrgModelProviders)
+						.select()
+						.where(($) => [$.orgId.eq(orgId)])
+						.limit(1),
+				),
 			).pipe(
 				Effect.map((rows) => {
 					const first = rows[0]
-					return first === undefined
-						? Option.none<OrgModelProviderRow>()
-						: Option.some(first)
+					return first === undefined ? Option.none<OrgModelProviderRow>() : Option.some(first)
 				}),
 			)
 
@@ -127,13 +122,12 @@ export class OrgModelProviderService extends Context.Service<
 
 		// The issuer and audience are the deployment's public contract, so the page can hand them out
 		// before the org has saved anything; absent only when this deployment cannot sign at all.
-		const deploymentOidc =
-			Option.isSome(env.MAPLE_AWS_OIDC_SIGNING_KEY)
-				? {
-						issuer: modelOidcIssuer(env.MAPLE_API_BASE_URL),
-						audience: MODEL_OIDC_AUDIENCE,
-					}
-				: { issuer: null, audience: null }
+		const deploymentOidc = Option.isSome(env.MAPLE_AWS_OIDC_SIGNING_KEY)
+			? {
+					issuer: modelOidcIssuer(env.MAPLE_API_BASE_URL),
+					audience: MODEL_OIDC_AUDIENCE,
+				}
+			: { issuer: null, audience: null }
 
 		const toDocument = (row: Option.Option<OrgModelProviderRow>): ModelProviderDocument =>
 			Option.match(row, {
@@ -174,9 +168,7 @@ export class OrgModelProviderService extends Context.Service<
 		})
 
 		const clear = (orgId: OrgId) =>
-			dbExecute((db) =>
-				db.run(PG.deleteFrom(OrgModelProviders).where(($) => [$.orgId.eq(orgId)])),
-			)
+			dbExecute((db) => db.run(PG.deleteFrom(OrgModelProviders).where(($) => [$.orgId.eq(orgId)])))
 
 		const set = Effect.fn("OrgModelProviderService.set")(function* (
 			orgId: OrgId,
@@ -216,6 +208,14 @@ export class OrgModelProviderService extends Context.Service<
 			if (provider === "openrouter" && baseUrl !== "") {
 				return yield* new ModelProviderValidationError({
 					message: "OpenRouter's endpoint is fixed; drop the base URL.",
+				})
+			}
+			// A token minted here is only good against an endpoint that verifies this deployment's
+			// JWKS. A provider's own API wants its API key, and the pass would fail on every run.
+			if (credential === "workload_identity" && baseUrl === "") {
+				return yield* new ModelProviderValidationError({
+					message:
+						"Workload identity needs a base URL: an endpoint of your own that verifies this deployment's JWKS. A provider's own API takes an API key.",
 				})
 			}
 
@@ -267,12 +267,11 @@ export class OrgModelProviderService extends Context.Service<
 				updatedBy: userId,
 			}
 			yield* dbExecute((db) =>
-				db
-					.run(
-						PG.insertInto(OrgModelProviders)
-							.values({ orgId, createdAt: now, ...next })
-							.onConflictDoUpdate({ target: ["orgId"], set: next }),
-					),
+				db.run(
+					PG.insertInto(OrgModelProviders)
+						.values({ orgId, createdAt: now, ...next })
+						.onConflictDoUpdate({ target: ["orgId"], set: next }),
+				),
 			)
 			return toDocument(yield* loadRow(orgId))
 		})
@@ -283,51 +282,54 @@ export class OrgModelProviderService extends Context.Service<
 			return toDocument(Option.none())
 		})
 
-		const resolveForRun = Effect.fn("OrgModelProviderService.resolveForRun")(function* (
-			orgId: OrgId,
-		) {
-			const row = yield* loadRow(orgId)
-			if (Option.isNone(row)) return Option.none<ResolvedModelProvider>()
-			const value = row.value
-			const apiKey =
-				value.credential === "api_key" &&
-				value.keyCiphertext !== null &&
-				value.keyIv !== null &&
-				value.keyTag !== null
-					? Option.some(
-							Redacted.make(
-								yield* openSecret(
-									keyring,
-									modelProviderKeySlot,
-									{ orgId: value.orgId },
-									{ ciphertext: value.keyCiphertext, iv: value.keyIv, tag: value.keyTag },
-									(message) => new ModelProviderPersistenceError({ message }),
+		const resolveForRun = Effect.fn("OrgModelProviderService.resolveForRun")(
+			function* (orgId: OrgId) {
+				const row = yield* loadRow(orgId)
+				if (Option.isNone(row)) return Option.none<ResolvedModelProvider>()
+				const value = row.value
+				const apiKey =
+					value.credential === "api_key" &&
+					value.keyCiphertext !== null &&
+					value.keyIv !== null &&
+					value.keyTag !== null
+						? Option.some(
+								Redacted.make(
+									yield* openSecret(
+										keyring,
+										modelProviderKeySlot,
+										{ orgId: value.orgId },
+										{
+											ciphertext: value.keyCiphertext,
+											iv: value.keyIv,
+											tag: value.keyTag,
+										},
+										(message) => new ModelProviderPersistenceError({ message }),
+									),
 								),
-							),
-						)
-					: Option.none<Redacted.Redacted>()
-			return Option.some<ResolvedModelProvider>({
-				orgId: value.orgId,
-				provider: value.provider,
-				protocol: value.protocol ?? modelProtocolFor(value.provider),
-				baseUrl: Option.fromUndefinedOr(value.baseUrl ?? undefined),
-				model: Option.fromUndefinedOr(value.model ?? undefined),
-				credential: value.credential,
-				apiKey,
-			})
-		}, (effect, orgId) =>
-			effect.pipe(
-				Effect.catchCause((cause) =>
-					Effect.logError("Could not read the org's model provider; using Maple's").pipe(
-						Effect.annotateLogs({ orgId, cause }),
-						Effect.as(Option.none<ResolvedModelProvider>()),
+							)
+						: Option.none<Redacted.Redacted>()
+				return Option.some<ResolvedModelProvider>({
+					orgId: value.orgId,
+					provider: value.provider,
+					protocol: value.protocol ?? modelProtocolFor(value.provider),
+					baseUrl: Option.fromUndefinedOr(value.baseUrl ?? undefined),
+					model: Option.fromUndefinedOr(value.model ?? undefined),
+					credential: value.credential,
+					apiKey,
+				})
+			},
+			(effect, orgId) =>
+				effect.pipe(
+					Effect.catchCause((cause) =>
+						Effect.logError("Could not read the org's model provider; using Maple's").pipe(
+							Effect.annotateLogs({ orgId, cause }),
+							Effect.as(Option.none<ResolvedModelProvider>()),
+						),
 					),
 				),
-			),
 		)
 
 		return { get, set, remove, resolveForRun }
-
 	}),
 }) {
 	static readonly layer = Layer.effect(this, this.make)

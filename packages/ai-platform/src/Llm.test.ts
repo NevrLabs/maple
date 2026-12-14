@@ -42,11 +42,13 @@ import {
 	resolveSecurityAuditDiscoveryFallback,
 	securityAuditModelIds,
 	DEFAULT_AUDIT_MODELS,
+	DEFAULT_ANTHROPIC_MODEL,
 	DEFAULT_OPENAI_MODEL,
 	resolveTriageModel,
 	type LlmCallTags,
 	type LlmSettings,
 	type ResolvedModel,
+	withOrgModelProvider,
 } from "./Llm"
 
 interface CapturedRequest {
@@ -214,6 +216,120 @@ describe("resolveTriageModel — OpenRouter attribution", () => {
 			expect(captured.body).not.toHaveProperty("session_id")
 			expect(captured.body).not.toHaveProperty("trace")
 			expect(captured.body).not.toHaveProperty("cache_control")
+		}),
+	)
+})
+
+describe("an org's named row on the wire — the endpoint and credential the row names", () => {
+	it.live("anthropic: the request goes to the row's gateway, signed with the row's credential", () =>
+		Effect.gen(function* () {
+			const settings = withOrgModelProvider(
+				{ ANTHROPIC_API_KEY: Redacted.make("deployment-key") },
+				{
+					provider: "anthropic",
+					protocol: "anthropic",
+					baseUrl: "https://gateway.example.test",
+					credential: Redacted.make("org-token"),
+				},
+			)
+			// The clients are built from these settings, as a turn does for an org row; built from the
+			// deployment's, the request would carry the deployment's key to Anthropic's own API.
+			const captured = yield* captureRequest(settings)
+			expect(captured.url).toContain("https://gateway.example.test")
+			expect(captured.headers["x-api-key"]).toBe("org-token")
+		}),
+	)
+
+	it.live("openai: the request goes to the row's gateway, as a bearer of the row's key", () =>
+		Effect.gen(function* () {
+			const settings = withOrgModelProvider(
+				{ OPENAI_API_KEY: Redacted.make("deployment-key") },
+				{
+					provider: "openai",
+					protocol: "openai",
+					baseUrl: "https://gateway.example.test/v1",
+					credential: Redacted.make("org-key"),
+				},
+			)
+			const captured = yield* captureRequest(settings)
+			expect(captured.url).toContain("https://gateway.example.test/v1")
+			expect(captured.headers.authorization).toBe("Bearer org-key")
+		}),
+	)
+
+	it.live("a blank endpoint is the provider's own API, never the deployment's endpoint", () =>
+		Effect.gen(function* () {
+			const settings = withOrgModelProvider(
+				{
+					ANTHROPIC_API_KEY: Redacted.make("deployment-key"),
+					ANTHROPIC_BASE_URL: "https://deployment-gateway.example.test",
+				},
+				{ provider: "anthropic", protocol: "anthropic", credential: Redacted.make("org-token") },
+			)
+			const captured = yield* captureRequest(settings)
+			// The form promised the provider's own API; the deployment's key and gateway stay out of it.
+			expect(captured.url).toContain("https://api.anthropic.com")
+			expect(captured.url).not.toContain("deployment-gateway")
+			expect(captured.headers["x-api-key"]).toBe("org-token")
+		}),
+	)
+
+	it.live(
+		"a minted token also travels as a bearer on the Anthropic shape, for a gateway that reads Authorization",
+		() =>
+			Effect.gen(function* () {
+				const settings = withOrgModelProvider(
+					{ ANTHROPIC_API_KEY: Redacted.make("deployment-key") },
+					{
+						provider: "anthropic",
+						protocol: "anthropic",
+						baseUrl: "https://gateway.example.test",
+						credential: Redacted.make("org-token"),
+						isToken: true,
+					},
+				)
+				const captured = yield* captureRequest(settings)
+				// Anthropic's client puts a key in `x-api-key` only; a token is a bearer whatever the shape.
+				expect(captured.headers.authorization).toBe("Bearer org-token")
+				expect(captured.headers["x-api-key"]).toBe("org-token")
+			}),
+	)
+
+	it.live(
+		"a stored key on the Anthropic shape is not sent as a bearer, whatever the deployment sends",
+		() =>
+			Effect.gen(function* () {
+				const settings = withOrgModelProvider(
+					{ ANTHROPIC_API_KEY: Redacted.make("deployment-key"), ANTHROPIC_BEARER_AUTH: "true" },
+					{ provider: "anthropic", protocol: "anthropic", credential: Redacted.make("org-key") },
+				)
+				const captured = yield* captureRequest(settings)
+				// Anthropic's own API takes only `x-api-key`; the row's key is the deployment's no longer.
+				expect(captured.headers).not.toHaveProperty("authorization")
+				expect(captured.headers["x-api-key"]).toBe("org-key")
+			}),
+	)
+
+	it.live("a row without a model takes the provider's default, not the deployment's gateway alias", () =>
+		Effect.gen(function* () {
+			const deployment = {
+				ANTHROPIC_API_KEY: Redacted.make("deployment-key"),
+				MAPLE_TRIAGE_MODEL_ANTHROPIC: "gateway-alias",
+			}
+			const withoutModel = withOrgModelProvider(deployment, {
+				provider: "anthropic",
+				protocol: "anthropic",
+				credential: Redacted.make("k"),
+			})
+			expect((yield* captureRequest(withoutModel)).body.model).toBe(DEFAULT_ANTHROPIC_MODEL)
+			// A model the row names is kept.
+			const withModel = withOrgModelProvider(deployment, {
+				provider: "anthropic",
+				protocol: "anthropic",
+				model: "claude-x",
+				credential: Redacted.make("k"),
+			})
+			expect((yield* captureRequest(withModel)).body.model).toBe("claude-x")
 		}),
 	)
 })

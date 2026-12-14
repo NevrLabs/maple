@@ -14,6 +14,8 @@ export interface OrgModelCredential {
 	readonly baseUrl?: string
 	readonly model?: string
 	readonly credential: Redacted.Redacted
+	/** Set when the credential is a minted token: a bearer whatever the wire shape, as a gateway reads it. */
+	readonly isToken?: boolean
 }
 
 /** The two env values federation needs, read off a raw env record. */
@@ -60,7 +62,10 @@ export const choiceForRun = (
 							MODEL_TOKEN_SECONDS,
 						)
 						const now = yield* Clock.currentTimeMillis
-						const token = yield* signer.mint(`org:${resolved.orgId}:${resolved.provider}:model`, now)
+						const token = yield* signer.mint(
+							`org:${resolved.orgId}:${resolved.provider}:model`,
+							now,
+						)
 						return Option.some(token)
 					}).pipe(
 						Effect.catchTag("@maple/backend/integrations/AwsOidcKeyError", () =>
@@ -76,5 +81,6 @@ export const choiceForRun = (
 			...(Option.isSome(resolved.baseUrl) ? { baseUrl: resolved.baseUrl.value } : undefined),
 			...(Option.isSome(resolved.model) ? { model: resolved.model.value } : undefined),
 			credential: credential.value,
+			...(resolved.credential === "workload_identity" ? { isToken: true } : undefined),
 		}
 	})

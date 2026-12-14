@@ -183,4 +183,339 @@ describe("AI tab", () => {
 				expect(s.pending).toHaveLength(0)
 			}),
 		))
+
+	it("workload identity on a named provider needs its endpoint, and keeps that provider in the request", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* loaded()
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.send(Msg.PickedCredential({ credential: "workload_identity" }))
+				s.send(Msg.SubmittedProvider())
+				// Nothing was sent: the token is only good against a gateway of the org's own, and the
+				// provider's own API would refuse it on every pass (2026-12-14: `no_diagnosis` each time).
+				expect(s.pending).toHaveLength(0)
+				s.send(Msg.ChangedProviderField({ field: "baseUrl", value: "https://models.example.test" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The named provider stays: it is the token's subject, so the gateway can tell who calls.
+				expect(argsOf(s)).toMatchObject({
+					provider: "anthropic",
+					credential: "workload_identity",
+					baseUrl: "https://models.example.test",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("a saved row's card saves without a click naming it first", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				// The row found on Noovoleum (2026-12-14): workload identity with no endpoint.
+				s.loaded("provider", providerDocument("anthropic", undefined, "workload_identity"))
+				// Its card shows as picked through the fallback while `picked` is still null.
+				expect(s.model.picked).toBeNull()
+				s.send(Msg.PickedCredential({ credential: "workload_identity" }))
+				s.send(Msg.ChangedProviderField({ field: "baseUrl", value: "https://models.example.test" }))
+				// The repair saves: it must not vanish for want of a click on the card already on screen.
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				expect(argsOf(s)).toMatchObject({
+					provider: "anthropic",
+					credential: "workload_identity",
+					baseUrl: "https://models.example.test",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("a saved row's card shows what is stored, and a change typed on it keeps the rest", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				// Only the model is edited, on a card no click has named yet.
+				s.send(Msg.ChangedProviderField({ field: "model", value: "claude-y" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The stored credential and endpoint ride along: the edit changed the model and nothing else.
+				expect(argsOf(s)).toEqual({
+					provider: "anthropic",
+					protocol: "anthropic",
+					credential: "workload_identity",
+					baseUrl: "https://gw.example.test",
+					model: "claude-y",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("returning to a saved row's card by click starts from what is stored", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "api_key", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				// Away to Maple managed and back: the card is now named by a click, so the fallback no longer fills it.
+				s.send(Msg.PickedProvider({ provider: "managed" }))
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-new" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The replacement key is the only change: the stored endpoint and model ride along.
+				expect(argsOf(s)).toEqual({
+					provider: "anthropic",
+					protocol: "anthropic",
+					credential: "api_key",
+					baseUrl: "https://gw.example.test",
+					model: "claude-x",
+					apiKey: "sk-new",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("fields an administrator cleared on a saved card stay cleared across a switch away and back", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("openai", undefined, "api_key", {
+						baseUrl: "https://gw.example.test",
+						model: "gpt-x",
+					}),
+				)
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				// Both cleared on purpose: the provider's own API and its default model from now on.
+				s.send(Msg.ChangedProviderField({ field: "baseUrl", value: "" }))
+				s.send(Msg.ChangedProviderField({ field: "model", value: "" }))
+				s.send(Msg.PickedProvider({ provider: "managed" }))
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-new" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The cleared fields are not seeded back from the row: the edit was deliberate.
+				expect(argsOf(s)).toEqual({
+					provider: "openai",
+					protocol: "openai",
+					credential: "api_key",
+					apiKey: "sk-new",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("an edit on another card does not stop the saved card from loading what its row stores", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				// A key typed on the OpenAI card, never saved.
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-openai" }))
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.send(Msg.ChangedProviderField({ field: "model", value: "claude-y" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The saved Anthropic card started from its own row: the other card's key and shape stayed there.
+				expect(argsOf(s)).toEqual({
+					provider: "anthropic",
+					protocol: "anthropic",
+					credential: "workload_identity",
+					baseUrl: "https://gw.example.test",
+					model: "claude-y",
+				})
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("a save is not reseeded from the row the refetch has not replaced yet", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				s.send(Msg.ChangedProviderField({ field: "model", value: "claude-y" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+				// Away and back before the provider read has returned the saved row.
+				s.send(Msg.PickedProvider({ provider: "managed" }))
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The draft still holds what was just saved, not the row's pre-save model.
+				expect(argsOf(s)).toMatchObject({ provider: "anthropic", model: "claude-y" })
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("a card picked while another card's save is in flight does not replace the draft being saved", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				// Switching the org from Anthropic to an OpenAI key; the save is in flight.
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-1" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				s.keepPending(SaveModelProvider)
+				// The stored Anthropic row is still the row while the save runs: its card must not seed over the draft.
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				expect(s.model.providerDraft).toMatchObject({ apiKey: "sk-1", credential: "api_key" })
+				expect(s.model.draftEditedFor).toBe("openai")
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+				// Once the save settles, the selected card starts from its own stored values.
+				expect(s.model.draftEditedFor).toBe("anthropic")
+				expect(s.model.providerDraft).toMatchObject({
+					baseUrl: "https://gw.example.test",
+					model: "claude-x",
+					credential: "workload_identity",
+				})
+			}),
+		))
+
+	it("a card selected while another card's save fails starts from what it stores, not from the failed draft", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-1" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				s.keepPending(SaveModelProvider)
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.resolve(SaveModelProvider, Msg.FailedSaveProvider({ error: "boom" }))
+				s.resolve(ShowToast, Component.noop)
+				// The failed OpenAI key is not the Anthropic card's draft: a save here sends what Anthropic stores.
+				expect(s.model.providerDraft).toMatchObject({
+					baseUrl: "https://gw.example.test",
+					model: "claude-x",
+					apiKey: "",
+					credential: "workload_identity",
+				})
+				expect(s.model.draftEditedFor).toBe("anthropic")
+			}),
+		))
+
+	it("a card seeded by a pick owns its draft, so the card saved before reloads its own row after the refresh", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						baseUrl: "https://gw.example.test",
+						model: "claude-x",
+					}),
+				)
+				// Switching the org from Anthropic to an OpenAI key; the save lands before the provider read refreshes.
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-1" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+				// The stale row still says Anthropic: its card seeds from it and owns that draft.
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				expect(s.model.draftEditedFor).toBe("anthropic")
+				// The refresh lands with the saved OpenAI row; its card must reload that row, not keep Anthropic's.
+				s.loaded(
+					"provider",
+					providerDocument("openai", "sk-1", "api_key", { baseUrl: "", model: "gpt-x" }),
+				)
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				expect(s.model.providerDraft).toMatchObject({ model: "gpt-x", credential: "api_key" })
+				expect(s.model.draftEditedFor).toBe("openai")
+			}),
+		))
 })
