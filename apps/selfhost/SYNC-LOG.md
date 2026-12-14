@@ -2163,3 +2163,29 @@ top of the merge: `b73f92363e` route table + lock entry, `3ab81a1aeb` snapshot c
   `d0f42cee22fa`; ingest `70b4bda4` and collector `57032169` kept on purpose (ingest inputs changed in the range, but moving the
   company intake is its own rollout). NOT merged at this commit: the production-dump rehearsal, baseline readback, recreate
   announcement and acceptance all need an AWS SSO session, which had expired on the agent host. A later commit records the merge.
+
+## Deploy — 2026-12-14T11:41Z — PR #51 on Noovoleum — COMPLETE (the staged half above, closed)
+
+- Gate: AWS SSO renewed by the owner (device-code sign-in) at 11:25Z. Fresh dump `20261214T112725Z` (`backup --once`, three checksums
+  OK) rehearsed on the MacBook with the pinned digest `2a415d95…` (arm64 leg): restore ok, PG 269 -> 271 (exactly
+  `20261209184456_alert_flow_workflow_journal`, `20261210090617_vcs_webhook_deliveries`), 171 -> 174 public tables. CH 79 = 79
+  (no ClickHouse migration in the range). The MacBook's old `pg-rehearse.sh` was gone; the replacement is
+  `scripts/mac-pg-rehearse.sh` in the operations skill.
+- Baseline 11:26Z: every pin equal to its running image, restarts 0 on all services, PG 269, CH 79, `migrate-gate: PASS (no
+  pending)`, 0 error-level lines per service, freshness <= 46 s.
+- No window: the supervisor thread settled on 2026-12-04 and said to read the Noov ledger directly; it holds `ALL DONE`, no holds.
+- infra-deploy-docker #219 squash-merged as `eed8aa06e5` at 11:39:51Z (head `f404e82a`, four checks green, not behind `main`);
+  `Deploy Infrastructure` run 49277778915 success on that sha. Selfhost x7 + web on `d0f42cee`; ingest `70b4bda4` and collector
+  `57032169` kept (ingest inputs changed in the range; moving the company intake is its own rollout).
+- Acceptance 11:46-11:48Z: clone `eed8aa0`, 18/18 containers on their pinned images, restarts 0; recreated api, alerting, scraper,
+  electric-sync, status, web, migrate, ch-retention, init-dirs at 11:41Z; ingest, collector, postgres, electric, proxy untouched.
+  `migrate` exit 0 with the two migrations applied at 11:41:02Z, `migrate-gate: PASS (no pending)`, `ch-retention` readback ok,
+  PG 271, CH 79. Error-level lines since the recreate: 0 on api, alerting, scraper, electric-sync, status; the scraper logged two
+  `Maple API unreachable` transport errors in the seconds between its start and the api listening (rollout order, not recurring).
+  Alerting `/health` 200 with every lane ok (`planetscale` 2.2 s, `cost_sync`, `cloudflare_analytics`); no `Alert rule evaluation
+  failed`. Freshness 2-40 s. PR #51's routes on prod: chat history for a well-formed id, anonymous -> 401 +
+  `access-control-allow-origin: *`; malformed id -> 400; `/mcp` initialize -> 401 + Bearer challenge; through the proxy
+  `/_api/api/selfhost/users` 401, controls 404, `/_api/health` 200. The bundle carries the refuse strings and the session schema.
+  Known noise only: `MAPLE_SESSION_SIGNING_SECRET is not set`, `Workers cache unavailable`, `incident classifier is not
+  available`, and the `maple-backup-run-770eb2e2db5c` one-off Up since 11-27.
+- Rollback: revert #219. The two migrations are additive; the previous image ignores the new tables and column.
