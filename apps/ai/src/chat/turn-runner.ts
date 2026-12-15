@@ -478,11 +478,14 @@ export const runChatSessionTurn = (
 						...(prReviewId === undefined
 							? undefined
 							: {
-									// Only while the review is still running under this turn: one re-queued for a
-									// newer attempt (a "review now" on a review the dead attempt had completed,
-									// waiting for the slot) is left to that attempt.
+									// A resumed turn owns its review only while it is still running: one re-queued for a
+									// newer attempt (a "review now" on a review the dead attempt had completed, waiting
+									// for the slot) is left to that attempt. A turn that started the review owns it
+									// from `queued` too, as its start may not be acknowledged yet.
 									failReview: (reason: PrReviewFailureReason) =>
-										reviews.failRunningReview(
+										(input.resume === undefined
+											? reviews.failReview
+											: reviews.failRunningReview)(
 											tenant.orgId,
 											prReviewId,
 											reviewFailureError(reason),
@@ -496,16 +499,29 @@ export const runChatSessionTurn = (
 				// not start does, marking the rows it owns now rather than leaving them to the reaper. A
 				// settlement-only turn (an abandoned review's saved findings) calls no model and asks for none.
 				// A provider refusing for its own reasons is waited out first, so a blip delays a review
-				// (a resume included) instead of failing it.
+				// (a resume included) instead of failing it. A stop during that wait settles the rows as
+				// an interrupt of the phases does.
 				const taken: Result.Result<
 					| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
 					| undefined,
 					import("@maple/backend/services/org/model-provider-choice").ModelCredentialError
 				> =
 					input.abandoned === undefined
-						? yield* Effect.result(rideOutProvider(providerChoice))
+						? yield* Effect.result(rideOutProvider(providerChoice)).pipe(
+								Effect.onInterrupt(() => aborted),
+							)
 						: Result.succeed(undefined)
-				if (Result.isFailure(taken)) {
+				const refusal = Result.isFailure(taken) ? taken.failure : undefined
+				// A resume whose provider refused has nothing new to run, but what the dead attempt saved
+				// is still worth filing: it settles as an abandoned review does, under its reason.
+				const abandoned =
+					refusal !== undefined && input.resume !== undefined
+						? { attempts: input.resume.attempt, fileFindings: true }
+						: input.abandoned
+				if (refusal !== undefined && input.abandoned === undefined) {
+					observability.failureReason = `ModelCredential:${credentialFailureReason(refusal)}`
+				}
+				if (Result.isFailure(taken) && abandoned === undefined) {
 					const error = taken.failure
 					yield* Effect.uninterruptible(
 						withDbBurst(
@@ -522,7 +538,8 @@ export const runChatSessionTurn = (
 					yield* annotateTurn()
 					return
 				}
-				const choice = taken.success
+				// A refused resume carries none: it settles below on what the dead attempt saved, and calls no model.
+				const choice = Result.isSuccess(taken) ? taken.success : undefined
 				// Either credential means the org pays its own way, never Maple's credits.
 				ownAccount = choice !== undefined || Option.isSome(orgKey)
 				yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
@@ -566,9 +583,8 @@ export const runChatSessionTurn = (
 							yield* annotateTurn()
 							return undefined
 						}
-						if (input.abandoned !== undefined) {
+						if (abandoned !== undefined) {
 							observability.outcome = "abandoned"
-							const abandoned = input.abandoned
 							yield* annotateReviewAttempt(abandoned.attempts)
 							// Uninterruptible: a stop mid-filing would otherwise leave the row `running` for good.
 							yield* Effect.uninterruptible(
@@ -613,7 +629,13 @@ export const runChatSessionTurn = (
 										orgId: tenant.orgId,
 										prReviewId: filedPartial || !active ? undefined : prReviewId,
 										prReplyId,
-										reviewInterrupted: reviewFailureError("interrupted"),
+										// A review the session gave up on was interrupted; one whose provider refused
+										// on resume says so, when it had saved nothing to file.
+										reviewInterrupted: reviewFailureError(
+											input.abandoned === undefined && refusal !== undefined
+												? credentialFailureReason(refusal)
+												: "interrupted",
+										),
 										failReview: (orgId, id, error) =>
 											reviews.failReview(orgId, id, error),
 										failReply: (orgId, id, error) =>

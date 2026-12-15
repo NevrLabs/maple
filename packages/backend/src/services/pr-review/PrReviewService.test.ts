@@ -596,6 +596,11 @@ describe("PrReviewService.onPullRequestEvent", () => {
 				yield* reviews.failRunningReview(orgId, reviewId, "provider_unavailable: down")
 				assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "queued")
 				assert.equal(comments.length, 1)
+				// A turn that started the review owns it from `queued` too: its start may not be acknowledged.
+				yield* reviews.failReview(orgId, reviewId, "no review")
+				assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "failed")
+				assert.equal(comments.length, 2)
+				yield* setStatus("queued")
 				// Its own attempt, still running, is failed and said so.
 				yield* setStatus("running")
 				yield* reviews.failRunningReview(orgId, reviewId, "provider_unavailable: down")
