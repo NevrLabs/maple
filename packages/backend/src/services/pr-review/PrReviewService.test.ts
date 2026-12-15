@@ -611,6 +611,36 @@ describe("PrReviewService.onPullRequestEvent", () => {
 		},
 	)
 
+	it.effect("a partial filed for a review found running completes only one still running", () => {
+		const testDb = createTestDb(trackedDbs)
+		const comments: Array<string> = []
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
+			const reviewId = outcome.reviewId!
+			const db = yield* Database
+			const setStatus = (status: "queued" | "running") =>
+				db.execute((client) =>
+					client.run(
+						PG.update(PrReviews)
+							.set({ status })
+							.where(($) => [$.id.eq(reviewId)]),
+					),
+				)
+			const partial = new SubmitPrReviewRequest({ report: report([]), partial: true })
+			// Read `running`, then a "review now" re-queued the row before the partial was filed.
+			yield* setStatus("queued")
+			yield* reviews.submitReview(orgId, reviewId, partial, { from: ["running"] })
+			assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "queued")
+			assert.equal(comments.length, 1)
+			// Its own attempt, still running, is filed over.
+			yield* setStatus("running")
+			yield* reviews.submitReview(orgId, reviewId, partial, { from: ["running"] })
+			assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "completed")
+		}).pipe(Effect.provide(layerFor(testDb, { comments })))
+	})
+
 	it.effect("stops pushes starting reviews at the pull request's limit, and says so on the check", () => {
 		const testDb = createTestDb(trackedDbs)
 		const checks: Array<string> = []

@@ -636,11 +636,14 @@ export const runChatSessionTurn = (
 										prReviewId !== undefined && active && abandoned.fileFindings
 											? yield* fileAbandonedReview({
 													checkpoint: yield* readCheckpoint,
+													// Fenced at the write: a review re-queued for a newer attempt between the read above
+													// and this write is left to that attempt.
 													submit: (request) =>
 														reviews.submitReview(
 															tenant.orgId,
 															prReviewId,
 															request,
+															refusedResume ? { from: ["running"] } : undefined,
 														),
 												})
 											: false

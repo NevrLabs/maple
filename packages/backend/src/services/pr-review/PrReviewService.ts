@@ -286,12 +286,15 @@ export interface PrReviewServiceApi {
 	>
 	/**
 	 * Record the agent's report and post it to the provider. The row is `completed` once the
-	 * report is stored, whether or not the provider accepted the post.
+	 * report is stored, whether or not the provider accepted the post. `from` names the statuses the
+	 * report completes, read at the write: a turn settling a review it found `running` passes
+	 * `["running"]`, so a newer attempt that re-queued the row meanwhile is left to that attempt.
 	 */
 	readonly submitReview: (
 		orgId: OrgId,
 		reviewId: PrReviewId,
 		request: SubmitPrReviewRequest,
+		options?: { readonly from?: ReadonlyArray<PrReviewStatus> },
 	) => Effect.Effect<void, PrReviewPersistenceError | PrReviewNotFoundError>
 	/**
 	 * Review a head now, as someone asked with `@maple review`: no debounce, drafts included, and a
@@ -2376,7 +2379,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 
 			const submitReview: PrReviewServiceApi["submitReview"] = Effect.fn(
 				"PrReviewService.submitReview",
-			)(function* (orgId, reviewId, request) {
+			)(function* (orgId, reviewId, request, options) {
 				const nowMs = yield* Clock.currentTimeMillis
 				const existing = yield* getReview(orgId, reviewId)
 				if (Option.isNone(existing)) {
@@ -2721,7 +2724,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.id.eq(reviewId),
-								$.status.in_(...ACTIVE_STATUSES),
+								$.status.in_(...(options?.from ?? ACTIVE_STATUSES)),
 							])
 							.returning("commentAttempt"),
 					),
