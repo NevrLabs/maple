@@ -66,6 +66,9 @@ export const ORG_SPEND_LIMIT_REACHED = "org_spend_limit_reached"
 /** Why a run ends incomplete when the org's audit spend could not be read (billing unreachable). */
 export const ORG_BUDGET_UNAVAILABLE = "org_budget_unavailable"
 
+/** Why a run stops when the org's model provider refused its credential, so no agent could be set up. */
+export const ORG_AGENTS_UNAVAILABLE = "org_agents_unavailable"
+
 /** The UTC month containing `epochMs`: when an org's audit spend started counting, and when it resets. */
 export const securityAuditSpendWindow = (
 	epochMs: number,

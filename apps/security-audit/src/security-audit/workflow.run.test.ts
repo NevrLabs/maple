@@ -626,6 +626,44 @@ describe("auditWithAgents", () => {
 	)
 
 	it.effect(
+		"a replay whose every step is recorded never asks for the agents, so never for the org's provider",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				// One step store, as a workflow run keeps across its replays; a second pass over it is a replay.
+				const recorded = new Map<string, unknown>()
+				let asked = 0
+				const agentsFor = () =>
+					Effect.sync(() => {
+						asked += 1
+						return scriptedAgents([])
+					})
+				const replay = (runId: string) =>
+					auditWithAgents(payloadFor(runId), agentsFor).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+					)
+				const first = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				const recordedRun = yield* replay(first.id)
+				const askedByTheRun = asked
+				const again = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				const replayed = yield* replay(again.id)
+				// Every admission and answer came from the record: the provider was not asked again.
+				assert.strictEqual(recordedRun.status, "complete")
+				assert.strictEqual(replayed.status, "complete")
+				assert.strictEqual(asked, askedByTheRun)
+			}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect(
 		"a run refused before any agent never asks for the agents, so never for the org's provider",
 		() =>
 			Effect.gen(function* () {
