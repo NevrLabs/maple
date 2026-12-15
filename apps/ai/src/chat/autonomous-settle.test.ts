@@ -308,14 +308,18 @@ describe("settleCredentialRefusal", () => {
 		}
 	}
 
-	it("a held turn fails its rows with the provider's own sentence and ends its message with it", async () => {
+	it("a held turn fails its rows with the provider's own sentence, and tells the caller the reason's", async () => {
 		const { settle, observability, writes, endings } = setup()
 		await Effect.runPromise(settle(true))
 		assert.deepStrictEqual(writes, [
 			`investigation:org_key_rejected: ${REFUSED}`,
 			"review:org_key_rejected",
 		])
-		assert.deepStrictEqual(endings, [{ reason: "error", error: REFUSED }])
+		// The provider's words stay with the rows; the message carries Maple's sentence for the reason.
+		assert.deepStrictEqual(endings, [
+			{ reason: "error", error: investigationFailureError("org_key_rejected") },
+		])
+		assert.isFalse(investigationFailureError("org_key_rejected").includes("Anthropic"))
 		assert.strictEqual(observability.outcome, "error")
 		assert.strictEqual(observability.failureReason, "ModelCredential:org_key_rejected")
 	})

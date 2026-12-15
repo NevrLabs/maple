@@ -132,7 +132,9 @@ export const settleAbandonedTurn = <Org, ReviewId, ReplyId, ReviewError, ER, EV>
 /**
  * A turn that could not get its model credential: the provider refused the exchange, could not be
  * reached, or the stored row carries both routes. Nothing runs. A turn the session still holds marks
- * its rows failed with the provider's own sentence and ends its message with it. One the session has
+ * its rows failed with the provider's own sentence, for whoever administers the organization's model
+ * provider, and ends its message with the reason's own sentence instead: the caller is told what
+ * went wrong in Maple's words, never in the provider's raw response text. One the session has
  * released writes nothing: its rows belong to the recovery turn that reclaims them, and a write by
  * status here could fail the attempt that replaced it.
  */
@@ -152,7 +154,7 @@ export const settleCredentialRefusal = <EI, ER, EV>(refusal: {
 				refusal.observability.outcome = "error"
 				yield* refusal.failUnfinished(refusal.reason, `${refusal.reason}: ${refusal.message}`)
 				refusal.observability.failureReason = `ModelCredential:${refusal.reason}`
-				refusal.endTurn({ reason: "error", error: refusal.message })
+				refusal.endTurn({ reason: "error", error: investigationFailureError(refusal.reason) })
 			})
 		: Effect.sync(() => {
 				refusal.observability.outcome = "aborted"
