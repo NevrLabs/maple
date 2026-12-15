@@ -128,7 +128,7 @@ describe("OrgModelProviderService.set", () => {
 	)
 
 	it("a blank federation ID does not decode, so no row can carry one to the provider", () => {
-		// Both IDs a provider reads, and the workspace when it is sent blank.
+		// Both IDs a provider reads, the workspace when it is sent blank, and blanks that are not empty.
 		const blankId = Effect.runSync(
 			Effect.result(
 				Schema.decodeEffect(ModelProviderUpdateRequest)({
@@ -163,6 +163,19 @@ describe("OrgModelProviderService.set", () => {
 		)
 		assert.isTrue(Result.isFailure(blankId))
 		assert.isTrue(Result.isFailure(blankWorkspace))
+		assert.isTrue(
+			Result.isFailure(
+				Effect.runSync(
+					Effect.result(
+						Schema.decodeEffect(ModelProviderUpdateRequest)({
+							provider: "openai",
+							credential: "workload_identity",
+							federation: { identityProviderId: "  ", serviceAccountId: "sa_1" },
+						}),
+					),
+				),
+			),
+		)
 		assert.isTrue(Result.isSuccess(whole))
 	})
 

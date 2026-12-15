@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Schema, String as Str } from "effect"
 
 /**
  * Where an org's AI turns get their model. `maple` is the deployment's own account and the default:
@@ -33,12 +33,17 @@ export type ModelCredential = typeof ModelCredential.Type
  * Anthropic's side of workload identity federation: the rule and accounts its token exchange maps
  * Maple's token onto (Claude Console, Workload identity). Identifiers, not secrets.
  */
+/** A federation ID as the provider's console issued it: present, and not blanks. Decoded as given. */
+const FederationId = Schema.String.pipe(
+	Schema.refine((id): id is string => Str.trim(id) !== "", { message: "a federation ID, not blanks" }),
+)
+
 export const AnthropicFederation = Schema.Struct({
-	federationRuleId: Schema.NonEmptyString,
-	organizationId: Schema.NonEmptyString,
-	serviceAccountId: Schema.NonEmptyString,
+	federationRuleId: FederationId,
+	organizationId: FederationId,
+	serviceAccountId: FederationId,
 	/** Required when the rule covers all workspaces or more than one; optional when it covers exactly one. */
-	workspaceId: Schema.optionalKey(Schema.NonEmptyString),
+	workspaceId: Schema.optionalKey(FederationId),
 })
 export type AnthropicFederation = typeof AnthropicFederation.Type
 
@@ -47,8 +52,8 @@ export type AnthropicFederation = typeof AnthropicFederation.Type
  * maps Maple's token onto.
  */
 export const OpenAiFederation = Schema.Struct({
-	identityProviderId: Schema.NonEmptyString,
-	serviceAccountId: Schema.NonEmptyString,
+	identityProviderId: FederationId,
+	serviceAccountId: FederationId,
 })
 export type OpenAiFederation = typeof OpenAiFederation.Type
 
