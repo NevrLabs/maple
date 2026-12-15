@@ -47,6 +47,8 @@ export const SETTINGS = Schema.decodeSync(GithubPrReviewSettingsResponse)({
 })
 
 /** No settings saved: the Maple default model, built-in rules. */
+export const EMPTY_SETTINGS = Schema.decodeSync(GithubPrReviewSettingsResponse)({ settings: {} })
+
 /** `githubStatusOf` with the given repositories made public. */
 const withPublic = (status: GithubIntegrationStatus, publicIndexes: ReadonlyArray<number>) =>
 	Schema.decodeSync(GithubIntegrationStatus)({
