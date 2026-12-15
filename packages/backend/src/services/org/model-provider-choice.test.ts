@@ -11,7 +11,6 @@ import {
 	type ModelOidcEnv,
 	ModelProviderRowConflictError,
 	type OrgModelCredential,
-	orgPaysItsWay,
 	rideOutProvider,
 } from "./model-provider-choice"
 
@@ -182,62 +181,26 @@ describe("choiceForRun", () => {
 	})
 })
 
-describe("orgPaysItsWay", () => {
-	it.effect("a stored key, or a token this deployment can mint, means the org pays its own way", () =>
+describe("the account a run resolves to", () => {
+	it.effect("a federated row no token can be minted for resolves to no credential: Maple's account", () =>
 		Effect.gen(function* () {
-			expect(yield* orgPaysItsWay(resolved("api_key"), env)).toBe(true)
-			expect(
-				yield* orgPaysItsWay(
-					{
-						...resolved("workload_identity"),
-						baseUrl: Option.none<string>(),
-						federation: Option.some({
-							federationRuleId: "fdrl_1",
-							organizationId: "o",
-							serviceAccountId: "svac_1",
-						}),
-					},
-					env,
-				),
-			).toBe(true)
+			const federated = {
+				...resolved("workload_identity"),
+				baseUrl: Option.none<string>(),
+				federation: Option.some({
+					federationRuleId: "fdrl_1",
+					organizationId: "o",
+					serviceAccountId: "svac_1",
+				}),
+			}
+			const withoutSigning = {
+				...env,
+				MAPLE_AWS_OIDC_SIGNING_KEY: Option.none<Redacted.Redacted>(),
+			}
+			// The callers read the account off what resolved, never off the row: this run is admitted
+			// and billed as Maple's.
+			expect(yield* choiceForRun(federated, withoutSigning)).toBeUndefined()
 		}),
-	)
-
-	it.effect(
-		"nothing to run on, Maple's own provider, or a row that may run on no route, pays nothing",
-		() =>
-			Effect.gen(function* () {
-				const noKey = { ...resolved("api_key"), apiKey: Option.none<Redacted.Redacted>() }
-				const federated = {
-					...resolved("workload_identity"),
-					baseUrl: Option.none<string>(),
-					federation: Option.some({
-						federationRuleId: "fdrl_1",
-						organizationId: "o",
-						serviceAccountId: "svac_1",
-					}),
-				}
-				const withoutSigning = {
-					...env,
-					MAPLE_AWS_OIDC_SIGNING_KEY: Option.none<Redacted.Redacted>(),
-				}
-				const unusableSigning = {
-					...env,
-					MAPLE_AWS_OIDC_SIGNING_KEY: Option.some(Redacted.make("not a key")),
-				}
-				// Where no token can be minted the run falls back to Maple's account, so Maple pays.
-				expect(yield* choiceForRun(federated, withoutSigning)).toBeUndefined()
-				expect([
-					yield* orgPaysItsWay(noKey, env),
-					yield* orgPaysItsWay(federated, withoutSigning),
-					yield* orgPaysItsWay(federated, unusableSigning),
-					yield* orgPaysItsWay({ ...resolved("api_key"), provider: "maple" }, env),
-					yield* orgPaysItsWay(
-						{ ...federated, baseUrl: Option.some("https://gateway.example.test") },
-						env,
-					),
-				]).toEqual([false, false, false, false, false])
-			}),
 	)
 })
 

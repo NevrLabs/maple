@@ -13,6 +13,7 @@ import {
 	settleAbandoned,
 	settleAbandonedTurn,
 	settleCredentialRefusal,
+	reviewOwnership,
 } from "./autonomous-settle"
 import { interruptOnAbort, makeTurnObservability } from "./turn-outcome"
 
@@ -250,6 +251,26 @@ describe("an unfinished investigation's error", () => {
 		assert.match(writes[0] ?? "", /^investigation:org_key_rejected: /)
 		assert.notInclude(writes[0] ?? "", "without submitting a diagnosis")
 		assert.strictEqual(writes[1], "review:org_key_rejected")
+	})
+})
+
+describe("reviewOwnership", () => {
+	it("lets a refused resume settle only a review still running, and keeps what was saved for a queued one", () => {
+		assert.deepStrictEqual(
+			(["running", "queued", "unreadable", "completed", "gone"] as const).map((standing) =>
+				reviewOwnership(standing, true),
+			),
+			["settle", "retain", "retain", "none", "none"],
+		)
+	})
+
+	it("lets the session's settle run file and fail any review still active, as it always did", () => {
+		assert.deepStrictEqual(
+			(["running", "queued", "unreadable", "completed", "gone"] as const).map((standing) =>
+				reviewOwnership(standing, false),
+			),
+			["settle", "settle", "settle", "none", "none"],
+		)
 	})
 })
 

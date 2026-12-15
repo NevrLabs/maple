@@ -74,6 +74,7 @@ import {
 	makeUnfinishedSettler,
 	runAutonomousTurn,
 	settleAbandonedTurn,
+	reviewOwnership,
 	settleCredentialRefusal,
 	settleRow,
 } from "./autonomous-settle"
@@ -86,7 +87,6 @@ import { dataSourcesPromptSection } from "../mcp/lib/data-sources"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { mayQueryDataSources, queryCallerOf } from "@maple/backend/services/data-sources/query-caller"
 import { creditRefusalError, creditRefusalNotice, turnCreditRefusal } from "./turn-credits"
-import type { AiCreditsExhausted } from "@maple/backend/services/billing/AiCredits"
 import { AfterTurnLive } from "./after-turn"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { trackAiCredits, trackTokenUsage } from "@maple/backend/services/billing/autumn-tracker"
@@ -494,6 +494,38 @@ export const runChatSessionTurn = (
 					},
 				})
 
+				/** Who the turn runs as; undefined once a linked user who may not ask was told so, and the turn ended. */
+				const asker = () =>
+					withDbBurst(
+						turnTenant(tenant, origin).pipe(
+							Effect.map((resolved): TenantContext => ({
+								...resolved,
+								chatMode: chatSessionKind(input.sessionId).mode,
+							})),
+							// The asker's linked Maple user may not read this org: nothing runs, and the message
+							// is the only thing that tells them why.
+							Effect.catchTag("@maple/ai/LinkedUserNotPermitted", (refusal) =>
+								Effect.sync(() => {
+									observability.outcome = "error"
+									observability.failureReason = `LinkedUserNotPermitted:${refusal.reason}`
+									input.session.endTurn(input.messageId, {
+										reason: "error",
+										error: refusal.message,
+									})
+									return undefined
+								}),
+							),
+						),
+					)
+				// The asker's link is read before the org's provider is asked for anything: a linked Maple
+				// user who may no longer ask is refused without the exchange exercising the org's
+				// service account. A settlement-only turn calls no provider, and settles under whoever
+				// asks now.
+				const authorized = input.abandoned === undefined ? yield* asker() : undefined
+				if (input.abandoned === undefined && authorized === undefined) {
+					yield* annotateTurn()
+					return undefined
+				}
 				// The org's provider is taken here, with the settler in hand: a provider that refuses the
 				// exchange, or a stored row that carries both routes, ends the turn as a pass that could
 				// not start does, marking the rows it owns now rather than leaving them to the reaper. A
@@ -563,25 +595,9 @@ export const runChatSessionTurn = (
 				// closes before any LLM streaming begins.
 				const preflight = yield* withDbBurst(
 					Effect.gen(function* () {
-						const runTenant = yield* turnTenant(tenant, origin).pipe(
-							Effect.map((resolved): TenantContext => ({
-								...resolved,
-								chatMode: chatSessionKind(input.sessionId).mode,
-							})),
-							// The asker's linked Maple user may not read this org: nothing runs, and the message
-							// is the only thing that tells them why.
-							Effect.catchTag("@maple/ai/LinkedUserNotPermitted", (refusal) =>
-								Effect.sync(() => {
-									observability.outcome = "error"
-									observability.failureReason = `LinkedUserNotPermitted:${refusal.reason}`
-									input.session.endTurn(input.messageId, {
-										reason: "error",
-										error: refusal.message,
-									})
-									return undefined
-								}),
-							),
-						)
+						// Settling an abandoned review runs under whoever asks now; a turn that takes
+						// the org's provider was authorized before it did.
+						const runTenant = authorized ?? (yield* asker())
 						if (runTenant === undefined) {
 							yield* annotateTurn()
 							return undefined
@@ -592,24 +608,28 @@ export const runChatSessionTurn = (
 							// Uninterruptible: a stop mid-filing would otherwise leave the row `running` for good.
 							yield* Effect.uninterruptible(
 								Effect.gen(function* () {
-									// A review the last attempt filed before the reset needs only its checkpoint dropped.
-									const active =
+									// Who owns the review is read from its row (`reviewOwnership`). A refused resume
+									// settles only one still running, and keeps what the dead attempt saved for a queued
+									// one, its own start never acknowledged or a newer attempt's.
+									const ownership =
 										prReviewId === undefined
-											? false
+											? "none"
 											: yield* reviews.getReview(tenant.orgId, prReviewId).pipe(
 													Effect.map(
 														Option.match({
-															onNone: () => false,
+															onNone: () =>
+																reviewOwnership("gone", refusedResume),
 															onSome: (review) =>
-																// A refused resume owns only a running review; a queued one is a newer attempt's.
-																refusedResume
-																	? review.status === "running"
-																	: review.status === "queued" ||
-																		review.status === "running",
+																reviewOwnership(review.status, refusedResume),
 														}),
 													),
-													Effect.catchCause(() => Effect.succeed(true)),
+													Effect.catchCause(() =>
+														Effect.succeed(
+															reviewOwnership("unreadable", refusedResume),
+														),
+													),
 												)
+									const active = ownership === "settle"
 									// What the dead attempts found is filed as a partial; a review with nothing saved, or
 									// whose filing was itself reset, is failed as interrupted.
 									const filedPartial =
@@ -630,7 +650,8 @@ export const runChatSessionTurn = (
 											filedPartial,
 										)
 									}
-									yield* clearCheckpoint
+									// A retained review keeps its checkpoint for whichever attempt settles it.
+									if (ownership !== "retain") yield* clearCheckpoint
 									yield* settleAbandonedTurn({
 										orgId: tenant.orgId,
 										prReviewId: filedPartial || !active ? undefined : prReviewId,
@@ -688,11 +709,10 @@ export const runChatSessionTurn = (
 							}
 						}
 						// Out of AI credits or at its cap, nothing runs: the surface's own failure path says why.
-						// A resumed turn was admitted before it was evicted: it finishes rather than lose its work.
-						const refusal =
-							input.resume === undefined
-								? yield* turnCreditRefusal(tenant.orgId, ownAccount)
-								: Option.none<AiCreditsExhausted>()
+						// A resumed turn is checked like a fresh one whenever it would run on Maple's account:
+						// its admission carries forward only while the org still pays its own way, which
+						// `turnCreditRefusal` asks nothing of. Its credential gone, Maple's credits are.
+						const refusal = yield* turnCreditRefusal(tenant.orgId, ownAccount)
 						if (Option.isSome(refusal)) {
 							observability.outcome = "error"
 							if (prReplyId !== undefined)

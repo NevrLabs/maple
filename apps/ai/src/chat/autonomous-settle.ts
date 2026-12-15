@@ -2,7 +2,7 @@
  * How an autonomous turn's rows are settled when it stops without a report: after its phases, or
  * when an abort or a stale expiry cuts them short. The runner supplies the phases and the writes.
  */
-import type { PrReviewFailureReason } from "@maple/domain/http"
+import type { PrReviewFailureReason, PrReviewStatus } from "@maple/domain/http"
 import { Effect, Option } from "effect"
 import type { AutonomousOutcome } from "./autonomous-outcome"
 import { abortReason, type TurnObservability } from "./turn-outcome"
@@ -54,6 +54,27 @@ export const investigationFailureError = (reason: PrReviewFailureReason | undefi
 		Option.flatMap(Option.fromUndefinedOr(reason), failureSentence),
 		() => NO_DIAGNOSIS_ERROR,
 	)
+/** What the review's row says when a settling turn reads it: its status, `gone` with no row, `unreadable` when it could not be read. */
+export type ReviewStanding = PrReviewStatus | "gone" | "unreadable"
+
+/**
+ * What a settling turn may do with the review it ran, by its row's standing. A refused resume owns a
+ * review only while it is still `running`: a `queued` one may be its own, its start never acknowledged
+ * before the reset, or a newer attempt's, so it is left as it is and what the dead attempt saved is
+ * kept for whichever of the two settles it; a row that cannot be read is treated the same way. The
+ * session's own settle run files and fails any review still active, as it always did.
+ */
+export const reviewOwnership = (
+	standing: ReviewStanding,
+	refusedResume: boolean,
+): "settle" | "retain" | "none" => {
+	if (refusedResume) {
+		if (standing === "running") return "settle"
+		return standing === "queued" || standing === "unreadable" ? "retain" : "none"
+	}
+	return standing === "queued" || standing === "running" || standing === "unreadable" ? "settle" : "none"
+}
+
 /** What the reply row records when its turn was evicted: a reply is never started again. */
 export const NO_REPLY_INTERRUPTED = "interrupted: the run was restarted before it submitted an answer"
 /** How long a row write that settles an unfinished turn may take; it can run in a finalizer. */

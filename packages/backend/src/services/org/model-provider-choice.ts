@@ -99,22 +99,6 @@ const mintingSigner = (env: ModelOidcEnv): Effect.Effect<Option.Option<OidcSigne
 			)
 
 /**
- * Whether the org pays its own model calls: its row yields a credential, a stored key or a token
- * this deployment can mint. Decided from the row and the deployment alone, trading nothing with the
- * provider, so a caller that replays recorded steps (a workflow run after an eviction) knows it
- * before any step runs again, and bills a recorded attempt as the run that made it did. A row that
- * may run on no route (`choiceForRun` refuses it) pays for nothing yet.
- */
-export const orgPaysItsWay = (resolved: ResolvedModelProvider, env: ModelOidcEnv): Effect.Effect<boolean> =>
-	Effect.gen(function* () {
-		if (resolved.provider === "maple") return false
-		if (Option.isSome(resolved.federation) && Option.isSome(resolved.baseUrl)) return false
-		if (resolved.credential === "api_key") return Option.isSome(resolved.apiKey)
-		const signer = yield* mintingSigner(env)
-		return Option.isSome(signer)
-	})
-
-/**
  * Maple's token for the org's row, traded for the provider's credential where the row federates;
  * none where this deployment cannot mint.
  */

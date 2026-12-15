@@ -246,7 +246,9 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 	/**
 	 * Reserves the invocation of `agentId` in `runId` while the org has spent less than its limit,
 	 * and adds its sandbox fee to the run. Idempotent per (run, agent): a retry finds its earlier
-	 * grant and charges nothing. A run that already finished reserves nothing.
+	 * grant and charges nothing. Asked for again under another fee (admission moved to Maple's
+	 * account once the org's own credential was removed), the reservation takes that fee within the
+	 * limit. A run that already finished reserves nothing.
 	 */
 	readonly reserveOrgInvocation: (
 		runId: string,
@@ -1973,16 +1975,51 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 								const open = yield* lockOpenRun(db, orgId, runId, "org invocation")
 								if (Option.isNone(open)) return "run_finished" as const
 								const granted = yield* db.run(
-									PG.from(SecurityAuditOrgReservations)
-										.select("agentId")
-										.where(($) => [
-											$.orgId.eq(orgId),
-											$.runId.eq(runId),
-											$.agentId.eq(agentId),
-										])
-										.limit(1),
-								)
-								if (granted.length > 0) return "granted" as const
+						PG.from(SecurityAuditOrgReservations)
+							.select("agentId", "sandboxFeeUsd")
+							.where(($) => [
+								$.orgId.eq(orgId),
+								$.runId.eq(runId),
+								$.agentId.eq(agentId),
+							])
+							.limit(1),
+					)
+					const [reservation] = granted
+					if (reservation !== undefined) {
+						// Asked for again under another account, once the run went down and the org's own
+						// credential was removed: the reservation takes that account's fee, within the limit
+						// as it stands now. The run row is locked, so its sandbox total is read safely here.
+						const held = reservation.sandboxFeeUsd
+						if (held !== spend.sandboxFeeUsd) {
+							yield* reconcileRunCosts(db, orgId, runId)
+							const spent = yield* sumSpend(db, orgId, spend.since)
+							if (spent - held + spend.sandboxFeeUsd >= spend.limitUsd)
+								return "spend_limit_reached" as const
+							const runs = yield* db.run(
+								PG.from(SecurityAuditRuns)
+									.select(($) => ({ sandboxUsd: $.sandboxUsd }))
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
+									.limit(1),
+							)
+							const run = runs[0]
+							if (run === undefined) return yield* runNotFound(runId)
+							yield* db.run(
+								PG.update(SecurityAuditOrgReservations)
+									.set({ sandboxFeeUsd: spend.sandboxFeeUsd })
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.runId.eq(runId),
+										$.agentId.eq(agentId),
+									]),
+							)
+							yield* db.run(
+								PG.update(SecurityAuditRuns)
+									.set({ sandboxUsd: run.sandboxUsd - held + spend.sandboxFeeUsd })
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
+							)
+						}
+						return "granted" as const
+					}
 								// Agents in flight are not priced yet, so concurrent agents can pass
 								// together; the overshoot is at most what those agents cost.
 								yield* reconcileRunCosts(db, orgId, runId)

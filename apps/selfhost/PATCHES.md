@@ -1032,7 +1032,9 @@ line's generation; the domain/service/exchange pieces are the upstream contribut
 **Rollback:** a consumer older than this entry reading a federation row mints the token and presents it to the
 provider's API, which refuses it: that org's runs fail with a named reason and never reach Maple's account. Re-save
 the row as an API key before rolling back if its investigations must keep working. This entry's reader refuses a row
-that carries both a federation and an endpoint (what an older API leaves behind when it replaces the endpoint in place).
+that carries both a federation and an endpoint (what an older API leaves behind when it replaces the endpoint in place). An audit in flight across a rollback ends
+`org_budget_unavailable` at the first invocation it had not yet run: this entry records each grant with the account it
+was given for (`granted:own`, `granted:maple`), which the older reader does not know. Start that audit again.
 
 ## Noovoleum images
 

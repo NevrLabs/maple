@@ -1449,6 +1449,52 @@ describe("SecurityAuditStore sandbox fee", () => {
 		),
 	)
 
+	it.effect("a reservation asked for again under another fee takes it, within the limit", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				const a = store.forOrg(orgA)
+				const { runId } = yield* seedRun(store, orgA, "abc")
+				// Granted on the org's own credential, which waives the sandbox fee.
+				const waived = { ...NO_SPEND_LIMIT, sandboxFeeUsd: 0 }
+				const fee = { ...NO_SPEND_LIMIT, sandboxFeeUsd: 0.25 }
+				const first = yield* a.reserveOrgInvocation(runId, "hunter-1", waived)
+				// The org's credential was removed while the run was down: admitted again under Maple's.
+				const moved = yield* a.reserveOrgInvocation(runId, "hunter-1", fee)
+				const again = yield* a.reserveOrgInvocation(runId, "hunter-1", fee)
+				const run = yield* a.getRun(runId)
+				// A limit that fee would pass refuses the move, and leaves the reservation as it was.
+				const b = store.forOrg(orgB)
+				const { runId: tight } = yield* seedRun(store, orgB, "abc")
+				yield* b.reserveOrgInvocation(tight, "hunter-2", waived)
+				const refused = yield* b.reserveOrgInvocation(tight, "hunter-2", {
+					...fee,
+					limitUsd: 0.25,
+				})
+				const tightRun = yield* b.getRun(tight)
+				assert.deepStrictEqual(
+					{
+						first,
+						moved,
+						again,
+						sandboxUsd: Option.map(run, (r) => r.sandboxUsd),
+						spend: yield* a.orgSpendUsd(0),
+						refused,
+						tightSandboxUsd: Option.map(tightRun, (r) => r.sandboxUsd),
+					},
+					{
+						first: "granted",
+						moved: "granted",
+						again: "granted",
+						sandboxUsd: Option.some(0.25),
+						spend: 0.25,
+						refused: "spend_limit_reached",
+						tightSandboxUsd: Option.some(0),
+					},
+				)
+			}),
+		),
+	)
+
 	it.effect("reserves nothing for a run that already finished, and refuses another org's run", () =>
 		withStore((store) =>
 			Effect.gen(function* () {
