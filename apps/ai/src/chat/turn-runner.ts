@@ -511,15 +511,15 @@ export const runChatSessionTurn = (
 								Effect.onInterrupt(() => aborted),
 							)
 						: Result.succeed(undefined)
-				const refusal = Result.isFailure(taken) ? taken.failure : undefined
+				const credentialRefusal = Result.isFailure(taken) ? taken.failure : undefined
 				// A resume whose provider refused has nothing new to run, but what the dead attempt saved
 				// is still worth filing: it settles as an abandoned review does, under its reason.
 				const abandoned =
-					refusal !== undefined && input.resume !== undefined
+					credentialRefusal !== undefined && input.resume !== undefined
 						? { attempts: input.resume.attempt, fileFindings: true }
 						: input.abandoned
-				if (refusal !== undefined && input.abandoned === undefined) {
-					observability.failureReason = `ModelCredential:${credentialFailureReason(refusal)}`
+				if (credentialRefusal !== undefined && input.abandoned === undefined) {
+					observability.failureReason = `ModelCredential:${credentialFailureReason(credentialRefusal)}`
 				}
 				if (Result.isFailure(taken) && abandoned === undefined) {
 					const error = taken.failure
@@ -632,8 +632,8 @@ export const runChatSessionTurn = (
 										// A review the session gave up on was interrupted; one whose provider refused
 										// on resume says so, when it had saved nothing to file.
 										reviewInterrupted: reviewFailureError(
-											input.abandoned === undefined && refusal !== undefined
-												? credentialFailureReason(refusal)
+											input.abandoned === undefined && credentialRefusal !== undefined
+												? credentialFailureReason(credentialRefusal)
 												: "interrupted",
 										),
 										failReview: (orgId, id, error) =>
