@@ -192,8 +192,10 @@ export function serviceWorkloadsSQL(
 					point.Value,
 					CH.inList(
 						point.MetricName,
-						...infraMetricVariants("k8s.pod.cpu_limit_utilization"),
-						...infraMetricVariants("k8s.pod.cpu_request_utilization"),
+						[
+							...infraMetricVariants("k8s.pod.cpu_limit_utilization"),
+							...infraMetricVariants("k8s.pod.cpu_request_utilization"),
+						],
 					),
 				),
 				avgMemoryLimitPct: CH.avgIf(
