@@ -243,20 +243,19 @@ describe("orgPaysItsWay", () => {
 
 describe("rideOutProvider", () => {
 	/**
-	 * The retried credential, with the test clock moved a second at a time while it waits: the
-	 * clock does not move on its own, and the waits (2, 4, 8, 16 seconds) are what is under test.
+	 * The retried credential, with the test clock moving a second at a time for exactly as long as
+	 * it is waited on: the clock does not move on its own, and the waits (2, 4, 8, 16 seconds) are
+	 * what is under test.
 	 */
 	const ride = <A, E>(credential: Effect.Effect<A, E>) =>
-		Effect.all(
-			[
-				rideOutProvider(credential),
-				Effect.yieldNow.pipe(
-					Effect.andThen(TestClock.adjust("1 second")),
-					Effect.repeat({ times: 200 }),
-				),
-			],
-			{ concurrency: 2 },
-		).pipe(Effect.map(([choice]) => choice))
+		Effect.scoped(
+			Effect.gen(function* () {
+				yield* Effect.forkScoped(
+					Effect.forever(Effect.yieldNow.pipe(Effect.andThen(TestClock.adjust("1 second")))),
+				)
+				return yield* rideOutProvider(credential)
+			}),
+		)
 	const down = () =>
 		new ModelFederationExchangeError({ provider: "anthropic", status: 503, message: "down" })
 	const federated = {
