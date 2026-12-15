@@ -6,7 +6,15 @@ import {
 	type ModelProviderUpdateRequest,
 	ModelProviderValidationError,
 } from "@maple/domain/http"
-import { ModelCredential, ModelProvider, ModelProtocol, modelProtocolFor } from "@maple/domain/model-provider"
+import {
+	ModelCredential,
+	ModelProtocol,
+	ModelProvider,
+	federationMatchesProvider,
+	modelProviderFederates,
+	modelProtocolFor,
+	type ModelFederation,
+} from "@maple/domain/model-provider"
 import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
 import { type OrgId, type UserId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -45,6 +53,8 @@ export interface ResolvedModelProvider {
 	/** Absent: the provider's default model. */
 	readonly model: Option.Option<string>
 	readonly credential: ModelCredential
+	/** The provider-side federation of a `workload_identity` row: what the provider's token exchange maps the token onto. */
+	readonly federation: Option.Option<ModelFederation>
 	/** Set for `api_key` only; a federated credential is minted per turn by {@link OrgModelProviderServiceApi.mintToken}. */
 	readonly apiKey: Option.Option<Redacted.Redacted>
 }
@@ -140,6 +150,7 @@ export class OrgModelProviderService extends Context.Service<
 						usesMapleAccount: true,
 						credential: "api_key",
 						keyHint: null,
+						federation: null,
 						oidcIssuer: deploymentOidc.issuer,
 						oidcAudience: deploymentOidc.audience,
 						updatedAt: null,
@@ -154,6 +165,7 @@ export class OrgModelProviderService extends Context.Service<
 						usesMapleAccount: false,
 						credential: r.credential,
 						keyHint: r.keyHint,
+						federation: r.federation,
 						oidcIssuer: deploymentOidc.issuer,
 						oidcAudience: deploymentOidc.audience,
 						updatedAt: decodeIso(new Date(r.updatedAt).toISOString()),
@@ -210,13 +222,46 @@ export class OrgModelProviderService extends Context.Service<
 					message: "OpenRouter's endpoint is fixed; drop the base URL.",
 				})
 			}
-			// A token minted here is only good against an endpoint that verifies this deployment's
-			// JWKS. A provider's own API wants its API key, and the pass would fail on every run.
-			if (credential === "workload_identity" && baseUrl === "") {
-				return yield* new ModelProviderValidationError({
-					message:
-						"Workload identity needs a base URL: an endpoint of your own that verifies this deployment's JWKS. A provider's own API takes an API key.",
-				})
+			// A minted token reaches a model one of two ways: the provider exchanges it for its own
+			// credential (the row names the provider-side rule and account), or an endpoint of the org's
+			// own verifies it against this deployment's JWKS. One of the two, never both.
+			const federation = request.federation
+			if (credential === "workload_identity") {
+				const name = provider === "anthropic" ? "Anthropic" : "OpenAI"
+				const ownEndpoint = "an endpoint of your own that verifies this deployment's JWKS"
+				if (provider === "custom") {
+					if (baseUrl === "") {
+						return yield* new ModelProviderValidationError({
+							message: `Workload identity on a custom endpoint needs its base URL: ${ownEndpoint}.`,
+						})
+					}
+					if (federation !== undefined) {
+						return yield* new ModelProviderValidationError({
+							message:
+								"A custom endpoint verifies this deployment's JWKS itself; provider federation IDs do not apply.",
+						})
+					}
+				} else if (modelProviderFederates(provider)) {
+					if (federation === undefined && baseUrl === "") {
+						return yield* new ModelProviderValidationError({
+							message: `${name} workload identity needs the federation's IDs from its console, or ${ownEndpoint}.`,
+						})
+					}
+					if (federation !== undefined && baseUrl !== "") {
+						return yield* new ModelProviderValidationError({
+							message: `Choose one for ${name}: its federation (leave the endpoint empty) or ${ownEndpoint}.`,
+						})
+					}
+					if (federation !== undefined && !federationMatchesProvider(federation, provider)) {
+						return yield* new ModelProviderValidationError({
+							message: `${name} needs its own federation: ${
+								provider === "anthropic"
+									? "federation rule, organization and service account."
+									: "identity provider and service account."
+							}`,
+						})
+					}
+				}
 			}
 
 			const issuer = modelOidcIssuer(env.MAPLE_API_BASE_URL)
@@ -263,6 +308,7 @@ export class OrgModelProviderService extends Context.Service<
 				keyIv: sealed?.iv ?? null,
 				keyTag: sealed?.tag ?? null,
 				keyHint: keyHint ?? null,
+				federation: credential === "workload_identity" ? (federation ?? null) : null,
 				updatedAt: now,
 				updatedBy: userId,
 			}
@@ -316,6 +362,7 @@ export class OrgModelProviderService extends Context.Service<
 					model: Option.fromUndefinedOr(value.model ?? undefined),
 					credential: value.credential,
 					apiKey,
+					federation: Option.fromUndefinedOr(value.federation ?? undefined),
 				})
 			},
 			(effect, orgId) =>

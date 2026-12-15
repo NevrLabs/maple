@@ -32,7 +32,11 @@ export const providerDocument = (
 	issuer: string | null = "https://api.maple.test/_api/oidc/models",
 	credential: "api_key" | "workload_identity" = "api_key",
 	/** What a saved row stores, for a card that shows a row already in use. */
-	saved: { readonly baseUrl?: string | null; readonly model?: string | null } = {},
+	saved: {
+		readonly baseUrl?: string | null
+		readonly model?: string | null
+		readonly federation?: ModelProviderDocument["federation"] | null
+	} = {},
 ) =>
 	Schema.decodeSync(ModelProviderDocument)({
 		provider,
@@ -42,6 +46,7 @@ export const providerDocument = (
 		usesMapleAccount: provider === "maple",
 		credential,
 		keyHint: provider === "maple" || credential === "workload_identity" ? null : "a1b2",
+		federation: saved.federation ?? null,
 		oidcIssuer: issuer,
 		oidcAudience: issuer === null ? null : "maple-models",
 		updatedAt: null,

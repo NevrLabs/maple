@@ -35,8 +35,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import { gridClass } from "@maple/views/kit/grid.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Option, String as Str } from "effect"
-import { type AiTabModel, providerDraftOf } from "./model"
+import { Option, String as Str, Array as Arr } from "effect"
+import { type AiTabModel, type ProviderField, providerDraftOf } from "./model"
 import { denialReason } from "../../../kit/session-grants"
 import { limitsUpdate, PASSES_PER_DAY_LIMITS, parseDailyLimit, RUNS_PER_DAY_LIMITS } from "./ai-triage-limits"
 import { GatedControl } from "../../../kit/GatedControl"
@@ -274,10 +274,11 @@ const DraftField = (
 	h: H,
 	options: Readonly<{
 		model: AiTabModel
-		field: "baseUrl" | "model" | "apiKey"
+		field: ProviderField
 		label: string
 		placeholder: string
-		description: string
+		/** Absent for a field that needs no explanation. */
+		description?: string
 		type?: "text" | "password"
 		/** The browser's own check: a submit that lacks the value stops with its message. */
 		isRequired?: boolean
@@ -304,7 +305,8 @@ const DraftField = (
 			.disabled(options.model.providerWrite === "Saving")
 			.value(value)
 			.on("input", ({ value }) => Msg.ChangedProviderField({ field: options.field, value })),
-		FieldDescription(h, { ids, state }).children(options.description),
+		options.description !== undefined &&
+			FieldDescription(h, { ids, state }).children(options.description),
 	)
 }
 
@@ -332,7 +334,9 @@ const WorkloadIdentityGuide = (
 				"This deployment has no OIDC signing key, so it cannot mint tokens. Use an API key instead.",
 			)
 		: h.div.class("flex flex-col gap-1.5 rounded-sm border border-border bg-muted/40 p-3").children(
-				Typography(h, { size: "xs", weight: "medium" }).children("What your endpoint must trust"),
+				Typography(h, { size: "xs", weight: "medium" }).children(
+					"What the provider, or your endpoint, must trust",
+				),
 				...(
 					[
 						["Issuer", options.issuer],
@@ -355,7 +359,7 @@ const WorkloadIdentityGuide = (
 					as: "p",
 					className: "leading-relaxed",
 				}).children(
-					"Verify RS256 against the JWKS, then check iss, aud and exp. A token is minted per run, lasts 15 minutes and arrives as `Authorization: Bearer` on either shape; nothing is stored. OpenAI and Anthropic do not accept third-party OIDC — point this at a gateway you run.",
+					"OpenAI and Anthropic exchange the token for their own short-lived credential with the IDs below: register this issuer and audience in their console and map the subject to a service account. A custom endpoint verifies RS256 against the JWKS itself, then checks iss, aud and exp. A token is minted per run, lasts 15 minutes and arrives as `Authorization: Bearer` on either shape; nothing is stored.",
 				),
 			)
 
@@ -381,17 +385,56 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 					field: "baseUrl",
 					label: "Endpoint URL",
 					placeholder: "https://api.example.com/v1",
-					isRequired: isFederated,
-					// A federated token is only good against a gateway of the org's own, whichever
-					// card it is picked on; a provider's own API would refuse it on every pass.
-					// Plain HTTP is allowed for a gateway inside a trusted network, never hidden:
-					// a captured token can be replayed until it expires.
+					isRequired: isFederated && isCustom,
+					// With workload identity a provider either federates the token (its IDs below) or the
+					// token goes to an endpoint of the org's own that verifies this deployment's JWKS; a
+					// custom endpoint is always the latter. Plain HTTP is allowed for a gateway inside a
+					// trusted network, never hidden: a token or key sent that way can be captured and replayed.
 					description: isCustom
 						? "Any gateway speaking this shape. It must be http(s)."
 						: isFederated
-							? "Required with workload identity: your gateway, the one verifying this deployment's JWKS. Use HTTPS outside a trusted network, as a token sent over plain HTTP can be captured and replayed until it expires."
+							? "Instead of the provider's federation: your own gateway, the one verifying this deployment's JWKS. Leave it empty to use the provider. Use HTTPS outside a trusted network."
 							: "Leave empty for the provider's own API; a gateway here receives the key.",
 				}),
+			isFederated &&
+				!isCustom &&
+				Arr.map(
+					picked === "anthropic"
+						? ([
+								["federationRuleId", "Federation rule ID", "fdrl_..."],
+								["organizationId", "Organization ID", "the org's UUID in its console"],
+								["serviceAccountId", "Service account ID", "svac_..."],
+								[
+									"workspaceId",
+									"Workspace ID (optional)",
+									"wrkspc_..., only when the rule covers several",
+								],
+							] as const)
+						: ([
+								[
+									"identityProviderId",
+									"Identity provider ID",
+									"the Workload Identity Provider's ID",
+								],
+								["serviceAccountId", "Service account ID", "the mapped service account's ID"],
+							] as const),
+					([field, label, placeholder], index) =>
+						DraftField(h, {
+							model: formModel,
+							field,
+							label,
+							placeholder,
+							isRequired: index < 3,
+							...(index === 0
+								? {
+										description:
+											picked === "anthropic"
+												? "From the provider's console (Workload identity): its token exchange maps this deployment's token onto the service account. Leave all empty to use your own endpoint instead."
+												: "From the platform console (Organization Settings, Security, Workload Identity Provider): the provider whose service account mapping this deployment's token resolves to. Leave both empty to use your own endpoint instead.",
+									}
+								: undefined),
+						}),
+				),
 			DraftField(h, {
 				model: formModel,
 				field: "model",

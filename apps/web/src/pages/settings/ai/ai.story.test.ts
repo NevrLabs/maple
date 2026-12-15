@@ -518,4 +518,58 @@ describe("AI tab", () => {
 				expect(s.model.draftEditedFor).toBe("openai")
 			}),
 		))
+
+	it("a federated Anthropic card saves the provider's IDs with no endpoint", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded("provider", providerDocument("maple"))
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.send(Msg.PickedCredential({ credential: "workload_identity" }))
+				s.send(Msg.ChangedProviderField({ field: "federationRuleId", value: "fdrl_1" }))
+				s.send(Msg.ChangedProviderField({ field: "organizationId", value: "org-uuid" }))
+				s.send(Msg.ChangedProviderField({ field: "serviceAccountId", value: "svac_1" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				// The provider's own API: no endpoint, the IDs the provider's exchange maps the token onto.
+				expect(argsOf(s)).toMatchObject({
+					provider: "anthropic",
+					credential: "workload_identity",
+					federation: {
+						federationRuleId: "fdrl_1",
+						organizationId: "org-uuid",
+						serviceAccountId: "svac_1",
+					},
+				})
+				expect(argsOf(s)).not.toHaveProperty("baseUrl")
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("a half-filled federation, or none with no endpoint, saves nothing", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded("provider", providerDocument("maple"))
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.PickedCredential({ credential: "workload_identity" }))
+				s.send(Msg.SubmittedProvider())
+				expect(s.model.providerWrite).toBe("Idle")
+				s.send(Msg.ChangedProviderField({ field: "identityProviderId", value: "wip_1" }))
+				s.send(Msg.SubmittedProvider())
+				expect(s.model.providerWrite).toBe("Idle")
+			}),
+		))
 })

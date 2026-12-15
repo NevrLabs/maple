@@ -1,7 +1,9 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Option, Redacted } from "effect"
+import { Effect, Option, Redacted, String as Str } from "effect"
 import { OrgId } from "@maple/primitives"
+import type { ModelFederation } from "@maple/domain/model-provider"
 import { MAPLE_TEST_OIDC_KEY } from "../integrations/aws/fake-aws"
+import { ModelFederationExchangeError } from "./model-federation"
 import { choiceForRun, type ModelOidcEnv, type OrgModelCredential } from "./model-provider-choice"
 
 const env: ModelOidcEnv = {
@@ -16,6 +18,7 @@ const resolved = (credential: "api_key" | "workload_identity"): Parameters<typeo
 	baseUrl: Option.some("https://gateway.example.test"),
 	model: Option.none<string>(),
 	credential,
+	federation: Option.none<ModelFederation>(),
 	apiKey: Option.some(Redacted.make("sk-stored")),
 })
 
@@ -42,6 +45,73 @@ describe("choiceForRun", () => {
 			const choice = yield* choiceForRun(resolved("api_key"), env)
 			expect(choice).not.toHaveProperty("isToken")
 			expect(Redacted.value(choice?.credential ?? Redacted.make(""))).toBe("sk-stored")
+		}),
+	)
+
+	it.effect("a provider federation trades Maple's token for the provider's credential", () =>
+		Effect.gen(function* () {
+			let presented: Redacted.Redacted | undefined
+			const choice = yield* choiceForRun(
+				{
+					...resolved("workload_identity"),
+					baseUrl: Option.none<string>(),
+					federation: Option.some({
+						federationRuleId: "fdrl_1",
+						organizationId: "o",
+						serviceAccountId: "svac_1",
+					}),
+				},
+				env,
+				(_federation, assertion) =>
+					Effect.sync(() => {
+						presented = assertion
+						return Redacted.make("sk-ant-oat01-exchanged")
+					}),
+			)
+			// The model call carries the provider's token, still a bearer on either wire shape.
+			expect(Redacted.value(choice?.credential ?? Redacted.make(""))).toBe("sk-ant-oat01-exchanged")
+			expect(choice).toMatchObject({ provider: "anthropic", isToken: true })
+			// What the provider verifies is Maple's token for this org, not a stored key.
+			// SAFETY: a JWT payload is a JSON object.
+			const payload = JSON.parse(
+				Buffer.from(
+					Str.split(Redacted.value(presented ?? Redacted.make("")), ".")[1] ?? "",
+					"base64url",
+				).toString(),
+			) as Record<string, unknown>
+			expect(payload).toMatchObject({
+				aud: "maple-models",
+				sub: "org:org_choice:anthropic:model",
+				iss: "https://api.maple.test/oidc/models",
+			})
+		}),
+	)
+
+	it.effect("a refused exchange fails the run rather than falling back to Maple's account", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				choiceForRun(
+					{
+						...resolved("workload_identity"),
+						federation: Option.some({
+							federationRuleId: "fdrl_x",
+							organizationId: "o",
+							serviceAccountId: "s",
+						}),
+					},
+					env,
+					() =>
+						Effect.fail(
+							new ModelFederationExchangeError({
+								provider: "anthropic",
+								status: 400,
+								message: "no rule matches",
+							}),
+						),
+				),
+			)
+			expect(error._tag).toBe("@maple/backend/services/org/ModelFederationExchangeError")
+			expect(error.message).toBe("no rule matches")
 		}),
 	)
 })

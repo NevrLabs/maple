@@ -1,7 +1,9 @@
 import { Effect, Option, Redacted } from "effect"
 import { Clock } from "effect"
 import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
+import type { ModelFederation } from "@maple/domain/model-provider"
 import { MODEL_TOKEN_SECONDS, makeOidcSigner } from "../integrations/aws/oidc"
+import { type ModelFederationExchangeError, liveExchange } from "./model-federation"
 import type { ResolvedModelProvider } from "./OrgModelProviderService"
 
 /**
@@ -14,7 +16,7 @@ export interface OrgModelCredential {
 	readonly baseUrl?: string
 	readonly model?: string
 	readonly credential: Redacted.Redacted
-	/** Set when the credential is a minted token: a bearer whatever the wire shape, as a gateway reads it. */
+	/** Set when the credential is a token rather than a stored key: a bearer whatever the wire shape. */
 	readonly isToken?: boolean
 }
 
@@ -42,13 +44,20 @@ export const oidcEnvFrom = (env: Record<string, unknown>): ModelOidcEnv => {
  * The org's provider as a model stack takes it, with the credential in hand.
  *
  * A federated row stores nothing, so the token is minted here, per run, from this deployment's
- * issuer; the endpoint verifies it against `{api}/oidc/models/jwks.json`. A deployment with no
- * signing key yields `undefined`, so the run falls back to Maple's account rather than failing.
+ * issuer. A row with a provider federation exchanges that token for the provider's own short-lived
+ * credential (`exchange` is swapped only by tests); a custom endpoint verifies the token itself
+ * against `{api}/oidc/models/jwks.json`. A deployment with no signing key yields `undefined`, so the
+ * run falls back to Maple's account rather than failing; a provider that refuses the exchange fails
+ * the run instead, because the org chose that row.
  */
 export const choiceForRun = (
 	resolved: ResolvedModelProvider,
 	env: ModelOidcEnv,
-): Effect.Effect<OrgModelCredential | undefined> =>
+	exchange: (
+		federation: ModelFederation,
+		assertion: Redacted.Redacted,
+	) => Effect.Effect<Redacted.Redacted, ModelFederationExchangeError> = liveExchange,
+): Effect.Effect<OrgModelCredential | undefined, ModelFederationExchangeError> =>
 	Effect.gen(function* () {
 		const credential: Option.Option<Redacted.Redacted> =
 			resolved.credential === "workload_identity"
@@ -66,7 +75,11 @@ export const choiceForRun = (
 							`org:${resolved.orgId}:${resolved.provider}:model`,
 							now,
 						)
-						return Option.some(token)
+						// A provider federation trades Maple's token for the provider's credential.
+						const credential = Option.isSome(resolved.federation)
+							? yield* exchange(resolved.federation.value, token)
+							: token
+						return Option.some(credential)
 					}).pipe(
 						Effect.catchTag("@maple/backend/integrations/AwsOidcKeyError", () =>
 							Effect.succeed(Option.none<Redacted.Redacted>()),

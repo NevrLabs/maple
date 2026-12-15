@@ -1013,6 +1013,23 @@ cron, `/fire?worker=pollers&cron=…`. `@maple/pollers` added to the selfhost de
 **Verify:** the images workflow bundles `alerting.js`; after deploy `/health` lists `pollers */5 * * * *` lanes
 `ok`, and `maple-planetscale-api` rows resume.
 
+## #36 — The org's model provider: a named row reaches the model call, and workload identity federates through the provider's token exchange (upstream candidate)
+
+**Why:** the dashboard let an org choose OpenAI, Anthropic or a custom OpenAI-/Anthropic-shaped endpoint with a stored
+key or workload identity, but the chat turn rebuilt only the OpenRouter client, so a named row's runs went through the
+deployment's clients and keys (a federated token was never sent), a workload-identity row with no endpoint minted a token
+for the provider's own API on every pass (`no_diagnosis` on every investigation, Noovoleum 2026-12-14), and a failed pass
+recorded no reason. **Change:** PR #51 (self-host chat history and MCP in-process, pass fence), PR #52 (failure reasons in
+`autonomous-settle.ts`, the named row's per-turn `layerLlm(settings)` in `apps/ai/src/chat/turn-runner.ts`, blank
+endpoint/model = the provider's own, the settings-card fixes), PR #53 (this one): `org_model_providers.federation` jsonb
+(migration `20261215114854_model_provider_federation`, additive), `packages/backend/src/services/org/model-federation.ts`
+(Anthropic `POST /v1/oauth/token` jwt-bearer with the row's rule/org/service account; OpenAI `auth.openai.com/oauth/token`
+token-exchange with the identity provider and service account; refusal = `ModelFederationExchangeError`, the run fails
+rather than falling back to Maple's account), `model-provider-choice.ts` exchanges after minting, `OrgModelProviderService`
+validates "the provider's federation XOR an endpoint of the org's own" for `openai`/`anthropic`, `custom` keeps the
+endpoint-only model, and the settings card collects the provider's IDs. Upstream has no workload-identity code at this
+line's generation; the domain/service/exchange pieces are the upstream contribution, the selfhost surfaces are not.
+
 ## Noovoleum images
 
 **Why:** the Noovoleum host `clickhouse-monitoring-prod-1` is arm64; `apps/selfhost/dev/build-images.sh` builds

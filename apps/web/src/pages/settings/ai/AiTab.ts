@@ -12,11 +12,12 @@ import {
 } from "@maple/domain/http"
 import { focusRadio } from "@maple/views/kit/RadioGroup"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, type Layer, Schema, Stream, String as Str } from "effect"
+import { Array as Arr, Effect, type Layer, Schema, Stream, String as Str } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { buildCheckoutSuccessUrl } from "../../../kit/billing/checkout-return"
 import { limitsUpdate } from "./ai-triage-limits"
-import type { CredentialMode, Provider, ProviderDraft } from "./model"
+import type { CredentialMode, Provider } from "./model"
+import type { AnthropicFederation, OpenAiFederation } from "@maple/domain/model-provider"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { RefreshCustomer, toast } from "../../../app-requests"
 import {
@@ -38,6 +39,8 @@ import {
 	limitsDraftOf,
 	providerDraftOf,
 	savedLimits,
+	type ProviderField,
+	type ProviderDraft,
 	savedProviderOf,
 	valueOf,
 } from "./model"
@@ -314,6 +317,36 @@ const adoptCard = ($: Step): Partial<AiTabModel> => {
 	return { picked: card, draftEditedFor: card }
 }
 
+/**
+ * The federation IDs a federated card collected: the provider's record when complete, `undefined` when
+ * none was typed, `null` when some were (nothing is saved until all of them are).
+ */
+const federationOf = (
+	choice: "openai" | "anthropic" | "custom",
+	draft: ProviderDraft,
+): AnthropicFederation | OpenAiFederation | undefined | null => {
+	if (choice === "custom") return undefined
+	const typed = (field: ProviderField) => Str.trim(draft[field])
+	const complete = (ids: ReadonlyArray<string>) =>
+		Arr.every(ids, (id) => id === "") ? undefined : Arr.some(ids, (id) => id === "") ? null : ids
+	if (choice === "anthropic") {
+		const ids = complete([typed("federationRuleId"), typed("organizationId"), typed("serviceAccountId")])
+		if (ids === undefined || ids === null) return ids
+		const [federationRuleId = "", organizationId = "", serviceAccountId = ""] = ids
+		const workspaceId = typed("workspaceId")
+		return {
+			federationRuleId,
+			organizationId,
+			serviceAccountId,
+			...(workspaceId !== "" ? { workspaceId } : undefined),
+		}
+	}
+	const ids = complete([typed("identityProviderId"), typed("serviceAccountId")])
+	if (ids === undefined || ids === null) return ids
+	const [identityProviderId = "", serviceAccountId = ""] = ids
+	return { identityProviderId, serviceAccountId }
+}
+
 const update: Update = {
 	ClickedRetryKey: ($) => $.run(RetryAiReads.make({ read: "key" })),
 	PickedCredential: ($, { credential }) =>
@@ -350,14 +383,20 @@ const update: Update = {
 		const credential: CredentialMode = draft.credential
 		// A custom endpoint has no default to fall back on, and a key is what the mode promises.
 		if (choice === "custom" && baseUrl === "") return $.model
-		// A federated token is only good against a gateway of the org's own.
-		if (credential === "workload_identity" && baseUrl === "") return $.model
+		// A token reaches a model through the provider's federation (its IDs, all of them) or an endpoint
+		// of the org's own that verifies this deployment's JWKS; a half-filled federation saves nothing.
+		const federation = federationOf(choice, draft)
+		if (federation === null) return $.model
+		if (credential === "workload_identity" && federation === undefined && baseUrl === "") return $.model
 		if (credential === "api_key" && apiKey === "") return $.model
 		return $.evolve({ providerWrite: "Saving" }).run(
 			SaveModelProvider.make({
 				provider: choice,
 				protocol: draft.protocol,
 				credential,
+				...(credential === "workload_identity" && federation !== undefined
+					? { federation }
+					: undefined),
 				...(baseUrl === "" ? undefined : { baseUrl }),
 				...(modelId === "" ? undefined : { model: modelId }),
 				...(credential === "api_key" ? { apiKey } : undefined),

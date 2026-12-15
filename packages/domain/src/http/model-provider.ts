@@ -1,7 +1,7 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { Schema } from "effect"
 import { IsoDateTimeString, UserId } from "@maple/primitives"
-import { ModelCredential, ModelProvider, ModelProtocol } from "../model-provider"
+import { ModelCredential, ModelFederation, ModelProvider, ModelProtocol } from "../model-provider"
 import { SessionAuthorization } from "./current-tenant"
 import { EndpointAccess, handlerChecks } from "./endpoint-access"
 import { HttpTaggedError } from "./error-policy"
@@ -30,6 +30,8 @@ export class ModelProviderDocument extends Schema.Class<ModelProviderDocument>("
 	credential: ModelCredential,
 	/** The stored key's last four characters; null for a federated credential or no credential. */
 	keyHint: Schema.NullOr(Schema.String),
+	/** The provider-side federation a `workload_identity` row was saved with; null otherwise. */
+	federation: Schema.NullOr(ModelFederation),
 	oidcIssuer: Schema.NullOr(Schema.String),
 	oidcAudience: Schema.NullOr(Schema.String),
 	updatedAt: Schema.NullOr(IsoDateTimeString),
@@ -51,6 +53,8 @@ export class ModelProviderUpdateRequest extends Schema.Class<ModelProviderUpdate
 	baseUrl: Schema.optionalKey(Schema.String),
 	model: Schema.optionalKey(Schema.String),
 	credential: Schema.optionalKey(ModelCredential),
+	/** Required for a federated `openai` or `anthropic` row: what the provider's token exchange maps the token onto. */
+	federation: Schema.optionalKey(ModelFederation),
 	apiKey: Schema.optionalKey(Schema.String),
 }) {}
 
