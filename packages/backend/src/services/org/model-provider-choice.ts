@@ -1,8 +1,8 @@
-import { Clock, Effect, Option, Redacted, Schema } from "effect"
+import { Clock, Effect, Option, Redacted, Schedule, Schema } from "effect"
 import type { PrReviewFailureReason } from "@maple/domain/http"
 import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
 import { type ModelFederation, ModelProvider } from "@maple/domain/model-provider"
-import { MODEL_TOKEN_SECONDS, makeOidcSigner } from "../integrations/aws/oidc"
+import { MODEL_TOKEN_SECONDS, makeOidcSigner, type OidcSigner } from "../integrations/aws/oidc"
 import { type ModelFederationExchangeError, liveExchange } from "./model-federation"
 import type { ResolvedModelProvider } from "./OrgModelProviderService"
 
@@ -45,6 +45,22 @@ export interface OrgModelCredential {
 	readonly isToken?: boolean
 }
 
+/**
+ * How long a run waits out a provider that is refusing for its own reasons (not reached, rate
+ * limited, failing) before it is failed for it: half a minute, so a blip costs a delay and not the
+ * review. A rejected credential is never retried: replacing it is the fix.
+ */
+export const rideOutProvider = <A, E extends ModelCredentialError, R>(
+	credential: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+	credential.pipe(
+		Effect.retry({
+			times: 4,
+			schedule: Schedule.exponential("2 seconds"),
+			while: (error) => credentialFailureReason(error) === "provider_unavailable",
+		}),
+	)
+
 /** The two env values federation needs, read off a raw env record. */
 export interface ModelOidcEnv {
 	readonly MAPLE_AWS_OIDC_SIGNING_KEY: Option.Option<Redacted.Redacted>
@@ -64,6 +80,67 @@ export const oidcEnvFrom = (env: Record<string, unknown>): ModelOidcEnv => {
 					: Option.none(),
 	}
 }
+
+/**
+ * The deployment's signer for model tokens, or none where its key is missing or unusable: such a
+ * deployment runs the org's workload identity on Maple's account rather than failing.
+ */
+const mintingSigner = (env: ModelOidcEnv): Effect.Effect<Option.Option<OidcSigner>> =>
+	Option.isNone(env.MAPLE_AWS_OIDC_SIGNING_KEY)
+		? Effect.succeedNone
+		: makeOidcSigner(
+				modelOidcIssuer(env.MAPLE_API_BASE_URL),
+				MODEL_OIDC_AUDIENCE,
+				env.MAPLE_AWS_OIDC_SIGNING_KEY.value,
+				MODEL_TOKEN_SECONDS,
+			).pipe(
+				Effect.asSome,
+				Effect.catchTag("@maple/backend/integrations/AwsOidcKeyError", () => Effect.succeedNone),
+			)
+
+/**
+ * Whether the org pays its own model calls: its row yields a credential, a stored key or a token
+ * this deployment can mint. Decided from the row and the deployment alone, trading nothing with the
+ * provider, so a caller that replays recorded steps (a workflow run after an eviction) knows it
+ * before any step runs again, and bills a recorded attempt as the run that made it did. A row that
+ * may run on no route (`choiceForRun` refuses it) pays for nothing yet.
+ */
+export const orgPaysItsWay = (resolved: ResolvedModelProvider, env: ModelOidcEnv): Effect.Effect<boolean> =>
+	Effect.gen(function* () {
+		if (resolved.provider === "maple") return false
+		if (Option.isSome(resolved.federation) && Option.isSome(resolved.baseUrl)) return false
+		if (resolved.credential === "api_key") return Option.isSome(resolved.apiKey)
+		const signer = yield* mintingSigner(env)
+		return Option.isSome(signer)
+	})
+
+/**
+ * Maple's token for the org's row, traded for the provider's credential where the row federates;
+ * none where this deployment cannot mint.
+ */
+const mintedCredential = (
+	resolved: ResolvedModelProvider,
+	env: ModelOidcEnv,
+	exchange: (
+		federation: ModelFederation,
+		assertion: Redacted.Redacted,
+	) => Effect.Effect<Redacted.Redacted, ModelFederationExchangeError>,
+): Effect.Effect<Option.Option<Redacted.Redacted>, ModelFederationExchangeError> =>
+	Effect.gen(function* () {
+		const signer = yield* mintingSigner(env)
+		if (Option.isNone(signer)) return Option.none<Redacted.Redacted>()
+		const now = yield* Clock.currentTimeMillis
+		const token = yield* signer.value.mint(`org:${resolved.orgId}:${resolved.provider}:model`, now).pipe(
+			Effect.asSome,
+			Effect.catchTag("@maple/backend/integrations/AwsOidcKeyError", () => Effect.succeedNone),
+		)
+		if (Option.isNone(token)) return Option.none<Redacted.Redacted>()
+		// A provider federation trades Maple's token for the provider's credential.
+		const credential = Option.isSome(resolved.federation)
+			? yield* exchange(resolved.federation.value, token.value)
+			: token.value
+		return Option.some(credential)
+	})
 
 /**
  * The org's provider as a model stack takes it, with the credential in hand.
@@ -94,35 +171,12 @@ export const choiceForRun = (
 					"The stored provider has both its federation and an endpoint; save the provider again, choosing one.",
 			})
 		}
+		if (resolved.provider === "maple") return undefined
 		const credential: Option.Option<Redacted.Redacted> =
 			resolved.credential === "workload_identity"
-				? yield* Effect.gen(function* () {
-						const signingKey = env.MAPLE_AWS_OIDC_SIGNING_KEY
-						if (Option.isNone(signingKey)) return Option.none<Redacted.Redacted>()
-						const signer = yield* makeOidcSigner(
-							modelOidcIssuer(env.MAPLE_API_BASE_URL),
-							MODEL_OIDC_AUDIENCE,
-							signingKey.value,
-							MODEL_TOKEN_SECONDS,
-						)
-						const now = yield* Clock.currentTimeMillis
-						const token = yield* signer.mint(
-							`org:${resolved.orgId}:${resolved.provider}:model`,
-							now,
-						)
-						// A provider federation trades Maple's token for the provider's credential.
-						const credential = Option.isSome(resolved.federation)
-							? yield* exchange(resolved.federation.value, token)
-							: token
-						return Option.some(credential)
-					}).pipe(
-						Effect.catchTag("@maple/backend/integrations/AwsOidcKeyError", () =>
-							Effect.succeed(Option.none<Redacted.Redacted>()),
-						),
-					)
+				? yield* mintedCredential(resolved, env, exchange)
 				: resolved.apiKey
-
-		if (Option.isNone(credential) || resolved.provider === "maple") return undefined
+		if (Option.isNone(credential)) return undefined
 		return {
 			provider: resolved.provider,
 			protocol: resolved.protocol,

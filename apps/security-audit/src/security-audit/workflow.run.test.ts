@@ -51,7 +51,7 @@ import {
 	AiCreditsUnavailable,
 	AiCreditsExhausted,
 } from "@maple/backend/services/billing/AiCredits"
-import { auditWithAgents, toSandboxStepError } from "./workflow.run"
+import { admissionRefusal, auditWithAgents, toSandboxStepError } from "./workflow.run"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -688,6 +688,121 @@ describe("auditWithAgents", () => {
 				assert.strictEqual(exit._tag, "Failure")
 				assert.strictEqual(asked, 0)
 			}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect(
+		"a resume past a recorded admission whose provider now refuses halts the run, not the agent",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				// One step store, as a workflow run keeps across its replays; a second pass over it is a replay.
+				const recorded = new Map<string, unknown>()
+				let asked = 0
+				let refusing = false
+				const agentsFor = () =>
+					Effect.suspend(() => {
+						asked += 1
+						return refusing
+							? Effect.fail(
+									new Error(
+										"Anthropic refused the workload identity exchange (HTTP 503): busy",
+									),
+								)
+							: Effect.succeed(scriptedAgents([]))
+					})
+				const replay = (runId: string) =>
+					auditWithAgents(payloadFor(runId), agentsFor).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+					)
+				const first = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				yield* replay(first.id)
+				// The eviction: the run went down inside its first agent's attempt, after that admission.
+				const firstAttempt = Arr.findFirstIndex([...recorded.keys()], (name) =>
+					Str.startsWith("agent:")(name),
+				)
+				assert.isTrue(Option.isSome(firstAttempt))
+				for (const name of [...recorded.keys()].slice(Option.getOrThrow(firstAttempt)))
+					recorded.delete(name)
+				refusing = true
+				const askedBefore = asked
+				const second = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				const resumed = yield* replay(second.id)
+				const row = yield* store.getRun(second.id)
+				assert.deepStrictEqual(
+					{
+						status: resumed.status,
+						row: Option.map(row, (r) => [
+							r.status,
+							maybe(r.incompleteReason, (reason) =>
+								Arr.contains(Str.split("; ")(reason), "org_agents_unavailable"),
+							),
+						]),
+						// Asked once, at the first attempt; nothing was recorded as a failed attempt.
+						asked: asked - askedBefore,
+						attemptRecorded: Arr.some([...recorded.keys()], (name) =>
+							Str.startsWith("agent:")(name),
+						),
+					},
+					{
+						status: "incomplete",
+						row: Option.some(["incomplete", true]),
+						asked: 1,
+						attemptRecorded: false,
+					},
+				)
+			}).pipe(Effect.provide(testLayer())),
+	)
+
+	it.effect(
+		"a refusal the engine hands back as its data and tag alone still reads as the agents' own",
+		() =>
+			Effect.gen(function* () {
+				// What a spent admission step is after a restart: its failure without its class.
+				// SAFETY: a serialized error is a JSON object with the fields it was given.
+				const spent = JSON.parse(
+					JSON.stringify(
+						new AuditAgentError({
+							message:
+								"the agents could not be set up: Anthropic refused the workload identity exchange (HTTP 400): no rule matches",
+							role: "recon",
+							agentId: "recon-1",
+						}),
+					),
+				) as AuditAgentError
+				assert.isFalse(spent instanceof AuditAgentError)
+				const agents = admissionRefusal(spent, "recon-1")
+				const budget = admissionRefusal(
+					new AuditStoreError({ message: "connection refused" }),
+					"recon-1",
+				)
+				assert.deepStrictEqual(
+					[
+						[agents.reason, agents.agentId, agents.message],
+						[budget.reason, budget.agentId, budget.message],
+					],
+					[
+						[
+							"org_agents_unavailable",
+							"recon-1",
+							"the agents could not be set up: Anthropic refused the workload identity exchange (HTTP 400): no rule matches",
+						],
+						[
+							"org_budget_unavailable",
+							"recon-1",
+							"the organization's audit spend could not be read: connection refused",
+						],
+					],
+				)
+			}),
 	)
 
 	it.effect("audits a repository whose Git LFS files are media, noting them on the run", () =>

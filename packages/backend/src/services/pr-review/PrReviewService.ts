@@ -323,6 +323,16 @@ export interface PrReviewServiceApi {
 		reviewId: PrReviewId,
 		error: string,
 	) => Effect.Effect<void, PrReviewPersistenceError>
+	/**
+	 * The same, for a turn that is settling the review it ran: only a review still `running` is
+	 * failed. One re-queued for a newer attempt (a "review now" on a review the dead attempt had
+	 * completed, waiting for the session slot) is left to that attempt.
+	 */
+	readonly failRunningReview: (
+		orgId: OrgId,
+		reviewId: PrReviewId,
+		error: string,
+	) => Effect.Effect<void, PrReviewPersistenceError>
 }
 
 const toPersistence = (error: { readonly message: string }) =>
@@ -3062,12 +3072,12 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				},
 			)
 
-			const failReview: PrReviewServiceApi["failReview"] = Effect.fn("PrReviewService.failReview")(
-				function* (orgId, reviewId, error) {
+			const failReviewWhere = (name: string, statuses: ReadonlyArray<PrReviewStatus>) =>
+				Effect.fn(name)(function* (orgId: OrgId, reviewId: PrReviewId, error: string) {
 					const nowMs = yield* Clock.currentTimeMillis
 					yield* Effect.annotateCurrentSpan({ orgId, "maple.pr_review.id": reviewId })
 					// A superseded review's turn ending late must not overwrite `skipped`.
-					const failed = yield* updateWhere(orgId, reviewId, ACTIVE_STATUSES, {
+					const failed = yield* updateWhere(orgId, reviewId, statuses, {
 						status: "failed",
 						error,
 						finishedAt: nowMs,
@@ -3088,7 +3098,14 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						headSha: review.value.headSha,
 						...(reason === undefined ? undefined : { reason }),
 					})
-				},
+				})
+			const failReview: PrReviewServiceApi["failReview"] = failReviewWhere(
+				"PrReviewService.failReview",
+				ACTIVE_STATUSES,
+			)
+			const failRunningReview: PrReviewServiceApi["failRunningReview"] = failReviewWhere(
+				"PrReviewService.failRunningReview",
+				["running"],
 			)
 
 			const reviewTarget: PrReviewServiceApi["reviewTarget"] = Effect.fn(
@@ -3262,6 +3279,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				submitReview,
 				addCost,
 				failReview,
+				failRunningReview,
 			} satisfies PrReviewServiceApi
 		}),
 	},

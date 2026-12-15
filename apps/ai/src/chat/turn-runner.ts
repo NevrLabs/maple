@@ -295,7 +295,7 @@ export const runChatSessionTurn = (
 			},
 			{ McpToolExecutor },
 			{ withSandboxBreaker },
-			{ credentialFailureReason, choiceForRun, oidcEnvFrom },
+			{ credentialFailureReason, choiceForRun, oidcEnvFrom, rideOutProvider },
 		] = yield* loadModules(() =>
 			Promise.all([
 				import("../runtime/mcp-service-graph"),
@@ -478,8 +478,11 @@ export const runChatSessionTurn = (
 						...(prReviewId === undefined
 							? undefined
 							: {
+									// Only while the review is still running under this turn: one re-queued for a
+									// newer attempt (a "review now" on a review the dead attempt had completed,
+									// waiting for the slot) is left to that attempt.
 									failReview: (reason: PrReviewFailureReason) =>
-										reviews.failReview(
+										reviews.failRunningReview(
 											tenant.orgId,
 											prReviewId,
 											reviewFailureError(reason),
@@ -492,13 +495,15 @@ export const runChatSessionTurn = (
 				// exchange, or a stored row that carries both routes, ends the turn as a pass that could
 				// not start does, marking the rows it owns now rather than leaving them to the reaper. A
 				// settlement-only turn (an abandoned review's saved findings) calls no model and asks for none.
+				// A provider refusing for its own reasons is waited out first, so a blip delays a review
+				// (a resume included) instead of failing it.
 				const taken: Result.Result<
 					| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
 					| undefined,
 					import("@maple/backend/services/org/model-provider-choice").ModelCredentialError
 				> =
 					input.abandoned === undefined
-						? yield* Effect.result(providerChoice)
+						? yield* Effect.result(rideOutProvider(providerChoice))
 						: Result.succeed(undefined)
 				if (Result.isFailure(taken)) {
 					const error = taken.failure

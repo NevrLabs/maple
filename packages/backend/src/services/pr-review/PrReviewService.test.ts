@@ -572,6 +572,40 @@ describe("PrReviewService.onPullRequestEvent", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { comments })))
 	})
 
+	it.effect(
+		"a held turn fails only a review still running, leaving one re-queued for a newer attempt",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const comments: Array<string> = []
+			return Effect.gen(function* () {
+				yield* seed(true)
+				const reviews = yield* PrReviewService
+				const outcome = yield* reviews.onPullRequestEvent(orgId, job())
+				const reviewId = outcome.reviewId!
+				const db = yield* Database
+				// A "review now" on the row while the old turn still holds the session slot.
+				const setStatus = (status: "queued" | "running") =>
+					db.execute((client) =>
+						client.run(
+							PG.update(PrReviews)
+								.set({ status })
+								.where(($) => [$.id.eq(reviewId)]),
+						),
+					)
+				yield* setStatus("queued")
+				yield* reviews.failRunningReview(orgId, reviewId, "provider_unavailable: down")
+				assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "queued")
+				assert.equal(comments.length, 1)
+				// Its own attempt, still running, is failed and said so.
+				yield* setStatus("running")
+				yield* reviews.failRunningReview(orgId, reviewId, "provider_unavailable: down")
+				assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "failed")
+				assert.equal(comments.length, 2)
+				assert.include(comments[1], "could not finish")
+			}).pipe(Effect.provide(layerFor(testDb, { comments })))
+		},
+	)
+
 	it.effect("stops pushes starting reviews at the pull request's limit, and says so on the check", () => {
 		const testDb = createTestDb(trackedDbs)
 		const checks: Array<string> = []

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Option, Redacted, String as Str } from "effect"
+import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/primitives"
 import type { ModelFederation } from "@maple/domain/model-provider"
 import { MAPLE_TEST_OIDC_KEY } from "../integrations/aws/fake-aws"
@@ -10,6 +11,8 @@ import {
 	type ModelOidcEnv,
 	ModelProviderRowConflictError,
 	type OrgModelCredential,
+	orgPaysItsWay,
+	rideOutProvider,
 } from "./model-provider-choice"
 
 const env: ModelOidcEnv = {
@@ -177,4 +180,142 @@ describe("choiceForRun", () => {
 			),
 		).toBe("org_key_rejected")
 	})
+})
+
+describe("orgPaysItsWay", () => {
+	it.effect("a stored key, or a token this deployment can mint, means the org pays its own way", () =>
+		Effect.gen(function* () {
+			expect(yield* orgPaysItsWay(resolved("api_key"), env)).toBe(true)
+			expect(
+				yield* orgPaysItsWay(
+					{
+						...resolved("workload_identity"),
+						baseUrl: Option.none<string>(),
+						federation: Option.some({
+							federationRuleId: "fdrl_1",
+							organizationId: "o",
+							serviceAccountId: "svac_1",
+						}),
+					},
+					env,
+				),
+			).toBe(true)
+		}),
+	)
+
+	it.effect(
+		"nothing to run on, Maple's own provider, or a row that may run on no route, pays nothing",
+		() =>
+			Effect.gen(function* () {
+				const noKey = { ...resolved("api_key"), apiKey: Option.none<Redacted.Redacted>() }
+				const federated = {
+					...resolved("workload_identity"),
+					baseUrl: Option.none<string>(),
+					federation: Option.some({
+						federationRuleId: "fdrl_1",
+						organizationId: "o",
+						serviceAccountId: "svac_1",
+					}),
+				}
+				const withoutSigning = {
+					...env,
+					MAPLE_AWS_OIDC_SIGNING_KEY: Option.none<Redacted.Redacted>(),
+				}
+				const unusableSigning = {
+					...env,
+					MAPLE_AWS_OIDC_SIGNING_KEY: Option.some(Redacted.make("not a key")),
+				}
+				// Where no token can be minted the run falls back to Maple's account, so Maple pays.
+				expect(yield* choiceForRun(federated, withoutSigning)).toBeUndefined()
+				expect([
+					yield* orgPaysItsWay(noKey, env),
+					yield* orgPaysItsWay(federated, withoutSigning),
+					yield* orgPaysItsWay(federated, unusableSigning),
+					yield* orgPaysItsWay({ ...resolved("api_key"), provider: "maple" }, env),
+					yield* orgPaysItsWay(
+						{ ...federated, baseUrl: Option.some("https://gateway.example.test") },
+						env,
+					),
+				]).toEqual([false, false, false, false, false])
+			}),
+	)
+})
+
+describe("rideOutProvider", () => {
+	/**
+	 * The retried credential, with the test clock moved a second at a time while it waits: the
+	 * clock does not move on its own, and the waits (2, 4, 8, 16 seconds) are what is under test.
+	 */
+	const ride = <A, E>(credential: Effect.Effect<A, E>) =>
+		Effect.all(
+			[
+				rideOutProvider(credential),
+				Effect.yieldNow.pipe(
+					Effect.andThen(TestClock.adjust("1 second")),
+					Effect.repeat({ times: 200 }),
+				),
+			],
+			{ concurrency: 2 },
+		).pipe(Effect.map(([choice]) => choice))
+	const down = () =>
+		new ModelFederationExchangeError({ provider: "anthropic", status: 503, message: "down" })
+	const federated = {
+		...resolved("workload_identity"),
+		baseUrl: Option.none<string>(),
+		federation: Option.some({
+			federationRuleId: "fdrl_1",
+			organizationId: "o",
+			serviceAccountId: "svac_1",
+		}),
+	}
+
+	it.effect("a provider failing for its own reasons is asked again, and the run goes on", () =>
+		Effect.gen(function* () {
+			let asked = 0
+			const choice = yield* ride(
+				choiceForRun(federated, env, () => {
+					asked += 1
+					return asked <= 2 ? Effect.fail(down()) : Effect.succeed(Redacted.make("sk-ant...nged"))
+				}),
+			)
+			expect(asked).toBe(3)
+			expect(Redacted.value(choice?.credential ?? Redacted.make(""))).toBe("sk-ant...nged")
+		}),
+	)
+
+	it.effect("a provider that keeps failing is given up on after five tries, as unavailable", () =>
+		Effect.gen(function* () {
+			let asked = 0
+			const error = yield* Effect.flip(
+				ride(
+					choiceForRun(federated, env, () => {
+						asked += 1
+						return Effect.fail(down())
+					}),
+				),
+			)
+			expect([asked, credentialFailureReason(error)]).toEqual([5, "provider_unavailable"])
+		}),
+	)
+
+	it.effect("a rejected credential is not retried: replacing it is the fix", () =>
+		Effect.gen(function* () {
+			let asked = 0
+			const error = yield* Effect.flip(
+				rideOutProvider(
+					choiceForRun(federated, env, () => {
+						asked += 1
+						return Effect.fail(
+							new ModelFederationExchangeError({
+								provider: "anthropic",
+								status: 403,
+								message: "no",
+							}),
+						)
+					}),
+				),
+			)
+			expect([asked, credentialFailureReason(error)]).toEqual([1, "org_key_rejected"])
+		}),
+	)
 })

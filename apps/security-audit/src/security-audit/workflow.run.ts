@@ -83,6 +83,7 @@ import {
 	type ModelCredentialError,
 	type OrgModelCredential,
 	oidcEnvFrom,
+	orgPaysItsWay,
 } from "@maple/backend/services/org/model-provider-choice"
 import { changedPaths } from "./changed-paths"
 import { inspectDependencies } from "./dependencies"
@@ -248,6 +249,24 @@ const takeAgents = <E>(agentsOf: Effect.Effect<AuditAgentsApi, E>, invocation: A
 			}),
 	)
 
+/**
+ * What a refused admission is recorded as. The agents could not be set up (the org's provider
+ * refused its credential): the run stops with the provider's sentence. A budget that cannot be read
+ * is not a budget with room either: the run stops rather than overspend. Matched by tag: once a
+ * step's retries are spent, the engine hands the failure back as its data and `_tag` alone.
+ */
+export const admissionRefusal = (
+	error: AuditAgentError | AuditStoreError | AiCreditsUnavailable,
+	agentId: string,
+): AuditBudgetExhaustedError =>
+	Predicate.isTagged(error, "@maple/security-audit/AgentError")
+		? new AuditBudgetExhaustedError({ message: error.message, agentId, reason: ORG_AGENTS_UNAVAILABLE })
+		: new AuditBudgetExhaustedError({
+				message: `the organization's audit spend could not be read: ${messageOf(error)}`,
+				agentId,
+				reason: ORG_BUDGET_UNAVAILABLE,
+			})
+
 const invocationOf = <E>(
 	agentsOf: Effect.Effect<AuditAgentsApi, E>,
 	step: Context.Context<Cloudflare.WorkflowStep>,
@@ -269,17 +288,7 @@ const invocationOf = <E>(
 			ADMISSION_RETRY,
 		).pipe(
 			Effect.provide(step),
-			// The agents could not be set up (the org's provider refused its credential): the run stops
-			// with the provider's sentence. A budget that cannot be read is not a budget with room either:
-			// the run stops rather than overspend.
-			Effect.mapError((error) =>
-				Schema.is(AuditAgentError)(error)
-					? refused(error.message, ORG_AGENTS_UNAVAILABLE)
-					: refused(
-							`the organization's audit spend could not be read: ${messageOf(error)}`,
-							ORG_BUDGET_UNAVAILABLE,
-						),
-			),
+			Effect.mapError((error) => admissionRefusal(error, invocation.agentId)),
 			// A step that dies (its timeout, an isolate past its CPU limit) refuses too, as an agent
 			// step's death costs that agent: the run settles incomplete instead of staying open.
 			Effect.catchDefect((defect) =>
@@ -349,13 +358,25 @@ const runSingleAttempt = <E>(
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	invocation: AgentInvocation,
 	failedSpend: FailedAttemptSpend,
-): Effect.Effect<AgentAttemptOutcome, AuditAgentError> =>
+): Effect.Effect<AgentAttemptOutcome, AuditBudgetExhaustedError> =>
 	durableStep(
 		stepName,
 		Effect.gen(function* () {
 			yield* failedSpend.clear(invocation.agentId)
-			// Taken already at admission, so this is the cached agents; a refusal there never reaches here.
-			const agents = yield* takeAgents(agentsOf, invocation)
+			// Taken at admission, so this is the cached agents, except on a resume past a recorded
+			// admission, which never took them in this execution: taken here, inside the attempt's own
+			// unrecorded work. A refusal halts the run as the admission's does, rather than costing the
+			// agent an attempt.
+			const agents = yield* takeAgents(agentsOf, invocation).pipe(
+				Effect.mapError(
+					(error) =>
+						new AuditBudgetExhaustedError({
+							message: error.message,
+							agentId: invocation.agentId,
+							reason: ORG_AGENTS_UNAVAILABLE,
+						}),
+				),
+			)
 			return yield* agents.run(invocation).pipe(
 				Effect.tap(() => failedSpend.clear(invocation.agentId)),
 				Effect.catch((error) =>
@@ -429,7 +450,7 @@ const runAgentStep = <E>(
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	invocation: AgentInvocation,
 	failedSpend: FailedAttemptSpend,
-): Effect.Effect<AgentAnswer, AuditAgentError> =>
+): Effect.Effect<AgentAnswer, AuditAgentError | AuditBudgetExhaustedError> =>
 	Effect.gen(function* () {
 		const first = yield* runSingleAttempt(
 			`agent:${invocation.agentId}`,
@@ -484,8 +505,8 @@ const settleDeadRun = (payload: SecurityAuditWorkflowPayload) => (cause: Cause.C
  * The Workflow body over an agent factory: the deployed run passes real models, tests pass scripted
  * agents. Everything else (pinning, prior run, durable steps, store) is the same code either way.
  * `ownKey`: the agents run on the org's own credential (OpenRouter key or model provider), which it
- * pays directly, so Maple bills nothing; read when a reservation is made, so it is known once the
- * agents, and with them the credential, have been taken.
+ * pays directly, so Maple bills nothing; fixed before the run starts, so a replay settles and bills
+ * its recorded steps as the execution that made them did.
  */
 export const auditWithAgents = <E>(
 	payload: SecurityAuditWorkflowPayload,
@@ -938,9 +959,13 @@ export const runSecurityAuditWorkflow = (
 				onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(env)),
 			},
 		)
-		// Either credential means the org pays its own way, never Maple's credits. Read when an agent
-		// is admitted, by which time the agents, and with them the credential, have been taken.
-		let ownAccount = Option.isSome(orgKey)
+		// Either credential means the org pays its own way, never Maple's credits. Known here, before
+		// any step runs, from the row alone: a replay whose steps are recorded never trades the token,
+		// and still bills a recorded attempt as the run that made it did.
+		const ownAccount =
+			Option.isSome(orgKey) ||
+			(Option.isSome(row) && (yield* orgPaysItsWay(row.value, oidcEnvFrom(env))))
+		yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
 		return yield* auditWithAgents(
 			payload,
 			// Asked when the first invocation needs an agent: a run that needs none, or a replay whose
@@ -949,8 +974,6 @@ export const runSecurityAuditWorkflow = (
 			(source, execution, onFailureSpend) =>
 				Effect.gen(function* () {
 					const providerChoice = yield* choice
-					ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
-					yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
 					const deploySettings = yield* loadLlmSettings
 					const orgSettings = withOrgModelProvider(deploySettings, providerChoice)
 					// A row with no usable credential (an OpenRouter key has its own table) keeps the
@@ -964,7 +987,7 @@ export const runSecurityAuditWorkflow = (
 							: orgSettings
 					return yield* agentsOn(settings, payload, source, execution, onFailureSpend)
 				}),
-			{ ownKey: () => ownAccount },
+			{ ownKey: ownAccount },
 		)
 	})
 
