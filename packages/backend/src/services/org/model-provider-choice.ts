@@ -1,10 +1,34 @@
-import { Effect, Option, Redacted } from "effect"
-import { Clock } from "effect"
+import { Clock, Effect, Option, Redacted, Schema } from "effect"
+import type { PrReviewFailureReason } from "@maple/domain/http"
 import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
-import type { ModelFederation } from "@maple/domain/model-provider"
+import { type ModelFederation, ModelProvider } from "@maple/domain/model-provider"
 import { MODEL_TOKEN_SECONDS, makeOidcSigner } from "../integrations/aws/oidc"
 import { type ModelFederationExchangeError, liveExchange } from "./model-federation"
 import type { ResolvedModelProvider } from "./OrgModelProviderService"
+
+/**
+ * A stored row that carries both routes, which no writer of this version produces: an older API
+ * replacing the endpoint in place leaves the federation column as it was. Neither route may run,
+ * since the exchanged credential would be sent to that endpoint.
+ */
+export class ModelProviderRowConflictError extends Schema.TaggedError<ModelProviderRowConflictError>()(
+	"@maple/backend/services/org/ModelProviderRowConflictError",
+	{
+		message: Schema.String,
+		provider: ModelProvider,
+	},
+) {}
+
+/** Why a run could not get its model credential: the provider refused, could not be reached, or the row conflicts. */
+export type ModelCredentialError = ModelFederationExchangeError | ModelProviderRowConflictError
+
+/** What a run's failure to get its model credential is called where rows record reasons. */
+export const credentialFailureReason = (error: ModelCredentialError): PrReviewFailureReason =>
+	Schema.is(ModelProviderRowConflictError)(error)
+		? "service_misconfigured"
+		: error.status === undefined
+			? "provider_unavailable"
+			: "org_key_rejected"
 
 /**
  * What a run needs to reach the org's endpoint, stated structurally so a provider package can take
@@ -57,8 +81,18 @@ export const choiceForRun = (
 		federation: ModelFederation,
 		assertion: Redacted.Redacted,
 	) => Effect.Effect<Redacted.Redacted, ModelFederationExchangeError> = liveExchange,
-): Effect.Effect<OrgModelCredential | undefined, ModelFederationExchangeError> =>
+): Effect.Effect<
+	OrgModelCredential | undefined,
+	ModelFederationExchangeError | ModelProviderRowConflictError
+> =>
 	Effect.gen(function* () {
+		if (Option.isSome(resolved.federation) && Option.isSome(resolved.baseUrl)) {
+			return yield* new ModelProviderRowConflictError({
+				provider: resolved.provider,
+				message:
+					"The stored provider has both its federation and an endpoint; save the provider again, choosing one.",
+			})
+		}
 		const credential: Option.Option<Redacted.Redacted> =
 			resolved.credential === "workload_identity"
 				? yield* Effect.gen(function* () {

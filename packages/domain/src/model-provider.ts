@@ -34,11 +34,11 @@ export type ModelCredential = typeof ModelCredential.Type
  * Maple's token onto (Claude Console, Workload identity). Identifiers, not secrets.
  */
 export const AnthropicFederation = Schema.Struct({
-	federationRuleId: Schema.String,
-	organizationId: Schema.String,
-	serviceAccountId: Schema.String,
-	/** Only when the rule covers more than one workspace. */
-	workspaceId: Schema.optionalKey(Schema.String),
+	federationRuleId: Schema.NonEmptyString,
+	organizationId: Schema.NonEmptyString,
+	serviceAccountId: Schema.NonEmptyString,
+	/** Required when the rule covers all workspaces or more than one; optional when it covers exactly one. */
+	workspaceId: Schema.optionalKey(Schema.NonEmptyString),
 })
 export type AnthropicFederation = typeof AnthropicFederation.Type
 
@@ -47,8 +47,8 @@ export type AnthropicFederation = typeof AnthropicFederation.Type
  * maps Maple's token onto.
  */
 export const OpenAiFederation = Schema.Struct({
-	identityProviderId: Schema.String,
-	serviceAccountId: Schema.String,
+	identityProviderId: Schema.NonEmptyString,
+	serviceAccountId: Schema.NonEmptyString,
 })
 export type OpenAiFederation = typeof OpenAiFederation.Type
 

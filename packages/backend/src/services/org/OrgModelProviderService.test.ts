@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import { ConfigProvider, Effect, Layer, Option, Schema } from "effect"
+import { ConfigProvider, Effect, Layer, Option, Result, Schema } from "effect"
 import { ModelProviderUpdateRequest } from "@maple/domain/http"
 import { OrgId, UserId } from "@maple/primitives"
 import { Env } from "@maple/backend/platform/Env"
@@ -126,6 +126,45 @@ describe("OrgModelProviderService.set", () => {
 			}).pipe(Effect.provide(makeLayer(testDb)))
 		},
 	)
+
+	it("a blank federation ID does not decode, so no row can carry one to the provider", () => {
+		// Both IDs a provider reads, and the workspace when it is sent blank.
+		const blankId = Effect.runSync(
+			Effect.result(
+				Schema.decodeEffect(ModelProviderUpdateRequest)({
+					provider: "openai",
+					credential: "workload_identity",
+					federation: { identityProviderId: "", serviceAccountId: "sa_1" },
+				}),
+			),
+		)
+		const blankWorkspace = Effect.runSync(
+			Effect.result(
+				Schema.decodeEffect(ModelProviderUpdateRequest)({
+					provider: "anthropic",
+					credential: "workload_identity",
+					federation: {
+						federationRuleId: "fdrl_1",
+						organizationId: "o",
+						serviceAccountId: "svac_1",
+						workspaceId: "",
+					},
+				}),
+			),
+		)
+		const whole = Effect.runSync(
+			Effect.result(
+				Schema.decodeEffect(ModelProviderUpdateRequest)({
+					provider: "openai",
+					credential: "workload_identity",
+					federation: { identityProviderId: "wip_1", serviceAccountId: "sa_1" },
+				}),
+			),
+		)
+		assert.isTrue(Result.isFailure(blankId))
+		assert.isTrue(Result.isFailure(blankWorkspace))
+		assert.isTrue(Result.isSuccess(whole))
+	})
 
 	it.effect("still takes an API key for a provider's own API", () => {
 		const testDb = createTestDb(trackedDbs)

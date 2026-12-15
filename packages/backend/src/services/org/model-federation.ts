@@ -80,37 +80,44 @@ export const exchangeFederatedToken = Effect.fn("exchangeFederatedToken")(functi
 				onSome: (status) => ({ status }),
 			}),
 		})
-	const response = yield* http
-		.execute(HttpClientRequest.post(url).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
-		.pipe(
-			Effect.mapError((error) =>
-				fail(`${name}'s token exchange could not be reached: ${error.message}`),
-			),
-			Effect.timeoutOrElse({
-				duration: Duration.seconds(15),
-				orElse: () => Effect.fail(fail(`${name}'s token exchange timed out`)),
-			}),
-			// Client-kind so the service map draws the provider as a dependency.
-			Effect.withSpan("Model workload identity exchange", {
-				kind: "client",
-				attributes: { "peer.service": provider },
-			}),
+	// One deadline for the whole exchange, the body read included: a provider that answers its
+	// headers and then stalls must not hold the run past it.
+	const answer = yield* Effect.gen(function* () {
+		const response = yield* http.execute(
+			HttpClientRequest.post(url).pipe(HttpClientRequest.bodyJsonUnsafe(body)),
 		)
-	yield* Effect.annotateCurrentSpan({ "http.response.status_code": response.status })
-	if (response.status < 200 || response.status >= 300) {
-		const text = yield* response.text.pipe(Effect.orElseSucceed(() => ""))
-		// The provider's error body names the cause (an unknown rule, a mismatched claim); the
-		// token itself never appears in it.
-		return yield* fail(
-			`${name} refused the workload identity exchange (HTTP ${response.status}): ${Str.slice(0, 300)(text)}`,
-			response.status,
+		yield* Effect.annotateCurrentSpan({ "http.response.status_code": response.status })
+		if (response.status < 200 || response.status >= 300) {
+			const text = yield* response.text.pipe(Effect.orElseSucceed(() => ""))
+			// The provider's error body names the cause (an unknown rule, a mismatched claim); the
+			// token itself never appears in it.
+			return yield* fail(
+				`${name} refused the workload identity exchange (HTTP ${response.status}): ${Str.slice(0, 300)(text)}`,
+				response.status,
+			)
+		}
+		const token = yield* response.json.pipe(
+			Effect.flatMap(Schema.decodeUnknownEffect(TokenResponse)),
+			Effect.mapError(() => fail(`${name}'s token exchange answered in an unexpected shape`)),
 		)
-	}
-	const token = yield* response.json.pipe(
-		Effect.flatMap(Schema.decodeUnknownEffect(TokenResponse)),
-		Effect.mapError(() => fail(`${name}'s token exchange answered in an unexpected shape`)),
+		return Redacted.make(token.access_token)
+	}).pipe(
+		Effect.mapError((error) =>
+			Schema.is(ModelFederationExchangeError)(error)
+				? error
+				: fail(`${name}'s token exchange could not be completed: ${error.message}`),
+		),
+		Effect.timeoutOrElse({
+			duration: Duration.seconds(15),
+			orElse: () => Effect.fail(fail(`${name}'s token exchange timed out`)),
+		}),
+		// Client-kind so the service map draws the provider as a dependency.
+		Effect.withSpan("Model workload identity exchange", {
+			kind: "client",
+			attributes: { "peer.service": provider },
+		}),
 	)
-	return Redacted.make(token.access_token)
+	return answer
 })
 
 /** The exchange as a run performs it: its own fetch client, so no caller has to carry one. */

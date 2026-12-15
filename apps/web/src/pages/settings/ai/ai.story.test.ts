@@ -17,7 +17,7 @@ import {
 	UpdateAiTriage,
 } from "./AiTab"
 import { keyDocument, providerDocument, triageDocument } from "./fixture-ai"
-import { AiTabMessage as Msg, isLimitsDirty } from "./model"
+import { AiTabMessage as Msg, isLimitsDirty, providerDraftOf } from "./model"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const argsOf = (s: { readonly pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }) =>
@@ -570,6 +570,89 @@ describe("AI tab", () => {
 				s.send(Msg.ChangedProviderField({ field: "identityProviderId", value: "wip_1" }))
 				s.send(Msg.SubmittedProvider())
 				expect(s.model.providerWrite).toBe("Idle")
+			}),
+		))
+
+	it("an API-key save ignores a federation typed on the card before the switch", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded("provider", providerDocument("maple"))
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				s.send(Msg.PickedCredential({ credential: "workload_identity" }))
+				s.send(Msg.ChangedProviderField({ field: "identityProviderId", value: "wip_1" }))
+				s.send(Msg.PickedCredential({ credential: "api_key" }))
+				s.send(Msg.ChangedProviderField({ field: "apiKey", value: "sk-1" }))
+				s.send(Msg.SubmittedProvider()).expectExact(SaveModelProvider)
+				expect(argsOf(s)).toMatchObject({ provider: "openai", credential: "api_key", apiKey: "sk-1" })
+				expect(argsOf(s)).not.toHaveProperty("federation")
+				s.resolve(SaveModelProvider, Msg.SavedProvider())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		))
+
+	it("a federation typed on one provider's card never reaches another's; a saved one reopens", () =>
+		run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(AiTab, {
+					orgId: "org_parity",
+					grants: ADMIN,
+					isTriageAvailable: true,
+				})
+				s.loaded("key", keyDocument(false, false))
+				s.loaded("triage", triageDocument())
+				s.loaded("provider", providerDocument("maple"))
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				s.send(Msg.PickedCredential({ credential: "workload_identity" }))
+				s.send(Msg.ChangedProviderField({ field: "federationRuleId", value: "fdrl_1" }))
+				s.send(Msg.ChangedProviderField({ field: "serviceAccountId", value: "svac_anthropic" }))
+				// The OpenAI card shares the service-account field by name: it starts without it.
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				expect(s.model.picked).toBe("openai")
+				expect(providerDraftOf(s.model, null)).toMatchObject({
+					serviceAccountId: "",
+					federationRuleId: "",
+				})
+				s.send(Msg.ChangedProviderField({ field: "identityProviderId", value: "wip_1" }))
+				s.send(Msg.SubmittedProvider())
+				// Incomplete on its own: Anthropic's service account does not complete OpenAI's federation.
+				expect(s.model.providerWrite).toBe("Idle")
+				// Back on Anthropic the typed IDs are gone with the card that did not own them.
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				expect(providerDraftOf(s.model, null)).toMatchObject({
+					federationRuleId: "",
+					identityProviderId: "",
+				})
+
+				// A saved Anthropic federation reopens on its card, and only there.
+				s.loaded(
+					"provider",
+					providerDocument("anthropic", undefined, "workload_identity", {
+						federation: {
+							federationRuleId: "fdrl_saved",
+							organizationId: "o",
+							serviceAccountId: "svac_saved",
+						},
+					}),
+				)
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				expect(providerDraftOf(s.model, null)).toMatchObject({
+					federationRuleId: "fdrl_saved",
+					serviceAccountId: "svac_saved",
+				})
+				s.send(Msg.PickedProvider({ provider: "openai" }))
+				expect(providerDraftOf(s.model, null)).toMatchObject({
+					serviceAccountId: "",
+					identityProviderId: "",
+				})
+				s.send(Msg.PickedProvider({ provider: "anthropic" }))
+				expect(providerDraftOf(s.model, null).serviceAccountId).toBe("svac_saved")
 			}),
 		))
 })

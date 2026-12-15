@@ -1029,6 +1029,10 @@ rather than falling back to Maple's account), `model-provider-choice.ts` exchang
 validates "the provider's federation XOR an endpoint of the org's own" for `openai`/`anthropic`, `custom` keeps the
 endpoint-only model, and the settings card collects the provider's IDs. Upstream has no workload-identity code at this
 line's generation; the domain/service/exchange pieces are the upstream contribution, the selfhost surfaces are not.
+**Rollback:** a consumer older than this entry reading a federation row mints the token and presents it to the
+provider's API, which refuses it: that org's runs fail with a named reason and never reach Maple's account. Re-save
+the row as an API key before rolling back if its investigations must keep working. This entry's reader refuses a row
+that carries both a federation and an endpoint (what an older API leaves behind when it replaces the endpoint in place).
 
 ## Noovoleum images
 

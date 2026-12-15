@@ -211,6 +211,8 @@ export const savedProviderOf = (row: ModelProviderDocument | null): Provider | n
  * The own-endpoint draft as its card shows it. A saved row's card is selected before any click names
  * it, so until then it shows what is stored: a change typed there keeps the rest instead of blanking
  * it. The stored key is never echoed back, so an API-key row asks for the key again on a save.
+ * A draft kept across cards shows on another card without its federation IDs (they are one
+ * provider's, and the service-account field is shared by name); the owner's card shows them all.
  */
 export const providerDraftOf = (model: AiTabModel, row: ModelProviderDocument | null): ProviderDraft =>
 	model.picked === null && row !== null && row.provider !== "maple"
@@ -239,7 +241,18 @@ export const providerDraftOf = (model: AiTabModel, row: ModelProviderDocument | 
 				credential: row.credential,
 				protocol: row.protocol,
 			}
-		: model.providerDraft
+		: model.picked === model.draftEditedFor
+			? model.providerDraft
+			: {
+					// Shown on a card that is not the draft's owner: no federation IDs, since they are one
+					// provider's and the service-account field is shared by name.
+					...model.providerDraft,
+					federationRuleId: "",
+					organizationId: "",
+					serviceAccountId: "",
+					workspaceId: "",
+					identityProviderId: "",
+				}
 
 const savedLimitsOf = (triage: AiTriageSettingsDocument): LimitsDraft => ({
 	maxRunsPerDay: String(triage.maxRunsPerDay),

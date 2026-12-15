@@ -4,7 +4,13 @@ import { OrgId } from "@maple/primitives"
 import type { ModelFederation } from "@maple/domain/model-provider"
 import { MAPLE_TEST_OIDC_KEY } from "../integrations/aws/fake-aws"
 import { ModelFederationExchangeError } from "./model-federation"
-import { choiceForRun, type ModelOidcEnv, type OrgModelCredential } from "./model-provider-choice"
+import {
+	choiceForRun,
+	credentialFailureReason,
+	type ModelOidcEnv,
+	ModelProviderRowConflictError,
+	type OrgModelCredential,
+} from "./model-provider-choice"
 
 const env: ModelOidcEnv = {
 	MAPLE_AWS_OIDC_SIGNING_KEY: Option.some(Redacted.make(MAPLE_TEST_OIDC_KEY.privateKey)),
@@ -93,6 +99,7 @@ describe("choiceForRun", () => {
 				choiceForRun(
 					{
 						...resolved("workload_identity"),
+						baseUrl: Option.none<string>(),
 						federation: Option.some({
 							federationRuleId: "fdrl_x",
 							organizationId: "o",
@@ -114,4 +121,44 @@ describe("choiceForRun", () => {
 			expect(error.message).toBe("no rule matches")
 		}),
 	)
+
+	it.effect("a stored row with both the federation and an endpoint runs neither", () =>
+		Effect.gen(function* () {
+			const error = yield* Effect.flip(
+				choiceForRun(
+					{
+						...resolved("workload_identity"),
+						federation: Option.some({
+							federationRuleId: "fdrl_1",
+							organizationId: "o",
+							serviceAccountId: "svac_1",
+						}),
+					},
+					env,
+					() => Effect.die("the exchange must not run"),
+				),
+			)
+			expect(error._tag).toBe("@maple/backend/services/org/ModelProviderRowConflictError")
+			expect(error.message).toContain("save the provider again")
+		}),
+	)
+
+	it("a refusal, an unreachable provider and a conflicted row each have their reason", () => {
+		const refused = new ModelFederationExchangeError({
+			provider: "openai",
+			status: 400,
+			message: "no rule matches",
+		})
+		expect(credentialFailureReason(refused)).toBe("org_key_rejected")
+		expect(
+			credentialFailureReason(
+				new ModelFederationExchangeError({ provider: "openai", message: "timed out" }),
+			),
+		).toBe("provider_unavailable")
+		expect(
+			credentialFailureReason(
+				new ModelProviderRowConflictError({ provider: "openai", message: "both" }),
+			),
+		).toBe("service_misconfigured")
+	})
 })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Redacted } from "effect"
+import { TestClock } from "effect/testing"
 import { FetchHttpClient } from "effect/http"
 import { liveExchange } from "./model-federation"
 
@@ -123,6 +124,39 @@ describe("model federation exchange", () => {
 			)
 			expect(error._tag).toBe("@maple/backend/services/org/ModelFederationExchangeError")
 			expect(error.message).toContain("unexpected shape")
+		}),
+	)
+	it.effect("a provider that answers its headers and then stalls is cut off by the same deadline", () =>
+		Effect.gen(function* () {
+			let answered: (() => void) | undefined
+			const began = new Promise<void>((resolve) => {
+				answered = resolve
+			})
+			// Headers at once; a body that never ends.
+			const stalled: typeof globalThis.fetch = async () => {
+				answered?.()
+				return new Response(
+					new ReadableStream<Uint8Array>({
+						start(controller) {
+							controller.enqueue(new TextEncoder().encode('{"access_token":'))
+						},
+					}),
+					{ status: 200, headers: { "content-type": "application/json" } },
+				)
+			}
+			const [error] = yield* Effect.all(
+				[
+					liveExchange({ identityProviderId: "wip_1", serviceAccountId: "sa_1" }, assertion()).pipe(
+						Effect.provideService(FetchHttpClient.Fetch, stalled),
+						Effect.flip,
+					),
+					// The request went out, so the deadline is running; the clock, not the wall, moves it.
+					Effect.promise(() => began).pipe(Effect.andThen(TestClock.adjust("16 seconds"))),
+				],
+				{ concurrency: 2 },
+			)
+			expect(error._tag).toBe("@maple/backend/services/org/ModelFederationExchangeError")
+			expect(error.message).toContain("timed out")
 		}),
 	)
 })

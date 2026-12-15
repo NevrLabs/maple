@@ -36,7 +36,7 @@ import { gridClass } from "@maple/views/kit/grid.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Option, String as Str, Array as Arr } from "effect"
-import { type AiTabModel, type ProviderField, providerDraftOf } from "./model"
+import { type AiTabModel, FEDERATION_FIELDS, type ProviderField, providerDraftOf } from "./model"
 import { denialReason } from "../../../kit/session-grants"
 import { limitsUpdate, PASSES_PER_DAY_LIMITS, parseDailyLimit, RUNS_PER_DAY_LIMITS } from "./ai-triage-limits"
 import { GatedControl } from "../../../kit/GatedControl"
@@ -375,6 +375,9 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 	// An endpoint already typed stays on screen under an API key too: the save would still send the
 	// key there, so it must stay where it can be seen and cleared, never ride along unseen.
 	const hasEndpoint = Str.trim(draft.baseUrl) !== ""
+	// The browser asks for the IDs only when there is no endpoint to send the token to instead, or
+	// once one was typed: a half-filled federation must not be dropped without a word.
+	const anyFederationTyped = Arr.some(FEDERATION_FIELDS, (field) => Str.trim(draft[field]) !== "")
 	return h.form
 		.class(vstackClass({ gap: "3" }))
 		.on("submit", Msg.SubmittedProvider(), { preventDefault: true })
@@ -406,8 +409,8 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 								["serviceAccountId", "Service account ID", "svac_..."],
 								[
 									"workspaceId",
-									"Workspace ID (optional)",
-									"wrkspc_..., only when the rule covers several",
+									"Workspace ID",
+									"wrkspc_..., unless the rule covers exactly one workspace",
 								],
 							] as const)
 						: ([
@@ -424,7 +427,7 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 							field,
 							label,
 							placeholder,
-							isRequired: index < 3,
+							isRequired: (!hasEndpoint || anyFederationTyped) && index < 3,
 							...(index === 0
 								? {
 										description:

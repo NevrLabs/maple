@@ -31,6 +31,7 @@ import {
 	Match,
 	Option,
 	Redacted,
+	Result,
 	Array as Arr,
 	String as Str,
 } from "effect"
@@ -293,7 +294,7 @@ export const runChatSessionTurn = (
 			},
 			{ McpToolExecutor },
 			{ withSandboxBreaker },
-			{ choiceForRun, oidcEnvFrom },
+			{ credentialFailureReason, choiceForRun, oidcEnvFrom },
 		] = yield* loadModules(() =>
 			Promise.all([
 				import("../runtime/mcp-service-graph"),
@@ -411,15 +412,18 @@ export const runChatSessionTurn = (
 				})
 			})
 
-		const turnBody = (
-			orgKey: Option.Option<Redacted.Redacted>,
-			providerChoice:
-				| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
-				| undefined,
-		) =>
-			Effect.gen(function* () {
-				// Either credential means the org pays its own way, never Maple's credits.
-				const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
+	// Set by the turn's body once the org's provider is in hand; the metering finalizer reads it after.
+	let ownAccount = false
+
+	const turnBody = (
+		orgKey: Option.Option<Redacted.Redacted>,
+		providerChoice: Effect.Effect<
+			| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
+			| undefined,
+			import("@maple/backend/services/org/model-provider-choice").ModelCredentialError
+		>,
+	) =>
+		Effect.gen(function* () {
 				const dbConnection = yield* MapleDbConnection
 				// Each discrete DB burst (preflight, a tool call, progress write, settlement) opens at most
 				// one Postgres connection lazily and closes it before LLM streaming resumes.
@@ -443,17 +447,6 @@ export const runChatSessionTurn = (
 					sessionId: input.sessionId,
 					turnId: input.messageId,
 				}
-				const deploySettings = yield* loadLlmSettings
-				const orgSettings = withOrgModelProvider(deploySettings, providerChoice)
-				// A row with no usable credential (an OpenRouter key has its own table) keeps the
-				// deployment's settings, and the add-on key below still applies.
-				const settings =
-					providerChoice === undefined
-						? Option.match(orgKey, {
-								onNone: () => orgSettings,
-								onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
-							})
-						: orgSettings
 				// Every phase's ending, recorded as it settles: the PR's reason and the final turn-end
 				// are read from all of them.
 				const outcome = makeAutonomousOutcome()
@@ -494,6 +487,38 @@ export const runChatSessionTurn = (
 								}),
 					},
 				})
+
+				// The org's provider is taken here, with the settler in hand: a provider that refuses the
+				// exchange, or a stored row that carries both routes, ends the turn as a pass that could
+				// not start does, marking the rows it owns now rather than leaving them to the reaper.
+				const taken = yield* Effect.result(providerChoice)
+				if (Result.isFailure(taken)) {
+					const error = taken.failure
+					const reason = credentialFailureReason(error)
+					observability.outcome = "error"
+					yield* Effect.uninterruptible(
+						withDbBurst(failUnfinished(reason, `${reason}: ${error.message}`)),
+					)
+					observability.failureReason = `ModelCredential:${reason}`
+					input.session.endTurn(input.messageId, { reason: "error", error: error.message })
+					yield* annotateTurn()
+					return
+				}
+				const choice = taken.success
+				// Either credential means the org pays its own way, never Maple's credits.
+				ownAccount = choice !== undefined || Option.isSome(orgKey)
+				yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
+				const deploySettings = yield* loadLlmSettings
+				const orgSettings = withOrgModelProvider(deploySettings, choice)
+				// A row with no usable credential (an OpenRouter key has its own table) keeps the
+				// deployment's settings, and the add-on key below still applies.
+				const settings =
+					choice === undefined
+						? Option.match(orgKey, {
+								onNone: () => orgSettings,
+								onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
+							})
+						: orgSettings
 
 				// Preflight DB burst: tenant resolution, abandoned/resume checks, credit check, target
 				// lookup, data-source list, and review model selection all share one connection scope that
@@ -761,9 +786,9 @@ export const runChatSessionTurn = (
 				// A named row's clients too: the runtime's would send the deployment's key to the
 				// deployment's endpoint, whatever endpoint and credential the row names.
 				const namedClient =
-					providerChoice !== undefined &&
-					providerChoice.credential !== undefined &&
-					providerChoice.provider !== "openrouter"
+					choice !== undefined &&
+					choice.credential !== undefined &&
+					choice.provider !== "openrouter"
 						? layerLlm(settings)
 						: undefined
 
@@ -1023,7 +1048,8 @@ export const runChatSessionTurn = (
 				Effect.gen(function* () {
 					const key = yield* (yield* OrgOpenRouterKeyService).resolveForRun(tenant.orgId)
 					const row = yield* (yield* OrgModelProviderService).resolveForRun(tenant.orgId)
-					const choice = yield* Option.match(row, {
+					// Not run here: the turn's body takes it with its settler in hand.
+					const choice = Option.match(row, {
 						onNone: () =>
 							Effect.succeed<
 								| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
@@ -1031,9 +1057,6 @@ export const runChatSessionTurn = (
 							>(undefined),
 						onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(input.env)),
 					})
-					// Either credential means the org pays its own way, never Maple's credits.
-					const ownAccount = choice !== undefined || Option.isSome(key)
-					yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
 					// Resolved before the turn so the finalizer has nothing left to look up. A failed lookup
 					// meters nothing rather than a guess: the org's own customer may be the wrong card.
 					const customer = yield* (yield* BillingCustomerResolver).customerFor(tenant.orgId).pipe(
@@ -1055,8 +1078,6 @@ export const runChatSessionTurn = (
 					return { orgKey: key, providerChoice: choice, customerId: customer }
 				}),
 			)
-			// Either credential means the org pays its own way, never Maple's credits.
-			const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
 			return yield* turnBody(orgKey, providerChoice).pipe(
 				interruptOnAbort(input.signal, observability),
 				// `ensuring`, not a trailing statement: a turn that failed, was aborted, or ran out of steps

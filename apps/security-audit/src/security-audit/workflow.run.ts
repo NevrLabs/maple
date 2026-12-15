@@ -77,7 +77,12 @@ import {
 	withOrgOpenRouterKey,
 } from "@maple/ai-platform/llm"
 import { makeAuditAgents } from "./agents"
-import { choiceForRun, type OrgModelCredential, oidcEnvFrom } from "@maple/backend/services/org/model-provider-choice"
+import {
+	choiceForRun,
+	type ModelCredentialError,
+	type OrgModelCredential,
+	oidcEnvFrom,
+} from "@maple/backend/services/org/model-provider-choice"
 import { changedPaths } from "./changed-paths"
 import { inspectDependencies } from "./dependencies"
 import {
@@ -422,6 +427,26 @@ const runAgentStep = (
 			agentId: invocation.agentId,
 		})
 	})
+
+/**
+ * Marks a run that died `failed`, unless the cause is only an interrupt (an eviction: the replay
+ * finishes it). For the run's steps and for what runs before them alike: the API has created the
+ * run by the time the workflow starts, so a provider refusing the workload identity exchange
+ * must settle it too, or the row blocks the next audit of the target until the inactivity reaper.
+ */
+const settleDeadRun = (payload: SecurityAuditWorkflowPayload) => (cause: Cause.Cause<unknown>) =>
+	Cause.hasInterruptsOnly(cause)
+		? Effect.void
+		: Effect.gen(function* () {
+				const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
+				const store = (yield* SecurityAuditStore).forOrg(orgId)
+				yield* store.finishRun(payload.runId, {
+					status: "failed",
+					error: Str.slice(0, 2_000)(Cause.pretty(cause)),
+				})
+				// A run that died leaves no executor running until its inactivity timeout.
+				yield* (yield* ExecutorService).destroy(payload.runId)
+			}).pipe(Effect.ignore)
 
 /**
  * The Workflow body over an agent factory: the deployed run passes real models, tests pass scripted
@@ -854,20 +879,7 @@ export const auditWithAgents = <E, R>(
 	}).pipe(
 		// A run that dies (no sandbox on this stage, a step past its retries) still leaves its row
 		// settled, never `in_progress` forever. An interrupt is an eviction: the replay finishes it.
-		Effect.tapCause((cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.void
-				: Effect.gen(function* () {
-						const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
-						const store = (yield* SecurityAuditStore).forOrg(orgId)
-						yield* store.finishRun(payload.runId, {
-							status: "failed",
-							error: Str.slice(0, 2_000)(Cause.pretty(cause)),
-						})
-						// A run that died leaves no executor running until its inactivity timeout.
-						yield* (yield* ExecutorService).destroy(payload.runId)
-					}).pipe(Effect.ignore),
-		),
+		Effect.tapCause(settleDeadRun(payload)),
 	)
 
 /**
@@ -882,10 +894,17 @@ export const runSecurityAuditWorkflow = (
 		const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
 		const orgKey = yield* (yield* OrgOpenRouterKeyService).resolveForRun(orgId)
 		const row = yield* (yield* OrgModelProviderService).resolveForRun(orgId)
-		const providerChoice = yield* Option.match(row, {
-			onNone: () => Effect.succeed<OrgModelCredential | undefined>(undefined),
-			onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(env)),
-		})
+		const choice: Effect.Effect<OrgModelCredential | undefined, ModelCredentialError> = Option.match(
+			row,
+			{
+				onNone: () => Effect.as(Effect.undefined, undefined),
+				onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(env)),
+			},
+		)
+		const providerChoice = yield* choice.pipe(
+			// Ahead of the run's steps, where nothing else would settle the row on a refusal.
+			Effect.tapCause(settleDeadRun(payload)),
+		)
 		// Either credential means the org pays its own way, never Maple's credits.
 		const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
 		yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
