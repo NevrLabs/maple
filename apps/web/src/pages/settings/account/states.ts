@@ -1,6 +1,5 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** The /account states the Foldkit baselines were drawn in, as answers and seeds for the native page. */
 import { DigestSubscriptionId, DigestSubscriptionResponse } from "@maple/domain/http"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import * as Draft from "../shared/draft"

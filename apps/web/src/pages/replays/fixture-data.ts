@@ -120,4 +120,3 @@ export const TRANSCRIPT: ReadonlyArray<EventRow> = [
 	// Mobile SDKs send no URL on a screen view, only the screen name.
 	event("navigation", "Saved Chats"),
 	event("error", "PaymentError: declined"),
-]

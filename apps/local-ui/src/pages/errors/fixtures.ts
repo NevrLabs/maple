@@ -12,4 +12,3 @@ export const errorsProps = (search = "", tracesPresence?: PresenceState): Native
 		tracesPresence === undefined ? {} : { presence: { traces: tracesPresence } },
 	),
 })
-

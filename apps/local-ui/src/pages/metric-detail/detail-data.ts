@@ -1,4 +1,3 @@
-/** One metric's entry, series and breakdown for the Local metric detail page's tests and baselines. */
 import type { MetricEntry } from "../metrics/catalog"
 
 export const FIXTURE_GAUGE: MetricEntry = {
@@ -20,4 +19,3 @@ export const FIXTURE_HISTOGRAM: MetricEntry = {
 	metricUnit: "ms",
 	metricDescription: "",
 }
-

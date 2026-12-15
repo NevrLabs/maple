@@ -34,6 +34,8 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam, utcSecondsParam } from "../tables"
 import { CHNumber } from "../schema"
 import { utcHourFloor } from "./query-helpers"
+import { infraPoints } from "./infra-partials"
+import { infraMetricVariants } from "@maple/domain/infra-rollup"
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
 import type { OrgId } from "@maple/domain"
 import {
@@ -144,11 +146,23 @@ export function serviceWorkloadsSQL(
 	// gauges, which require CPU/memory limits to be set) drives uniq(pod.uid).
 	// The avgIf aggregates still read their own *_utilization rows from the same
 	// scan, returning 0/null when a cluster doesn't set the matching limit.
-	const workloadMetrics = from(Datasources.metricsGauge)
+	const points = infraPoints({
+		tables: "gauge",
+		metrics: [
+			"k8s.pod.cpu.usage",
+			"k8s.pod.cpu_limit_utilization",
+			"k8s.pod.cpu_request_utilization",
+			"k8s.pod.memory_limit_utilization",
+			"k8s.pod.memory_request_utilization",
+		],
+		where: ({ resource }) => [resource.get("k8s.pod.uid").neq("")],
+	})
+	const workloadMetrics = points.query
 		.select(($) => {
-			const deployment = $.ResourceAttributes.get("k8s.deployment.name")
-			const statefulSet = $.ResourceAttributes.get("k8s.statefulset.name")
-			const daemonSet = $.ResourceAttributes.get("k8s.daemonset.name")
+			const point = points.point($)
+			const deployment = point.resource.get("k8s.deployment.name")
+			const statefulSet = point.resource.get("k8s.statefulset.name")
+			const daemonSet = point.resource.get("k8s.daemonset.name")
 			return {
 				workloadKind: CH.multiIf(
 					[
@@ -166,34 +180,27 @@ export function serviceWorkloadsSQL(
 					],
 					CH.lit(""),
 				),
-				namespace: $.ResourceAttributes.get("k8s.namespace.name"),
-				clusterName: CH.max_($.ResourceAttributes.get("k8s.cluster.name")),
-				podCount: CH.uniq($.ResourceAttributes.get("k8s.pod.uid")),
+				namespace: point.resource.get("k8s.namespace.name"),
+				clusterName: CH.max_(point.resource.get("k8s.cluster.name")),
+				podCount: CH.uniq(point.resource.get("k8s.pod.uid")),
 				// Whichever spelling the cluster emits - a cluster is consistent, so these never mix.
+				// The *_request_utilization gauges are what a kubeletstats-based agent actually emits
+				// (k8sclusterreceiver's *_limit_utilization is the other naming). Requiring only the
+				// limit spelling made every pod without that exact metric drop out - the panel read
+				// "0 pods in scope" while the cluster was reporting pods normally.
 				avgCpuLimitPct: CH.avgIf(
-					$.Value,
-					$.MetricName.in_("k8s.pod.cpu_limit_utilization", "k8s.pod.cpu_request_utilization"),
+					point.Value,
+					CH.inList(
+						point.MetricName,
+						["k8s.pod.cpu_limit_utilization", "k8s.pod.cpu_request_utilization"].flatMap(infraMetricVariants),
+					),
 				),
-				avgMemoryLimitPct: CH.avgIf($.Value, $.MetricName.eq("k8s.pod.memory_limit_utilization")),
+				avgMemoryLimitPct: CH.avgIf(
+					point.Value,
+					CH.inList(point.MetricName, infraMetricVariants("k8s.pod.memory_limit_utilization")),
+				),
 			}
 		})
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			$.TimeUnix.gte(param.dateTime("startTime")),
-			$.TimeUnix.lte(param.dateTime("endTime")),
-			// The *_request_utilization gauges are what a kubeletstats-based agent actually emits
-			// (k8sclusterreceiver's *_limit_utilization is the other naming). Requiring only the
-			// limit spelling made every pod without that exact metric drop out - the panel read
-			// "0 pods in scope" while the cluster was reporting pods normally.
-			CH.inList($.MetricName, [
-				"k8s.pod.cpu.usage",
-				"k8s.pod.cpu_limit_utilization",
-				"k8s.pod.cpu_request_utilization",
-				"k8s.pod.memory_limit_utilization",
-				"k8s.pod.memory_request_utilization",
-			]),
-			$.ResourceAttributes.get("k8s.pod.uid").neq(""),
-		])
 		.groupBy("workloadKind", "workloadName", "namespace")
 
 	const query = fromQuery(workloadIdentity, "swm")

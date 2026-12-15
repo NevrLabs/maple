@@ -19,7 +19,7 @@ import { knownStatusMix, serverShare, type StatusMix } from "./derive-api"
 import { ServiceDetailMessage as Message } from "./messages"
 import type { Endpoint } from "./data"
 import { ApiSparkline, SPARK_TOKENS } from "./ApiCharts"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { styleText } from "@maple/views/kit/style-text"
@@ -97,8 +97,10 @@ const numeric = "text-right align-middle tabular-nums"
 
 /** The 2xx/4xx/5xx bar; an unknown mix (rows older than the counters) is an empty track. */
 export const statusMixBar = <M>(h: Html.H<M>, mix: StatusMix | null, className = "w-24") =>
-	h.div
-		.class(cn("flex h-1.5 shrink-0 overflow-hidden rounded-full bg-muted", className))
+	HStack(h, {
+		align: "stretch",
+		className: cn("h-1.5 shrink-0 overflow-hidden rounded-full bg-muted", className),
+	})
 		.attr(
 			"title",
 			mix === null
@@ -111,13 +113,13 @@ export const statusMixBar = <M>(h: Html.H<M>, mix: StatusMix | null, className =
 				: [
 						h.div
 							.class(cn("h-full", TONE_FILL.ok))
-							.attr("style", styleText({ width: `${mix.ok * 100}%` })),
+							.attr("style", styleText({ width: `${Num.multiply(mix.ok, 100)}%` })),
 						h.div
 							.class(cn("h-full", TONE_FILL.warn))
-							.attr("style", styleText({ width: `${mix.client * 100}%` })),
+							.attr("style", styleText({ width: `${Num.multiply(mix.client, 100)}%` })),
 						h.div
 							.class(cn("h-full", TONE_FILL.crit))
-							.attr("style", styleText({ width: `${mix.server * 100}%` })),
+							.attr("style", styleText({ width: `${Num.multiply(mix.server, 100)}%` })),
 					],
 		)
 
@@ -199,7 +201,8 @@ const endpointRow = (
 								Badge(h, {
 									variant: "muted",
 									size: "xs",
-									className: cn("hidden px-1.5 md:inline-flex", TONE_TEXT.warn),
+									className: "hidden px-1.5 md:inline-flex",
+									textTone: "warn",
 								}).children("slowest"),
 							]
 						: [],
@@ -252,7 +255,9 @@ const endpointRow = (
 					? [EmptyValue(h)]
 					: Measure(
 							h,
-							formatBytes(endpoint.requestBodyBytes / endpoint.requestBodyCount),
+							formatBytes(
+								Num.divideUnsafe(endpoint.requestBodyBytes, endpoint.requestBodyCount),
+							),
 							"text-foreground-subtle",
 						),
 			),
@@ -278,7 +283,7 @@ const groupHeaderRow = (
 ) => {
 	const { group } = options
 	const sum = (pick: (endpoint: Endpoint) => number) =>
-		Arr.reduce(group.endpoints, 0, (acc, endpoint) => acc + pick(endpoint))
+		Arr.reduce(group.endpoints, 0, (acc, endpoint) => Num.sum(acc, pick(endpoint)))
 	const mix = knownStatusMix({
 		httpClassifiedSpanCount: sum((endpoint) => endpoint.httpClassifiedSpanCount),
 		httpStatusCount: sum((endpoint) => endpoint.httpStatusCount),
@@ -343,7 +348,7 @@ export const groupRows = (
 	if (group.kind === "unrouted" || group.kind === "probes") {
 		const copy = COLLAPSED_COPY[group.kind]
 		const sample = Arr.map(group.endpoints.slice(0, 2), (endpoint) => endpoint.route)
-		const remaining = group.endpoints.length - sample.length
+		const remaining = Num.subtract(group.endpoints.length, sample.length)
 		return [
 			groupHeaderRow(h, {
 				title: copy.label,

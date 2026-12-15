@@ -21,7 +21,7 @@ import type { IconName } from "@maple/views/kit/icon.helpers"
 import type { FilterOption } from "@maple/views/kit/filters/filter-section.helpers"
 import { percentilePresets, toLogBuckets } from "@maple/views/kit/filters/range-distribution"
 import type { RangePreset } from "@maple/views/kit/filters/range-distribution"
-import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	asSessionTag,
@@ -68,7 +68,7 @@ const ACTIVE_TIME_PRESETS: ReadonlyArray<RangePreset> = [
 
 const sessionLengthPresets = (p50Ms: number, p95Ms: number): ReadonlyArray<RangePreset> => [
 	{ key: "bounced", label: "Bounced", value: "<10s", max: 10 },
-	...percentilePresets(p50Ms / 1000, p95Ms / 1000, "s"),
+	...percentilePresets(Num.divideUnsafe(p50Ms, 1000), Num.divideUnsafe(p95Ms, 1000), "s"),
 ]
 
 const tagOptions = (facets: ReplaysFacets, selected: ReadonlyArray<string>): ReadonlyArray<FilterOption> => {
@@ -134,16 +134,17 @@ const RangeSection = (
 		maxValue: isDuration ? state.search.durationMax : state.search.activeMax,
 		draft: isDuration ? state.durationDraft : state.activeDraft,
 		presets: config.presets,
-		histogram:
-			config.facets === undefined
-				? undefined
-				: toLogBuckets(
-						Arr.map(config.facets.durationBuckets, (item) => ({
-							floor: Number(item.name) / 1000,
-							count: item.count,
-						})),
-						2,
-					),
+		histogram: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(config.facets), (facets) =>
+				toLogBuckets(
+					Arr.map(facets.durationBuckets, (item) => ({
+						floor: Num.divideUnsafe(Number(item.name), 1000),
+						count: item.count,
+					})),
+					2,
+				),
+			),
+		),
 		histogramHover: state.histogramHover[range],
 		onHistogram: (event) => Msg.GotHistogramEvent({ range, event }),
 		ids: { panel: `${prefix}-panel`, min: `${prefix}-min`, max: `${prefix}-max` },
@@ -212,13 +213,17 @@ const LoadedRail = (h: H, state: RailState, facets: ReplaysFacets, isWaiting: bo
 				getOptionLabel: tagLabel,
 				getOptionDescription: (name) => {
 					const tag = asSessionTag(name)
-					return tag === undefined ? undefined : SESSION_TAG_DESCRIPTIONS[tag]
+					return Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(tag), (tag) => SESSION_TAG_DESCRIPTIONS[tag]),
+					)
 				},
 				renderOptionIcon: (name) => {
 					const tag = asSessionTag(name)
-					return tag === undefined
-						? undefined
-						: StatusDot(h, { tone: "custom", size: "lg", className: SESSION_TAG_DOTS[tag] })
+					return Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(tag), (tag) =>
+							StatusDot(h, { tone: "custom", size: "lg", className: SESSION_TAG_DOTS[tag] }),
+						),
+					)
 				},
 				sections: state.sections,
 				toSectionsMessage: toSections,

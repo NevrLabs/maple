@@ -1,5 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { ReadTopology } from "../../../queries/deployments"
+import { fleetDeployment } from "../../../lab/deployments-fixture"
 /** The Cost page on fixture cost, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
 import {
@@ -27,7 +29,6 @@ import {
 } from "../../../lab/cost-fixture"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	GetCostBreakdown,
@@ -315,9 +316,10 @@ export const costFixtureData = (answers: CostAnswers) => {
 				? Effect.never
 				: Effect.succeed(grants === "none" ? [] : Policy.allPermissions),
 		),
-		// The chart host never loads in a fixture: the chart draws its loading state, as the baselines do.
+		// The chart host never loads in a fixture: the chart draws its loading state.
 		LoadChartRuntime.toLayer(() => Effect.never),
 		ReadThemeColors.toLayer(() => Stream.never),
+		ReadTopology.toLayer(() => Effect.succeed([fleetDeployment()])),
 		ListRecentServiceNames.toLayer(() => Effect.succeed(LAB_TRACED_SERVICES)),
 		ListGithubCostInstallations.toLayer(() =>
 			answer(
@@ -346,18 +348,20 @@ export const costFixtureData = (answers: CostAnswers) => {
 		RemoveCostServiceLink.toLayer(() => Effect.never),
 	)
 }
-/** Whether the answers' viewer reads grants from a session: every fixture but the self-hosted one. */
-export const requiresSessionOf = (answers: CostAnswers): boolean =>
-	(answers.grants ?? grantsOfStart(answers.start)) !== "all"
+
+/** Dialog edits keep the viewer's access from the state that opened the dialog. */
+export const costFixtureAccess = (answers: CostAnswers) => ({
+	requiresSession: (answers.grants ?? grantsOfStart(answers.start)) !== "all",
+	canReadDeployments: answers.start === "link-service",
+})
 
 /** The page's props in the lab's org at UTC on a desktop viewport; on a session unless self-hosted. */
 export const costFixtureProps = (answers: CostAnswers) => ({
 	search: searchFor(answers.start),
-	context: fixtureNativeContext({
-		orgId: COST_ORG,
-		timeZone: "UTC",
-		requiresSession: requiresSessionOf(answers),
-	}),
+	context: {
+		...fixtureNativeContext({ orgId: COST_ORG, timeZone: "UTC" }),
+		...costFixtureAccess(answers),
+	},
 	media: DESKTOP_MEDIA,
 })
 

@@ -7,7 +7,6 @@ import { Component } from "effect/ui"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	LiveWidgetBoard,
@@ -39,11 +38,11 @@ const fixtureData = (c: WidgetCase) =>
 					? Effect.fail(PREVIEW_FAILURE)
 					: Effect.never,
 		),
-		// The Foldkit baselines draw with the theme and chart library already read.
+		// Start with the theme and chart library loaded.
 		ReadThemeColors.toLayer(() => Stream.make({})),
 		LoadChartRuntime.toLayer(() => Effect.succeed({})),
 		ReadSessionGrants.toLayer(() => Effect.succeed<ReadonlyArray<Policy.Permission>>(c.grants ?? EDITOR)),
-		// The lookups never answer: the baselines draw before any arrived.
+		// Keep the lookups pending.
 		ReadWidgetMetricKeys.toLayer(() => Effect.never),
 		ReadWidgetMetricUnits.toLayer(() => Effect.never),
 		ReadWidgetVariableOptions.toLayer(() => Effect.never),

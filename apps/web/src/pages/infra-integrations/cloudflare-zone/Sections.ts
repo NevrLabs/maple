@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The DNS and security sections (Effect UI), as the Foldkit `cloudflare/zone/view-sections`. */
+import { HStack } from "@maple/views/kit/Stack"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatNumber, formatPercent } from "@maple/ui/lib/format"
@@ -14,8 +15,7 @@ import * as Chart from "@maple/views/kit/charts/Chart"
 import { PlotBoxChart } from "@maple/views/kit/charts/PlotBoxChart"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { CloudflareFilters } from "../model/cloudflare/filters"
 import type { ZoneDns, ZoneSecurity } from "../model/cloudflare/data"
 import { CHART_HEIGHT, ChartCard, ChartCardMessage } from "../../../kit/ChartCard"
@@ -33,8 +33,6 @@ export type SectionContext<M> = Readonly<{
 
 /** Legend chips beyond this collapse into a `+N`, so the legend can never reflow the card header. */
 const MAX_LEGEND_CHIPS = 8
-
-const ROW_CLASS = hstackClass({ gap: "4", className: stripClass("hoverRow") })
 
 const INIT_CHART = Chart.init()
 
@@ -113,7 +111,7 @@ const Cell = <M>(h: Html.H<M>, className: string, text: string) => h.div.class(c
 /** Nothing when the zone has no DNS analytics. */
 export const DnsSection = <M>(h: Html.H<M>, data: ZoneDns, isWaiting: boolean, ctx: SectionContext<M>) => {
 	if (data.buckets.length === 0 && data.names.length === 0) return null
-	const rows = [...data.names].sort((a, b) => b.queries - a.queries)
+	const rows = [...data.names].sort((a, b) => Num.subtract(b.queries, a.queries))
 	return Busy(h, isWaiting).children(
 		StackedChart(
 			h,
@@ -147,9 +145,8 @@ export const DnsSection = <M>(h: Html.H<M>, data: ZoneDns, isWaiting: boolean, c
 			rows.length === 0
 				? [DataTableEmpty(h, ["No DNS queries in this window"])]
 				: Arr.map(rows, (row) =>
-						h.div
+						HStack(h, { gap: "4", className: stripClass("hoverRow") })
 							.key(row.queryName)
-							.class(ROW_CLASS)
 							.children(
 								Cell(
 									h,
@@ -164,7 +161,9 @@ export const DnsSection = <M>(h: Html.H<M>, data: ZoneDns, isWaiting: boolean, c
 								Cell(
 									h,
 									"w-28 text-right text-xs tabular-nums text-foreground-soft",
-									row.queries > 0 ? formatPercent(row.nxdomain / row.queries) : EMPTY_VALUE,
+									row.queries > 0
+										? formatPercent(Num.divideUnsafe(row.nxdomain, row.queries))
+										: EMPTY_VALUE,
 								),
 							),
 					),
@@ -205,7 +204,7 @@ export const SecuritySection = <M>(
 	ctx: SectionContext<M>,
 ) => {
 	if (data.buckets.length === 0 && data.top.length === 0) return null
-	const rows = [...data.top].sort((a, b) => b.events - a.events)
+	const rows = [...data.top].sort((a, b) => Num.subtract(b.events, a.events))
 	return Busy(h, isWaiting).children(
 		StackedChart(
 			h,
@@ -241,9 +240,8 @@ export const SecuritySection = <M>(
 			rows.length === 0
 				? [DataTableEmpty(h, ["No security events in this window"])]
 				: Arr.map(rows, (row) =>
-						h.div
+						HStack(h, { gap: "4", className: stripClass("hoverRow") })
 							.key(`${row.source}:${row.action}:${row.ruleId}:${row.host}`)
-							.class(ROW_CLASS)
 							.children(
 								Cell(
 									h,

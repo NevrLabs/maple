@@ -4,7 +4,7 @@
  * public half is the JWKS the API serves, under one issuer path per audience.
  */
 import { AWS_OIDC_AUDIENCE } from "@maple/domain/aws"
-import { Effect, Redacted, Schema } from "effect"
+import { Number as Num, Effect, Redacted, Schema } from "effect"
 import { base64url, pemToPkcs8, RS256, signJwt } from "@maple/backend/platform/jwt"
 import { AwsOidcKeyError } from "./errors"
 
@@ -74,7 +74,7 @@ export const makeOidcSigner = Effect.fn("makeOidcSigner")(function* (
 	const header = { alg: "RS256", typ: "JWT", kid: jwk.kid }
 
 	const mint = (subject: string, nowMs: number) => {
-		const iat = Math.floor(nowMs / 1000)
+		const iat = Math.floor(Num.divideUnsafe(nowMs, 1000))
 		return signJwt(key, RS256, header, {
 			iss: issuer,
 			sub: subject,
@@ -83,8 +83,8 @@ export const makeOidcSigner = Effect.fn("makeOidcSigner")(function* (
 			jti: crypto.randomUUID(),
 			iat,
 			// A minute of allowance for the verifier's clock running behind.
-			nbf: iat - 60,
-			exp: iat + seconds,
+			nbf: Num.subtract(iat, 60),
+			exp: Num.sum(iat, seconds),
 		}).pipe(
 			Effect.mapBoth({
 				onSuccess: Redacted.make,

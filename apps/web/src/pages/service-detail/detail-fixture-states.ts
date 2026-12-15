@@ -1,4 +1,4 @@
-// The service page's states its parity baselines draw: the route, the context and every read's answer.
+// Inputs and read responses for the service detail page.
 import type { V2SourceMap } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import type { Commit } from "../../kit/service-metrics/points"
@@ -61,4 +61,3 @@ export type DetailState = Readonly<{
 	nowMs: number
 	audience?: "scoped"
 	answers: DetailAnswers
-}>

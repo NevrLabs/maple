@@ -12,4 +12,3 @@ export const metricsProps = (search = "", metricsPresence?: PresenceState): Nati
 		metricsPresence === undefined ? {} : { presence: { metrics: metricsPresence } },
 	),
 })
-

@@ -14,7 +14,7 @@ import { chartBucketSecondsBetween } from "@maple/views/lib/infra-chart-units"
 import { fillSeriesBuckets, scopeSummary } from "@maple/web-data/lib/tool-analytics"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import type { TimeWindow } from "../../../data/time-range"
 import type { SortState } from "../../../kit/table-sort"
@@ -104,7 +104,9 @@ const toolTitle = (h: H, model: Model, totals: TotalsResult, timeZone: string) =
 		kind: ["Agent tool"],
 		title: [model.toolName],
 		mono: true,
-		description: totals.description === undefined ? undefined : [totals.description],
+		description: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(totals.description), (description) => [description]),
+		),
 		meta: [Typography(h, { size: "ui", tone: "muted", mono: true, as: "p" }).children(subtitle)],
 	})
 }
@@ -231,7 +233,7 @@ const errorModalView = (
 				tool: model.toolName,
 				group,
 				position: { index, total: prepared.length },
-				toolFailures: Arr.reduce(rows, 0, (sum, row) => sum + row.calls),
+				toolFailures: Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.calls)),
 				toolCalls: totals.current.calls,
 				range,
 				session: model.search.session,

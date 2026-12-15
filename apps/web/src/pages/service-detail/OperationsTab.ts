@@ -2,7 +2,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 import { formatRate } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
-import { cn } from "@maple/ui/lib/utils"
 import * as AsyncData from "@maple/views/data/async-data"
 import { resolveColor, type ThemeColors } from "@maple/views/charts/theme-colors"
 import { Sparkline } from "@maple/views/kit/charts/Sparkline"
@@ -14,15 +13,14 @@ import type { Detail } from "./state"
 import type { Operation } from "./data"
 import { SPARKLINE_TOKEN } from "./panels"
 import { barCell, headLabel, rangeNote, sortColumnHead, tableSkeletonHead, tableTitle } from "./TableCells"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Panel } from "@maple/views/kit/Panel"
 import { Skeleton, SkeletonList } from "@maple/views/kit/Skeleton"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
@@ -124,8 +122,8 @@ const operationsTable = (
 	const seconds = model.window === null ? 0 : windowSeconds(model.window)
 	const context = {
 		seconds,
-		maxCalls: Arr.reduce(operations, 0, (acc, op) => Math.max(acc, op.estimatedSpanCount)),
-		maxP95: Arr.reduce(operations, 0, (acc, op) => Math.max(acc, op.p95DurationMs)),
+		maxCalls: Arr.reduce(operations, 0, (acc, op) => Num.ReducerMax.combine(acc, op.estimatedSpanCount)),
+		maxP95: Arr.reduce(operations, 0, (acc, op) => Num.ReducerMax.combine(acc, op.p95DurationMs)),
 		color: resolveColor(theme ?? {}, SPARKLINE_TOKEN),
 	}
 	const sorted = sortRows(operations, sort, (op, key) =>
@@ -191,8 +189,7 @@ const operationsBody = (
 	isWaiting: boolean,
 ) => {
 	const isLimited = model.window !== null && windowSeconds(model.window) > TRACE_DETAIL_LIMIT_SECONDS
-	return h.div
-		.class(cn(vstackClass({ gap: "3" }), refreshingClass(isWaiting)))
+	return VStack(h, { gap: "3", className: refreshingClass(isWaiting) })
 		.attr("aria-busy", isWaiting ? "true" : undefined)
 		.children(isLimited ? [rangeNote(h, "Operation")] : [], operationsTable(h, model, operations, theme))
 }

@@ -19,10 +19,18 @@ export type * from "./types"
 export { toSpanResult, toLogEntry, toErrorSummary } from "./row-mappers"
 export { aggregateServiceRows, weightedAvg } from "./aggregation"
 export { listServices } from "./list-services"
-export { searchTraces } from "./search-traces"
-export { inspectTrace, isRedundantTreeAttribute } from "./inspect-trace"
+export { MAX_ANY_SPAN_WINDOW_HOURS, searchTraces } from "./search-traces"
+export { MAX_ANY_SPAN_FILTERS, TRACE_WINDOW_PAD_HOURS } from "../ch/queries/traces"
+export { MIN_SAMPLED_RATE, inspectTrace, isRedundantTreeAttribute } from "./inspect-trace"
 export { locateTrace } from "./locate-trace"
 export { spanDetail, type SpanDetailInput, type SpanDetailResult } from "./span-detail"
+export {
+	freshnessRow,
+	INGEST_FRESHNESS_MAX_HOURS,
+	ingestFreshness,
+	type IngestFreshnessOutput,
+	type IngestFreshnessRow,
+} from "./ingest-freshness"
 export { findErrors, findErrorsTotals } from "./find-errors"
 export {
 	isUnlabelledError,
@@ -52,17 +60,25 @@ export { exploreAttributeKeys, exploreAttributeValues } from "./explore-attribut
 export { serviceMap } from "./service-map"
 export { findSlowTraces } from "./find-slow-traces"
 export {
+	metricDistribution,
+	type HistogramMetricType,
+	type MetricDistributionBucket,
+	type MetricDistributionInput,
+	type MetricDistributionResult,
+	type MetricDistributionSlice,
+} from "./metric-distribution"
+export {
 	metricExemplars,
 	type MetricExemplar,
 	type MetricExemplarsInput,
 	type MetricExemplarsResult,
 } from "./metric-exemplars"
+export { metricDeclaredUnit, type MetricDeclaredUnit, type MetricDeclaredUnitInput } from "./metric-unit"
 export { topOperations, type TopOperation } from "./top-operations"
 export {
 	searchSessions,
 	getSessionTranscript,
 	type SearchSessionsInput,
-	type SessionTranscriptOutput,
 	type SessionReplaysListOutput,
 } from "./session-events"
 export {

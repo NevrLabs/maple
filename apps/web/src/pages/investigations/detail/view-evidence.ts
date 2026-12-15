@@ -17,7 +17,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TextLink } from "@maple/views/kit/TextLink"
 import type { TooltipParts } from "@maple/views/kit/Tooltip"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { ORIGIN } from "../../../kit/InvestigationMarks"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { type ChipPlace, traceTipId } from "./derive"
@@ -79,9 +79,8 @@ const EscalationPair = <M>(h: Html.H<M>, attempt: Escalation | null) => {
 	).length
 	return [
 		Pair(h, "Escalation", [
-			h.span
+			Typography(h, { tone: attempt.status === "failed" ? "error" : "foreground" })
 				.attrs({
-					class: attempt.status === "failed" ? "text-severity-error" : "text-foreground",
 					title: Arr.join(
 						Arr.map(
 							attempt.destinations,
@@ -103,7 +102,7 @@ const EscalationPair = <M>(h: Html.H<M>, attempt: Escalation | null) => {
 
 /** `Escalation`: whether this run's diagnosis reached anyone, its skeleton, or its failure. */
 const EscalationRow = <M>(h: Html.H<M>, read: Read<Escalation | null>, onRetry: M) =>
-	matchRead(read, {
+	matchRead<Escalation | null, ReadonlyArray<View.Content<M>>>(read, {
 		onEmpty: () => [
 			HStack(h, { gap: "2", align: "center", as: "span" }).children(
 				Typography(h, { tone: "muted" }).children("Escalation"),
@@ -245,7 +244,7 @@ export const EvidenceTab = <M>(h: Html.H<M>, investigation: V2Investigation, tri
 						: "This pass recorded no evidence.",
 			),
 		)
-	const traceCount = Arr.reduce(evidence, 0, (total, item) => total + item.traceIds.length)
+	const traceCount = Arr.reduce(evidence, 0, (total, item) => Num.sum(total, item.traceIds.length))
 	return VStack(h, { gap: "6", className: "shrink-0" }).children(
 		CauseRecap(h, investigation),
 		VStack(h, { as: "section", className: "shrink-0 gap-3.5" }).children(
@@ -262,7 +261,7 @@ export const EvidenceTab = <M>(h: Html.H<M>, investigation: V2Investigation, tri
 								.class(
 									"mt-0.5 w-5.5 shrink-0 text-xs font-medium text-muted-foreground tabular-nums",
 								)
-								.children(Str.padStart(2, "0")(String(index + 1))),
+								.children(Str.padStart(2, "0")(String(Num.increment(index)))),
 							VStack(h, { gap: "2", shrink: true, grow: true }).children(
 								item.note
 									? Typography(h, {

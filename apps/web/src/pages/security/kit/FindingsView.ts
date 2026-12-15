@@ -9,6 +9,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { Badge } from "@maple/views/kit/Display"
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import { Icon } from "@maple/views/kit/Icon"
 import { MiddleTruncate } from "@maple/views/kit/MiddleTruncate"
 import { Pressable } from "@maple/views/kit/Pressable"
@@ -17,7 +18,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { SEVERITY_FILL } from "../../../kit/issue-severity"
 import {
 	BUCKET_LABEL,
@@ -130,7 +131,7 @@ export type SeverityTabsOptions<M> = Readonly<{
 
 /** One click per severity; a bucket with nothing in it stays out of the way unless it is picked. */
 export const SeverityTabs = <M>(h: Html.H<M>, options: SeverityTabsOptions<M>) => {
-	const total = Arr.reduce(SCORED_BUCKETS, 0, (sum, bucket) => sum + options.counts[bucket])
+	const total = Arr.reduce(SCORED_BUCKETS, 0, (sum, bucket) => Num.sum(sum, options.counts[bucket]))
 	return SegmentedSelect<SeverityBucket | "all", M>(h, {
 		size: "sm",
 		ariaLabel: options.label,
@@ -184,9 +185,12 @@ const FindingRow = <M>(h: Html.H<M>, options: FindingRowOptions<M>) => {
 			: [
 					MiddleTruncate(h, {
 						text: location,
-						tail: Math.min(
+						tail: Num.ReducerMin.combine(
 							28,
-							location.length - Option.getOrElse(Str.lastIndexOf("/")(location), () => -1),
+							Num.subtract(
+								location.length,
+								Option.getOrElse(Str.lastIndexOf("/")(location), () => -1),
+							),
 						),
 						mono: true,
 					}),
@@ -223,7 +227,9 @@ const FindingRow = <M>(h: Html.H<M>, options: FindingRowOptions<M>) => {
 		.class("border-b border-border-subtle")
 		.children(
 			"href" in options.open
-				? h.a.attrs({ href: options.open.href, class: ROW_CLASS }).children(...children)
+				? LaneLink(h, { href: options.open.href, isSelected: false, className: ROW_CLASS }).children(
+						...children,
+					)
 				: Pressable(h, { className: ROW_CLASS })
 						.on("click", options.open.onClick)
 						.children(...children),

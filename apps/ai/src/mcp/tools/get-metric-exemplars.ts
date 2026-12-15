@@ -4,10 +4,10 @@ import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
-import { toSecondTimestamp, truncate } from "../lib/format"
+import { toSecondTimestamp, truncate, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec } from "effect"
 import { MetricType } from "@maple/domain/query-engine"
 import { computeBucketSecondsForRange } from "@maple/query-engine"
 import { metricExemplars } from "@maple/query-engine/observability"
@@ -15,6 +15,20 @@ import { metricExemplars } from "@maple/query-engine/observability"
 const TOOL = "get_metric_exemplars"
 const WINDOW = P.timeWindow({ defaultHours: 1, maxHours: MCP_SEARCH_MAX_HOURS })
 const DEFAULT_PER_BUCKET = 3
+
+/** `http.route=/checkout, user.tier=pro` as one quoted line: telemetry text, never markup. */
+const attributesCell = (attributes: Readonly<Record<string, string>> | undefined): string => {
+	const entries = Rec.toEntries(attributes ?? {})
+	return entries.length === 0
+		? "-"
+		: untrustedText(
+				Arr.join(
+					Arr.map(entries, ([key, value]) => `${key}=${value}`),
+					", ",
+				),
+				200,
+			)
+}
 
 const formatValue = (value: number): string =>
 	Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(6)))
@@ -27,6 +41,7 @@ export function registerGetMetricExemplarsTool(server: McpToolRegistrar) {
 			"The traces behind a metric's highest values: the exemplars SDKs attach to datapoints (mostly latency histograms), " +
 			"ranked highest first with a few per time bucket so one spike does not hide the rest. " +
 			"Use it to go from a spike on a chart to the trace that caused it, then inspect_trace the trace id. " +
+			"Each exemplar also carries its filtered attributes: the labels the SDK left off the datapoint (the route, the tenant). " +
 			"metric_name is the OTel name list_metrics reports; metric_type is looked up when omitted.",
 		parameters: Schema.Struct({
 			metric_name: P.text("The metric, as list_metrics names it, e.g. http.server.request.duration"),
@@ -63,7 +78,7 @@ export function registerGetMetricExemplarsTool(server: McpToolRegistrar) {
 			const bucketSeconds =
 				params.bucket_seconds === undefined
 					? computeBucketSecondsForRange(st, et, "chart", 30)
-					: Math.max(1, Math.round(params.bucket_seconds))
+					: Num.ReducerMax.combine(1, Num.round(params.bucket_seconds, 0))
 			yield* Effect.annotateCurrentSpan({
 				orgId: tenant.orgId,
 				"maple.ai.metric_name": params.metric_name,
@@ -94,19 +109,21 @@ export function registerGetMetricExemplarsTool(server: McpToolRegistrar) {
 					timeRange: { startTime: st, endTime: et },
 					bucketSeconds,
 					perBucket: params.per_bucket,
-					limit: params.limit + 1,
+					limit: Num.increment(params.limit),
 				}),
 			).pipe(Effect.catchTags(warehouseToMcpHandlers(TOOL)))
 
 			if (result._tag === "missing") {
 				const similar = Arr.take(result.similar, 5)
 				return yield* new McpInvalidInputError({
-					message:
+					message: `${
 						`No metric named "${params.metric_name}" in ${st} to ${et}` +
-						(params.service === undefined ? "" : ` for service ${params.service}`) +
-						(similar.length === 0
+						(params.service === undefined ? "" : ` for service ${params.service}`)
+					}${
+						similar.length === 0
 							? ". Find the name with list_metrics."
-							: `. Similar names: ${Arr.join(similar, ", ")}.`),
+							: `. Similar names: ${Arr.join(similar, ", ")}.`
+					}`,
 					parameter: "metric_name",
 					example: 'metric_name="http.server.request.duration"',
 				})
@@ -164,19 +181,29 @@ export function registerGetMetricExemplarsTool(server: McpToolRegistrar) {
 					],
 				}
 			}
+			// Most SDK views drop nothing: the column is there only when an exemplar has attributes.
+			const hasAttributes = Arr.some(output.exemplars, (e) => e.filteredAttributes !== undefined)
 			return {
 				title: "Metric Exemplars",
 				scope,
 				untrusted: true,
 				blocks: [
 					doc.table(
-						["Time", "Value", "Service", "Trace ID", "Span ID"],
+						[
+							"Time",
+							"Value",
+							"Service",
+							"Trace ID",
+							"Span ID",
+							...(hasAttributes ? ["Filtered attributes"] : []),
+						],
 						Arr.map(output.exemplars, (e) => [
 							toSecondTimestamp(e.timestamp),
 							formatValue(e.value),
 							truncate(e.serviceName, 40),
 							e.traceId,
 							e.spanId,
+							...(hasAttributes ? [attributesCell(e.filteredAttributes)] : []),
 						]),
 					),
 				],

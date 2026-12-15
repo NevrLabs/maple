@@ -44,7 +44,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import { LatencyValue } from "@maple/views/kit/Values"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Virtualizer } from "@tanstack/virtual-core"
-import { Array as Arr, Effect, Queue, Schema, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Queue, Schema, Stream, String as Str, Option } from "effect"
 import { ListRelativeTime } from "../../kit/RelativeTime"
 import { RowIdLink } from "../../kit/RowIdLink"
 import { TraceRow } from "../../queries/traces"
@@ -106,9 +106,15 @@ export const LoadingTable = <M>(h: Html.H<M>) =>
 				const width = widthOf(column)
 				return {
 					header: column.header,
-					...(responsive !== undefined && { headClassName: responsive, cellClassName: responsive }),
+					...Option.match(Option.fromUndefinedOr(responsive), {
+						onNone: () => undefined,
+						onSome: (responsive) => ({ headClassName: responsive, cellClassName: responsive }),
+					}),
 					skeleton: column.skeleton,
-					...(width !== undefined && { width }),
+					...Option.match(Option.fromUndefinedOr(width), {
+						onNone: () => undefined,
+						onSome: (width) => ({ width }),
+					}),
 				}
 			}),
 		}),
@@ -141,7 +147,9 @@ const Header = <M>(h: Html.H<M>, search: Search, messages: TableMessages<M>) => 
 					cn("px-2", responsiveOf(column)),
 				).attrs({
 					...ariaSort(column.id === sortBy, sortDir),
-					style: width === undefined ? undefined : `width: ${width}px`,
+					style: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(width), (width) => `width: ${width}px`),
+					),
 				})
 			}),
 		),
@@ -453,12 +461,9 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 		className: "p-0",
 	} as const
 	const first = input.virtualRows[0]
-	const last = input.virtualRows[input.virtualRows.length - 1]
-	return h.div
-		.attrs({
-			class: cn("flex min-h-0 flex-1 flex-col gap-4", refreshingClass(input.isWaiting)),
-			"aria-busy": input.isWaiting ? "true" : undefined,
-		})
+	const last = input.virtualRows[Num.decrement(input.virtualRows.length)]
+	return VStack(h, { grow: true, gap: "4", className: cn("min-h-0", refreshingClass(input.isWaiting)) })
+		.attrs({ "aria-busy": input.isWaiting ? "true" : undefined })
 		.onMount(TrackPeekClicks().pipe(Mount.map(messages.onPeekClick)))
 		.children(
 			h.div
@@ -493,7 +498,8 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 											),
 										]
 							}),
-							last !== undefined && Spacer(h, "spacer-after", input.totalSize - last.end),
+							last !== undefined &&
+								Spacer(h, "spacer-after", Num.subtract(input.totalSize, last.end)),
 							input.isFetchingMore &&
 								TableRow(h, "hover:bg-transparent active:bg-transparent")
 									.key("loading-more")
@@ -535,8 +541,8 @@ export const FETCH_THRESHOLD = 20
 
 /** The window reaches within `FETCH_THRESHOLD` rows of the loaded list's end. */
 export const nearsEndOf = (virtualRows: ReadonlyArray<VirtualRow>, count: number): boolean => {
-	const last = virtualRows[virtualRows.length - 1]
-	return last !== undefined && last.index >= count - FETCH_THRESHOLD
+	const last = virtualRows[Num.decrement(virtualRows.length)]
+	return last !== undefined && last.index >= Num.subtract(count, FETCH_THRESHOLD)
 }
 
 export const TracesTableProps = Schema.Struct({
@@ -614,7 +620,7 @@ const TracesTableDef = Html.component({
 export const TracesTable = TracesTableDef.make({
 	init: ({ props }) => {
 		const seed = props.initialWindow ?? []
-		return { virtualRows: seed, totalSize: seed[seed.length - 1]?.end ?? 0 }
+		return { virtualRows: seed, totalSize: seed[Num.decrement(seed.length)]?.end ?? 0 }
 	},
 	update: {
 		ChangedWindow: ($, { rows, totalSize }) => {

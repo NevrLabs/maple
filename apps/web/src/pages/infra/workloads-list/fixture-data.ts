@@ -1,4 +1,5 @@
 /** The workloads list's fixture rows and states, shared by its baselines, parity, stories and lab. */
+import * as Num from "effect/Number"
 import type { ListWorkloadsResponse, WorkloadFacetsResponse } from "@maple/domain/http"
 import type { InfraSurfaceLiteral } from "@maple/domain/http"
 import { PENDING_INTEGRATIONS } from "../../../data/infra-surfaces"
@@ -23,6 +24,7 @@ const PRESENCE = {
 export const infraSurfacesOf = (presence: Presence) => ({
 	presence: PRESENCE[presence],
 	isPresenceFailed: false,
+	isConfirmed: true,
 	integrations: PENDING_INTEGRATIONS,
 })
 
@@ -46,7 +48,7 @@ export const workload = (
 	peakMemoryLimitPct: 0.3,
 	cpuUsage: 1.2,
 	cpuLimitCores: 2,
-	memoryLimitBytes: 4 * 1024 ** 3,
+	memoryLimitBytes: Num.multiply(4, 1024 ** 3),
 	...overrides,
 })
 

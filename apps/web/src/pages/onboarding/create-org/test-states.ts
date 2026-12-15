@@ -1,4 +1,3 @@
-/** `/org-required` parity states: each one as a Foldkit Model, for the baselines and the port's checks. */
 import { OrgId } from "@maple/domain"
 import type { ClerkOrganization, UserInvitation } from "../../../platform/clerk"
 
@@ -27,4 +26,3 @@ export const INVITATION: UserInvitation = {
 	orgId: "org_heartbeat",
 	orgName: "Heartbeat",
 	imageUrl: "",
-}

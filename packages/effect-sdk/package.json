@@ -1,6 +1,6 @@
 {
 	"name": "@maple-dev/effect-sdk",
-	"version": "0.18.0",
+	"version": "0.19.0",
 	"description": "Maple observability SDK for Effect applications",
 	"keywords": [
 		"effect",
@@ -64,12 +64,13 @@
 	"scripts": {
 		"build": "tsdown",
 		"bench:profiling": "tsdown && node bench/profiling.ts",
-		"typecheck": "tsrs --noEmit",
+		"typecheck": "tsrs --noEmit && tsrs --noEmit -p tsconfig.oracle.json",
 		"test": "vitest run"
 	},
 	"devDependencies": {
 		"@effect/vitest": "catalog:effect",
 		"@maple/browser-session": "workspace:*",
+		"@maple/oracle": "workspace:*",
 		"@maple/sdk-core": "workspace:*",
 		"@types/node": "catalog:tooling",
 		"effect": "catalog:effect",

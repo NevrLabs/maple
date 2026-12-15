@@ -1,5 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { BadgeLink } from "@maple/views/kit/Display"
 import {
 	ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,
 	type ErrorIncidentDocument,
@@ -12,7 +13,7 @@ import { clickableRowClass } from "@maple/views/kit/table.helpers"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { docsUrl } from "../../kit/docs"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../kit/RelativeTime"
@@ -225,33 +226,29 @@ const occurrenceRow = <M>(
 			TableCell(
 				h,
 				typographyClass({ numeric: true, className: "text-right whitespace-nowrap" }),
-			).children(Option.isSome(span) ? formatDuration(trace.durationMicros / 1000) : emptyMark(h)),
+			).children(
+				Option.isSome(span)
+					? formatDuration(Num.divideUnsafe(trace.durationMicros, 1000))
+					: emptyMark(h),
+			),
 			TableCell(h, "text-right").children(
 				Option.match(span, {
 					onNone: (): View.Content<M> => emptyMark(h),
 					onSome: ({ traceId }): View.Content<M> =>
-						h.a
-							.class(
-								cn(
-									"inline-flex items-center gap-1 rounded-full border border-border-subtle bg-surface-sunken px-2 py-0.5",
-									typographyClass({
-										size: "2xs",
-										tone: "muted",
-										mono: true,
-									}),
-									"group-hover/occurrence:border-primary-a4 group-hover/occurrence:bg-primary-a2 group-hover/occurrence:text-primary",
-									STRETCHED_LINK,
-								),
-							)
-							.attrs({
-								href: hrefOf(
-									AppRoute.Trace({
-										traceId,
-										search: { t: trace.timestamp },
-									}),
-								),
-								"aria-label": `Open trace ${traceId}`,
-							})
+						BadgeLink(h, {
+							href: hrefOf(
+								AppRoute.Trace({
+									traceId,
+									search: { t: trace.timestamp },
+								}),
+							),
+							variant: "trace",
+							pill: true,
+							mono: true,
+							size: "dense",
+							className: STRETCHED_LINK,
+						})
+							.attrs({ "aria-label": `Open trace ${traceId}` })
 							.children(TruncatedId(h, { value: traceId, length: 12, ellipsis: true })),
 				}),
 			),

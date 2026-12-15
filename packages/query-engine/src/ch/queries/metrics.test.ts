@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect, Record as Rec } from "effect"
+import { DateTime, Effect, Record as Rec, String as Str } from "effect"
 import { compile, compileUnsafe, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import {
 	metricsTimeseriesQuery,
@@ -426,6 +426,36 @@ describe("metricsSparklinesQuery", () => {
 	})
 })
 
+// A point flagged NO_RECORDED_VALUE is stored with Value 0: read as a sample it is a false
+// zero, and on a cumulative counter the next real sample reads as a reset.
+describe("no-recorded-value points are skipped", () => {
+	const STALE_SKIPPED = "bitAnd(Flags, 1) = 0"
+	const occurrences = (sql: string) => Str.split(STALE_SKIPPED)(sql).length - 1
+
+	it.each(["sum", "gauge", "histogram", "exponential_histogram"] as const)(
+		"%s value timeseries",
+		(metricType) => {
+			const { sql } = compileUnsafe(metricsTimeseriesQuery({ metricType }), baseParams)
+			expect(occurrences(sql)).toBe(1)
+		},
+	)
+
+	it.each(["sum", "gauge"] as const)("%s rate timeseries", (metricType) => {
+		const { sql } = compileUnsafe(metricsTimeseriesRateQuery({ metricType }), baseParams)
+		expect(occurrences(sql)).toBe(1)
+	})
+
+	it.each(["sum", "gauge", "histogram"] as const)("%s sparklines", (metricType) => {
+		const q = metricsSparklinesQuery({ metricType, metricNames: ["cpu.utilization"] })
+		expect(occurrences(compileUnsafe(q, baseParams).sql)).toBe(1)
+	})
+
+	it.each(["sum", "gauge", "histogram"] as const)("%s breakdown", (metricType) => {
+		const { sql } = compileUnsafe(metricsBreakdownQuery({ metricType }), baseParams)
+		expect(occurrences(sql)).toBe(1)
+	})
+})
+
 describe("metricsBreakdownQuery", () => {
 	it("compiles value breakdown", () => {
 		const q = metricsBreakdownQuery({ metricType: "sum" })
@@ -453,7 +483,19 @@ describe("metricsBreakdownQuery", () => {
 		const { sql } = compileUnsafe(q, baseParams)
 		expect(sql).toContain("metrics_sum.ServiceName = 'api'")
 		expect(sql).toContain("'production'")
-		expect(sql).toContain("Attributes['state'] = 'idle'")
+		// Every spelling of the state key: the receiver's, then current and deprecated semconv.
+		expect(sql).toContain(
+			"if(Attributes['state'] != '', Attributes['state'], if(Attributes['cpu.mode'] != '', Attributes['cpu.mode'], if(Attributes['system.cpu.state'] != ''",
+		)
+		expect(sql).toContain(") = 'idle'")
+	})
+
+	it("groups by every spelling of a host datapoint key", () => {
+		const q = metricsBreakdownQuery({ metricType: "gauge", groupByAttributeKey: "state" })
+		const { sql } = compileUnsafe(q, baseParams)
+		expect(sql).toContain(
+			"if(metrics_gauge.Attributes['state'] != '', metrics_gauge.Attributes['state'], if(metrics_gauge.Attributes['cpu.mode'] != '', metrics_gauge.Attributes['cpu.mode'], if(metrics_gauge.Attributes['system.cpu.state'] != '', metrics_gauge.Attributes['system.cpu.state'], if(metrics_gauge.Attributes['system.memory.state'] != '', metrics_gauge.Attributes['system.memory.state'], metrics_gauge.Attributes['system.filesystem.state'])))) AS name",
+		)
 	})
 
 	it("applies negated and IN attribute filters on the datapoint labels", () => {
@@ -466,7 +508,7 @@ describe("metricsBreakdownQuery", () => {
 			],
 		})
 		const { sql } = compileUnsafe(q, baseParams)
-		expect(sql).toContain("NOT (Attributes['state'] = 'idle')")
+		expect(sql).toContain("NOT ((if(Attributes['state'] != '', Attributes['state'],")
 		expect(sql).toContain("Attributes['cpu'] IN ('cpu0', 'cpu1')")
 	})
 

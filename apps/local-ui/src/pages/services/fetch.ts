@@ -1,6 +1,6 @@
 import * as CH from "@maple/query-engine/ch"
 import type { TimeBounds } from "../../lib/time"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
 import { localParams, queryRows } from "../../data/local-query"
 import { nonZeroOr } from "@maple/ui/lib/number"
 
@@ -34,7 +34,7 @@ export const toCatalogEntry = (row: CH.ServiceCatalogOutput, logCount: number): 
 		deploymentEnvironments: row.deploymentEnvironments,
 		spanCount,
 		errorCount,
-		errorRate: spanCount > 0 ? errorCount / spanCount : 0,
+		errorRate: spanCount > 0 ? Num.divideUnsafe(errorCount, spanCount) : 0,
 		p50LatencyMs: row.p50LatencyMs,
 		p95LatencyMs: row.p95LatencyMs,
 		p99LatencyMs: row.p99LatencyMs,
@@ -56,8 +56,14 @@ export const fetchCatalog = (
 				queryRows(
 					CH.compile(
 						CH.serviceCatalogQuery({
-							...(env !== undefined && { deploymentEnvironment: env }),
-							...(ns !== undefined && { serviceNamespace: ns }),
+							...Option.match(Option.fromUndefinedOr(env), {
+								onNone: () => undefined,
+								onSome: (env) => ({ deploymentEnvironment: env }),
+							}),
+							...Option.match(Option.fromUndefinedOr(ns), {
+								onNone: () => undefined,
+								onSome: (ns) => ({ serviceNamespace: ns }),
+							}),
 							limit: 200,
 						}),
 						params,

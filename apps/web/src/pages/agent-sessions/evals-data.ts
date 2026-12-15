@@ -1,9 +1,11 @@
 // The evals pages' shared readings of a score set: pass rate, mean, a score's verdict tone.
+import * as Num from "effect/Number"
 import type { AiEvaluationMeasures, AiEvaluationScore } from "@maple/domain/http"
 import { formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-client"
 import { formatNumber, formatPercentColumn } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
 import type { TypographyTone } from "@maple/views/kit/Typography"
+import { Option } from "effect"
 
 /** How close to now a window must end for its scores read to run to now. */
 const LIVE_WINDOW_SLACK_MS = 3_600_000
@@ -22,7 +24,7 @@ export const scoresWindow = (
 	return search.endTime === undefined &&
 		Number.isFinite(endMs) &&
 		endMs <= nowMs &&
-		nowMs - endMs < LIVE_WINDOW_SLACK_MS
+		Num.subtract(nowMs, endMs) < LIVE_WINDOW_SLACK_MS
 		? { startTime: window.startTime, endTime: formatWarehouseDateTime(nowMs) }
 		: window
 }
@@ -32,8 +34,8 @@ export const NO_VALUE = "-"
 
 /** `pass / (pass + fail)`, absent when nothing in the set carried a verdict. */
 export const passRateOf = (measures: AiEvaluationMeasures): number | undefined => {
-	const decided = measures.passCount + measures.failCount
-	return decided === 0 ? undefined : measures.passCount / decided
+	const decided = Num.sum(measures.passCount, measures.failCount)
+	return decided === 0 ? undefined : Num.divideUnsafe(measures.passCount, decided)
 }
 
 export const passRateLabel = (measures: AiEvaluationMeasures): string => {
@@ -64,7 +66,7 @@ export const verdictTone = (score: Pick<AiEvaluationScore, "verdict" | "errorTyp
 /** What a score says: its value and label, or the evaluation's own failure. */
 export const scoreText = (score: Pick<AiEvaluationScore, "value" | "label" | "errorType">): string => {
 	if (score.errorType !== "") return `Eval error: ${score.errorType}`
-	const value = score.value === undefined ? undefined : formatNumber(score.value)
+	const value = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(score.value), formatNumber))
 	if (value !== undefined && score.label !== "") return `${value} (${score.label})`
 	return value ?? (score.label === "" ? NO_VALUE : score.label)
 }

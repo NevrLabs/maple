@@ -1,13 +1,13 @@
 import { HYPERDRIVE_DB_NAMESPACE } from "@maple/domain/tinybird/db-query-shape-sql"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 // Colors, labels and an icon KEY per db system; each renderer maps keys to its own glyphs.
 
 /** PlanetScale's neutral brand accent (DB node stripe, minimap, sidebar icon). */
-export const PLANETSCALE_COLOR = "oklch(0.62 0.02 270)"
+export const PLANETSCALE_COLOR = "var(--brand-planetscale)"
 
 /** Cloudflare brand orange: the collapsed Hyperdrive node and the Worker overlay accent. */
-export const CLOUDFLARE_COLOR = "oklch(0.7 0.16 50)"
+export const CLOUDFLARE_COLOR = "var(--map-cloudflare)"
 
 export type DbCategory = "database" | "cache" | "queue" | "search"
 
@@ -42,10 +42,10 @@ export interface DbStyle {
 }
 
 const CATEGORY_COLOR: Record<DbCategory, string> = {
-	database: "oklch(0.62 0.12 255)",
-	cache: "oklch(0.62 0.19 30)",
-	queue: "oklch(0.64 0.15 300)",
-	search: "oklch(0.68 0.12 195)",
+	database: "var(--map-database)",
+	cache: "var(--map-cache)",
+	queue: "var(--map-queue)",
+	search: "var(--map-search)",
 } satisfies Record<DbCategory, string>
 
 const CATEGORY_ICON: Record<DbCategory, DbIconKey> = {
@@ -254,5 +254,5 @@ export function resolvePlanetScaleDbStyle(
 
 /** `color` at `alpha` opacity; any CSS colour, a `var(--token)` included. */
 export function withAlpha(color: string, alpha: number): string {
-	return `color-mix(in oklab, ${color} ${alpha * 100}%, transparent)`
+	return `color-mix(in oklab, ${color} ${Num.multiply(alpha, 100)}%, transparent)`
 }

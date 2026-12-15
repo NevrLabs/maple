@@ -3,8 +3,6 @@
 /** One view's band, search and table, and the projects strip (Effect UI), as the Foldkit `gcp/list/view`. */
 import type { View } from "effect/ui"
 import { formatPercentColumn } from "@maple/ui/lib/format"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { RemovableChip } from "@maple/views/kit/RemovableChip"
 import { HStack } from "@maple/views/kit/Stack"
@@ -12,12 +10,8 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { styleText } from "@maple/views/kit/style-text"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Order, String as Str } from "effect"
-import {
-	type GcpProjectHealth,
-	type RowRules,
-	sortByAttention,
-} from "../model/gcp/list-model"
+import { Number as Num, Array as Arr, Option, Order, String as Str } from "effect"
+import { type GcpProjectHealth, type RowRules, sortByAttention } from "../model/gcp/list-model"
 import type { GcpServiceView } from "../model/gcp/tabs"
 import { SearchToolbar } from "../../../kit/InfraListParts"
 import { type GcpBandSpec, gcpBand } from "./Band"
@@ -102,8 +96,6 @@ export const ListBody = <R extends { readonly keys: ReadonlyArray<string> }, S e
 }
 
 // The dot beside the name carries a warning; only a critical note keeps its colour in the text.
-const healthText = (health: GcpProjectHealth | undefined) =>
-	health?.tone === "crit" ? TONE_TEXT.crit : "text-muted-foreground"
 
 /** What a project's share counts, matching `gcpProjectShares`. */
 export const SHARE_UNIT = {
@@ -166,13 +158,16 @@ export const ProjectsStrip = (
 							h.span.attrs({
 								class: "block h-full rounded-full bg-foreground-subtle",
 								style: styleText({
-									width: `${Math.max(fraction * 100, fraction > 0 ? 1.5 : 0)}%`,
+									width: `${Num.ReducerMax.combine(Num.multiply(fraction, 100), fraction > 0 ? 1.5 : 0)}%`,
 								}),
 							}),
 						),
-						h.span
-							.class(cn("truncate font-mono text-3xs", healthText(projectHealth)))
-							.children(problem ? projectHealth.message : counts(project)),
+						Typography(h, {
+							truncate: true,
+							mono: true,
+							size: "3xs",
+							tone: projectHealth?.tone === "crit" ? "error" : "muted",
+						}).children(problem ? projectHealth.message : counts(project)),
 					)
 			},
 		),

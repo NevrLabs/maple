@@ -3,11 +3,10 @@
 /** `/sources/$sourceId` on fixture data, for its tests and lab entries: writes never answer. */
 import { Component } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Layer, Stream, Option } from "effect"
 import { toPublicSourceId } from "./model/kit/shared"
 import { appRequestsLayer } from "../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../context"
-
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import { ListSources } from "../../queries/sources"
 import { hubFixtureData } from "../integrations/hub-fixtures"
@@ -40,14 +39,20 @@ export const detailFixtureData = (answers: DetailAnswers, charts: "none" | "real
 	const statuses = answers.statuses ?? {}
 	const list = listAnswerOf(answers)
 	return Layer.mergeAll(
-		hubFixtureData({ statuses, ...(answers.grants !== undefined && { grants: answers.grants }) }),
+		hubFixtureData({
+			statuses,
+			...Option.match(Option.fromUndefinedOr(answers.grants), {
+				onNone: () => undefined,
+				onSome: (grants) => ({ grants }),
+			}),
+		}),
 		prometheusLayer(statuses.scrapeTargets === undefined ? {} : { status: statuses.scrapeTargets }),
 		awsLayer(statuses.aws === undefined ? {} : { status: statuses.aws }),
 		ListSources.toLayer(() => (list === "pending" ? Effect.never : answer(list))),
 		SourceUsage.toLayer(() => answer(answers.usage)),
 		ReadRetentionPolicy.toLayer(() => answer(answers.retention)),
 		RetryRetention.toLayer(() => Effect.void),
-		// In tests the chart host never loads, so the usage chart draws its frame alone (as the baselines).
+		// In tests the chart host never loads, so the usage chart draws its frame alone.
 		charts === "real" ? LoadChartRuntime.layer : LoadChartRuntime.toLayer(() => Effect.never),
 		charts === "real" ? ReadThemeColors.layer : ReadThemeColors.toLayer(() => Stream.never),
 		PauseSource.toLayer(() => Effect.never),

@@ -65,7 +65,6 @@ export const runFixtureProps = (
 	runId: Schema.decodeSync(SecurityAuditRunId)(fixture.runId),
 })
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const RUN_STATES: ReadonlyArray<readonly [string, RunFixture]> = [
 	["run-live", { runId: RUN_IDS.dashboard }],
 	["run-incomplete", { runId: RUN_IDS.billing }],

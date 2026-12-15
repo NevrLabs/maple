@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Order, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Order, Schema, String as Str } from "effect"
 import { QueryEngineAlertReducer, QueryEngineNoDataBehavior } from "../query-engine"
 import {
 	AlertDeliveryEventId,
@@ -251,7 +251,7 @@ const NonNegativeInt = Schema.Number.pipe(Schema.check(Schema.isInt(), Schema.is
 
 const PositiveFloat = Schema.Number.pipe(Schema.check(Schema.isFinite(), Schema.isGreaterThan(0)))
 
-export const MAX_ALERT_WINDOW_MINUTES = 24 * 60
+export const MAX_ALERT_WINDOW_MINUTES = Num.multiply(24, 60)
 export const AlertWindowMinutes = PositiveInt.pipe(
 	Schema.check(Schema.isLessThanOrEqualTo(MAX_ALERT_WINDOW_MINUTES)),
 )
@@ -929,11 +929,6 @@ export class AlertRuleDeleteResponse extends Schema.Class<AlertRuleDeleteRespons
 		txid: Schema.optionalKey(PostgresTransactionId),
 	},
 ) {}
-
-export class AlertRuleTestRequest extends Schema.Class<AlertRuleTestRequest>("AlertRuleTestRequest")({
-	rule: AlertRuleUpsertRequest,
-	sendNotification: Schema.optionalKey(Schema.Boolean),
-}) {}
 
 export class AlertEvaluationResult extends Schema.Class<AlertEvaluationResult>("AlertEvaluationResult")({
 	status: AlertEvaluationStatus,

@@ -761,7 +761,7 @@ const attributeFilterParamFields = {
 	key: Schema.String,
 	value: Schema.String,
 	// Inside a JSON param: an unset key is absent, never undefined.
-	matchMode: Schema.optionalKey(Schema.Literals(["contains", "exists", "gt", "gte", "lt", "lte"])),
+	matchMode: Schema.optionalKey(Schema.Literals(["contains", "has", "exists", "gt", "gte", "lt", "lte"])),
 	negated: Schema.optionalKey(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
 }
 
@@ -781,6 +781,8 @@ export const LogsSearch = Schema.Struct({
 	excludedSeverities: OptionalStringArrayParam,
 	excludedDeploymentEnvs: OptionalStringArrayParam,
 	excludedNamespaces: OptionalStringArrayParam,
+	/** A severity floor: only logs whose severity number is this or above. */
+	minSeverity: NumberParam,
 	attrs: OptionalStringArrayParam,
 	/** The advanced filter's clause; the facet params it sets are synced into their own params. */
 	whereClause: StringParam,
@@ -855,6 +857,18 @@ export const UserDetailSearch = Schema.Struct({
 	...TimeRangeSearchFields,
 })
 
+/** The services table's sortable columns. */
+export const ServicesSortKey = Schema.Literals([
+	"serviceName",
+	"p50LatencyMs",
+	"p95LatencyMs",
+	"p99LatencyMs",
+	"errorRate",
+	"throughput",
+	"lastDeploy",
+])
+export type ServicesSortKey = typeof ServicesSortKey.Type
+
 export const ServicesSearch = Schema.Struct({
 	environments: OptionalStringArrayParam,
 	namespaces: OptionalStringArrayParam,
@@ -866,6 +880,8 @@ export const ServicesSearch = Schema.Struct({
 	groupBy: Schema.optional(Schema.Literals(["namespace", "environment"])),
 	/** NevrLabs selfhost (PATCHES #14): show services with no data for 24 h (hidden by default). */
 	dead: BooleanParam,
+	sortBy: Schema.optional(ServicesSortKey),
+	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })
 

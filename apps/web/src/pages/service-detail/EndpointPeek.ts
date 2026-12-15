@@ -34,7 +34,7 @@ import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, Effect, Option, Order, Queue, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Order, Queue, Stream, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { peekStepFor } from "../../kit/peek-keys"
 import { AppRoute, hrefOf } from "../../route"
@@ -108,9 +108,13 @@ const Card = (
 	children: ReadonlyArray<View.Content<Message>>,
 	className?: string,
 ) =>
-	h.section
+	VStack(h, {
+		as: "section",
+		gap: "2.5",
+		shrink: true,
+		className: cn("rounded-md border bg-card p-3", className),
+	})
 		.key(label)
-		.class(cn("flex min-w-0 flex-col gap-2.5 rounded-md border bg-card p-3", className))
 		.children(
 			HStack(h, { gap: "2", align: "baseline", justify: "between" }).children(
 				sectionLabel(h, label),
@@ -134,7 +138,7 @@ const stats = (h: H, peek: Peek, codes: ReturnType<typeof endpointStatusCodes>, 
 			h,
 			"Req/s",
 			formatRate(callsPerSecond(endpoint.estimatedSpanCount, seconds)),
-			`${formatNumber(Math.round(endpoint.estimatedSpanCount))} total`,
+			`${formatNumber(Num.round(endpoint.estimatedSpanCount, 0))} total`,
 		),
 		stat(
 			h,
@@ -154,7 +158,10 @@ const stats = (h: H, peek: Peek, codes: ReturnType<typeof endpointStatusCodes>, 
 			mix === null ? formatErrorRate(endpoint.errorRate) : formatErrorRate(mix.server),
 			serverShare === 0
 				? "none in this window"
-				: countLabel(Math.round(endpoint.estimatedSpanCount * serverShare), "response"),
+				: countLabel(
+						Num.round(Num.multiply(endpoint.estimatedSpanCount, serverShare), 0),
+						"response",
+					),
 			serverShare > 0 ? "crit" : undefined,
 		),
 		stat(h, "p95", formatLatency(endpoint.p95DurationMs), `p99 ${formatLatency(endpoint.p99DurationMs)}`),
@@ -288,19 +295,17 @@ const statusCard = (h: H, rows: ReadonlyArray<StatusRow>, spanName: string) => {
 								h.span
 									.class("shrink-0")
 									.children(
-										`${formatNumber(Math.round(code.count))} · ${formatErrorRate(code.share)}`,
+										`${formatNumber(Num.round(code.count, 0))} · ${formatErrorRate(code.share)}`,
 									),
 							),
-							h.div
-								.class("h-1 rounded-full bg-muted")
-								.children(
-									h.div
-										.class(cn("h-1 rounded-full", tone.bar))
-										.attr(
-											"style",
-											styleText({ width: `${Math.max(code.share * 100, 1)}%` }),
-										),
+							h.div.class("h-1 rounded-full bg-muted").children(
+								h.div.class(cn("h-1 rounded-full", tone.bar)).attr(
+									"style",
+									styleText({
+										width: `${Num.ReducerMax.combine(Num.multiply(code.share, 100), 1)}%`,
+									}),
 								),
+							),
 						)
 				})),
 		...(errorType === undefined
@@ -325,9 +330,9 @@ const BAND_CLASS = {
 
 const distributionCard = (h: H, detail: EndpointDetail) => {
 	const bins = latencyHistogram(detail.latencyQuantileLevels, detail.latencyQuantilesMs)
-	const peak = Arr.reduce(bins, 0, (max, bin) => Math.max(max, bin.share))
+	const peak = Arr.reduce(bins, 0, (max, bin) => Num.ReducerMax.combine(max, bin.share))
 	const first = bins[0]
-	const last = bins[bins.length - 1]
+	const last = bins[Num.decrement(bins.length)]
 	return Card(h, "Distribution", hint(h, "log scale"), [
 		bins.length === 0 || first === undefined || last === undefined
 			? Typography(h, { size: "2xs", tone: "muted", as: "p" }).children(
@@ -345,7 +350,7 @@ const distributionCard = (h: H, detail: EndpointDetail) => {
 								.attr(
 									"style",
 									styleText({
-										height: `${peak > 0 ? Math.max((bin.share / peak) * 100, 2) : 2}%`,
+										height: `${peak > 0 ? Num.ReducerMax.combine(Num.multiply(Num.divideUnsafe(bin.share, peak), 100), 2) : 2}%`,
 									}),
 								),
 						),
@@ -380,7 +385,7 @@ const clientsCard = (h: H, detail: EndpointDetail, spanCount: number) =>
 								agent.count === null || spanCount === 0
 									? null
 									: Typography(h, { tone: "muted", className: "shrink-0" }).children(
-											formatErrorRate(agent.count / spanCount),
+											formatErrorRate(Num.divideUnsafe(agent.count, spanCount)),
 										),
 							),
 					),
@@ -554,7 +559,7 @@ const header = (h: H, peek: Peek, inputs: PeekInputs) =>
 				.children(inputs.scopeLabel),
 			HStack(h, { gap: "1", align: "center", className: "ml-auto shrink-0" }).children(
 				stepButton(h, "Previous endpoint", "ChevronUpIcon", peek.index > 0, -1),
-				stepButton(h, "Next endpoint", "ChevronDownIcon", peek.index < peek.count - 1, 1),
+				stepButton(h, "Next endpoint", "ChevronDownIcon", peek.index < Num.decrement(peek.count), 1),
 			),
 		],
 		className: "border-b pb-4",
@@ -644,7 +649,11 @@ const inputsOf = (model: Detail, peek: Peek | null): PeekInputs => {
 				AppRoute.Traces({
 					search: {
 						...trace,
-						httpStatusCodes: filter.statusCode === undefined ? undefined : [filter.statusCode],
+						httpStatusCodes: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(filter.statusCode), (statusCode) => [
+								statusCode,
+							]),
+						),
 						sortBy: filter.slowest === true ? "durationMs" : undefined,
 						sortDir: filter.slowest === true ? "desc" : undefined,
 					},

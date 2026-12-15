@@ -6,7 +6,7 @@
 import { CustomerPortalRequest, InfraPresenceRequest } from "@maple/domain/http"
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Clock, Effect, Option, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Clock, Effect, Option, Record as Rec } from "effect"
 import { lastHourWindow } from "../../data/infra-surfaces"
 import { loadAtlasPresence } from "../../pages/infra-integrations/model/atlas/data"
 import { loadPostgresPresence } from "../../pages/infra-integrations/model/postgres/data"
@@ -66,6 +66,9 @@ export const loadInfraSurfaces = (orgId: string) =>
 				atlas,
 				postgres,
 			},
+			isComplete:
+				response.surfaces !== null &&
+				Rec.every(response.integrations, (isConnected) => isConnected !== null),
 		})
 	}).pipe(failed(ShellMessage.FailedLoadInfraSurfaces({ orgId })))
 
@@ -81,7 +84,9 @@ export const loadNamespaces = (orgId: string) =>
 	Effect.gen(function* () {
 		const now = yield* Clock.currentTimeMillis
 		const range = snapRangeForCache({
-			startTime: formatWarehouseDateTime(now - 24 * 60 * 60 * 1000),
+			startTime: formatWarehouseDateTime(
+				Num.subtract(now, Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)),
+			),
 			endTime: formatWarehouseDateTime(now),
 		})
 		const response = yield* loadServicesFacets(orgId, range)
@@ -180,8 +185,9 @@ export const focusSiblingMenuItem = (popupId: string, step: number) =>
 			const next = Option.match(
 				Arr.findFirstIndex(items, (item) => item === document.activeElement),
 				{
-					onNone: () => (step > 0 ? 0 : items.length - 1),
-					onSome: (current) => (current + step + items.length) % items.length,
+					onNone: () => (step > 0 ? 0 : Num.decrement(items.length)),
+					onSome: (current) =>
+						Num.remainder(Num.sum(Num.sum(current, step), items.length), items.length),
 				},
 			)
 			items[next]?.focus({ preventScroll: true })

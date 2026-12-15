@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Schema, Stream } from "effect"
 import { Message } from "./chart"
 import type { ChartBounds } from "@tanstack/charts"
 import type { ChartHost, CreateChartHost, TimeAxis, ValueAxis } from "./chart-host-base"
@@ -37,7 +37,6 @@ interface ChartHostModule {
 
 /** Hosts other than the full one (`./chart-host`, every definition), by name. */
 export const ChartHostName = Schema.Literals([
-	"lab",
 	"logs-volume",
 	"bar",
 	"area",
@@ -46,7 +45,6 @@ export const ChartHostName = Schema.Literals([
 ])
 export type ChartHostName = typeof ChartHostName.Type
 
-/** The landing's hosts ship here; the `/lab/charts` host lives with the app, which registers it. */
 const namedHosts = new Map<ChartHostName, () => Promise<ChartHostModule>>([
 	["logs-volume", () => import("./logs-volume-host")],
 	["bar", () => import("./bar-host")],
@@ -62,11 +60,6 @@ export const loadChartHost = (
 	name === undefined
 		? Option.some(() => import("./chart-host"))
 		: Option.fromNullishOr(namedHosts.get(name))
-
-/** The first registration of a name wins; a later one is ignored. */
-export const registerChartHost = (name: ChartHostName, load: () => Promise<ChartHostModule>): void => {
-	if (!namedHosts.has(name)) namedHosts.set(name, load)
-}
 
 /** What the chart Mount is given: everything but the spec and label, which it reads off the plot box. */
 export interface ChartHostArgs {
@@ -199,8 +192,8 @@ export const chartHostStream = (
 														encodePlotTimeAxis({
 															domainStartMs: axis.domainStartMs,
 															domainEndMs: axis.domainEndMs,
-															startPx: axis.rangeStart - bounds.x,
-															endPx: axis.rangeEnd - bounds.x,
+															startPx: Num.subtract(axis.rangeStart, bounds.x),
+															endPx: Num.subtract(axis.rangeEnd, bounds.x),
 														}),
 												})
 												if (encoded === axisSent.value) return
@@ -230,7 +223,7 @@ export const chartHostStream = (
 							}
 							// Measured with the fallback drawn: a flex item's
 							// automatic minimum then holds a fixed-height box at its height instead of shrinking.
-							const measured = Math.round(element.getBoundingClientRect().height)
+							const measured = Num.round(element.getBoundingClientRect().height, 0)
 
 							const redraw = (spec: typeof initialSpec.value) => {
 								if (state.chart.update(spec, state.height)) return
@@ -243,7 +236,7 @@ export const chartHostStream = (
 								redraw(initialSpec.value)
 							}
 							const resizeObserver = new ResizeObserver((entries) => {
-								const next = Math.round(entries[0]?.contentRect.height ?? 0)
+								const next = Num.round(entries[0]?.contentRect.height ?? 0, 0)
 								if (next <= 0 || next === state.height) return
 								state.height = next
 								host.style.height = `${next}px`
@@ -295,7 +288,7 @@ export const measureContainerStream = (
 			Effect.sync(() => {
 				const last = { width: -1, height: -1 }
 				const apply = (width: number, height: number) => {
-					const size = { width: Math.round(width), height: Math.round(height) }
+					const size = { width: Num.round(width, 0), height: Num.round(height, 0) }
 					if (size.width === last.width && size.height === last.height) return
 					last.width = size.width
 					last.height = size.height

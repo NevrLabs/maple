@@ -26,7 +26,7 @@ describe("renderUptimeJson", () => {
 				id: fixtureComponentId(0),
 				name: "API",
 				group: "Platform",
-				// PATCHES #11: 104 failed checks out of 4320 (2 + 72 + 30).
+				// 104 of 4320 checks failed or ran while down.
 				uptime_percent: 97.5925,
 				days: [
 					{ date: "2026-10-26", uptime_percent: 99.8611, status: "operational" },

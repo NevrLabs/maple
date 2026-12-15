@@ -6,7 +6,6 @@ import { Effect, Layer, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	GetCodeReviewCiAnalytics,

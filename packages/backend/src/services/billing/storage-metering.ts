@@ -4,10 +4,19 @@ import { BillingCustomerId } from "@maple/domain/http"
 import { MAX_RETENTION_DAYS } from "@maple/domain/retention"
 import { dailyGbMonths, storageFeatureOf } from "@maple/domain/storage-pricing"
 import type { OrgId } from "@maple/primitives"
-import { Array as Arr, Clock, DateTime, Effect, Record as Rec, Result, Schema, Tuple } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	DateTime,
+	Effect,
+	Record as Rec,
+	Result,
+	Schema,
+	Tuple,
+} from "effect"
 import { Database } from "@maple/backend/platform/DatabaseLive"
 import { trackFeatureUsageOrFail } from "@maple/backend/services/billing/autumn-tracker"
-import { bytesToGb, DAY_MS, keptOn, utcDayStart } from "@maple/backend/services/billing/StorageUsageService"
 
 /**
  * Daily storage billing from `ingest_storage_ledger`: for each completed UTC day, each org's GB
@@ -28,13 +37,13 @@ import { bytesToGb, DAY_MS, keptOn, utcDayStart } from "@maple/backend/services/
 export const METERING_HOURS = 4
 
 /** Time after midnight UTC before the day just ended bills: the gateway flushes every minute. */
-export const SETTLE_MS = 60 * 60 * 1000
+export const SETTLE_MS = Num.multiply(Num.multiply(60, 60), 1000)
 
 /** Completed days a failed bill is retried for. */
 export const BACKFILL_DAYS = 7
 
 /** Ledger days kept past the longest period and the backfill, so a day still billable stays. */
-const PRUNE_LEDGER_AFTER_DAYS = MAX_RETENTION_DAYS + BACKFILL_DAYS + 1
+const PRUNE_LEDGER_AFTER_DAYS = Num.increment(Num.sum(MAX_RETENTION_DAYS, BACKFILL_DAYS))
 
 /** Billing runs kept for reading back what was billed. */
 const PRUNE_RUNS_AFTER_DAYS = 90
@@ -44,6 +53,26 @@ export class StorageMeteringIncompleteError extends Schema.TaggedError<StorageMe
 	"@maple/billing/StorageMeteringIncompleteError",
 	{ message: Schema.String, failed: Schema.Number },
 ) {}
+
+export const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
+/** Decimal, as the gateway meters and Autumn prices. */
+const BYTES_PER_GB = 1_000_000_000
+const utcDayStart = (epochMs: number): number => Num.subtract(epochMs, Num.remainder(epochMs, DAY_MS))
+
+/** Postgres sums int8 as numeric, which the driver may hand back as a string. */
+const bytesToGb = (bytes: number | string | null): number =>
+	Num.divideUnsafe(Number(bytes ?? 0), BYTES_PER_GB)
+
+/**
+ * A ledger row still inside its period on the UTC day starting at `dayMs`: a row of ingest day
+ * `day` counts on days `day` to `day + retentionDays - 1`, never after.
+ */
+const keptOn = (
+	ledger: { readonly day: PG.SqlTemplateValue; readonly retentionDays: PG.SqlTemplateValue },
+	dayMs: number,
+) =>
+	PG.sql
+		.cond`${ledger.day} + ${ledger.retentionDays} * interval '24 hours' > to_timestamp(${Num.divideUnsafe(dayMs, 1000)}::float8)`
 
 const isoDay = (epochMs: number) => DateTime.formatIsoDateUtc(DateTime.makeUnsafe(epochMs))
 
@@ -70,8 +99,10 @@ interface Charge {
 export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs: number) {
 	const todayMs = utcDayStart(nowMs)
 	// Oldest first, ending with the last day settled `SETTLE_MS` ago; today is never billed.
-	const lastDayMs = utcDayStart(nowMs - SETTLE_MS) - DAY_MS
-	const days = Arr.makeBy(BACKFILL_DAYS, (index) => lastDayMs - (BACKFILL_DAYS - 1 - index) * DAY_MS)
+	const lastDayMs = Num.subtract(utcDayStart(Num.subtract(nowMs, SETTLE_MS)), DAY_MS)
+	const days = Arr.makeBy(BACKFILL_DAYS, (index) =>
+		Num.subtract(lastDayMs, Num.multiply(Num.subtract(Num.decrement(BACKFILL_DAYS), index), DAY_MS)),
+	)
 	const firstDayMs = days[0] ?? lastDayMs
 	const database = yield* Database
 
@@ -79,12 +110,14 @@ export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs:
 		Effect.gen(function* () {
 			const pruned = yield* db.run(
 				PG.deleteFrom(IngestStorageLedger)
-					.where(($) => [$.day.lt(todayMs - PRUNE_LEDGER_AFTER_DAYS * DAY_MS)])
+					.where(($) => [
+						$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_LEDGER_AFTER_DAYS, DAY_MS))),
+					])
 					.returning("orgId"),
 			)
 			yield* db.run(
 				PG.deleteFrom(StorageBillingRuns).where(($) => [
-					$.day.lt(todayMs - PRUNE_RUNS_AFTER_DAYS * DAY_MS),
+					$.day.lt(Num.subtract(todayMs, Num.multiply(PRUNE_RUNS_AFTER_DAYS, DAY_MS))),
 				]),
 			)
 			const billed = yield* db.run(
@@ -209,9 +242,9 @@ export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs:
 			(charge) => runKey(charge.orgId, charge.dayMs),
 		),
 	)
-	const failed = results.length - sent.length
+	const failed = Num.subtract(results.length, sent.length)
 	// No Autumn key, or the default org: nothing was billed, so no run is recorded for it.
-	const unmetered = sent.length - accepted.length
+	const unmetered = Num.subtract(sent.length, accepted.length)
 	if (unmetered > 0) {
 		yield* Effect.logError("[billing] storage not metered: no Autumn key, or the default org").pipe(
 			Effect.annotateLogs({ unmetered }),
@@ -227,7 +260,9 @@ export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs:
 						Arr.map(completedDays, ([first, ...rest]) => ({
 							orgId: first.orgId,
 							day: first.dayMs,
-							gbMonths: Arr.reduce(rest, first.value, (sum, charge) => sum + charge.value),
+							gbMonths: Arr.reduce(rest, first.value, (sum, charge) =>
+								Num.sum(sum, charge.value),
+							),
 						})),
 					)
 					.onConflictDoNothing(),
@@ -235,7 +270,7 @@ export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs:
 		)
 	}
 
-	const storedGbTotal = Arr.reduce(accepted, 0, (sum, charge) => sum + charge.storedGb)
+	const storedGbTotal = Arr.reduce(accepted, 0, (sum, charge) => Num.sum(sum, charge.storedGb))
 	yield* Effect.annotateCurrentSpan({
 		"maple.storage_metering.from_day": isoDay(firstDayMs),
 		"maple.storage_metering.to_day": isoDay(lastDayMs),
@@ -251,8 +286,12 @@ export const meterStorage = Effect.fn("StorageMetering.meter")(function* (nowMs:
 /** The hourly tick: bills for `METERING_HOURS` from `SETTLE_MS` past midnight UTC, else does nothing. */
 export const runStorageMetering = Effect.gen(function* () {
 	const nowMs = yield* Clock.currentTimeMillis
-	const sinceMidnightMs = nowMs - utcDayStart(nowMs)
-	if (sinceMidnightMs < SETTLE_MS || sinceMidnightMs >= SETTLE_MS + METERING_HOURS * 60 * 60 * 1000) {
+	const sinceMidnightMs = Num.subtract(nowMs, utcDayStart(nowMs))
+	if (
+		sinceMidnightMs < SETTLE_MS ||
+		sinceMidnightMs >=
+			Num.sum(SETTLE_MS, Num.multiply(Num.multiply(Num.multiply(METERING_HOURS, 60), 60), 1000))
+	) {
 		yield* Effect.annotateCurrentSpan({ "maple.storage_metering.outcome": "skipped" })
 		return
 	}

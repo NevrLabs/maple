@@ -15,7 +15,7 @@ import { FileInput } from "@maple/views/kit/FileInput"
 import { Icon } from "@maple/views/kit/Icon"
 import { HStack } from "@maple/views/kit/Stack"
 import { Timestamp } from "@maple/views/kit/Timestamp"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { isViewerSession } from "../../../platform/selfhost-session"
 import { GatedControl } from "../../../kit/GatedControl"
 import type { ListDashboard } from "./data"
@@ -150,7 +150,7 @@ export const HeaderSummary = (
 	options: Readonly<{ nowMs: number; timeZone: string; locale: string }>,
 ) => {
 	if (dashboards.length === 0) return ["No dashboards yet"]
-	const widgets = Arr.reduce(dashboards, 0, (total, dashboard) => total + dashboard.widgetCount)
+	const widgets = Arr.reduce(dashboards, 0, (total, dashboard) => Num.sum(total, dashboard.widgetCount))
 	const latest = Arr.reduce<ListDashboard, string | null>(dashboards, null, (newest, dashboard) =>
 		newest === null || toEpochMs(dashboard.updatedAt) > toEpochMs(newest) ? dashboard.updatedAt : newest,
 	)

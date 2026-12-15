@@ -7,7 +7,17 @@ import { formatDuration } from "@maple/ui/lib/format"
 import { spanStartMs } from "@maple/ui/lib/span-tree"
 import type { SpanNode } from "@maple/ui/lib/types"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Effect, Option, Queue, Schema, Stream, String as Str } from "effect"
+import {
+	Number as Num,
+	DateTime,
+	Array as Arr,
+	Effect,
+	Option,
+	Queue,
+	Schema,
+	Stream,
+	String as Str,
+} from "effect"
 import { findSpanById } from "../../service-map/trace-flow/flow-graph"
 import {
 	type FlamegraphBar,
@@ -116,7 +126,9 @@ export const flamegraphStep = (
 
 const percentOf = (track: Element, clientX: number): number => {
 	const rect = track.getBoundingClientRect()
-	return rect.width === 0 ? 0 : ((clientX - rect.left) / rect.width) * 100
+	return rect.width === 0
+		? 0
+		: Num.multiply(Num.divideUnsafe(Num.subtract(clientX, rect.left), rect.width), 100)
 }
 
 /**
@@ -230,18 +242,34 @@ const Header = (h: H, focused: Option.Option<SpanNode>) =>
 
 const colorStyle = (span: SpanNode): Readonly<Record<string, string>> => {
 	const style = getSpanColorStyle(span.spanName, span.serviceName)
-	return { "background-color": style.backgroundColor, color: style.color }
+	return {
+		"--series-color": style.backgroundColor,
+		"background-color": "var(--series-color)",
+		"--series-ink": style.color,
+		color: "var(--series-ink)",
+	}
 }
 
 const Minimap = (h: H, input: FlamegraphInput, focused: SpanNode) => {
 	const { bars, maxDepth } = minimapBars(input)
-	const traceStartMs = new Date(input.traceStartTime).getTime()
-	const left = ((spanStartMs(focused) - traceStartMs) / input.totalDurationMs) * 100
-	const width = (focused.durationMs / input.totalDurationMs) * 100
+	const traceStartMs =
+		Option.getOrUndefined(DateTime.make(input.traceStartTime))?.epochMilliseconds ?? Number.NaN
+	const left = Num.multiply(
+		Num.divideUnsafe(Num.subtract(spanStartMs(focused), traceStartMs), input.totalDurationMs),
+		100,
+	)
+	const width = Num.multiply(Num.divideUnsafe(focused.durationMs, input.totalDurationMs), 100)
 	return h.div
 		.attrs({
 			class: "relative border-b bg-surface-faint cursor-crosshair select-none touch-none",
-			style: styleText({ height: px(Math.min((maxDepth + 1) * MINIMAP_ROW + 8, 60)) }),
+			style: styleText({
+				height: px(
+					Num.ReducerMin.combine(
+						Num.sum(Num.multiply(Num.increment(maxDepth), MINIMAP_ROW), 8),
+						60,
+					),
+				),
+			}),
 			"data-flame-minimap": "",
 		})
 		.children(
@@ -250,10 +278,10 @@ const Minimap = (h: H, input: FlamegraphInput, focused: SpanNode) => {
 					h.div.attrs({
 						class: "absolute opacity-80",
 						style: styleText({
-							top: px(bar.depth * MINIMAP_ROW),
+							top: px(Num.multiply(bar.depth, MINIMAP_ROW)),
 							left: `${bar.leftPercent}%`,
-							width: `${Math.max(bar.widthPercent, 0.3)}%`,
-							height: px(MINIMAP_ROW - 1),
+							width: `${Num.ReducerMax.combine(bar.widthPercent, 0.3)}%`,
+							height: px(Num.decrement(MINIMAP_ROW)),
 							...(bar.span.statusCode === "Error"
 								? { "background-color": "var(--destructive)" }
 								: colorStyle(bar.span)),
@@ -265,7 +293,7 @@ const Minimap = (h: H, input: FlamegraphInput, focused: SpanNode) => {
 			h.div.class("pointer-events-none absolute inset-x-3 inset-y-0").children(
 				h.div.attrs({
 					class: "absolute inset-y-0 border-2 border-primary bg-primary-a3",
-					style: styleText({ left: `${left}%`, width: `${Math.max(width, 2)}%` }),
+					style: styleText({ left: `${left}%`, width: `${Num.ReducerMax.combine(width, 2)}%` }),
 				}),
 			),
 			h.div
@@ -276,7 +304,7 @@ const Minimap = (h: H, input: FlamegraphInput, focused: SpanNode) => {
 
 const barClass = (bar: FlamegraphBar, isFocused: boolean, isSelected: boolean): string =>
 	cn(
-		"absolute flex items-center overflow-hidden px-2 text-left font-mono text-2xs font-medium cursor-pointer transition-[filter,box-shadow] duration-100",
+		"absolute flex items-center overflow-hidden px-2 text-left font-mono text-2xs font-medium cursor-pointer",
 		"hover:brightness-125 active:brightness-125 hover:z-10 active:z-10",
 		bar.span.statusCode === "Error" && "bg-destructive-solid text-on-fill",
 		isFocused && "ring-2 ring-foreground ring-offset-1 ring-offset-background",
@@ -285,11 +313,11 @@ const barClass = (bar: FlamegraphBar, isFocused: boolean, isSelected: boolean): 
 
 const barStyle = (bar: FlamegraphBar): Readonly<Record<string, string>> => {
 	const geometry = {
-		top: px(bar.lane * (ROW_HEIGHT + ROW_GAP)),
+		top: px(Num.multiply(bar.lane, Num.sum(ROW_HEIGHT, ROW_GAP))),
 		left: `${bar.leftPercent}%`,
-		width: `${Math.max(bar.widthPercent, 0.5)}%`,
+		width: `${Num.ReducerMax.combine(bar.widthPercent, 0.5)}%`,
 		height: px(ROW_HEIGHT),
-		opacity: String(Math.max(1 - bar.depth * 0.06, 0.5)),
+		opacity: String(Num.ReducerMax.combine(Num.subtract(1, Num.multiply(bar.depth, 0.06)), 0.5)),
 	}
 	// An error bar takes its colour from `bg-severity-error` instead.
 	return bar.span.statusCode === "Error" ? geometry : { ...geometry, ...colorStyle(bar.span) }
@@ -361,7 +389,11 @@ const Lanes = (
 				.targets(
 					h.div.attrs({
 						class: "relative px-3 pt-2",
-						style: styleText({ height: px(layout.totalLanes * (ROW_HEIGHT + ROW_GAP) + 8) }),
+						style: styleText({
+							height: px(
+								Num.sum(Num.multiply(layout.totalLanes, Num.sum(ROW_HEIGHT, ROW_GAP)), 8),
+							),
+						}),
 					}),
 				)
 				.children(
@@ -407,7 +439,14 @@ const Body = (
 	return h.div
 		.attrs({
 			class: "relative overflow-x-auto",
-			style: styleText({ height: px(layout.totalLanes * (ROW_HEIGHT + ROW_GAP) + HEADER_HEIGHT + 8) }),
+			style: styleText({
+				height: px(
+					Num.sum(
+						Num.sum(Num.multiply(layout.totalLanes, Num.sum(ROW_HEIGHT, ROW_GAP)), HEADER_HEIGHT),
+						8,
+					),
+				),
+			}),
 		})
 		.children(
 			HStack(h, {
@@ -420,7 +459,7 @@ const Body = (
 							class: "absolute text-2xs font-medium text-muted-foreground",
 							style: styleText({ left: `calc(${pct}% + 12px)`, transform: "translateX(-50%)" }),
 						})
-						.children(formatDuration((spanMs * pct) / 100)),
+						.children(formatDuration(Num.divideUnsafe(Num.multiply(spanMs, pct), 100))),
 				),
 			),
 			Lanes(h, input, props, model, layout),
@@ -475,11 +514,3 @@ export const Flamegraph = FlamegraphDef.make({
 	},
 	view: (h, model) => FlamegraphView(h, h.props, model),
 })
-
-/** The flamegraph drawn at a given Model (zoomed into a span): tests and lab stills. */
-export const flamegraphProbe = (model: FlamegraphModel) =>
-	FlamegraphDef.make({
-		init: () => model,
-		update: ($) => $.model,
-		view: (h, current) => FlamegraphView(h, h.props, current),
-	})

@@ -27,7 +27,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { chartUnitFromOtel } from "@maple/views/lib/otel-units"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { parseClickHouseDateTime } from "../../lib/time"
 import { humanizeUnit, isCounter } from "../../lib/units"
@@ -123,7 +123,12 @@ const ChartSection = (h: H, model: LocalMetricDetailModel, inputs: BodyInputs) =
 				formatNumber(entry.dataPointCount),
 				" datapoints · last seen",
 				" ",
-				Relative(h, entry.lastSeen, Math.max(inputs.window.nowMs, inputs.clockMs), inputs.timeZone),
+				Relative(
+					h,
+					entry.lastSeen,
+					Num.ReducerMax.combine(inputs.window.nowMs, inputs.clockMs),
+					inputs.timeZone,
+				),
 			),
 		),
 		Option.isSome(failure)
@@ -139,7 +144,10 @@ const ChartSection = (h: H, model: LocalMetricDetailModel, inputs: BodyInputs) =
 					fill: counter ? "zero" : "sparse",
 					isPending: awaitingFirst(inputs.timeseries),
 					heightClassName: "h-64",
-					...(chartUnit !== undefined && { unit: chartUnit }),
+					...Option.match(Option.fromUndefinedOr(chartUnit), {
+						onNone: () => undefined,
+						onSome: (chartUnit) => ({ unit: chartUnit }),
+					}),
 					fitYAxisToData: !counter,
 					chart: model.chart,
 					onChartMessage: (message) => LocalMetricDetailMessage.GotChartMessage({ message }),

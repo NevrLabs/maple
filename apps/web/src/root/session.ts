@@ -30,7 +30,7 @@ import {
 	securityRouteRedirect,
 	urlToAppRoute,
 } from "../route"
-import { presenceOf, type ShellClerk, shellAudience } from "./shell/state"
+import { canReadDeployments, presenceOf, type ShellClerk, shellAudience } from "./shell/state"
 import { type NativePageContext, sessionRequired } from "../context"
 import type { RootModel } from "./model"
 import { APP } from "@/app"
@@ -132,7 +132,10 @@ export const planGateOf = (model: RootModel): Option.Option<Gate> =>
 export const isWrongRegion = (model: RootModel): boolean =>
 	Option.exists(planGateOf(model), (gate) => gate.wrongRegion !== null)
 
-const flagOf = (model: RootModel, flag: "securityPosture" | "securityAudit" | "llmEvals" | "alertFlows") =>
+const flagOf = (
+	model: RootModel,
+	flag: "securityPosture" | "securityAudit" | "llmEvals" | "alertFlows" | "deployments",
+) =>
 	!isClerkAuthEnabled ||
 	isLabMode() ||
 	Option.exists(clerkOrganizationOf(model), (organization) => organization.flags[flag])
@@ -144,14 +147,33 @@ export const mediaOf = (model: RootModel) => ({
 	isBelowLg: model.shell.isFilterCollapsed,
 })
 
+const overviewViewer = (clerk: ShellClerk | null) => {
+	const userId = isClerkAuthEnabled ? Option.getOrNull(clerk?.maybeUserId ?? Option.none()) : "self-hosted"
+	if (!userId) return {}
+	const can = (permission: Policy.Permission) =>
+		!isClerkAuthEnabled ||
+		Option.exists(clerk?.maybeGrants ?? Option.none(), (grants) => Policy.can(grants, permission))
+	return {
+		overviewViewer: {
+			userId,
+			deployments: canReadDeployments(clerk),
+			telemetry: can("telemetry:read"),
+			budgets: can("slos:manage"),
+			reviews: can("code_review:configure"),
+		},
+	}
+}
+
 /** What every page reads from the root: a signed-in org on a shell route, or a bare public page. */
 const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext => ({
 	orgId,
+	...overviewViewer(shellClerkOf(model)),
 	pinnedNamespace: model.shell.pinnedNamespaces[orgId] ?? null,
 	timeZone: model.timeZone,
 	infra: {
 		presence: presenceOf(model.shell),
 		isPresenceFailed: AsyncData.isFailure(model.shell.infraPresence),
+		isConfirmed: model.shell.isInfraConfirmed,
 		integrations: model.shell.integrations,
 		remembered: model.shell.rememberedSurfaces[orgId] ?? null,
 	},
@@ -160,6 +182,14 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	hasSecurityPosture: flagOf(model, "securityPosture"),
 	hasSecurityAudit: flagOf(model, "securityAudit"),
 	hasAlertFlows: flagOf(model, "alertFlows"),
+	canReadDeployments:
+		!isLabMode() &&
+		flagOf(model, "deployments") &&
+		(!isClerkAuthEnabled ||
+			Option.exists(
+				Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (s) => s.maybeGrants),
+				(grants) => Policy.can(grants, "deployments:read") && !Policy.isScoped(grants),
+			)),
 	aiCardGate:
 		isClerkAuthEnabled && !isLabMode() ? (getAiCardGate(customerOf(model.customer)) ?? null) : null,
 	profilesAccess:

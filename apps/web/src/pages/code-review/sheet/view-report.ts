@@ -20,7 +20,7 @@ import { Panel } from "@maple/views/kit/Panel"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import {
 	CATEGORY_LABELS,
 	FINDING_STATUS_LABELS,
@@ -67,7 +67,7 @@ const Stats = (h: H, detail: CodeReviewDetail, nowMs: number, timeZone: string) 
 	const durationSeconds =
 		review.finishedAt === null
 			? null
-			: (review.finishedAt - (detail.startedAt ?? review.createdAt)) / 1000
+			: Num.divideUnsafe(Num.subtract(review.finishedAt, detail.startedAt ?? review.createdAt), 1000)
 	return StatRail(h).children(
 		Stat(h, SHEET_STAT_LABELS.outcome, outcome.label, outcome.tone),
 		Stat(
@@ -82,7 +82,7 @@ const Stats = (h: H, detail: CodeReviewDetail, nowMs: number, timeZone: string) 
 		Stat(
 			h,
 			SHEET_STAT_LABELS.tokens,
-			formatNumber((detail.inputTokens ?? 0) + (detail.outputTokens ?? 0)),
+			formatNumber(Num.sum(detail.inputTokens ?? 0, detail.outputTokens ?? 0)),
 		),
 		Stat(h, SHEET_STAT_LABELS.reviewed, RelativeTime(h, { value: review.createdAt, nowMs, timeZone })),
 	)
@@ -126,13 +126,15 @@ const MergeSteps = (h: H, steps: ReadonlyArray<PrReviewMergeStep>) =>
 		Arr.map(steps, (step) => {
 			const isDone = step.done === true
 			return HStack(h, { gap: "2", align: "start", as: "li" }).children(
-				h.span
-					.attrs({
-						"aria-label": isDone ? "Done" : "Open",
-						class: isDone
-							? "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-sm bg-primary text-primary-foreground"
-							: "mt-0.5 size-4 shrink-0 rounded-sm border border-border",
-					})
+				HStack(h, {
+					as: "span",
+					justify: "center",
+					className: cn(
+						"mt-0.5 size-4 shrink-0 rounded-sm",
+						isDone ? "bg-primary text-primary-foreground" : "border border-border",
+					),
+				})
+					.attrs({ "aria-label": isDone ? "Done" : "Open" })
 					.children(isDone ? Icon(h, "CheckIcon", { size: 12 }) : null),
 				h.span
 					.class(isDone ? "text-muted-foreground line-through" : "text-foreground")

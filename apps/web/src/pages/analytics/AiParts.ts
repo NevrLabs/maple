@@ -20,7 +20,7 @@ import { shareBarStyle } from "./Breakdown"
 import type { TableSurface } from "./AnalyticsPanel"
 import type { AiCrawlers } from "./rows"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "@/kit/RelativeTime"
@@ -56,20 +56,20 @@ const PRODUCT_ICONS = new Map<string, IconName>([
 const MONO = ["var(--foreground)", "var(--foreground)"] as const
 
 const PRODUCT_COLORS = new Map<string, readonly [string, string]>([
-	["chatgpt", ["oklch(0.6 0.12 170)", "oklch(0.72 0.13 170)"]],
-	["claude", ["oklch(0.63 0.14 40)", "oklch(0.72 0.13 42)"]],
-	["gemini", ["oklch(0.6 0.18 258)", "oklch(0.7 0.16 258)"]],
-	["perplexity", ["oklch(0.56 0.09 205)", "oklch(0.74 0.11 205)"]],
-	["copilot", ["oklch(0.62 0.15 235)", "oklch(0.72 0.14 235)"]],
-	["meta", ["oklch(0.56 0.21 262)", "oklch(0.68 0.18 262)"]],
-	["doubao", ["oklch(0.62 0.12 200)", "oklch(0.76 0.12 200)"]],
-	["deepseek", ["oklch(0.56 0.2 274)", "oklch(0.68 0.17 274)"]],
+	["chatgpt", ["var(--ai-chatgpt-light)", "var(--ai-chatgpt-dark)"]],
+	["claude", ["var(--ai-claude-light)", "var(--ai-claude-dark)"]],
+	["gemini", ["var(--ai-gemini-light)", "var(--ai-gemini-dark)"]],
+	["perplexity", ["var(--ai-perplexity-light)", "var(--ai-perplexity-dark)"]],
+	["copilot", ["var(--ai-copilot-light)", "var(--ai-copilot-dark)"]],
+	["meta", ["var(--ai-meta-light)", "var(--ai-meta-dark)"]],
+	["doubao", ["var(--ai-doubao-light)", "var(--ai-doubao-dark)"]],
+	["deepseek", ["var(--ai-deepseek-light)", "var(--ai-deepseek-dark)"]],
 	["grok", MONO],
-	["mistral", ["oklch(0.65 0.19 48)", "oklch(0.72 0.17 50)"]],
+	["mistral", ["var(--ai-mistral-light)", "var(--ai-mistral-dark)"]],
 	["kimi", MONO],
-	["amazon", ["oklch(0.7 0.16 70)", "oklch(0.78 0.16 72)"]],
-	["cohere", ["oklch(0.58 0.08 165)", "oklch(0.72 0.09 165)"]],
-	["duckduckgo", ["oklch(0.62 0.18 38)", "oklch(0.7 0.16 38)"]],
+	["amazon", ["var(--ai-amazon-light)", "var(--ai-amazon-dark)"]],
+	["cohere", ["var(--ai-cohere-light)", "var(--ai-cohere-dark)"]],
+	["duckduckgo", ["var(--ai-duckduckgo-light)", "var(--ai-duckduckgo-dark)"]],
 ])
 
 const FALLBACK = ["var(--muted-foreground)", "var(--muted-foreground)"] as const
@@ -125,7 +125,7 @@ const crawlLine = (
 	return { text: ["No crawler fetches"] }
 }
 
-const formatRatio = (ratio: number) => (ratio < 10 ? ratio.toFixed(1) : formatNumber(Math.round(ratio)))
+const formatRatio = (ratio: number) => (ratio < 10 ? ratio.toFixed(1) : formatNumber(Num.round(ratio, 0)))
 
 export const aiProductCard = (
 	h: H,
@@ -136,7 +136,7 @@ export const aiProductCard = (
 	clock: Readonly<{ nowMs: number; timeZone: string }>,
 ) => {
 	const visits = referrals?.visits ?? 0
-	const served = crawl === undefined ? 0 : crawl.requests - crawl.failedRequests
+	const served = crawl === undefined ? 0 : Num.subtract(crawl.requests, crawl.failedRequests)
 	const line = crawlLine(h, product, crawl, clock)
 	return Panel(h, { className: "px-4 py-3.5 animate-in fade-in slide-in-from-bottom-1 duration-200" })
 		.attr("style", styleText({ animationDelay: `${delay}ms`, animationFillMode: "backwards" }))
@@ -155,7 +155,7 @@ export const aiProductCard = (
 								className: "shrink-0",
 							})
 								.attr("title", "Crawler fetches the site served, per visit this product sent")
-								.children(formatRatio(served / visits), " fetches / visit"),
+								.children(formatRatio(Num.divideUnsafe(served, visits)), " fetches / visit"),
 						]
 					: [],
 			),
@@ -183,7 +183,7 @@ const shareChange = (h: H, share: number, points: number | null) => {
 		return Typography(h, { tone: "subtle" })
 			.attr("title", "No visits from it in the previous period")
 			.children("New")
-	const before = share - points / 100
+	const before = Num.subtract(share, Num.divideUnsafe(points, 100))
 	if (Math.abs(points) < 0.05) return Typography(h, { tone: "subtle" }).children("No change")
 	return h.span
 		.class(points > 0 ? "text-severity-info" : "text-severity-error")
@@ -221,7 +221,7 @@ export const rankingTable = (h: H, ranks: ReadonlyArray<AiReferralRank>, surface
 				.children(
 					h.span
 						.class("w-5 text-right text-2xs tabular-nums text-foreground-subtle")
-						.children(String(index + 1)),
+						.children(String(Num.increment(index))),
 					HStack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0" }).children(
 						aiProductIcon(h, rank.product.id),
 						Typography(h, { size: "xs", tone: "soft", truncate: true }).children(
@@ -358,7 +358,7 @@ const crawlerMarks = (h: H, crawlers: ReadonlyArray<string>) => {
 				.key(product.id)
 				.children(aiProductIcon(h, product.id, 12)),
 		),
-		products.length > 6 ? [h.span("+", String(products.length - 6))] : [],
+		products.length > 6 ? [h.span("+", String(Num.subtract(products.length, 6)))] : [],
 	)
 }
 

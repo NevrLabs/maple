@@ -7,7 +7,6 @@ import { Component } from "effect/ui"
 import { Effect, Layer, Stream } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ListDashboardTemplates,
@@ -43,7 +42,7 @@ const fixtureData = (c: TemplatesCase) =>
 		ReadTemplateTile.toLayer(() =>
 			c.preview === "tiles-failed" ? Effect.fail(TILE_FAILURE) : Effect.never,
 		),
-		// The Foldkit baselines draw before the theme and the chart library are read.
+		// Keep the theme and chart library loading.
 		ReadThemeColors.toLayer(() => Stream.never),
 		LoadChartRuntime.toLayer(() => Effect.never),
 		ReadSessionGrants.toLayer(() =>

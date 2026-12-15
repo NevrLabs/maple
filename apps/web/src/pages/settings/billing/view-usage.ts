@@ -19,7 +19,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { formatCount, formatCredits, formatUsage, formatUsageAgainst } from "../../../kit/billing/usage"
 import { capApplies, parseCapInput, spendLimitFor } from "./controls"
 import {
@@ -88,7 +88,7 @@ const capHint = (feature: FeatureSpend, parsed: ReturnType<typeof parseCapInput>
 			? "Empty removes the cap."
 			: feature.included === null
 				? "Paid overage."
-				: `Paid overage. Stops at ${withUnit(feature.featureId, feature.included + parsed.cap)}`
+				: `Paid overage. Stops at ${withUnit(feature.featureId, Num.sum(feature.included, parsed.cap))}`
 
 const CapEditor = (h: H, ctx: BillingCtx, feature: FeatureSpend) => {
 	const { model } = ctx
@@ -123,9 +123,9 @@ const CapEditor = (h: H, ctx: BillingCtx, feature: FeatureSpend) => {
 				Msg.ClickedCancelCap(),
 			),
 		),
-		h.p
-			.class(cn("text-2xs", parsed.valid ? "text-muted-foreground" : "text-destructive-foreground"))
-			.children(capHint(feature, parsed)),
+		Typography(h, { as: "p", size: "2xs", tone: parsed.valid ? "muted" : "destructive" }).children(
+			capHint(feature, parsed),
+		),
 	)
 }
 
@@ -147,17 +147,15 @@ const CapSummary = (h: H, feature: FeatureSpend, cap: number | undefined) => {
 		Typography(h, { numeric: true }).children(
 			cap === 0 ? "No overage" : `+${withUnit(feature.featureId, cap)}`,
 		),
-		h.span
-			.class(cn("text-2xs", isReached ? "text-severity-error" : "text-muted-foreground"))
-			.children(
-				isReached
-					? feature.featureId === AI_CREDITS_FEATURE_ID
-						? "Cap reached, AI features paused"
-						: "Cap reached, new data rejected"
-					: feature.included === null
-						? "Paid overage"
-						: `Stops at ${withUnit(feature.featureId, feature.included + cap)}`,
-			),
+		Typography(h, { size: "2xs", tone: isReached ? "error" : "muted" }).children(
+			isReached
+				? feature.featureId === AI_CREDITS_FEATURE_ID
+					? "Cap reached, AI features paused"
+					: "Cap reached, new data rejected"
+				: feature.included === null
+					? "Paid overage"
+					: `Stops at ${withUnit(feature.featureId, Num.sum(feature.included, cap))}`,
+		),
 	)
 }
 
@@ -171,7 +169,7 @@ const DroppedLine = (h: H, ctx: BillingCtx, featureId: string): ReadonlyArray<Vi
 		? []
 		: [
 				Typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true }).children(
-					`${formatUsage(signal.dropped_bytes / 1e9)} dropped by rules, not billed`,
+					`${formatUsage(Num.divideUnsafe(signal.dropped_bytes, 1e9))} dropped by rules, not billed`,
 				),
 			]
 }
@@ -236,7 +234,7 @@ const FeatureRow = (
 						.children(
 							isHardCapped && feature.overageUnits > 0
 								? "Rejected"
-								: formatCurrency(feature.overageCents / 100, spend.currency),
+								: formatCurrency(Num.divideUnsafe(feature.overageCents, 100), spend.currency),
 						),
 					Typography(h, { size: "2xs", tone: "muted", numeric: true }).children(
 						rateCaption(feature),

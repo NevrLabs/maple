@@ -24,6 +24,7 @@ import { CodeLoader, MapleDbConnection } from "@maple/backend/platform/bindings"
 import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
 import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
 import {
+	Number as Num,
 	Clock,
 	Effect,
 	Layer,
@@ -404,10 +405,12 @@ export const runChatSessionTurn = (
 				const startedAt = input.kickoff.startedAt
 				yield* Effect.annotateCurrentSpan({
 					"maple.pr_review.attempt": attempt,
-					...(attempt > 1 ? { "maple.pr_review.resume_attempt": attempt - 1 } : undefined),
+					...(attempt > 1
+						? { "maple.pr_review.resume_attempt": Num.decrement(attempt) }
+						: undefined),
 					...(startedAt === undefined
 						? undefined
-						: { "maple.pr_review.elapsed_ms": now - startedAt }),
+						: { "maple.pr_review.elapsed_ms": Num.subtract(now, startedAt) }),
 				})
 			})
 
@@ -587,7 +590,7 @@ export const runChatSessionTurn = (
 						// The dead attempt may have filed its report, or a newer head superseded it, before the
 						// object went down: then there is nothing left to run.
 						if (prReviewId !== undefined && autonomous) {
-							yield* annotateReviewAttempt((input.resume?.attempt ?? 0) + 1)
+							yield* annotateReviewAttempt(Num.increment(input.resume?.attempt ?? 0))
 						}
 						if (prReviewId !== undefined && input.resume !== undefined) {
 							// An unreadable row reviews anyway: the row's own guards still refuse a second report.
@@ -985,7 +988,7 @@ export const runChatSessionTurn = (
 					run,
 					ownKey: ownAccount,
 					onCompactions: (compactions) => {
-						observability.compactions = (observability.compactions ?? 0) + compactions
+						observability.compactions = Num.sum(observability.compactions ?? 0, compactions)
 					},
 					logAnnotations: { sessionId: input.sessionId, messageId: input.messageId },
 				}).pipe(Effect.andThen(closeFeeds))

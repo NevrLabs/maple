@@ -20,6 +20,7 @@ import { NavAudience, NavSurface } from "./root/shell/nav"
 export const NativeInfraSurfaces = Schema.Struct({
 	presence: Schema.NullOr(Schema.Array(InfraSurfaceLiteral)),
 	isPresenceFailed: Schema.Boolean,
+	isConfirmed: Schema.Boolean,
 	integrations: Schema.Record(Schema.Literals(INTEGRATION_IDS), Schema.NullOr(Schema.Boolean)),
 	remembered: Schema.NullOr(Schema.Array(NavSurface)),
 })
@@ -27,6 +28,15 @@ export type NativeInfraSurfaces = typeof NativeInfraSurfaces.Type
 
 /** `PageContext` with its defaults applied: no infra off the shell, an operator, no rollouts, no AI gate. */
 export const NativePageContext = Schema.Struct({
+	overviewViewer: Schema.optionalKey(
+		Schema.Struct({
+			userId: Schema.String,
+			deployments: Schema.Boolean,
+			telemetry: Schema.Boolean,
+			budgets: Schema.Boolean,
+			reviews: Schema.Boolean,
+		}),
+	),
 	orgId: OrgId,
 	pinnedNamespace: Schema.NullOr(Schema.String),
 	timeZone: Schema.String,
@@ -39,6 +49,7 @@ export const NativePageContext = Schema.Struct({
 	hasSecurityAudit: Schema.Boolean,
 	/** The org is in the `alertFlows` rollout: rule pages show the flow that routes a rule. */
 	hasAlertFlows: Schema.Boolean,
+	canReadDeployments: Schema.optionalKey(Schema.Boolean),
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
 	/** Whether ingest takes the org's profiles: the Profiles tab's empty state says which case applies. */
 	profilesAccess: Schema.Literals(PROFILES_ACCESS),
@@ -97,6 +108,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 			: {
 					presence: context.infra.presence,
 					isPresenceFailed: context.infra.isPresenceFailed,
+					isConfirmed: context.infra.isConfirmed,
 					integrations: context.infra.integrations,
 					remembered: context.infra.remembered ?? null,
 				},

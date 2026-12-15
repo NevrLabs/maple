@@ -15,12 +15,11 @@ import { cn } from "@maple/ui/lib/utils"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { AppRoute, hrefOf } from "../../../route"
-import { textLinkClass } from "@maple/views/kit/text-link.helpers"
 import { ColumnHead, DataTable, NUMERIC_CELL } from "../../../kit/DataTable"
 import { WorkloadMessage as Message } from "./def"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import type { TimeSearch } from "./Charts"
 import { SectionHeading } from "../../../kit/SectionHeading"
@@ -31,7 +30,7 @@ import { Meter } from "@maple/views/kit/Meter"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { TextLinkButton } from "@maple/views/kit/TextLink"
+import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 
 type H = Html.H<Message>
@@ -43,13 +42,13 @@ const MANY_ROWS = 10_000
 const LOCK_WARN = 0.2
 const LOCK_CRIT = 0.5
 const APP_GAP = 5
-const CHEVRON = "flex w-4 shrink-0 justify-center"
+const CHEVRON = { as: "span", align: "stretch", justify: "center", className: "w-4 shrink-0" } as const
 
 /** The app side's p95, red once it is `APP_GAP` times the database's. */
 export const appP95Tone = (db: number | null, app: number | undefined): string =>
 	app === undefined
 		? "text-muted-foreground"
-		: db !== null && app >= APP_GAP * db
+		: db !== null && app >= Num.multiply(APP_GAP, db)
 			? TONE_TEXT.crit
 			: latencyToneClass(app)
 
@@ -62,7 +61,7 @@ const head = <M>(h: Html.H<M>, label: string, width: string, align?: "right", hi
 
 const callers = <M>(h: Html.H<M>, traced: GcpTracedStatement | undefined) => {
 	if (traced === undefined) return h.div.class(cn(SUB, TONE_TEXT.warn)).children("not traced")
-	const more = traced.serviceCount - traced.services.length
+	const more = Num.subtract(traced.serviceCount, traced.services.length)
 	return h.div
 		.class(SUB)
 		.children("called by ", Arr.join(traced.services, " · "), more > 0 ? ` +${more}` : null)
@@ -75,7 +74,7 @@ const statementRow = <M>(
 	isPeeked: boolean,
 	onStatement: (queryHash: string) => M,
 ) => {
-	const rowsPerCall = row.calls > 0 ? row.rows / row.calls : undefined
+	const rowsPerCall = row.calls > 0 ? Num.divideUnsafe(row.rows, row.calls) : undefined
 	const db = row.p95LatencyMillis
 	const app = traced?.appP95Ms
 	return Pressable(h, {
@@ -112,7 +111,7 @@ const statementRow = <M>(
 						(rowsPerCall ?? 0) >= MANY_ROWS ? TONE_TEXT.warn : "text-foreground-soft",
 					),
 				)
-				.children(rowsPerCall === undefined ? EMPTY_VALUE : formatNumber(Math.round(rowsPerCall))),
+				.children(rowsPerCall === undefined ? EMPTY_VALUE : formatNumber(Num.round(rowsPerCall, 0))),
 			h.div
 				.class(cn("w-[56px]", NUMERIC_CELL, lockTone(row.lockShare)))
 				.children(formatPercent(row.lockShare)),
@@ -124,8 +123,8 @@ const statementRow = <M>(
 						formatPercent(row.executionShare),
 					),
 				),
-			h.span
-				.class(cn(CHEVRON, isPeeked ? "text-foreground" : "text-muted-foreground"))
+			HStack(h, CHEVRON)
+				.class(isPeeked ? "text-foreground" : "text-muted-foreground")
 				.attr("aria-hidden", "true")
 				.children(Icon(h, "ChevronRightIcon", { size: 14 })),
 		)
@@ -164,7 +163,7 @@ export const TopQueries = <M>(h: Html.H<M>, inputs: TopQueriesInputs<M>) => {
 				head(h, "Rows", "w-16", "right", "hidden md:flex"),
 				head(h, "Lock", "w-[56px]", "right"),
 				head(h, "Total time", "w-28", undefined, "hidden md:flex"),
-				h.span.class(CHEVRON),
+				HStack(h, CHEVRON),
 			],
 			[
 				...Arr.map(shown, (row) =>
@@ -183,7 +182,9 @@ export const TopQueries = <M>(h: Html.H<M>, inputs: TopQueriesInputs<M>) => {
 					className: "px-4 py-2.5 font-mono text-2xs text-muted-foreground",
 				}).children(
 					h.span(
-						rows.length > shown.length ? `${rows.length - shown.length} more · ` : "",
+						rows.length > shown.length
+							? `${Num.subtract(rows.length, shown.length)} more · `
+							: "",
 						"rows = rows per call · lock = share of DB time waiting on locks",
 					),
 					rows.length > SHOWN
@@ -235,10 +236,10 @@ export const AppWaitCallout = (
 	instanceName: string,
 	timeSearch: TimeSearch,
 ) => {
-	const idle = Math.round(peak?.idleInTransaction ?? 0)
+	const idle = Num.round(peak?.idleInTransaction ?? 0, 0)
 	const why =
 		peak !== undefined && peak.max !== null && gcpPoolFull(peak)
-			? `The gap is waiting for a connection: ${instanceName} sat at ${Math.round(peak.open)} of ${peak.max}${idle > 0 ? `, and ${idle} of them were idle in transaction` : ""}. Fix the pool, not the query.`
+			? `The gap is waiting for a connection: ${instanceName} sat at ${Num.round(peak.open, 0)} of ${peak.max}${idle > 0 ? `, and ${idle} of them were idle in transaction` : ""}. Fix the pool, not the query.`
 			: "The time is spent outside the database: the network, or waiting on the connection pool."
 	return h.div.class("@container rounded-md border border-severity-error-a4").children(
 		h.div.class("flex flex-col @2xl:flex-row @2xl:items-center").children(
@@ -267,21 +268,20 @@ export const AppWaitCallout = (
 			}).children(
 				Figure(h, formatLatency(wait.appP95Ms), "app p95", "text-severity-error"),
 				Figure(h, formatLatency(wait.dbP95Ms), "database"),
-				h.a
-					.class(textLinkClass("primary", true, "ml-auto text-xs @2xl:ml-0"))
-					.attr(
-						"href",
-						hrefOf(
-							AppRoute.Traces({
-								search: {
-									...timeSearch,
-									services: [wait.service],
-									minDurationMs: Math.round(wait.appP95Ms),
-								},
-							}),
-						),
-					)
-					.children("Slow traces"),
+				TextLink(h, {
+					isMono: true,
+					size: "xs",
+					className: "ml-auto @2xl:ml-0",
+					href: hrefOf(
+						AppRoute.Traces({
+							search: {
+								...timeSearch,
+								services: [wait.service],
+								minDurationMs: Num.round(wait.appP95Ms, 0),
+							},
+						}),
+					),
+				}).children("Slow traces"),
 			),
 		),
 	)

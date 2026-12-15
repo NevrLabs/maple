@@ -1,7 +1,7 @@
 import * as CH from "@maple/query-engine/ch"
 import type { TimeBounds } from "../../lib/time"
 import type { DateTime } from "effect"
-import { Effect, Option, Array as Arr } from "effect"
+import { Number as Num, Effect, Option, Array as Arr } from "effect"
 import { localParams, queryRows } from "../../data/local-query"
 import type { SessionFacets, SessionRow } from "./model"
 
@@ -19,11 +19,23 @@ export interface SessionFilters {
 
 /** The filters as session query options: an absent filter is a missing key. */
 const queryFiltersOf = (filters: SessionFilters) => ({
-	...(filters.service !== undefined && { serviceName: filters.service }),
-	...(filters.browser !== undefined && { browser: filters.browser }),
-	...(filters.device !== undefined && { deviceType: filters.device }),
+	...Option.match(Option.fromUndefinedOr(filters.service), {
+		onNone: () => undefined,
+		onSome: (service) => ({ serviceName: service }),
+	}),
+	...Option.match(Option.fromUndefinedOr(filters.browser), {
+		onNone: () => undefined,
+		onSome: (browser) => ({ browser }),
+	}),
+	...Option.match(Option.fromUndefinedOr(filters.device), {
+		onNone: () => undefined,
+		onSome: (device) => ({ deviceType: device }),
+	}),
 	hasErrors: filters.errorsOnly,
-	...(filters.search !== undefined && { search: filters.search }),
+	...Option.match(Option.fromUndefinedOr(filters.search), {
+		onNone: () => undefined,
+		onSome: (search) => ({ search }),
+	}),
 })
 
 export const filtersOf = (query: URLSearchParams): SessionFilters => ({
@@ -70,7 +82,10 @@ export const fetchSessionPage = (
 			CH.compile(
 				CH.sessionReplaysListQuery({
 					limit: PAGE_SIZE,
-					...(cursor !== undefined && { cursor }),
+					...Option.match(Option.fromUndefinedOr(cursor), {
+						onNone: () => undefined,
+						onSome: (cursor) => ({ cursor }),
+					}),
 					...queryFiltersOf(filters),
 				}),
 				localParams(bounds),
@@ -81,7 +96,7 @@ export const fetchSessionPage = (
 	)
 
 export const nextCursor = (page: ReadonlyArray<SessionRow>): SessionCursor | undefined => {
-	const last = page.length === PAGE_SIZE ? page[page.length - 1] : undefined
+	const last = page.length === PAGE_SIZE ? page[Num.decrement(page.length)] : undefined
 	return last ? { startTime: last.startTime, sessionId: last.sessionId } : undefined
 }
 

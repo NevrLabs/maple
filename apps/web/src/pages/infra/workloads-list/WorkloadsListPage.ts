@@ -12,7 +12,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { toggledValue } from "@maple/views/kit/filters/facet-lists"
-import { Schema, String as Str } from "effect"
+import { Number as Num, Schema, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { nextSort, SortState } from "../../../kit/table-sort"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
@@ -122,24 +122,28 @@ const WorkloadsListDef = Html.component({
 			query: ListInfraWorkloads,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined
-					? undefined
-					: {
-							orgId: props.context.orgId,
-							...window,
-							kind: kindOf(props.search),
-							...filtersOf(props.search),
-							limit: WORKLOAD_LIST_LIMIT,
-						}
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+						kind: kindOf(props.search),
+						...filtersOf(props.search),
+						limit: WORKLOAD_LIST_LIMIT,
+					})),
+				)
 			},
 		},
 		facets: {
 			query: ListWorkloadFacets,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined
-					? undefined
-					: { orgId: props.context.orgId, ...window, kind: kindOf(props.search) }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+						kind: kindOf(props.search),
+					})),
+				)
 			},
 		},
 	},
@@ -192,7 +196,7 @@ export const WorkloadsListPageNoDeps = WorkloadsListDef.make({
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshInfra.make({}))
 				.run(CompleteWorkloadsReloadSpin.make({ version: refreshVersion }))

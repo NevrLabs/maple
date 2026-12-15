@@ -38,4 +38,3 @@ export const POST_MONITOR = httpMonitor({
 		assertions: [],
 		timeout_ms: 10000,
 	},
-})

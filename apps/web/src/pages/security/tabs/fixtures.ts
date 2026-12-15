@@ -130,16 +130,6 @@ const fixtureData = (answers: TabsAnswers) => {
 		SaveSecuritySettings.toLayer(() => Effect.never),
 	)
 }
-/** The page as the fixture opens it: the clock read, a dialog open when it asks for one. */
-export const tabsFixturePage = (fixture: TabsFixture) =>
-	makeTabsPage(
-		{
-			nowMs: now,
-			isAddTargetOpen: fixture.addTarget !== undefined,
-			isSpendOpen: fixture.isSpendOpen === true,
-		},
-		{ addTarget: fixture.addTarget },
-	)
 
 /** The page on fixtures with the real app requests and the fixtures' clock, for the shell lab's island. */
 export const tabsIslandFixturePage = (fixture: TabsFixture) =>
@@ -174,7 +164,6 @@ const branchOf = (fullName: string) =>
 
 const overview = (answers: TabsAnswers = "loaded"): TabsFixture => ({ tab: "overview", answers })
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const TABS_STATES: ReadonlyArray<readonly [string, TabsFixture]> = [
 	["overview", overview()],
 	["empty", overview("empty")],
@@ -196,7 +185,7 @@ export const TABS_STATES: ReadonlyArray<readonly [string, TabsFixture]> = [
 			...overview(),
 			addTarget: {
 				scopeDraft: Field.changedValue(Field.init(), "../secrets"),
-				validation: "deepseek/deepseek-v4.1-flash-1017:nitro",
+				validation: "deepseek/deepseek-v4.1-flash-1214:nitro",
 				isSubmitted: true,
 			},
 		},

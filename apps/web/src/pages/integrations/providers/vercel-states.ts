@@ -1,7 +1,6 @@
-/** Vercel's card, dialog and header states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import type * as Policy from "@maple/domain/policy"
 import { VercelDiscoverResponse, VercelIntegrationStatus, VercelTeam } from "@maple/domain/http"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 import type { VercelDraft } from "../../infra-integrations/model/vercel/integration/vercel-model"
 import { FAILURE, MEMBER } from "../detail/piece-states"
 import { ABSENT, INTEGRATIONS_NOW } from "../fixture-data"
@@ -21,7 +20,7 @@ const deployment = (projectId: string, msAgo: number) => ({
 	commitSha: "a1b2c3d",
 	commitMessage: "Ship it",
 	creator: "ada",
-	createdAt: INTEGRATIONS_NOW - msAgo,
+	createdAt: Num.subtract(INTEGRATIONS_NOW, msAgo),
 	buildingAt: null,
 	readyAt: null,
 	errorCode: null,
@@ -46,7 +45,7 @@ const project = (
 
 const PROJECTS = [
 	project("prj_web", "web", "nextjs", true, 3_600_000),
-	project("prj_docs", "docs", "astro", true, 86_400_000 * 3),
+	project("prj_docs", "docs", "astro", true, Num.multiply(86_400_000, 3)),
 	project("prj_api", "api", null, true, null),
 	project("prj_admin", "admin", "nextjs", true, 7_200_000),
 ]
@@ -69,8 +68,8 @@ export const vercelStatus = (fields: Partial<StatusEncoded>): VercelIntegrationS
 			auditLog: null,
 		},
 		projects: PROJECTS,
-		connectedAt: INTEGRATIONS_NOW - 86_400_000 * 2,
-		lastSuccessAt: INTEGRATIONS_NOW - 300_000,
+		connectedAt: Num.subtract(INTEGRATIONS_NOW, Num.multiply(86_400_000, 2)),
+		lastSuccessAt: Num.subtract(INTEGRATIONS_NOW, 300_000),
 		...fields,
 	})
 
@@ -79,7 +78,7 @@ export const VERCEL_CONNECTED = vercelStatus({})
 
 /** Connected a minute ago: nothing synced, no projects listed, drains not checked yet. */
 export const VERCEL_FIRST_SYNC = vercelStatus({
-	connectedAt: INTEGRATIONS_NOW - 60_000,
+	connectedAt: Num.subtract(INTEGRATIONS_NOW, 60_000),
 	lastSuccessAt: null,
 	projects: [],
 	drains: {
@@ -361,9 +360,8 @@ export const VERCEL_STATES: ReadonlyArray<readonly [string, VercelCase]> = [
 	],
 ]
 
-/** The header's status line and actions while connected (the Foldkit page draws them beside the title). */
+/** The header's status line and actions while connected. */
 export type VercelHeaderCase = Readonly<{
 	status: VercelIntegrationStatus
 	grants?: ReadonlyArray<Policy.Permission>
 	isSyncing?: boolean
-}>

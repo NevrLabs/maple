@@ -1,4 +1,3 @@
-/** `/select-plan` parity states: each one as a Foldkit Model and the customer the root holds. */
 import {
 	CatalogPlan,
 	CatalogPlanEligibility,

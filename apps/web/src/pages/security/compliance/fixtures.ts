@@ -56,7 +56,6 @@ const loaded = (
 
 const now = SECURITY_NOW_MS
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const COMPLIANCE_STATES: ReadonlyArray<readonly [string, ComplianceFixture]> = [
 	["populated", loaded(populatedSummary(now), populatedControlsPage(now))],
 	["partial", loaded(populatedSummary(now), partialControlsPage(now))],

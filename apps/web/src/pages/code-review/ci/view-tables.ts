@@ -1,6 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The CI tab's workflows and jobs tables (Effect UI). */
+import { TextLink } from "@maple/views/kit/TextLink"
 import type { CodeReviewCiJob, CodeReviewCiPipeline, CodeReviewCiRedStreak } from "@maple/domain/http"
 import { EMPTY_VALUE, formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
@@ -23,7 +24,7 @@ import {
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr } from "effect"
 import { failRate } from "../model/kit/ci-format"
 import { formatSpan } from "../model/kit/code-review-format"
 import { AppRoute, hrefOf } from "../../../route"
@@ -34,7 +35,7 @@ import { CiMessage as Msg, type H } from "./def"
 export type TimeContext = Readonly<{ nowMs: number; timeZone: string }>
 
 const rateOf = (rate: number | null) => (rate === null ? EMPTY_VALUE : formatPercent(rate))
-const ciTimeOf = (ms: number) => formatSpan(ms / 1000)
+const ciTimeOf = (ms: number) => formatSpan(Num.divideUnsafe(ms, 1000))
 
 /** `owner/name`, as GitHub writes it; a repository without an owner is just its name. */
 const repositoryLabel = (row: { readonly owner: string; readonly repository: string }) =>
@@ -65,7 +66,10 @@ const Meta = (h: H, title: string, children: ReadonlyArray<string>) =>
 /** Where the streak began and the commit that last passed. */
 const RedStreakLine = (h: H, red: CodeReviewCiRedStreak, time: TimeContext) => {
 	const traceHref = hrefOf(
-		AppRoute.Trace({ traceId: red.firstFailedTraceId, search: { t: new Date(red.since).toISOString() } }),
+		AppRoute.Trace({
+			traceId: red.firstFailedTraceId,
+			search: { t: DateTime.formatIso(DateTime.makeUnsafe(red.since)) },
+		}),
 	)
 	const revision = TruncatedId(h, { value: red.firstFailedRevision, kind: "sha" })
 	return HStack(h, {
@@ -76,9 +80,8 @@ const RedStreakLine = (h: H, red: CodeReviewCiRedStreak, time: TimeContext) => {
 		h.span.children("First failed at"),
 		// The commit alone once the run's trace has expired.
 		traceKept(red.since, time.nowMs)
-			? h.a
-					.class(typographyClass({ tone: "foreground", hoverUnderline: true }))
-					.attrs({ href: traceHref, title: "Open the first failed run's trace" })
+			? TextLink(h, { href: traceHref, tone: "foreground" })
+					.attrs({ title: "Open the first failed run's trace" })
 					// The innermost handler wins, so the row's click stays off; the page follows the link.
 					.on("click", Msg.ClickedTraceLink({ url: traceHref }), { preventDefault: true })
 					.children(revision)

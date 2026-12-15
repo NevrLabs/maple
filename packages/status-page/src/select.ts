@@ -7,7 +7,7 @@ import {
 	worstStatus,
 } from "@maple/domain/status-page"
 import type { StatusPageComponentStatus } from "@maple/primitives"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 /** Open incidents and maintenance underway, newest first. */
 export const activeIncidents = (
@@ -21,7 +21,7 @@ export const upcomingMaintenance = (
 	Arr.filter(
 		snapshot.incidents,
 		(incident) => incident.kind === "maintenance" && incident.status === "scheduled",
-	).sort((a, b) => (a.scheduledStart ?? a.startedAt) - (b.scheduledStart ?? b.startedAt))
+	).sort((a, b) => Num.subtract(a.scheduledStart ?? a.startedAt, b.scheduledStart ?? b.startedAt))
 
 /** Resolved incidents and completed maintenance, newest first. */
 export const pastIncidents = (
@@ -30,7 +30,7 @@ export const pastIncidents = (
 	Arr.filter(
 		snapshot.incidents,
 		(incident) => incident.status === "resolved" || incident.status === "completed",
-	).sort((a, b) => (b.resolvedAt ?? b.startedAt) - (a.resolvedAt ?? a.startedAt))
+	).sort((a, b) => Num.subtract(b.resolvedAt ?? b.startedAt, a.resolvedAt ?? a.startedAt))
 
 export interface ComponentGroup {
 	readonly name: string | null
@@ -61,5 +61,9 @@ export const groupComponents = (
 /** The newest moment anything on the page changed. */
 export const latestActivityAt = (snapshot: StatusPagePublicSnapshot): number =>
 	Arr.reduce(snapshot.incidents, snapshot.generatedAt, (latest, incident) =>
-		Math.max(latest, incident.startedAt, ...Arr.map(incident.updates, (update) => update.at)),
+		Num.ReducerMax.combineAll([
+			latest,
+			incident.startedAt,
+			...Arr.map(incident.updates, (update) => update.at),
+		]),
 	)

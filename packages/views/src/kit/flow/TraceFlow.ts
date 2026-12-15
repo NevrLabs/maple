@@ -3,7 +3,7 @@
 import { UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { findSpanById } from "../../service-map/trace-flow/flow-graph"
 import {
 	buildFlowGraph,
@@ -115,9 +115,11 @@ type Pane = TraceFlowModel["canvas"]["pane"]
 
 /** The node's handle of `type`. */
 const handleOf = (measured: MeasuredNode | undefined, type: HandleBounds["type"]): HandleBounds | undefined =>
-	measured === undefined
-		? undefined
-		: Arr.findFirst(measured.handles, (handle) => handle.type === type).pipe(Option.getOrUndefined)
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(measured), (measured) =>
+			Arr.findFirst(measured.handles, (handle) => handle.type === type).pipe(Option.getOrUndefined),
+		),
+	)
 
 const visible = (node: PlacedNode, viewport: Viewport, pane: Pane): boolean =>
 	node.measured === undefined ||
@@ -129,15 +131,18 @@ const visible = (node: PlacedNode, viewport: Viewport, pane: Pane): boolean =>
 
 const edgeVisible = (source: PlacedNode, target: PlacedNode, viewport: Viewport, pane: Pane): boolean => {
 	if (source.measured === undefined || target.measured === undefined) return false
-	const x = Math.min(source.position.x, target.position.x)
-	const y = Math.min(source.position.y, target.position.y)
-	const x2 = Math.max(source.position.x + source.measured.width, target.position.x + target.measured.width)
-	const y2 = Math.max(
-		source.position.y + source.measured.height,
-		target.position.y + target.measured.height,
+	const x = Num.ReducerMin.combine(source.position.x, target.position.x)
+	const y = Num.ReducerMin.combine(source.position.y, target.position.y)
+	const x2 = Num.ReducerMax.combine(
+		Num.sum(source.position.x, source.measured.width),
+		Num.sum(target.position.x, target.measured.width),
+	)
+	const y2 = Num.ReducerMax.combine(
+		Num.sum(source.position.y, source.measured.height),
+		Num.sum(target.position.y, target.measured.height),
 	)
 	return isRectVisible(
-		{ x, y, width: x2 === x ? 1 : x2 - x, height: y2 === y ? 1 : y2 - y },
+		{ x, y, width: x2 === x ? 1 : Num.subtract(x2, x), height: y2 === y ? 1 : Num.subtract(y2, y) },
 		viewport,
 		pane,
 	)
@@ -243,14 +248,6 @@ export const TraceFlow = TraceFlowDef.make({
 	view: (h, model) => TraceFlowView(h, model, h.props),
 })
 
-/** The flow drawn at a given Model (a measured, panned or hovered canvas): tests and lab stills. */
-export const traceFlowProbe = (model: TraceFlowModel) =>
-	TraceFlowDef.make({
-		init: () => model,
-		update: ($) => $.model,
-		view: (h, current) => TraceFlowView(h, current, h.props),
-	})
-
 /** The flow for a Model and its props: the component's view. */
 const TraceFlowView = (h: H, model: TraceFlowModel, props: TraceFlowProps) => {
 	const graph = flowGraphOf(props)
@@ -277,7 +274,7 @@ const TraceFlowView = (h: H, model: TraceFlowModel, props: TraceFlowProps) => {
 					FlowControls(h, model.canvas, toCanvas),
 					FlowMiniMap(h, model.canvas, placed, {
 						className: "!bg-surface-sunken !border-border",
-						maskColor: "oklch(0.15 0 0 / 0.8)",
+						maskColor: "var(--trace-flow-mask)",
 						nodeColor: minimapColor(graph),
 					}),
 					DotBackground(h, model.canvas, 16, 1),

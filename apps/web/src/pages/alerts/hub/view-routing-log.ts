@@ -21,7 +21,7 @@ import { HubMessage as Message } from "./messages"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
 import { type HubState as Model } from "./state"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { Badge } from "@maple/views/kit/Display"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -62,7 +62,7 @@ export const deliveryStrip = (h: H, recent: ReadonlyArray<AlertDeliveryEventDocu
 			: failed > 0
 				? `${failed} of the last ${total} attempts failed`
 				: pending > 0
-					? `${total - pending} of the last ${total} attempts delivered, ${pending} pending`
+					? `${Num.subtract(total, pending)} of the last ${total} attempts delivered, ${pending} pending`
 					: `Last ${total} attempts delivered`
 	return HStack(h, { align: "stretch", as: "span", className: "h-3.5 cursor-default gap-px" })
 		.attrs({ "data-slot": "tooltip-trigger", "aria-label": summary })
@@ -176,9 +176,11 @@ export const logRow = (h: H, model: Model, inputs: RoutingInputs, event: AlertDe
 			),
 		),
 		TableCell(h).children(
-			h.span
-				.class(cn("flex items-center gap-1.5 text-xs font-medium", TONE_TEXT[ev.tone]))
-				.children(StatusDot(h, { tone: ev.tone }), ev.label),
+			HStack(h, {
+				as: "span",
+				gap: "1.5",
+				className: cn("text-xs font-medium", TONE_TEXT[ev.tone]),
+			}).children(StatusDot(h, { tone: ev.tone }), ev.label),
 		),
 		TableCell(h).children(
 			HStack(h, { gap: "2", as: "span" }).children(

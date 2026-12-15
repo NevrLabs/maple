@@ -2,7 +2,6 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Raw SQL and PromQL editors, in place of the query builder. */
 import type { View } from "effect/ui"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { CodeEditor } from "@maple/views/kit/CodeEditor"
 import { Field, FieldDescription, FieldErrorText, FieldLabel } from "@maple/views/kit/Field"
@@ -15,7 +14,7 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { FieldState } from "@maple/views/kit/field.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { tokenizePromql } from "@maple/views/lib/promql-highlight"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { isRunnablePromql, promqlSuggestionsOf, type PromqlState } from "./promql"
 import { isRunnableSql, type RawSqlState, rawSqlErrorOf, rawSqlIssueOf } from "./raw-sql"
 import { SQL_MACRO_HINTS, SqlPanelHeader } from "../../../kit/SqlPanelHeader"
@@ -45,11 +44,6 @@ const runPreview = (h: EditorH, isDisabled: boolean) =>
 
 /** The tooltip trigger id of a chip, by position (variable names are free text). */
 const chipTriggerId = (index: number): string => `widget-sql-chip-${index}`
-
-const CHIP = "h-auto rounded-sm px-2 py-0.5 font-mono text-2xs sm:h-auto sm:text-2xs"
-const MACRO_CHIP =
-	"bg-surface-sunken text-muted-foreground hover:bg-surface-strong active:bg-surface-strong hover:text-foreground active:text-foreground"
-const VARIABLE_CHIP = "bg-primary-a2 text-primary hover:bg-primary-a3 active:bg-primary-a3"
 
 const BUCKET_IDS = {
 	control: "widget-editor-sql-bucket",
@@ -118,12 +112,10 @@ const footer = (h: EditorH, v: EditorView, rawSql: RawSqlState) => {
 									Button(
 										h,
 										{
-											variant: "ghost",
-											size: "xs",
-											className: cn(
-												index < SQL_MACRO_HINTS.length ? MACRO_CHIP : VARIABLE_CHIP,
-												CHIP,
-											),
+											variant: index < SQL_MACRO_HINTS.length ? "chip" : "chip-primary",
+											size: "2xs",
+											mono: true,
+											className: "h-auto px-2 py-0.5",
 										},
 										[token],
 									),
@@ -177,7 +169,7 @@ const STEP_IDS = idsOf("widget-editor-promql-step")
 /** `Line 2, column 7` for an offset, as the error under the field names it. */
 const positionOf = (query: string, offset: number): string => {
 	const lines = Str.split(Str.slice(0, offset)(query), "\n")
-	return `Line ${lines.length}, column ${Arr.last(lines).pipe(Option.getOrElse(() => "")).length + 1}`
+	return `Line ${lines.length}, column ${Num.increment(Arr.last(lines).pipe(Option.getOrElse(() => "")).length)}`
 }
 
 const LIST_KEYS = new Set(["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"])
@@ -206,9 +198,9 @@ const queryField = (h: EditorH, v: EditorView, promql: PromqlState) => {
 					: {
 							caret: promql.caret,
 							items: suggestions,
-							activeIndex: Math.min(
+							activeIndex: Num.ReducerMin.combine(
 								promql.completion.activeIndex,
-								Math.max(0, suggestions.length - 1),
+								Num.ReducerMax.combine(0, Num.decrement(suggestions.length)),
 							),
 							onPick: (index) => Msg.PickedPromqlSuggestion({ index }),
 						},

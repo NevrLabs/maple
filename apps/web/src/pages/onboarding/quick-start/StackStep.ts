@@ -13,7 +13,7 @@ import { SearchInput } from "@maple/views/kit/SearchInput"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { eyebrowVariants } from "@maple/views/kit/eyebrow.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { ONBOARDING_INTENTS } from "../model/onboarding-intent"
 import {
 	filledSurfaces,
@@ -125,30 +125,28 @@ const PlatformGroup = (h: H, state: QuickStartState) =>
 		)
 
 export const StackStep = (h: H, state: QuickStartState, query: string, hasPlan: boolean) => {
-	const picked = state.stack.languages.length + state.stack.platforms.length
-	return h.div
-		.class(STEP_BODY_CLASS)
-		.children(
-			VStack(h, { gap: "2.5" }).children(
-				Heading(h, { level: 1, variant: "display" }).children("What are you running?"),
-				StepLede(h).children(
-					"Pick everything that applies. We set up just those, and you can add more later.",
-				),
+	const picked = Num.sum(state.stack.languages.length, state.stack.platforms.length)
+	return VStack(h, { grow: true, className: STEP_BODY_CLASS }).children(
+		VStack(h, { gap: "2.5" }).children(
+			Heading(h, { level: 1, variant: "display" }).children("What are you running?"),
+			StepLede(h).children(
+				"Pick everything that applies. We set up just those, and you can add more later.",
 			),
-			LanguageGroup(h, state, query),
-			PlatformGroup(h, state),
-			StepFooter(
-				h,
-				[
-					...(picked === 0 ? [StepFooterHint(h).children("Not sure yet? You can skip this.")] : []),
-					Button(h, { size: "lg", variant: picked === 0 ? "outline" : "default" }, [
-						picked === 0 ? "Skip for now" : "Continue",
-						Icon(h, "ArrowRightIcon", { size: 16 }),
-					]).on("click", QuickStartMessage.ClickedContinue({ step: "stack" })),
-				],
-				hasPlan ? null : "plan",
-			),
-		)
+		),
+		LanguageGroup(h, state, query),
+		PlatformGroup(h, state),
+		StepFooter(
+			h,
+			[
+				...(picked === 0 ? [StepFooterHint(h).children("Not sure yet? You can skip this.")] : []),
+				Button(h, { size: "lg", variant: picked === 0 ? "outline" : "default" }, [
+					picked === 0 ? "Skip for now" : "Continue",
+					Icon(h, "ArrowRightIcon", { size: 16 }),
+				]).on("click", QuickStartMessage.ClickedContinue({ step: "stack" })),
+			],
+			hasPlan ? null : "plan",
+		),
+	)
 }
 
 const INTENT_GLYPH = {

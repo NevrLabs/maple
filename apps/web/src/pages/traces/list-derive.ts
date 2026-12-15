@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The traces list's URL filters: the facets in both polarities, the chips, and the search edits. */
 import { encodeJson } from "@maple/views/data/request-key"
-import { Array as Arr, String as Str, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option, Schema } from "effect"
 import { attributeChipText } from "@maple/views/lib/where-clause-filters"
 import { AppRoute, hrefOf } from "../../route"
 import type { TracesSearch } from "../../route/search"
@@ -72,7 +72,10 @@ const attributeChips = (search: Search, param: AttributeParam): ReadonlyArray<Tr
 			id: `${param}:${entry.key}:${entry.value}:${entry.negated === true ? "not" : "is"}${mode}${group}`,
 			label: text.label,
 			values: text.value === "" ? [] : [text.value],
-			...(text.operator !== undefined && { operator: text.operator }),
+			...Option.match(Option.fromUndefinedOr(text.operator), {
+				onNone: () => undefined,
+				onSome: (operator) => ({ operator }),
+			}),
 			negated: entry.negated === true,
 			remove: (s: Search): Search => {
 				const rest = Arr.filter(s[param] ?? [], (other) => !sameEntry(other, entry))
@@ -208,7 +211,7 @@ const printTraceHref = (
 	const page = hrefOf(AppRoute.Trace({ traceId, search: { t, spanId } }))
 	const listQuery = Option.match(Str.indexOf("?")(list), {
 		onNone: () => "",
-		onSome: (question) => Str.slice(question + 1)(list),
+		onSome: (question) => Str.slice(Num.increment(question))(list),
 	})
 	const [path, pageQuery = ""] = Str.split("?")(page)
 	const query = Arr.join(

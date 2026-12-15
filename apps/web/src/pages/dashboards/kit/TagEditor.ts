@@ -22,8 +22,7 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { Input } from "@maple/views/kit/Input"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Schema, String as Str } from "effect"
 
 const MAX_TAG_LENGTH = 32
 
@@ -100,7 +99,7 @@ const update: Impl["update"] = {
 	ChangedTagInput: ($, { value }) => $.evolve({ input: value }),
 	PressedTagInputKey: ($, { key }) => {
 		if (key === "Enter" || key === ",") return $.set(commitInput($.model, $.model.input))
-		const last = $.model.drafts[$.model.drafts.length - 1]
+		const last = $.model.drafts[Num.decrement($.model.drafts.length)]
 		return key === "Backspace" && $.model.input === "" && last !== undefined
 			? $.evolve({ drafts: Arr.filter($.model.drafts, (tag) => tag !== last) })
 			: $.model
@@ -175,7 +174,8 @@ const Suggestions = (h: H, unused: ReadonlyArray<string>) =>
 					{
 						variant: "outline",
 						size: "xs",
-						className: typographyClass({ size: "2xs", mono: true }),
+						textSize: "2xs",
+						mono: true,
 					},
 					[Icon(h, "PlusIcon").attr("data-icon", "inline-start"), tag],
 				).on("click", Msg.ClickedSuggestedTag({ tag })),

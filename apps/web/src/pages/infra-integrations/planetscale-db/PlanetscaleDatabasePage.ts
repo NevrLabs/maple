@@ -31,7 +31,7 @@ import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
 import { HStack } from "@maple/views/kit/Stack"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Schema } from "effect"
+import { Number as Num, Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { absenceReason } from "../model/planetscale/branch-selection"
 import type {
@@ -435,7 +435,9 @@ export const PlanetscaleDatabasePageNoDeps = PlanetscaleDatabaseDef.make({
 				navigate($.props.dbName, {
 					...$.props.search,
 					branch: undefined,
-					branches: branch === undefined ? undefined : [branch],
+					branches: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(branch), (branch) => [branch]),
+					),
 				}),
 			),
 		ToggledFilterOption: ($, { key, name }) => {
@@ -473,7 +475,7 @@ export const PlanetscaleDatabasePageNoDeps = PlanetscaleDatabaseDef.make({
 			),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshPlanetscaleDatabase.make({}))
 				.run(CompletePlanetscaleDatabaseReloadSpin.make({ version: refreshVersion }))

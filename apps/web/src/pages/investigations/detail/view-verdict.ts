@@ -13,7 +13,7 @@ import { elapsedBetween } from "./derive"
 import { ElapsedClock } from "./ElapsedClock"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { hstackClass, vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
@@ -66,14 +66,13 @@ const shell = <M>(
 		)
 
 const stat = <M>(h: Html.H<M>, label: string, children: Children<M>, isLast = false) =>
-	h.div
-		.class(
-			cn(
-				"flex flex-col gap-2 px-6 py-5.5 max-lg:min-w-40 max-lg:flex-1 max-lg:border-b-0 max-lg:py-4",
-				isLast ? null : "border-b max-lg:border-r",
-			),
-		)
-		.children(Eyebrow(h, {}, [label]), Typography(h, { size: "sm", as: "div" }).children(children))
+	VStack(h, {
+		gap: "2",
+		className: cn(
+			"px-6 py-5.5 max-lg:min-w-40 max-lg:flex-1 max-lg:border-b-0 max-lg:py-4",
+			isLast ? null : "border-b max-lg:border-r",
+		),
+	}).children(Eyebrow(h, {}, [label]), Typography(h, { size: "sm", as: "div" }).children(children))
 
 const muted = <M>(h: Html.H<M>, text: string) => Typography(h, { tone: "muted" }).children(text)
 
@@ -137,7 +136,7 @@ const actionText = <M>(h: Html.H<M>, action: string): Children<M> => {
 		IDENTIFIER.test(part)
 			? InlineCode(
 					h,
-					PUNCTUATION_AFTER.test(parts[index + 1] ?? "") ? { className: "pr-px" } : {},
+					PUNCTUATION_AFTER.test(parts[Num.increment(index)] ?? "") ? { className: "pr-px" } : {},
 				).children(Str.replace(/^`|`$/g, "")(part))
 			: part,
 	)
@@ -150,22 +149,20 @@ const nextActions = <M>(h: Html.H<M>, actions: ReadonlyArray<string>) =>
 				Eyebrow(h, {}, ["What to do"]),
 				h.ol.class(vstackClass({ gap: "2" })).children(
 					Arr.map(actions, (action, index) =>
-						h.li
+						HStack(h, {
+							as: "li",
+							align: "baseline",
+							gap: "3",
+							className: "font-prose text-sm leading-6 text-foreground",
+						})
 							.key(String(index))
-							.class(
-								hstackClass({
-									align: "baseline",
-									gap: "3",
-									className: "font-prose text-sm leading-6 text-foreground",
-								}),
-							)
 							.children(
 								Typography(h, {
 									size: "xs",
 									tone: "muted",
 									numeric: true,
 									className: "shrink-0",
-								}).children(String(index + 1)),
+								}).children(String(Num.increment(index))),
 								h.span
 									.class("min-w-0 [overflow-wrap:anywhere]")
 									.children(actionText(h, action)),
@@ -205,17 +202,14 @@ const diagnosed = <M>(h: Html.H<M>, investigation: V2Investigation) => {
 			stat(h, "AI severity", [
 				// A warning glyph, so a red "High" severity never reads as the green bar-glyph "High" confidence.
 				severity
-					? h.span
-							.class(
-								cn(
-									"flex items-center gap-1.5 font-medium",
-									TONE_TEXT[SEVERITY_TEXT_TONE[severity]],
-								),
-							)
-							.children(
-								Icon(h, "CircleWarningIcon", { size: 12, className: "shrink-0" }),
-								SEVERITY_LABEL[severity],
-							)
+					? HStack(h, {
+							as: "span",
+							gap: "1.5",
+							className: cn("font-medium", TONE_TEXT[SEVERITY_TEXT_TONE[severity]]),
+						}).children(
+							Icon(h, "CircleWarningIcon", { size: 12, className: "shrink-0" }),
+							SEVERITY_LABEL[severity],
+						)
 					: muted(h, EMPTY_VALUE),
 			]),
 			...(report.suspectCommit === undefined ? [] : [suspectCommitStat(h, report.suspectCommit)]),
@@ -250,7 +244,7 @@ const suspectCommitStat = <M>(h: Html.H<M>, commit: SuspectCommit) => {
 const STALL_MS = 90_000
 
 const silenceLabel = (ms: number): string => {
-	const minutes = Math.floor(ms / 60_000)
+	const minutes = Math.floor(Num.divideUnsafe(ms, 60_000))
 	return minutes < 1 ? "under a minute" : minutes === 1 ? "a minute" : `${minutes} minutes`
 }
 
@@ -258,16 +252,18 @@ const silenceLabel = (ms: number): string => {
 const runProgress = <M>(h: Html.H<M>, investigation: V2Investigation, nowMs: number, className: string) => {
 	const progress = investigation.progress
 	const isRunning = investigation.status === "investigating"
-	const silentFor = progress === null ? 0 : Math.max(0, nowMs - progress.updatedAt)
+	const silentFor =
+		progress === null ? 0 : Num.ReducerMax.combine(0, Num.subtract(nowMs, progress.updatedAt))
 	const isStalled = isRunning && silentFor > STALL_MS
 	const steps = progress?.steps ?? []
 	if (steps.length === 0)
 		return isRunning
-			? h.div
-					.class(cn("flex items-center gap-2.5 text-xs text-muted-foreground", className))
-					.children(StatusDot(h, { tone: "live", size: "sm" }), "Starting the pass")
+			? HStack(h, {
+					gap: "2.5",
+					className: typographyClass({ size: "xs", tone: "muted", className }),
+				}).children(StatusDot(h, { tone: "live", size: "sm" }), "Starting the pass")
 			: null
-	return h.div.class(cn(vstackClass({ gap: "2.5" }), className)).children(
+	return VStack(h, { gap: "2.5", className }).children(
 		Eyebrow(h, { as: "div", className: hstackClass({ gap: "2", align: "baseline" }) }, [
 			h.span(countLabel(progress?.stepCount ?? 0, "step")),
 			...(isStalled
@@ -281,10 +277,9 @@ const runProgress = <M>(h: Html.H<M>, investigation: V2Investigation, nowMs: num
 		]),
 		h.ol.class("flex flex-col").children(
 			Arr.map(steps, (step, index) => {
-				const isLast = index === steps.length - 1
-				return h.li
+				const isLast = index === Num.decrement(steps.length)
+				return HStack(h, { as: "li", align: "baseline", gap: "2.5", className: "py-1 text-xs" })
 					.key(`${step.at}-${step.tool}-${index}`)
-					.class(hstackClass({ align: "baseline", gap: "2.5", className: "py-1 text-xs" }))
 					.children(
 						StatusDot(h, {
 							tone: "custom",
@@ -394,14 +389,13 @@ const partialList = <M>(
 ): View.Content<M> | null => {
 	if (items.length === 0) return null
 	const visible = items.slice(0, PARTIAL_VISIBLE_MAX)
-	const hidden = items.length - visible.length
+	const hidden = Num.subtract(items.length, visible.length)
 	return VStack(h, { gap: "2", shrink: true }).children(
 		Eyebrow(h, {}, [label]),
 		VStack(h, { gap: "1.5", as: "ul" }).children(
 			Arr.map(visible, (item) =>
-				h.li
+				HStack(h, { as: "li", align: "stretch", gap: "2", className: cn("text-sm leading-6", tone) })
 					.key(item)
-					.class(cn("flex gap-2 text-sm leading-6", tone))
 					.children(
 						Icon(h, iconName, {
 							size: 14,

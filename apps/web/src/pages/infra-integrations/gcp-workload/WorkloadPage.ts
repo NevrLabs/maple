@@ -1,16 +1,13 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** `/infra/gcp/$service/$name`: one workload, or a Cloud SQL instance; each is its own instance. */
+import * as Num from "effect/Number"
 import { Component } from "effect/ui"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import * as Chart from "@maple/views/kit/charts/Chart"
 import { AsyncResult } from "effect/reactivity"
 import { gcpConsoleLinks } from "../model/gcp/inventory"
-import {
-	gcpWorkloadLocation,
-	gcpWorkloadName,
-	gcpWorkloadProject,
-} from "../model/gcp/tabs"
+import { gcpWorkloadLocation, gcpWorkloadName, gcpWorkloadProject } from "../model/gcp/tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { platformSource } from "../../../root/shell/source-link"
 import { appRequestsLayer, Navigate, ShowToast } from "../../../app-requests"
@@ -45,6 +42,7 @@ import { WorkloadRail } from "./Rail"
 import { LoadingGrid } from "./view"
 import { Header } from "./view"
 import { isMetricsFailed, NodesSection, type Read, WorkloadBody } from "./WorkloadBody"
+import { Option } from "effect"
 
 const INIT_CHART = Chart.init()
 
@@ -94,7 +92,7 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 		ClosedQueryPeek: ($) => $.run(navigate($.props, { ...$.props.search, peek: undefined }, true)),
 		ClickedRetryStatementSpans: ($) => $.run(RetryGcpStatementSpans.make({})),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshGcpInfra.make({}))
 				.run(CompleteWorkloadReloadSpin.make({ version: refreshVersion }))
@@ -200,8 +198,11 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 								? { name: data.telemetry.serviceName, service: data.tracedService }
 								: undefined,
 						logs: { service: data.telemetry.logsService, attrs: data.telemetry.logAttrs },
-						serviceMap:
-							data.sql === undefined ? undefined : { focusService: data.sql.focusService },
+						serviceMap: Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(data.sql), (sql) => ({
+								focusService: sql.focusService,
+							})),
+						),
 						consoleLinks: gcpConsoleLinks(service, keys),
 						timeSearch,
 					}),

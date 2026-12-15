@@ -1,4 +1,4 @@
-import { Effect } from "effect"
+import { DateTime, Effect } from "effect"
 import { adoptOidcSessionFromUrl } from "./auth-api"
 import { browserStorage, captureOAuthReturn } from "./oauth-return-stash"
 
@@ -11,7 +11,7 @@ Effect.runSync(adoptOidcSessionFromUrl)
 Effect.runSync(
 	captureOAuthReturn({
 		hash: window.location.hash,
-		now: Date.now(),
+		now: DateTime.nowUnsafe().epochMilliseconds,
 		storage: browserStorage,
 		stripHash: () =>
 			window.history.replaceState(

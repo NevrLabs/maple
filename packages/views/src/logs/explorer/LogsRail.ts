@@ -8,15 +8,14 @@
 import { Command, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { getServiceColor } from "@maple/ui/lib/colors"
-import { cn } from "@maple/ui/lib/utils"
 import { SEVERITY_COLORS } from "@maple/ui/lib/severity"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Order, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { isSameFailure, LoadFailure } from "../../data/load-failure"
 import { SEARCH_DEBOUNCE } from "../../data/timing.helpers"
 import { Badge, Kbd } from "../../kit/Display"
 import { ErrorState } from "../../kit/ErrorState"
-import { FilterSection, type FilterOption } from "../../kit/filters/FilterSection"
+import { FilterSection, type FilterOption, type FilterThreshold } from "../../kit/filters/FilterSection"
 import {
 	FilterSectionsMessage,
 	FilterSectionsModel,
@@ -52,8 +51,16 @@ import {
 	paramsOf,
 	withoutFilters,
 	withoutMatchMode,
+	withSeverityFloor,
 } from "./query"
 import { parseLogSearch } from "./search-query"
+import {
+	isLevelBelowFloor,
+	offeredSeverityFloor,
+	severityFloorLabel,
+	severityRank,
+	validSeverityFloor,
+} from "./severity-floor"
 import { SEARCH_HELP_NOTE_CLASS } from "../classes"
 
 export const LogsRailProps = Schema.Struct({
@@ -80,6 +87,8 @@ export const LogsRailMessage = UiSchema.TaggedEnum({
 	ToggledFacetOption: { facet: Facet, name: Schema.String },
 	ClickedOnlyFacetOption: { facet: Facet, name: Schema.String },
 	ClickedExcludeFacetOption: { facet: Facet, name: Schema.String },
+	/** A severity row's Min action: the floor it names, or none when it was the one pressed. */
+	ClickedSeverityFloor: { floor: Schema.Number },
 	ClickedClearAllFilters: {},
 	ClickedClearNamespacePin: {},
 	ClickedRetryFacets: {},
@@ -132,9 +141,9 @@ const changed = (query: LogsQuery) => LogsRailEvents.ChangedQuery({ query })
 type H = Html.H<LogsRailMessage>
 
 const LOOKUP_MODES = new Map([
-	["text", { label: "Text", className: "bg-primary-a2 text-primary" }],
-	["trace", { label: "Trace", className: "bg-severity-debug-a2 text-severity-debug" }],
-	["header", { label: "Header", className: "bg-chart-throughput/15 text-chart-throughput" }],
+	["text", { label: "Text", tone: "live" as const }],
+	["trace", { label: "Trace", tone: "done" as const }],
+	["header", { label: "Header", tone: "throughput" as const }],
 ])
 
 /** In recognizer order: the box tries the id shapes first, then falls back to text. */
@@ -162,26 +171,20 @@ const LOOKUPS = [
 const TEXT_EXAMPLE = "redis: Conn reset by peer after 3 retries"
 
 const LookupRow = (h: H, lookup: (typeof LOOKUPS)[number]) => {
-	const mode = LOOKUP_MODES.get(lookup.mode) ?? { label: lookup.mode, className: "" }
-	return h.div
-		.class("grid grid-cols-[3.75rem_1fr] gap-x-2 gap-y-0.5")
-		.children(
-			h.dt
-				.class("mt-px h-fit")
-				.children(
-					Badge(h, { variant: "tag", className: cn(mode.className, "block text-center") }).children(
-						mode.label,
-					),
-				),
-			h.dd.class("min-w-0 truncate font-mono text-2xs text-foreground").children(lookup.example),
-			h.dd
-				.class("col-start-2 text-2xs text-muted-foreground leading-relaxed")
-				.children(
-					lookup.does,
-					" ",
-					Typography(h, { tone: "subtle" }).children("(", lookup.note, ")"),
-				),
-		)
+	const mode = LOOKUP_MODES.get(lookup.mode) ?? { label: lookup.mode, tone: undefined }
+	return h.div.class("grid grid-cols-[3.75rem_1fr] gap-x-2 gap-y-0.5").children(
+		h.dt.class("mt-px h-fit").children(
+			Badge(h, {
+				variant: "tag",
+				softTone: mode.tone,
+				className: "block text-center",
+			}).children(mode.label),
+		),
+		h.dd.class("min-w-0 truncate font-mono text-2xs text-foreground").children(lookup.example),
+		h.dd
+			.class("col-start-2 text-2xs text-muted-foreground leading-relaxed")
+			.children(lookup.does, " ", Typography(h, { tone: "subtle" }).children("(", lookup.note, ")")),
+	)
 }
 
 const SearchHelpContent = (h: H) => [
@@ -260,7 +263,12 @@ const FacetSection = (
 	title: string,
 	facet: Facet,
 	options: ReadonlyArray<FilterOption>,
-	extra: Readonly<{ isSearchable?: boolean; colorOf?: (name: string) => string | undefined }> = {},
+	extra: Readonly<{
+		isSearchable?: boolean
+		colorOf?: (name: string) => string | undefined
+		description?: string
+		threshold?: FilterThreshold<LogsRailMessage>
+	}> = {},
 ) =>
 	FilterSection(h, {
 		title,
@@ -274,6 +282,66 @@ const FacetSection = (
 		onExclude: (name) => LogsRailMessage.ClickedExcludeFacetOption({ facet, name }),
 		...extra,
 	})
+
+const FLOOR_HELP =
+	"Min on a level keeps it and everything above, compared on the severity number. A log that carries only a severity text has no number and is left out."
+
+const mostSevereFirst = Order.flip(
+	Order.mapInput(Order.Number, (option: FilterOption) => severityRank(option.name)),
+)
+
+/** The levels most severe first, with a row for the floor's level when no log in the window has it. */
+const severityRows = (
+	severities: ReadonlyArray<FilterOption>,
+	floor: Option.Option<number>,
+): ReadonlyArray<FilterOption> => {
+	const isRowOf = (name: string, set: number) => Option.contains(offeredSeverityFloor(name), set)
+	const missing = Option.filter(
+		floor,
+		(set) =>
+			isRowOf(severityFloorLabel(set), set) &&
+			!Arr.some(severities, (option) => isRowOf(option.name, set)),
+	)
+	return Arr.sort(
+		[
+			...severities,
+			...Arr.map(Arr.fromOption(missing), (set) => ({ name: severityFloorLabel(set), count: 0 })),
+		],
+		mostSevereFirst,
+	)
+}
+
+/** The floor in the severity rows: Min on a row sets it, the row then reads "WARN and above". */
+const floorThreshold = (floor: Option.Option<number>): FilterThreshold<LogsRailMessage> => ({
+	text: "Min",
+	suffix: "and above",
+	actionOf: (name) =>
+		Option.getOrUndefined(
+			Option.map(offeredSeverityFloor(name), (rowFloor) => ({
+				label: `${name} and above`,
+				onPick: LogsRailMessage.ClickedSeverityFloor({ floor: rowFloor }),
+			})),
+		),
+	isThreshold: (name) =>
+		Option.exists(offeredSeverityFloor(name), (rowFloor) => Option.contains(floor, rowFloor)),
+	isBelow: (name) => Option.exists(floor, (set) => isLevelBelowFloor(name, set)),
+	collapsedLabel: Option.getOrUndefined(Option.map(floor, (set) => `${severityFloorLabel(set)}+`)),
+})
+
+/** Exact levels by checkbox, and a floor ("WARN and above") from a row's Min action. */
+const SeveritySection = (
+	h: H,
+	model: LogsRailModel,
+	query: LogsQuery,
+	severities: ReadonlyArray<FilterOption>,
+) => {
+	const floor = validSeverityFloor(query.minSeverity)
+	return FacetSection(h, model, query, "Severity", "severities", severityRows(severities, floor), {
+		colorOf: (name) => SEVERITY_COLORS[name],
+		description: FLOOR_HELP,
+		threshold: floorThreshold(floor),
+	})
+}
 
 /**
  * The facets failed: the search stays, so the page keeps its shape and a query can still be typed.
@@ -321,9 +389,7 @@ const LoadedRail = (
 		FilterSidebarHeader(h, isFiltered ? { onClear: LogsRailMessage.ClickedClearAllFilters() } : {}),
 		...FilterSidebarBody(h, "logs-filters", [
 			LogSearchInput(h, searchTextOf(model, query), model.isSearchHelpOpen),
-			FacetSection(h, model, query, "Severity", "severities", facets.severities, {
-				colorOf: (name) => SEVERITY_COLORS[name],
-			}),
+			SeveritySection(h, model, query, facets.severities),
 			FacetSection(h, model, query, "Environment", "deploymentEnvs", facets.deploymentEnvs),
 			pinnedNamespace !== null
 				? PinnedNamespaceNotice(h, pinnedNamespace, LogsRailMessage.ClickedClearNamespacePin())
@@ -381,7 +447,7 @@ export const LogsRail = Html.component({
 		CompletedReadRememberedSections: ($, { remembered }) =>
 			$.evolve({ sections: (sections) => withRemembered(sections, remembered) }),
 		ChangedSearchText: ($, { text }) => {
-			const searchGeneration = $.model.searchGeneration + 1
+			const searchGeneration = Num.increment($.model.searchGeneration)
 			return $.evolve({ draft: text, draftFor: $.props.query.search ?? "", searchGeneration }).run(
 				WaitSearchDebounce.make({ generation: searchGeneration }),
 			)
@@ -404,6 +470,7 @@ export const LogsRail = Html.component({
 			$.emit(changed(editedFacet($.props.query, facet, () => onlyValue(name), true))),
 		ClickedExcludeFacetOption: ($, { facet, name }) =>
 			$.emit(changed(editedFacet($.props.query, facet, (lists) => excludedValue(lists, name), false))),
+		ClickedSeverityFloor: ($, { floor }) => $.emit(changed(withSeverityFloor($.props.query, floor))),
 		ClickedClearAllFilters: ($) =>
 			$.evolve({ draft: "", draftFor: "" }).emit(changed(withoutFilters($.props.query))),
 		ClickedClearNamespacePin: ($) => $.emit(LogsRailEvents.RequestedClearNamespacePin()),

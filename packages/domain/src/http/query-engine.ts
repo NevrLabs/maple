@@ -1,6 +1,6 @@
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api"
 import { ServiceIdentity } from "../service-identity"
-import { Effect, Schema, String as Str } from "effect"
+import { DateTime as DT, Effect, Option, Schema, String as Str } from "effect"
 import { AWS_INFRA_KIND_IDS } from "../aws-infra"
 import { CostCurrency, CostDimension, CostFilters, CostMetric, CostProvider } from "../cost"
 import { GCP_INFRA_SERVICE_IDS, GCP_INFRA_SOURCE_IDS } from "../gcp-infra"
@@ -116,6 +116,10 @@ export class SpanHierarchyResponse extends Schema.Class<SpanHierarchyResponse>("
 			resourceAttributes: Schema.String,
 		}),
 	),
+	/** True when the trace stores more spans than `data` holds (the 5,000 span cap). */
+	truncated: Schema.optionalKey(Schema.Boolean),
+	/** Spans stored in the window read. Absent when a truncated trace could not be counted. */
+	totalSpanCount: Schema.optionalKey(Schema.Number),
 }) {}
 
 export class SpanDetailRequest extends Schema.Class<SpanDetailRequest>("SpanDetailRequest")({
@@ -133,6 +137,25 @@ export const SpanEventSchema = Schema.Struct({
 	/** Event time minus span start, in ms (sub-millisecond precision). */
 	offsetMs: Schema.Number,
 	attributes: Schema.Record(Schema.String, Schema.String),
+})
+
+const SpanAttributeMap = Schema.Record(Schema.String, Schema.String)
+
+/** One OTel span link. Ids stay plain strings: a link may point at a context no SDK validated. */
+export const SpanLinkSchema = Schema.Struct({
+	traceId: Schema.String,
+	spanId: Schema.String,
+	/** W3C `tracestate` of the linked context; empty when it had none. */
+	traceState: Schema.String,
+	attributes: SpanAttributeMap,
+})
+
+/** The instrumentation scope (library) that produced a span. Fields are empty when unset. */
+export const SpanScopeSchema = Schema.Struct({
+	name: Schema.String,
+	version: Schema.String,
+	schemaUrl: Schema.String,
+	attributes: SpanAttributeMap,
 })
 
 export class TraceSpanEventsRequest extends Schema.Class<TraceSpanEventsRequest>("TraceSpanEventsRequest")({
@@ -168,6 +191,13 @@ export class SpanDetailResponse extends Schema.Class<SpanDetailResponse>("SpanDe
 			spanAttributes: Schema.String,
 			resourceAttributes: Schema.String,
 			events: Schema.optionalKey(Schema.Array(SpanEventSchema)),
+			links: Schema.optionalKey(Schema.Array(SpanLinkSchema)),
+			scope: Schema.optionalKey(SpanScopeSchema),
+			/** W3C `tracestate` of the span's own context. */
+			traceState: Schema.optionalKey(Schema.String),
+			/** How many population spans the stored row stands for; 1 when unsampled. */
+			sampleRate: Schema.optionalKey(Schema.Number),
+			resourceSchemaUrl: Schema.optionalKey(Schema.String),
 		}),
 	),
 }) {}
@@ -401,28 +431,17 @@ export class ServiceDependenciesRequest extends Schema.Class<ServiceDependencies
 	deploymentEnv: Schema.optional(DeploymentEnvironment),
 }) {}
 
-export class ServiceDependenciesResponse extends Schema.Class<ServiceDependenciesResponse>(
-	"ServiceDependenciesResponse",
-)({
-	data: Schema.Array(WireRow),
-}) {}
-
 export class ServiceDbEdgesRequest extends Schema.Class<ServiceDbEdgesRequest>("ServiceDbEdgesRequest")({
 	startTime: TinybirdDateTime,
 	endTime: TinybirdDateTime,
 	deploymentEnv: Schema.optional(DeploymentEnvironment),
 }) {}
 
-export class ServiceDbEdgesResponse extends Schema.Class<ServiceDbEdgesResponse>("ServiceDbEdgesResponse")({
-	data: Schema.Array(WireRow),
-}) {}
-
 // Cloudflare direct-integration Workers analytics, one row per Worker
 // pseudo-service (`cloudflare-worker/{script}`), overlaid onto matching
 // instrumented service-map nodes. No `deploymentEnv` — the analytics poller's
 // metrics carry no deployment.environment dimension. Response merges the
-// counter + percentile rollups server-side; generic record shape mirrors
-// ServiceDbEdgesResponse.
+// counter + percentile rollups server-side.
 export class ServiceCloudflareStatsRequest extends Schema.Class<ServiceCloudflareStatsRequest>(
 	"ServiceCloudflareStatsRequest",
 )({
@@ -1649,6 +1668,39 @@ export class ServiceDeploysRequest extends Schema.Class<ServiceDeploysRequest>("
 	),
 ) {}
 
+/** One side of a recorded deployment, bounded even when the deployment took hours. */
+export class DeploymentTrafficRequest extends Schema.Class<DeploymentTrafficRequest>(
+	"DeploymentTrafficRequest",
+)({
+	startTime: TinybirdDateTime,
+	endTime: TinybirdDateTime,
+	targets: Schema.Array(
+		Schema.Struct({
+			service: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+			release: Schema.String.check(Schema.isMaxLength(256)),
+		}),
+	).check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+	environment: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+	region: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
+}) {}
+
+export const DeploymentTrafficRow = Schema.Struct({
+	errorTypes: Schema.Array(Schema.String),
+	service: Schema.String,
+	spans: Schema.Number,
+	errors: Schema.Number,
+	p95Ms: Schema.Number,
+	versioned: Schema.Number,
+	matched: Schema.Number,
+	lastRevision: Schema.String,
+})
+export type DeploymentTrafficRow = typeof DeploymentTrafficRow.Type
+export class DeploymentTrafficResponse extends Schema.Class<DeploymentTrafficResponse>(
+	"DeploymentTrafficResponse",
+)({
+	rows: Schema.Array(DeploymentTrafficRow),
+}) {}
+
 export class ServiceDeploysResponse extends Schema.Class<ServiceDeploysResponse>("ServiceDeploysResponse")({
 	/** Versions first seen inside the window, newest first. */
 	deploys: Schema.Array(DeployVerificationRow),
@@ -1845,12 +1897,6 @@ const ServicePlatformRow = Schema.Struct({
 	/** Absent from an API older than service identities. */
 	identity: Schema.optionalKey(ServiceIdentity),
 })
-
-export class ServicePlatformsResponse extends Schema.Class<ServicePlatformsResponse>(
-	"ServicePlatformsResponse",
-)({
-	data: Schema.Array(ServicePlatformRow),
-}) {}
 
 const ServiceWorkloadKindLiteral = Schema.Literals(["deployment", "statefulset", "daemonset", "unknown"])
 
@@ -3144,8 +3190,8 @@ export class WebAnalyticsAiCrawlersResponse extends Schema.Class<WebAnalyticsAiC
 
 /** A real calendar day: `2026-02-31` round-trips through UTC to another date, so it is rejected. */
 const isCalendarDay = (value: string): boolean => {
-	const date = new Date(`${value}T00:00:00Z`)
-	return Number.isFinite(date.getTime()) && Str.startsWith(`${value}T`)(date.toISOString())
+	const date = DT.make(`${value}T00:00:00Z`)
+	return Option.isSome(date) && DT.formatIsoDateUtc(date.value) === value
 }
 
 /** A Google (Pacific) day, `YYYY-MM-DD`. */
@@ -3327,9 +3373,9 @@ const COST_WINDOW_MAX_YEAR = 2100
 const CostWindowDateTime = TinybirdDateTime.check(
 	Schema.makeFilter((value: string) => {
 		const instant = `${Str.slice(0, 10)(value)}T${Str.slice(11, 19)(value)}`
-		const date = new Date(`${instant}Z`)
+		const date = DT.make(`${instant}Z`)
 		return (
-			(Number.isFinite(date.getTime()) && Str.startsWith(instant)(date.toISOString())) ||
+			(Option.isSome(date) && Str.startsWith(instant)(DT.formatIso(date.value))) ||
 			"Expected a real calendar date and time"
 		)
 	}),
@@ -4794,6 +4840,13 @@ export class QueryEngineApiGroup extends HttpApiGroup.make("queryEngine")
 			payload: ServiceDetailOverviewRequest,
 			success: ServiceDetailOverviewResponse,
 			// Embeds an `execute` sub-query, so it can also surface QueryEngineValidationError.
+			error: validatedQueryEndpointErrors,
+		}).annotate(ScopedTelemetry, true),
+	)
+	.add(
+		HttpApiEndpoint.post("deploymentTraffic", "/deployment-traffic", {
+			payload: DeploymentTrafficRequest,
+			success: DeploymentTrafficResponse,
 			error: validatedQueryEndpointErrors,
 		}).annotate(ScopedTelemetry, true),
 	)

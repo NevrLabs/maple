@@ -3,8 +3,6 @@
 /** The CI tab's runs list (Effect UI): its pages, each run's meta and failed jobs, and its footer. */
 import type { CodeReviewCiRun } from "@maple/domain/http"
 import { formatDuration } from "@maple/ui/lib/format"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
 import { ErrorState } from "@maple/views/kit/ErrorState"
@@ -18,7 +16,7 @@ import { TextLink, TextLinkButton } from "@maple/views/kit/TextLink"
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
 import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { externalUrl, pullRequestUrl } from "../model/kit/ci-format"
 import { ListRelativeTime } from "../../../kit/RelativeTime"
@@ -66,7 +64,7 @@ const RunMeta = (h: H, run: CodeReviewCiRun, prUrl: string | null) =>
 
 const FailedJobs = (h: H, run: CodeReviewCiRun) => {
 	const failed = run.failedJobs.slice(0, FAILED_JOBS_SHOWN)
-	const hidden = run.failedJobs.length - failed.length
+	const hidden = Num.subtract(run.failedJobs.length, failed.length)
 	if (failed.length === 0) return null
 	return VStack(h, { gap: "0.5", as: "ul", className: "mt-1 text-xs" }).children(
 		Arr.map(failed, (job) => {
@@ -75,15 +73,16 @@ const FailedJobs = (h: H, run: CodeReviewCiRun) => {
 				.key(job.job)
 				.children(
 					jobUrl === null
-						? h.span.class(cn("shrink-0 font-medium", TONE_TEXT.crit)).children(job.job)
-						: h.a
-								.class(
-									cn(
-										"shrink-0 font-medium hover:underline active:underline",
-										TONE_TEXT.crit,
-									),
-								)
-								.attrs({ href: jobUrl, target: "_blank", rel: "noreferrer" })
+						? Typography(h, { weight: "medium", tone: "error", className: "shrink-0" }).children(
+								job.job,
+							)
+						: TextLink(h, {
+								href: jobUrl,
+								tone: "error",
+								weight: "medium",
+								className: "shrink-0",
+							})
+								.attrs({ target: "_blank", rel: "noreferrer" })
 								.children(job.job),
 					job.reason === ""
 						? null
@@ -150,7 +149,7 @@ type Pages = Queries["runs"]
 
 /** The newest page's state: loading, failed with a retry, or a way to the next one. */
 const Footer = (h: H, pages: Pages, filter: string) => {
-	const last = pages[pages.length - 1]
+	const last = pages[Num.decrement(pages.length)]
 	if (last === undefined) return null
 	const result = last.result
 	if (AsyncResult.isSuccess(result))

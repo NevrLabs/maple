@@ -12,8 +12,8 @@ import { Panel, PanelChartBody, PanelHeader } from "@maple/views/kit/Panel"
 import { Skeleton, SkeletonBlock } from "@maple/views/kit/Skeleton"
 import { VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { textLinkClass } from "@maple/views/kit/text-link.helpers"
-import { Array as Arr, Stream } from "effect"
+import { TextLink } from "@maple/views/kit/TextLink"
+import { Number as Num, Array as Arr, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../route"
 import { DashboardPage, type RailSheets } from "../../kit/DashboardPage"
@@ -68,17 +68,16 @@ const LatestOccurrences = (h: H, view: IssueView, detail: Detail) => {
 				action:
 					detail.sampleTraces.length <= LATEST_OCCURRENCES
 						? undefined
-						: h.a
-								.attrs({
-									href: hrefOf(
-										AppRoute.ErrorIssue({
-											issueId: view.issueId,
-											search: { ...view.search, tab: "occurrences" },
-										}),
-									),
-									class: textLinkClass("muted", false, "text-xs"),
-								})
-								.children(`All ${detail.sampleTraces.length} samples`),
+						: TextLink(h, {
+								href: hrefOf(
+									AppRoute.ErrorIssue({
+										issueId: view.issueId,
+										search: { ...view.search, tab: "occurrences" },
+									}),
+								),
+								tone: "muted",
+								size: "xs",
+							}).children(`All ${detail.sampleTraces.length} samples`),
 			}),
 			OccurrencesTable(h, latest, clockOf(view), {
 				columns: occurrenceColumnsOf(latest),
@@ -118,14 +117,12 @@ const MergedNotice = (h: H, view: IssueView, issue: Detail["issue"]) =>
 					AlertTitle(h).children("Merged into another issue"),
 					AlertDescription(h).children(
 						"New occurrences of this error land on ",
-						h.a
-							.attrs({
-								href: hrefOf(
-									AppRoute.ErrorIssue({ issueId: issue.mergedIntoIssueId, search: {} }),
-								),
-								class: textLinkClass("primary", false),
-							})
-							.children("the issue it was merged into"),
+						TextLink(h, {
+							href: hrefOf(
+								AppRoute.ErrorIssue({ issueId: issue.mergedIntoIssueId, search: {} }),
+							),
+							tone: "primary",
+						}).children("the issue it was merged into"),
 						canTriage(view) ? ". Unmerge it to track it on its own again." : ".",
 					),
 					// Unmerging is triage: a viewer without it sees Unmerge locked with who can.
@@ -175,7 +172,7 @@ const ChartSlot = (h: H, view: IssueView, detail: Detail) => {
 }
 
 const windowCountOf = (detail: Detail) =>
-	Arr.reduce(detail.timeseries, 0, (sum, bucket) => sum + bucket.count)
+	Arr.reduce(detail.timeseries, 0, (sum, bucket) => Num.sum(sum, bucket.count))
 
 const Overview = (h: H, view: IssueView, detail: Detail, signal: Signal | null) => {
 	const { issue } = detail
@@ -188,7 +185,7 @@ const Overview = (h: H, view: IssueView, detail: Detail, signal: Signal | null) 
 				: {
 						label: formatBucket(chartWindowOf(view.window).bucketMs),
 						count: signal.dense.length,
-						total: Arr.reduce(signal.dense, 0, (sum, count) => sum + count),
+						total: Arr.reduce(signal.dense, 0, (sum, count) => Num.sum(sum, count)),
 					},
 		surge: signal?.surge ?? null,
 		...clockOf(view),
@@ -356,7 +353,7 @@ export const IssueLoaded = (
 				active: tab,
 				showOccurrences: detail.issue.kind === "error",
 				occurrenceCount: detail.sampleTraces.length,
-				activityCount: eventCountOf(view) + escalationsOf(view).length,
+				activityCount: Num.sum(eventCountOf(view), escalationsOf(view).length),
 			}),
 			rightPanel: RightPanel(h, view, detail),
 			rails: extras.rails,

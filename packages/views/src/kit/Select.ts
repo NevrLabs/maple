@@ -1,9 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-import { type Component, Mount, UiSchema, type View } from "effect/ui"
+import { Mount, UiSchema, type View } from "effect/ui"
 import { Html, HtmlCommand } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
-import { Array as Arr, Option, Schema, Stream } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, Stream } from "effect"
 import { triggerId } from "./overlay/popup-state.helpers"
 import { anchoredPopup } from "./overlay/anchored"
 import { Align, positionDefaults, Side } from "./overlay/position"
@@ -446,9 +446,6 @@ export interface SelectViewParts extends SelectPartsState {
 	readonly option: View.Part<"div", [index: number, option: SelectOption]>
 }
 
-/** The values and parts a `Select` hands its consumer's closure. */
-export type SelectParts = Component.Headless.Parts<typeof Select>
-
 /** The popup sits over the trigger (`data-side="none"`), unless the caller anchors it below. */
 const sideOf = (select: SelectViewParts, alignsItem: boolean | undefined): string =>
 	alignsItem !== false && select.isAlignedWithTrigger ? "none" : select.side
@@ -486,12 +483,12 @@ const listChildren = <M>(h: Html.H<M>, select: SelectViewParts, inputs: SelectVi
 					}),
 				]
 			case "Item":
-				return [start + 1, SelectItemView(h, select, inputs, entry.item, start)]
+				return [Num.increment(start), SelectItemView(h, select, inputs, entry.item, start)]
 			case "Group": {
 				const labelId = `${select.id}-group-${entryIndex}`
 				const isSelectLabel = entry.isSelectLabel ?? false
 				return [
-					start + entry.items.length,
+					Num.sum(start, entry.items.length),
 					h.div
 						.attrs({
 							"aria-labelledby": isSelectLabel ? undefined : labelId,
@@ -516,7 +513,7 @@ const listChildren = <M>(h: Html.H<M>, select: SelectViewParts, inputs: SelectVi
 										})
 										.children(entry.label),
 							Arr.map(entry.items, (item, offset) =>
-								SelectItemView(h, select, inputs, item, start + offset),
+								SelectItemView(h, select, inputs, item, Num.sum(start, offset)),
 							),
 						),
 				]

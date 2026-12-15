@@ -17,27 +17,12 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "@maple/query-engine/ch/tables"
 import { avgWhere, isoBucket } from "@maple/query-engine/ch/format"
 import {
+	CF_ATTR,
 	CF_FILTERABLE,
 	CF_METRIC,
 	cloudflareFilterConditions,
-	cloudflareHostAttr,
 	type CloudflareFilterOpts,
 } from "./cloudflare-infra-filters"
-
-export interface CloudflareZoneFirewallTimeseriesOutput {
-	readonly bucket: string
-	/** Cloudflare action: block / challenge / jschallenge / managed_challenge / skip / log / …. */
-	readonly action: string
-	readonly events: number
-}
-
-export interface CloudflareZoneFirewallTopOutput {
-	readonly source: string
-	readonly action: string
-	readonly ruleId: string
-	readonly host: string
-	readonly events: number
-}
 
 /** Bucketed security-event counts by action for one zone pseudo-service. */
 export function cloudflareZoneFirewallTimeseriesSQL(opts: CloudflareFilterOpts = {}) {
@@ -67,7 +52,7 @@ export function cloudflareZoneFirewallTopSQL(opts: CloudflareFilterOpts = {}) {
 			source: $.Attributes.get("firewall.source"),
 			action: $.Attributes.get("firewall.action"),
 			ruleId: $.Attributes.get("firewall.rule_id"),
-			host: cloudflareHostAttr($),
+			host: $.Attributes.get(CF_ATTR.host),
 			events: CH.sum($.Value),
 		}))
 		.where(($) => [
@@ -82,20 +67,6 @@ export function cloudflareZoneFirewallTopSQL(opts: CloudflareFilterOpts = {}) {
 		.orderBy(["events", "desc"])
 		.limit(25)
 		.format("JSON")
-}
-
-export interface CloudflareZoneDnsTimeseriesOutput {
-	readonly bucket: string
-	/** DNS RCODE name (NOERROR / NXDOMAIN / SERVFAIL / …). */
-	readonly responseCode: string
-	readonly queries: number
-}
-
-export interface CloudflareZoneDnsBreakdownOutput {
-	/** Query name (poller-capped: top N per window, tail folded into "other"). */
-	readonly queryName: string
-	readonly queries: number
-	readonly nxdomain: number
 }
 
 /** Bucketed DNS query counts by response code for one zone pseudo-service. */
@@ -139,28 +110,6 @@ export function cloudflareZoneDnsBreakdownSQL(opts: CloudflareFilterOpts = {}) {
 		.orderBy(["queries", "desc"])
 		.limit(25)
 		.format("JSON")
-}
-
-export interface CloudflareQueueGaugesOutput {
-	/** `cloudflare-queue/{queueId}`. */
-	readonly serviceName: string
-	readonly accountId: string
-	/** Window-average backlog depth (messages). */
-	readonly backlogMessages: number
-	/** Window-peak backlog depth. */
-	readonly backlogMessagesMax: number
-	/** Window-average backlog size (bytes). */
-	readonly backlogBytes: number
-	/** Window-average consumer concurrency. */
-	readonly consumerConcurrency: number
-}
-
-export interface CloudflareDurableObjectCountersOutput {
-	/** `cloudflare-worker/{scriptName}` — DOs live on their implementing Worker's service. */
-	readonly serviceName: string
-	readonly accountId: string
-	readonly requests: number
-	readonly errors: number
 }
 
 const QUEUE_GAUGE_METRIC_NAMES = [

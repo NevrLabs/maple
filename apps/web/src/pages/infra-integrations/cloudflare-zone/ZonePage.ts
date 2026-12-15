@@ -9,7 +9,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { HStack } from "@maple/views/kit/Stack"
-import { Clock, Duration, Effect, Stream, String as Str } from "effect"
+import { Number as Num, Clock, Duration, Effect, Stream, String as Str, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
 import { toggleFilterValue } from "../model/cloudflare/filters"
@@ -75,7 +75,10 @@ const navigate = (props: ZoneProps, search: ZoneSearch, isReplace = false) =>
 const toggled = (props: ZoneProps, key: Parameters<typeof Msg.ToggledFilter>[0]["key"], value: string) => {
 	if (key === "pathContains") return null
 	const next = toggleFilterValue(filtersOf(props.search)[key], value)
-	return navigate(props, { ...props.search, [key]: next === undefined ? undefined : [...next] })
+	return navigate(props, {
+		...props.search,
+		[key]: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(next), (next) => [...next])),
+	})
 }
 
 export const ZonePageNoDeps = ZoneDef.make({
@@ -145,7 +148,7 @@ export const ZonePageNoDeps = ZoneDef.make({
 		ClickedRetryBreakdown: ($) => $.run(RetryCloudflareBreakdown.make({})),
 		ClickedRetryLiveTraffic: ($) => $.run(RetryCloudflareTopTraffic.make({})),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshCloudflareInfra.make({}))
 				.run(CompleteZoneReloadSpin.make({ version: refreshVersion }))

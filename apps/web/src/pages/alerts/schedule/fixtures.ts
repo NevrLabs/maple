@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The schedule page on fixture data, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
-import { Array as Arr, Effect, Layer, Option } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, Option } from "effect"
 import {
 	checkoutCalendarFeed,
 	checkoutShifts,
@@ -12,7 +12,6 @@ import {
 import { localInputOf } from "../model/shared/schedule-draft"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import {
 	ListOnCallShifts,
 	ListOrgMembers,
@@ -84,8 +83,8 @@ const edited = (answers: ScheduleAnswers, model: ScheduleModel, edit: ScheduleEd
 	const timeZone = schedule?.time_zone ?? "UTC"
 	switch (edit) {
 		case "override": {
-			const startMs = Math.ceil(nowMs / HOUR_MS) * HOUR_MS
-			const endMs = startMs + 8 * HOUR_MS
+			const startMs = Num.multiply(Math.ceil(Num.divideUnsafe(nowMs, HOUR_MS)), HOUR_MS)
+			const endMs = Num.sum(startMs, Num.multiply(8, HOUR_MS))
 			return {
 				...model,
 				isOverrideOpen: true,
@@ -96,7 +95,7 @@ const edited = (answers: ScheduleAnswers, model: ScheduleModel, edit: ScheduleEd
 					startMs,
 					endMs,
 				},
-				overrideOpenCount: model.overrideOpenCount + 1,
+				overrideOpenCount: Num.increment(model.overrideOpenCount),
 			}
 		}
 		case "pick":

@@ -20,7 +20,7 @@ import { ListFooter } from "@maple/views/kit/ListFooter"
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { parseRange } from "@maple/views/kit/filters/range-format"
-import { Array as Arr, Option, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { hasNewDataSince, type NativePageProps, presenceOf, rangeOf } from "../../context"
@@ -157,8 +157,12 @@ export const LocalTracesView = (h: H, model: LocalTracesModel, props: NativePage
 const committedRange = (min: number | undefined, max: number | undefined) => {
 	const [low, high] = min !== undefined && max !== undefined && min > max ? [max, min] : [min, max]
 	return {
-		minDurationMs: low === undefined ? undefined : Math.round(low),
-		maxDurationMs: high === undefined ? undefined : Math.round(high),
+		minDurationMs: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(low), (low) => Num.round(low, 0)),
+		),
+		maxDurationMs: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(high), (high) => Num.round(high, 0)),
+		),
 	}
 }
 
@@ -168,7 +172,7 @@ const durationParams = (range: ReturnType<typeof committedRange>) => ({
 })
 
 const typed = (model: LocalTracesModel, text: string) => {
-	const searchVersion = model.searchVersion + 1
+	const searchVersion = Num.increment(model.searchVersion)
 	return {
 		next: { searchText: text, searchVersion },
 		wait: WaitTracesSearch.make({ version: searchVersion }),
@@ -203,12 +207,14 @@ const emptyListSubscription = (props: NativePageProps, queries: Queries | undefi
 	if (queries.list.value.items.length > 0) return undefined
 	const args = tracesArgsOf(props, queries.window)
 	const anchor = AsyncResult.isSuccess(queries.window) ? queries.window.value.anchorMs : 0
-	return args === undefined
-		? undefined
-		: Subscription.make(
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(args), (args) =>
+			Subscription.make(
 				`traces-empty|${anchor}|${args.search}`,
 				Stream.succeed(LocalTracesMessage.SettledEmpty()),
-			)
+			),
+		),
+	)
 }
 
 export const LocalTracesPageNoDeps = LocalTracesDef.make({
@@ -216,7 +222,7 @@ export const LocalTracesPageNoDeps = LocalTracesDef.make({
 	update: {
 		ClickedRefresh: ($) => {
 			if ($.model.isReloading) return $.model
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshTraces.make({}))
 				.run(RefetchedInPlace.make({}))
@@ -260,7 +266,7 @@ export const LocalTracesPageNoDeps = LocalTracesDef.make({
 				),
 			),
 		ChangedDurationDraft: ($, { min, max }) => {
-			const durationVersion = $.model.durationVersion + 1
+			const durationVersion = Num.increment($.model.durationVersion)
 			return $.evolve({
 				durationDraft: { min, max },
 				durationFor: durationKey(traceFiltersOf($.props)),
@@ -282,7 +288,7 @@ export const LocalTracesPageNoDeps = LocalTracesDef.make({
 			return $.evolve({
 				durationDraft: durationDraftOf(next),
 				durationFor: durationKey(next),
-				durationVersion: $.model.durationVersion + 1,
+				durationVersion: Num.increment($.model.durationVersion),
 			}).run(replace(paramsHash($.props, durationParams(range))))
 		},
 		AppliedDuration: ($, { min, max }) => {
@@ -291,7 +297,7 @@ export const LocalTracesPageNoDeps = LocalTracesDef.make({
 			return $.evolve({
 				durationDraft: durationDraftOf(next),
 				durationFor: durationKey(next),
-				durationVersion: $.model.durationVersion + 1,
+				durationVersion: Num.increment($.model.durationVersion),
 			}).run(replace(paramsHash($.props, durationParams(range))))
 		},
 		ClickedClearFilters: ($) => $.run(replace(paramsHash($.props, clearedFilters()))),

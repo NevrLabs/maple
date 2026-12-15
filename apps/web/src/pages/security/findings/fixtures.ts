@@ -31,7 +31,7 @@ import {
 	ListSecurityFindings,
 	ReadFindingsClock,
 } from "../../../queries/security-findings"
-import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
+import { SECURITY_NOW_MS } from "../fixtures"
 import { seededFindingsPage } from "./FindingsPage"
 import {
 	CreateFindingIssue,
@@ -75,7 +75,6 @@ const failed = (failure: LoadFailure): FindingsFixture => ({
 	seed: {},
 })
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const FINDINGS_STATES: ReadonlyArray<readonly [string, FindingsFixture]> = [
 	["populated", answered(populatedFindings(now))],
 	["partial", answered(partialFindings(now))],
@@ -113,6 +112,7 @@ const fixtureData = (fixture: FindingsFixture) =>
 		AlertDestinationRows.toLayer(() => Stream.make([])),
 		writes,
 	)
+
 export const findingsFixturePage = (fixture: FindingsFixture) => seededFindingsPage(fixture.seed)
 
 /** The page on fixtures with the real app requests, for the shell lab's island. */
@@ -126,6 +126,3 @@ export const findingsFixtureProps = <E extends NativePageEnvelope>(
 	...envelope,
 	search: fixture.search,
 })
-
-export const findingsFixtureEnvelope = (fixture: FindingsFixture) =>
-	findingsFixtureProps(securityFixtureEnvelope("org_lab"), fixture)

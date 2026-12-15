@@ -47,6 +47,9 @@ pub fn build_resource(cfg: ResourceConfig) -> Resource {
     if let Some(revision) = detect_head_revision() {
         attrs.push(KeyValue::new("vcs.ref.head.revision", revision));
     }
+    if let Ok(region) = env::var("MAPLE_REGION") {
+        attrs.push(KeyValue::new("maple.region", region));
+    }
     attrs.extend(detect_platform());
     // Last, so ECS task metadata overrides the env-derived platform keys.
     attrs.extend(cfg.host_attributes);
@@ -338,13 +341,14 @@ pub fn auth_internal_span() -> Span {
 }
 
 /// Autumn entitlement gate. Parent of the `autumn.check` client span, which only
-/// fires on an entitlement-cache miss.
+/// fires on an entitlement-cache miss; a stale hit refreshes in its own root span.
 pub fn entitlement_internal_span(signal_path: &'static str) -> Span {
     info_span!(
         "ingest.entitlement_check",
         otel.kind = "internal",
         "maple.signal" = signal_path,
         "maple.ingest.cache_hit" = Empty,
+        "maple.billing.stale" = Empty,
         "maple.billing.allowed" = Empty,
         "maple.billing_org_id" = Empty,
     )
@@ -694,6 +698,7 @@ mod tests {
             &entitlement_internal_span("traces"),
             &[
                 "maple.ingest.cache_hit",
+                "maple.billing.stale",
                 "maple.billing.allowed",
                 "maple.billing_org_id",
             ],

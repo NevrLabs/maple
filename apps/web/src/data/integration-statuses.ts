@@ -4,7 +4,7 @@ import type {
 	SupabaseIntegrationStatus,
 } from "@maple/domain/http"
 import type { V2GcpIntegration, V2PlanetScaleIntegration } from "@maple/domain/http/v2"
-import { Clock, Context, Effect, Layer, Option, Ref, SynchronizedRef } from "effect"
+import { Number as Num, Clock, Context, Effect, Layer, Option, Ref, SynchronizedRef } from "effect"
 import { MapleApiV2Client, MapleInternalApiClient } from "../platform/api-clients"
 
 /**
@@ -56,7 +56,7 @@ export const sharedLoader = <A, E>(load: Effect.Effect<A, E>): Effect.Effect<Loa
 					Effect.flatMap(Clock.currentTimeMillis, (nowMs) =>
 						Option.isSome(current) &&
 						current.value.orgId === orgId &&
-						nowMs - current.value.startedAtMs < STATUS_MAX_AGE_MS &&
+						Num.subtract(nowMs, current.value.startedAtMs) < STATUS_MAX_AGE_MS &&
 						options?.refresh !== true
 							? Effect.succeed([current.value.shared, current] as const)
 							: Effect.map(
@@ -92,7 +92,13 @@ export class IntegrationStatuses extends Context.Service<
 				(options) =>
 					Effect.flatMap(Ref.get(openOrg), (org) => {
 						const orgId = options?.orgId ?? Option.getOrUndefined(org)
-						return loader({ ...options, ...(orgId !== undefined && { orgId }) })
+						return loader({
+							...options,
+							...Option.match(Option.fromUndefinedOr(orgId), {
+								onNone: () => undefined,
+								onSome: (orgId) => ({ orgId }),
+							}),
+						})
 					})
 			const cloudflare = yield* sharedLoader(internal.integrations.cloudflareStatus())
 			const railway = yield* sharedLoader(internal.integrations.railwayStatus())

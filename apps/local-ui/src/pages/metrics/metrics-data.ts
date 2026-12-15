@@ -1,4 +1,3 @@
-/** Metric catalog, type summary and sparklines for the Local metrics pages' tests and baselines. */
 import type { MetricsListData } from "./catalog"
 
 const entry = (
@@ -32,4 +31,3 @@ export const FIXTURE_METRICS_LIST: MetricsListData = {
 		{ name: "web", count: 2 },
 	],
 }
-

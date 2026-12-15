@@ -13,7 +13,7 @@ import {
 import { areaY, type ChartValue, defineChart, lineY } from "@tanstack/charts"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
 import { scalePoint } from "@tanstack/charts-scales/point"
-import { Option, Array as Arr } from "effect"
+import { Number as Num, Option, Array as Arr } from "effect"
 import { ChartTooltip, type ChartSpec } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
 import { verticalGradient } from "./fixed-metric-axes"
@@ -131,18 +131,29 @@ const rowsOf = (spec: BenchSpec, bucketSeconds: number | undefined): ReadonlyArr
 	spec.chart !== "Throughput"
 		? spec.rows
 		: Arr.map(spec.rows, (row) => {
-				const throughput = numberOf(row, "throughput") / nonZeroOr(bucketSeconds ?? 1, 1)
-				return { ...row, throughput, errorThroughput: throughput * numberOf(row, "errorRate") }
+				const throughput = Num.divideUnsafe(
+					numberOf(row, "throughput"),
+					nonZeroOr(bucketSeconds ?? 1, 1),
+				)
+				return {
+					...row,
+					throughput,
+					errorThroughput: Num.multiply(throughput, numberOf(row, "errorRate")),
+				}
 			})
 
 /** The y domain and tick format: throughput and latency from 0 to the peak, nice; error rate clamped. */
 const yOf = (spec: BenchSpec, rows: ReadonlyArray<Row>, rateLabel: string) => {
-	const peak = (key: string) => Arr.reduce(rows, 0, (max, row) => Math.max(max, numberOf(row, key)))
+	const peak = (key: string) =>
+		Arr.reduce(rows, 0, (max, row) => Num.ReducerMax.combine(max, numberOf(row, key)))
 	switch (spec.chart) {
 		case "Throughput":
 			return yScale([0, peak("throughput")], (value) => formatThroughput(value, rateLabel), true)
 		case "ErrorRate": {
-			const domain = [0, Math.min(1, Math.max(peak("errorRate") * 1.2, 0.01))] as const
+			const domain = [
+				0,
+				Num.ReducerMin.combine(1, Num.ReducerMax.combine(Num.multiply(peak("errorRate"), 1.2), 0.01)),
+			] as const
 			return yScale(domain, axisTickFormatter("percent", domain), false)
 		}
 		case "Latency": {
@@ -202,7 +213,10 @@ export const buildBenchOverview = (spec: BenchSpec): BuiltChart<Row, ChartValue,
 					: [],
 			marks,
 			scales: { x: xScale(axisContext), y: yOf(spec, rows, rateLabel) },
-			...(spec.marginLeft === undefined ? undefined : { margin: { left: spec.marginLeft } }),
+			...Option.match(Option.fromUndefinedOr(spec.marginLeft), {
+				onNone: () => undefined,
+				onSome: (marginLeft) => ({ margin: { left: marginLeft } }),
+			}),
 			focus: "group-x",
 			focusRing: false,
 			// TODO(tooltip-anchor): anchor the card on the focus store; it follows the pointer.

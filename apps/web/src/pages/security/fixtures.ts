@@ -6,12 +6,12 @@ import { Effect } from "effect"
 import { DESKTOP_MEDIA, fixtureNativeContext, type NativePageEnvelope } from "../../context"
 import { ReadSessionGrants } from "../../queries/session-grants"
 
-/** One fixed instant, so relative times and day counts never move (the baselines' clock). */
+/** One fixed instant, so relative times and day counts never move. */
 export const SECURITY_NOW_MS = Date.UTC(2026, 9, 31, 14, 32)
 
 /**
  * The hosted product at UTC on a desktop, in the `securityPosture` rollout: the session says what
- * the viewer may read, as the lab and the baselines draw it.
+ * the viewer may read, as the lab displays it.
  */
 export const securityFixtureEnvelope = (orgId: string, requiresSession = true): NativePageEnvelope => ({
 	context: fixtureNativeContext({

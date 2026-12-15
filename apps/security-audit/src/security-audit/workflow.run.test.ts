@@ -32,6 +32,7 @@ import {
 } from "@maple/security-audit"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
+	Number as Num,
 	Cause,
 	ConfigProvider,
 	Duration,
@@ -230,7 +231,7 @@ const payloadFor = (runId: string, priorRunId: string | null = null): SecurityAu
 	scopePaths: [],
 	budget: 400,
 	models: {
-		discovery: "deepseek/deepseek-v4.1-flash-1017:nitro",
+		discovery: "deepseek/deepseek-v4.1-flash-1214:nitro",
 		validation: "anthropic/claude-sonnet-5.5",
 	},
 	priorRunId,
@@ -424,7 +425,7 @@ describe("auditWithAgents", () => {
 					status: result.status,
 					charges: charges.length,
 					runSandboxUsd: Option.map(row, (r) => r.sandboxUsd),
-					modelUsd: Math.round((yield* store.orgSpendUsd(0)) * 100) / 100 > 0,
+					modelUsd: Num.round((yield* store.orgSpendUsd(0)) * 100, 0) / 100 > 0,
 				},
 				{ status: "complete", charges: 0, runSandboxUsd: Option.some(0), modelUsd: true },
 			)
@@ -452,7 +453,7 @@ describe("auditWithAgents", () => {
 				const { store, target } = yield* setup
 				yield* store.saveSettings({
 					monthlySpendLimitUsd: 1,
-					discoveryModel: "deepseek/deepseek-v4.1-flash-1017:nitro",
+					discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
 					validationModel: "anthropic/claude-sonnet-5.5",
 					updatedBy: Schema.decodeSync(UserId)("user_a"),
 				})
@@ -471,7 +472,7 @@ describe("auditWithAgents", () => {
 						// Each agent bills $0.30 of models and $0.02 of sandbox: four reach the $1
 						// limit, and the fifth is refused.
 						agents: calls.length,
-						spent: Math.round((yield* store.orgSpendUsd(0)) * 100) / 100,
+						spent: Num.round((yield* store.orgSpendUsd(0)) * 100, 0) / 100,
 						reason: Option.map(row, (r) =>
 							maybe(r.incompleteReason, (reason) =>
 								Arr.contains(Str.split("; ")(reason), "org_spend_limit_reached"),

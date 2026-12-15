@@ -1,7 +1,7 @@
 import * as CH from "@maple/query-engine/ch"
 import type { TimeBounds } from "../../lib/time"
 import { parseAttributes } from "@maple/ui/lib/span-tree"
-import { type DateTime, Effect, Array as Arr } from "effect"
+import { Number as Num, type DateTime, Effect, Array as Arr, Option } from "effect"
 import { localParams, queryRows } from "../../data/local-query"
 import { facetOpts } from "./fetch-facets"
 import { durationBoundsOf, spanMatchOf, type TraceFilters } from "./filters"
@@ -32,8 +32,14 @@ const rootScopedPage = (
 	const compiled = CH.compile(
 		CH.traceListQuery({
 			limit: PAGE_SIZE,
-			...(cursor !== undefined && { cursor }),
-			...(filters.service !== undefined && { serviceName: filters.service }),
+			...Option.match(Option.fromUndefinedOr(cursor), {
+				onNone: () => undefined,
+				onSome: (cursor) => ({ cursor }),
+			}),
+			...Option.match(Option.fromUndefinedOr(filters.service), {
+				onNone: () => undefined,
+				onSome: (service) => ({ serviceName: service }),
+			}),
 			...spanMatchOf(filters),
 			// `errorsOnly: false` means "only non-errored" in the engine; off means "no filter".
 			...(filters.errorsOnly && { errorsOnly: true }),
@@ -48,7 +54,7 @@ const rootScopedPage = (
 		Arr.map(rows, (row): TraceRow => ({
 			traceId: row.traceId,
 			startTime: row.startTime,
-			durationMs: row.durationMicros / 1000,
+			durationMs: Num.divideUnsafe(row.durationMicros, 1000),
 			spanCount: row.spanCount,
 			services: row.services,
 			rootSpanName: row.rootSpanName,
@@ -80,7 +86,10 @@ const spanScopedPage = (
 			CH.compile(
 				CH.traceSummariesQuery({
 					limit: PAGE_SIZE,
-					...(cursor !== undefined && { cursor }),
+					...Option.match(Option.fromUndefinedOr(cursor), {
+						onNone: () => undefined,
+						onSome: (cursor) => ({ cursor }),
+					}),
 					...facetOpts(filters),
 				}),
 				params,
@@ -122,6 +131,6 @@ export const fetchTracePage = (
 
 /** Only a full page asks for another. */
 export const nextCursor = (page: ReadonlyArray<TraceRow>): TraceCursor | undefined => {
-	const last = page.length === PAGE_SIZE ? page[page.length - 1] : undefined
+	const last = page.length === PAGE_SIZE ? page[Num.decrement(page.length)] : undefined
 	return last ? { timestamp: last.startTime, traceId: last.traceId } : undefined
 }

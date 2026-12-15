@@ -40,7 +40,7 @@ import {
 	ListCloudFindings,
 	ReadCloudClock,
 } from "../../../queries/security-cloud"
-import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
+import { SECURITY_NOW_MS } from "../fixtures"
 import { CloudPageNoDeps } from "./CloudPage"
 import { RetryCloud } from "./messages"
 
@@ -64,6 +64,7 @@ const fixtureData = (fixture: CloudFixture) =>
 		GetCloudFinding.toLayer(() => fixture.detail ?? Effect.never),
 		RetryCloud.toLayer(() => Effect.void),
 	)
+
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const cloudIslandFixturePage = (fixture: CloudFixture) =>
 	CloudPageNoDeps.pipe(Component.provide([fixtureData(fixture), ...appRequestsLayer]))
@@ -74,9 +75,6 @@ export const cloudFixtureProps = <E extends NativePageEnvelope>(envelope: E, fix
 	search: fixture.search,
 	findingSearch: fixture.findingSearch,
 })
-
-export const cloudFixtureEnvelope = (fixture: CloudFixture) =>
-	cloudFixtureProps(securityFixtureEnvelope("org_lab"), fixture)
 
 const now = SECURITY_NOW_MS
 
@@ -112,7 +110,6 @@ const finding = (
 	detail: Effect.succeed(detail),
 })
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const CLOUD_STATES: ReadonlyArray<readonly [string, CloudFixture]> = [
 	["cloud", list(populatedOverview(now), cloudFindingsOf(now))],
 	["cloud-no-connection", list(noConnectionOverview, noCloudFindings)],

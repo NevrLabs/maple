@@ -5,7 +5,6 @@ import type { UptimeMonitorId } from "@maple/domain"
 import type { AlertDestinationRow } from "@maple/web-data/collections/alerts"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
@@ -17,9 +16,8 @@ import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Textarea } from "@maple/views/kit/Textarea"
 import { Typography } from "@maple/views/kit/Typography"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import {
 	ASSERTION_OPS,
 	ASSERTION_TYPES,
@@ -79,21 +77,19 @@ export const InputField = (
 			})
 			.value(options.value)
 			.on("input", ({ value }) => changed(options.field)(value))
-	return h.div
-		.class(cn(vstackClass({ gap: "1.5" }), options.className))
-		.children(
-			FieldLabel(h, id, options.label, options.isLabelHidden),
-			options.suffix === undefined
-				? bind(Input(h, { id }))
-				: InputGroup(h).children(
-						bind(InputGroupInput(h, { id })),
-						InputGroupAddon(h, { align: "inline-end" }).children(
-							InputGroupText(h).children(options.suffix),
-						),
+	return VStack(h, { gap: "1.5", className: options.className }).children(
+		FieldLabel(h, id, options.label, options.isLabelHidden),
+		options.suffix === undefined
+			? bind(Input(h, { id }))
+			: InputGroup(h).children(
+					bind(InputGroupInput(h, { id })),
+					InputGroupAddon(h, { align: "inline-end" }).children(
+						InputGroupText(h).children(options.suffix),
 					),
-			options.hint !== undefined &&
-				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(options.hint),
-		)
+				),
+		options.hint !== undefined &&
+			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(options.hint),
+	)
 }
 
 export const SelectField = (
@@ -108,7 +104,7 @@ export const SelectField = (
 		isLabelHidden?: boolean
 	}>,
 ) =>
-	h.div.class(cn(vstackClass({ gap: "1.5" }), options.className)).children(
+	VStack(h, { gap: "1.5", className: options.className }).children(
 		FieldLabel(h, selectControlId(options.id), options.label, options.isLabelHidden),
 		SelectControl(h, {
 			id: options.id,
@@ -204,7 +200,7 @@ export const RequestSection = (h: H, form: Form, isAdvancedOpen: boolean) => [
 
 const AssertionRow = (h: H, row: AssertionDraft, index: number) => {
 	const needsTarget = row.type === "json_path" || row.type === "header"
-	const check = `Check ${index + 1}`
+	const check = `Check ${Num.increment(index)}`
 	return HStack(h, { gap: "2", wrap: true, as: "li" })
 		.key(String(row.id))
 		.children(
@@ -252,7 +248,7 @@ const AssertionRow = (h: H, row: AssertionDraft, index: number) => {
 							),
 					)
 				: h.span.class("flex-1"),
-			IconButton(h, { variant: "ghost-muted", label: `Remove check ${index + 1}` }, [
+			IconButton(h, { variant: "ghost-muted", label: `Remove check ${Num.increment(index)}` }, [
 				Icon(h, "XmarkIcon"),
 			]).on("click", Msg.RemovedAssertion({ id: row.id })),
 		)

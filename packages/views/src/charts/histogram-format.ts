@@ -1,13 +1,13 @@
 import { formatNumber, formatValueByUnit } from "@maple/ui/lib/format"
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 // Histogram bin label formatting. Shared by the definition (tick labels) and the view (tooltip heading).
 
 /** Index of the dash separating a bin label's two bounds, or -1 ("-50--20" -> 3). */
 const splitBoundsAt = (name: string): number => {
-	for (let index = 1; index < name.length; index += 1) {
+	for (let index = 1; index < name.length; index = Num.increment(index)) {
 		if (name[index] !== "-") continue
-		const previous = name[index - 1]
+		const previous = name[Num.decrement(index)]
 		if (previous === "-" || previous === "e" || previous === "E") continue
 		return index
 	}
@@ -22,6 +22,3 @@ export const binLowerBoundLabel = (name: string): string => {
 
 export const formatBound = (value: number, unit: string | null): string =>
 	unit !== null && Str.startsWith("duration_")(unit) ? formatValueByUnit(value, unit) : formatNumber(value)
-
-export const formatInterval = (from: number, to: number): string =>
-	`${formatNumber(from)} – ${formatNumber(to)}`

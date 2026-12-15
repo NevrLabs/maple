@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { cn } from "@maple/ui/lib/utils"
 import { styleText } from "@maple/views/kit/style-text"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 
 // `SeriesLegend` (Effect UI), as `page/kit/series-legend`: a swatch, a muted label and its value.
 
@@ -34,25 +34,25 @@ const Swatch = <M>(h: Html.H<M>, kind: SeriesLegendSwatch, color: string) => {
 			return h.span.attrs({
 				"aria-hidden": "true",
 				class: "h-0.5 w-3 shrink-0 self-center rounded-full",
-				style: styleText({ background: color }),
+				style: styleText({ "--series-color": color, background: "var(--series-color)" }),
 			})
 		case "dashed":
 			return h.span.attrs({
 				"aria-hidden": "true",
 				class: "w-3 shrink-0 self-center border-t border-dashed",
-				style: styleText({ borderColor: color }),
+				style: styleText({ "--series-color": color, borderColor: "var(--series-color)" }),
 			})
 		case "square":
 			return h.span.attrs({
 				"aria-hidden": "true",
 				class: cn(STYLES.swatch, "shrink-0 rounded-xs"),
-				style: styleText({ background: color }),
+				style: styleText({ "--series-color": color, background: "var(--series-color)" }),
 			})
 		case "dot":
 			return h.span.attrs({
 				"aria-hidden": "true",
 				class: cn(STYLES.swatch, "shrink-0 rounded-full"),
-				style: styleText({ background: color }),
+				style: styleText({ "--series-color": color, background: "var(--series-color)" }),
 			})
 	}
 }
@@ -67,7 +67,7 @@ export const SeriesLegend = <M>(
 	}>,
 ) => {
 	const shown = options.maxItems === undefined ? options.items : Arr.take(options.items, options.maxItems)
-	const overflow = options.items.length - shown.length
+	const overflow = Num.subtract(options.items.length, shown.length)
 	return h.div.class(cn(STYLES.root, options.className)).children(
 		Arr.map(shown, (item) =>
 			h.span

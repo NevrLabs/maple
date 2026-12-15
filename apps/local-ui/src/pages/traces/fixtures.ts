@@ -12,4 +12,3 @@ export const tracesProps = (search = "", tracesPresence?: PresenceState): Native
 		tracesPresence === undefined ? {} : { presence: { traces: tracesPresence } },
 	),
 })
-

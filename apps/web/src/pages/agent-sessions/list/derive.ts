@@ -1,5 +1,5 @@
 /** The sessions list's search: its filters, sort, warehouse inputs and evaluation options. */
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { AiSessionSortDir, AiSessionSortKey } from "@maple/domain/http"
 import type { ListAiSessionsInput } from "@maple/web-data/warehouse/ai-sessions"
 import type { Types } from "effect"
@@ -106,7 +106,7 @@ export const parseEvaluationOptionKey = (
 /** The warehouse filter inputs for a search and the resolved window. */
 export const filterInputs = (search: Search, window: TimeWindow): FilterInputs => {
 	const sort = sortOf(search)
-	const query = search.q === undefined ? undefined : Str.trim(search.q)
+	const query = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(search.q), Str.trim))
 	return {
 		startTime: window.startTime,
 		endTime: window.endTime,
@@ -119,8 +119,16 @@ export const filterInputs = (search: Search, window: TimeWindow): FilterInputs =
 		search: query === undefined || query === "" ? undefined : query,
 		hasErrors: search.hasErrors === true ? true : undefined,
 		excludeTraceSessions: search.grouped === true ? true : undefined,
-		durationMinMs: search.durationMin === undefined ? undefined : search.durationMin * 1000,
-		durationMaxMs: search.durationMax === undefined ? undefined : search.durationMax * 1000,
+		durationMinMs: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(search.durationMin), (durationMin) =>
+				Num.multiply(durationMin, 1000),
+			),
+		),
+		durationMaxMs: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(search.durationMax), (durationMax) =>
+				Num.multiply(durationMax, 1000),
+			),
+		),
 		costMin: search.costMin,
 		costMax: search.costMax,
 		tokensMin: search.tokensMin,

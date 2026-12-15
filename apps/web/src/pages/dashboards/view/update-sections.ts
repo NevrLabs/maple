@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** Group steps: view state rides the URL with replace; every structural change is one write. */
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	localSectionView,
 	type SectionViewSearch,
@@ -66,15 +66,27 @@ const titleOf = ($: $, sectionId: string, tabId: string | null): Option.Option<s
 const sectionAction = ($: $, sectionId: string, value: string) => {
 	const sections = sectionsOf($)
 	const index = Option.getOrUndefined(Arr.findFirstIndex(sections, (section) => section.id === sectionId))
-	const section = index === undefined ? undefined : sections[index]
+	const section = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(index), (index) => sections[index]),
+	)
 	if (index === undefined || section === undefined) return $.model
 	switch (value) {
 		case "add-tab":
 			return $.run(...writeOf($, SectionEdit.AddTab({ sectionId })))
 		case "move-up":
-			return $.run(...writeOf($, SectionEdit.ReorderSections({ fromIndex: index, toIndex: index - 1 })))
+			return $.run(
+				...writeOf(
+					$,
+					SectionEdit.ReorderSections({ fromIndex: index, toIndex: Num.decrement(index) }),
+				),
+			)
 		case "move-down":
-			return $.run(...writeOf($, SectionEdit.ReorderSections({ fromIndex: index, toIndex: index + 1 })))
+			return $.run(
+				...writeOf(
+					$,
+					SectionEdit.ReorderSections({ fromIndex: index, toIndex: Num.increment(index) }),
+				),
+			)
 		case "collapsed-default":
 			return $.run(
 				...writeOf(

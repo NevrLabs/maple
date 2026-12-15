@@ -183,7 +183,7 @@ import {
 	SPAN_USER_NAME_STATE_SQL,
 	WEB_REQUEST_SQL,
 } from "./user-activity-sql"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { SLO_LATENCY_THRESHOLDS_MS } from "@maple/primitives"
 
 export const serviceUsageLogsMv = defineMaterializedView("service_usage_logs_mv", {
@@ -582,7 +582,8 @@ const SLO_LATENCY_LADDER_SQL = Arr.join(
 		`sum(SampleRate) AS ${SLO_LATENCY_COVERAGE_COLUMN}`,
 		...Arr.map(
 			SLO_LATENCY_THRESHOLDS_MS,
-			(ms) => `sumIf(SampleRate, Duration < ${ms * 1_000_000}) AS ${sloLatencyColumnName(ms)}`,
+			(ms) =>
+				`sumIf(SampleRate, Duration < ${Num.multiply(ms, 1_000_000)}) AS ${sloLatencyColumnName(ms)}`,
 		),
 	],
 	",\n          ",
@@ -2263,16 +2264,16 @@ const infraMetricsHourlySql = (metricType: "sum" | "gauge") => `
 export const infraMetricsHourlySumMv = defineMaterializedView("infra_metrics_hourly_sum_mv", {
 	description: "Rolls up the infra pages' sum metrics hourly per series into infra_metrics_hourly.",
 	datasource: infraMetricsHourly,
-	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
-	// before changing it, or a rebuild empties the target.
+	// Altered in place: the target was backfilled by hand, so a rebuild would empty it.
+	deploymentMethod: "alter",
 	nodes: [node({ name: "infra_metrics_hourly_sum_mv_node", sql: infraMetricsHourlySql("sum") })],
 })
 
 export const infraMetricsHourlyGaugeMv = defineMaterializedView("infra_metrics_hourly_gauge_mv", {
 	description: "Rolls up the infra pages' gauge metrics hourly per series into infra_metrics_hourly.",
 	datasource: infraMetricsHourly,
-	// Tinybird refuses `alter` on a view's first deploy. Once it exists, set `deploymentMethod: "alter"`
-	// before changing it, or a rebuild empties the target.
+	// Altered in place: the target was backfilled by hand, so a rebuild would empty it.
+	deploymentMethod: "alter",
 	nodes: [node({ name: "infra_metrics_hourly_gauge_mv_node", sql: infraMetricsHourlySql("gauge") })],
 })
 
@@ -2877,7 +2878,7 @@ export const personPropertiesTracesMv = defineMaterializedView("person_propertie
 			sql: personPropertyOpsSql({
 				source: "traces",
 				arrayJoin: `arrayMap(
-          k -> concat('$', substring(k, ${PRODUCT_EVENT_ATTRIBUTE_NAMESPACE.length + 1})),
+          k -> concat('$', substring(k, ${Num.increment(PRODUCT_EVENT_ATTRIBUTE_NAMESPACE.length)})),
           arrayFilter(k -> ${personPropertySpanKeySql("k")}, mapKeys(SpanAttributes))
         ) AS OpKey`,
 				value: `SpanAttributes[concat('${PRODUCT_EVENT_ATTRIBUTE_NAMESPACE}', substring(OpKey, 2))]`,

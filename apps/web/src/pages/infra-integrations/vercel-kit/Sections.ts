@@ -22,17 +22,9 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
-import {
-	deploymentStateLabel,
-	deploymentTone,
-	percentOf,
-} from "../model/vercel/integration/vercel-model"
-import {
-	buildDurationMs,
-	isFailedBuild,
-	vercelBuildLogAttrs,
-} from "../model/vercel/list-model"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
+import { deploymentStateLabel, deploymentTone, percentOf } from "../model/vercel/integration/vercel-model"
+import { buildDurationMs, isFailedBuild, vercelBuildLogAttrs } from "../model/vercel/list-model"
 import { type Clock, LEAD_COLUMN, ROW_CLASS } from "../model/vercel/view-parts"
 import { AppRoute, hrefOf } from "../../../route"
 import { ColumnHead, DataTable, DataTableEmpty, SkeletonRows } from "../../../kit/DataTable"
@@ -111,8 +103,10 @@ export const buildLogsHref = (deployment: VercelDeploymentSummary, nowMs: number
 		AppRoute.Logs({
 			search: {
 				attrs: [...vercelBuildLogAttrs(deployment.id)],
-				startTime: formatWarehouseDateTime(deployment.createdAt - MINUTE),
-				endTime: formatWarehouseDateTime((deployment.readyAt ?? nowMs) + 5 * MINUTE),
+				startTime: formatWarehouseDateTime(Num.subtract(deployment.createdAt, MINUTE)),
+				endTime: formatWarehouseDateTime(
+					Num.sum(deployment.readyAt ?? nowMs, Num.multiply(5, MINUTE)),
+				),
 			},
 		}),
 	)
@@ -160,9 +154,8 @@ const BuildRow = <M>(
 	clock: Clock,
 	projectName: ((projectId: string) => string) | null,
 ) =>
-	h.div
+	HStack(h, { gap: "4", className: ROW_CLASS })
 		.key(deployment.id)
-		.class(ROW_CLASS)
 		.children(
 			HStack(h, { as: "span", gap: "1.5", className: "w-[104px] shrink-0 text-xs" }).children(
 				StatusDot(h, { tone: deploymentTone(deployment.state), size: "lg" }),
@@ -272,7 +265,7 @@ export const TRACES_OFF: DrainOff = {
 }
 
 const coldStartTone = (percent: number | null): string =>
-	ERROR_RATE_TEXT[errorRateLevel(percent === null ? 0 : percent / 100)]
+	ERROR_RATE_TEXT[errorRateLevel(percent === null ? 0 : Num.divideUnsafe(percent, 100))]
 
 const FunctionRow = <M>(
 	h: H<M>,
@@ -296,7 +289,7 @@ const FunctionRow = <M>(
 			.children(
 				percent === null
 					? EMPTY_VALUE
-					: `${formatPercent(percent / 100)} · ${formatNumber(fn.coldStarts)}`,
+					: `${formatPercent(Num.divideUnsafe(percent, 100))} · ${formatNumber(fn.coldStarts)}`,
 			),
 		h.span
 			.class(cn(NUM, "hidden w-[80px] md:block"))
@@ -352,12 +345,12 @@ export const FunctionsSection = <M>(
 							return FunctionRow(
 								h,
 								fn,
-								select === undefined
-									? undefined
-									: {
-											isSelected: select.route === fn.route,
-											onClick: select.onSelect(fn.route),
-										},
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(select), (select) => ({
+										isSelected: select.route === fn.route,
+										onClick: select.onSelect(fn.route),
+									})),
+								),
 							)
 						}),
 			),

@@ -22,7 +22,7 @@ import { Timestamp } from "@maple/views/kit/Timestamp"
 import { Typography } from "@maple/views/kit/Typography"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { AsyncResult } from "effect/reactivity"
 import { AsyncResult as AR } from "effect/reactivity"
 import { formatClock, formatUsd, gateOf, isLive } from "../kit/format"
@@ -213,7 +213,9 @@ export const GapsPanel = (h: H, run: SecurityAuditRunDetail, units: Slot<Securit
 					.children(
 						Typography(h, { size: "lg", numeric: true }).children(
 							String(
-								Arr.reduce(entry.statuses, 0, (sum, status) => sum + countOf(run, status)),
+								Arr.reduce(entry.statuses, 0, (sum, status) =>
+									Num.sum(sum, countOf(run, status)),
+								),
 							),
 						),
 						Typography(h, { size: "xs", tone: "muted" }).children(entry.label),
@@ -238,9 +240,11 @@ const EventRow = (h: H, event: SecurityAuditEvent, timeZone: string, nowMs: numb
 				className: typographyClass({ tone: "muted", mono: true }),
 			}),
 			VStack(h, { gap: "0.5", shrink: true, as: "span" }).children(
-				h.span
-					.class(cn("text-sm break-words", line.isProblem && "text-severity-warn"))
-					.children(line.sentence),
+				Typography(h, {
+					size: "sm",
+					className: "break-words",
+					tone: line.isProblem ? "warning" : undefined,
+				}).children(line.sentence),
 				...(line.meta === null || line.meta === ""
 					? []
 					: [Typography(h, { tone: "muted", mono: true }).children(line.meta)]),

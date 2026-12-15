@@ -9,7 +9,6 @@ import { Effect, Layer, Option, Stream } from "effect"
 import type { InvestigationSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {

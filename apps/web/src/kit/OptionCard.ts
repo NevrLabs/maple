@@ -7,7 +7,7 @@ import { ChoiceCard, choiceCheckClass } from "@maple/views/kit/ChoiceCard"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { PIXEL_GLYPHS } from "@maple/views/kit/icons.generated"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 
 // Onboarding's option card (Effect UI), as `page/onboarding/option-card`: media, title, description
 // and a drawn check over a hidden radio or checkbox, and the pixel glyph. Each is drawn at its end state.
@@ -109,7 +109,7 @@ const rasterOrder = (segments: ReadonlyArray<string>): ReadonlyArray<string> => 
 	return [...segments].sort((a, b) => {
 		const p = origin(a)
 		const q = origin(b)
-		return p.y !== q.y ? p.y - q.y : p.x - q.x
+		return p.y !== q.y ? Num.subtract(p.y, q.y) : Num.subtract(p.x, q.x)
 	})
 }
 
@@ -120,7 +120,9 @@ const segmentPath = <M>(h: Html.H<M>, d: string, opacity?: string) =>
 		"stroke-width": "2",
 		"stroke-linecap": "square",
 		// The string Foldkit's `h.Style` writes, so the glyph matches it byte for byte.
-		style: opacity === undefined ? undefined : `opacity: ${opacity}`,
+		style: Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(opacity), (opacity) => `opacity: ${opacity}`),
+		),
 	})
 
 /** An onboarding pixel glyph on its tile, drawn at its end state: primary when selected. */

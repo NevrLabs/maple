@@ -4,7 +4,6 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import type { Html } from "effect/ui/html"
 import { ALL_VALUE, type VariableValues } from "@maple/query-client"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"
@@ -26,7 +25,7 @@ import { TabsView } from "@maple/views/kit/Tabs"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { DateTime, Number as Num, Array as Arr, String as Str } from "effect"
 import type { OptionsState } from "../model/kit/variables"
 import { boardShareOf, chartShareOf, embedUrl, type ShareLinkRange, type ShareRow } from "./lib/share"
 import { REFRESH_INTERVAL_OPTIONS } from "../../../route/dashboard-controls"
@@ -58,7 +57,8 @@ export type EmbedDialogOptions = Readonly<{
 }>
 
 /** `YYYY-MM-DD HH:MM:SS` in UTC, the only shape the share API accepts. */
-const warehouseDateTime = (ms: number) => Str.replace("T", " ")(Str.slice(0, 19)(new Date(ms).toISOString()))
+const warehouseDateTime = (ms: number) =>
+	Str.replace("T", " ")(Str.slice(0, 19)(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 
 const IframeSnippet = (h: H, url: string, tab: "html" | "react") => {
 	const html = Arr.join(
@@ -187,7 +187,7 @@ const UrlOptions = (h: H, options: EmbedDialogOptions) => {
 			icon: "ClockIcon",
 			param: "from, to",
 			description: "Fixed window in UTC, set both. Overrides range",
-			example: `&from=${warehouseDateTime(now - 12 * 3600_000)}&to=${warehouseDateTime(now)}`,
+			example: `&from=${warehouseDateTime(Num.subtract(now, Num.multiply(12, 3600_000)))}&to=${warehouseDateTime(now)}`,
 		},
 		{
 			key: "refresh",
@@ -284,7 +284,7 @@ const EmbedContent = (h: H, options: EmbedDialogOptions) => {
 					: options.error !== null
 						? []
 						: [Skeleton(h, { className: "h-8 rounded-lg sm:h-7" })]
-	return [...body, error !== null && h.p.class(cn(TONE_TEXT.crit, "text-xs")).children(error)]
+	return [...body, error !== null && Typography(h, { as: "p", size: "xs", tone: "error" }).children(error)]
 }
 
 export const EmbedDialog = (h: H, options: EmbedDialogOptions) =>

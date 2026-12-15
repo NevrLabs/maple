@@ -1,4 +1,3 @@
-/** The ingest rule editor's states, as the answers and edits both page versions were drawn from. */
 import type { V2IngestRule } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { toLoadFailure } from "@maple/views/data/load-failure"
