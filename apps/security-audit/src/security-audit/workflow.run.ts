@@ -229,13 +229,17 @@ interface FailedAttemptSpend {
  * in its own durable step, so a replay neither reserves nor bills it twice. After it, `charge` records
  * and bills what its models cost, which the next `admit` counts. The run's step context is captured once.
  */
+/** The account an invocation is admitted under: the org's own model credential, which Maple bills nothing for, or Maple's. */
+type AuditAccount = "own" | "maple"
+
 const durableAgents = <E>(
 	agentsOf: Effect.Effect<AuditAgentsApi, E>,
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	admit: (agentId: string) => Effect.Effect<Admission, AuditStoreError | AiCreditsUnavailable>,
 	charge: (agentId: string, costUsd: number) => Effect.Effect<void, AuditStoreError>,
 	failedSpend: FailedAttemptSpend,
-): AuditAgentsApi => invocationOf(agentsOf, step, admit, charge, failedSpend)
+	account: AuditAccount,
+): AuditAgentsApi => invocationOf(agentsOf, step, admit, charge, failedSpend, account)
 
 /** The agents for one invocation; when they cannot be set up (the org's provider refused its credential), the step fails with the provider's sentence, as any agent that cannot run does. */
 const takeAgents = <E>(agentsOf: Effect.Effect<AuditAgentsApi, E>, invocation: AgentInvocation) =>
@@ -273,6 +277,7 @@ const invocationOf = <E>(
 	admit: (agentId: string) => Effect.Effect<Admission, AuditStoreError | AiCreditsUnavailable>,
 	charge: (agentId: string, costUsd: number) => Effect.Effect<void, AuditStoreError>,
 	failedSpend: FailedAttemptSpend,
+	account: AuditAccount,
 ): AuditAgentsApi => ({
 	run: (invocation) => {
 		const refused = (message: string, reason: string) =>
@@ -282,8 +287,12 @@ const invocationOf = <E>(
 		// admission's own reading of whether the sandbox fee is waived for the org's own account. A
 		// replay whose admission and answer are recorded never asks the provider; a run refused before
 		// any agent never asks.
+		// Named for the account it admits under. A grant that waived Maple's credit check and sandbox
+		// fee for the org's own credential is not reused once, after an eviction, the org no longer has
+		// one: that invocation is admitted again, under Maple's account. A grant under Maple's account keeps
+		// its name, so runs in flight across this change replay as they were.
 		const admitted: Effect.Effect<Admission, AuditBudgetExhaustedError> = durableStep(
-			`org-budget:${invocation.agentId}`,
+			`org-budget:${invocation.agentId}${account === "own" ? ":own" : ""}`,
 			Effect.flatMap(takeAgents(agentsOf, invocation), () => admit(invocation.agentId)),
 			ADMISSION_RETRY,
 		).pipe(
@@ -860,7 +869,17 @@ export const auditWithAgents = <E>(
 			changedSincePrior,
 		}).pipe(
 			Effect.provide([
-				Layer.succeed(AuditAgents, durableAgents(agents, workflowStep, admit, charge, failedSpend)),
+				Layer.succeed(
+					AuditAgents,
+					durableAgents(
+						agents,
+						workflowStep,
+						admit,
+						charge,
+						failedSpend,
+						ownKey() ? "own" : "maple",
+					),
+				),
 				Layer.succeed(AuditStore, retried(store)),
 			]),
 		)

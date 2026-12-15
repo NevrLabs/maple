@@ -518,7 +518,10 @@ export const runChatSessionTurn = (
 					credentialRefusal !== undefined && input.resume !== undefined
 						? { attempts: input.resume.attempt, fileFindings: true }
 						: input.abandoned
-				if (credentialRefusal !== undefined && input.abandoned === undefined) {
+				// A resume, not a settle run the session scheduled: it owns its review only while that is still
+				// running, leaving one re-queued for a newer attempt (the same review id) to that attempt.
+				const refusedResume = credentialRefusal !== undefined && input.abandoned === undefined
+				if (refusedResume) {
 					observability.failureReason = `ModelCredential:${credentialFailureReason(credentialRefusal)}`
 				}
 				if (Result.isFailure(taken) && abandoned === undefined) {
@@ -598,8 +601,11 @@ export const runChatSessionTurn = (
 														Option.match({
 															onNone: () => false,
 															onSome: (review) =>
-																review.status === "queued" ||
-																review.status === "running",
+																// A refused resume owns only a running review; a queued one is a newer attempt's.
+																refusedResume
+																	? review.status === "running"
+																	: review.status === "queued" ||
+																		review.status === "running",
 														}),
 													),
 													Effect.catchCause(() => Effect.succeed(true)),
@@ -632,12 +638,16 @@ export const runChatSessionTurn = (
 										// A review the session gave up on was interrupted; one whose provider refused
 										// on resume says so, when it had saved nothing to file.
 										reviewInterrupted: reviewFailureError(
-											input.abandoned === undefined && credentialRefusal !== undefined
+											refusedResume
 												? credentialFailureReason(credentialRefusal)
 												: "interrupted",
 										),
 										failReview: (orgId, id, error) =>
-											reviews.failReview(orgId, id, error),
+											(refusedResume ? reviews.failRunningReview : reviews.failReview)(
+												orgId,
+												id,
+												error,
+											),
 										failReply: (orgId, id, error) =>
 											conversations.failReply(orgId, id, error),
 									})
