@@ -17,6 +17,7 @@
 //    metrics must sum per-branch averages instead of collapsing raw timestamps
 //    across branches that were sampled milliseconds apart.
 
+import { Record as Rec } from "effect"
 import { finiteOrZero } from "@maple/query-engine/ch/format"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, fromQuery, param } from "@maple-dev/effect-orm/clickhouse"

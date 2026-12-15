@@ -365,3 +365,4 @@ export type VercelHeaderCase = Readonly<{
 	status: VercelIntegrationStatus
 	grants?: ReadonlyArray<Policy.Permission>
 	isSyncing?: boolean
+}>

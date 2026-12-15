@@ -73,3 +73,4 @@ export const FIXTURE_THREAD: ReadonlyArray<UIMessage> = [
 		role: "assistant",
 		parts: [tool("t5", "query_data", { state: "input-available", output: undefined })],
 	},
+]

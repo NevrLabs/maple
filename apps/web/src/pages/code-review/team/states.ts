@@ -82,3 +82,4 @@ export const TEAM = teamOf([
 	member("zoe-q", 2),
 	// CI runs and no reviewed pull request: drawn as a plain label.
 	member("ci-only", 0, { resolvedFindings: 0, openAtMergeFindings: 0, shippedClean: 0 }),
+])

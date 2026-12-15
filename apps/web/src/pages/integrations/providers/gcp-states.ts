@@ -183,3 +183,4 @@ export const GCP_STATES: ReadonlyArray<readonly [string, GcpCase]> = [
 	["configure-apply-alchemy-prompt", apply(fresh, { method: "alchemy", prompt: true })],
 	["configure-apply-prompt-failed", apply(fresh, { method: "terraform", prompt: false })],
 	["configure-several-folder", { status: ok(GCP_SEVERAL), configure: { stage: "choose", connector: 2 } }],
+]

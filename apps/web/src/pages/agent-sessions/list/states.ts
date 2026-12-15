@@ -113,3 +113,4 @@ export type ListAnswers = Readonly<{
 	isPainted?: boolean | undefined
 	/** The list end came into view: the next page is out. */
 	isLoadingMore?: boolean | undefined
+}>

@@ -26,3 +26,4 @@ export const INVITATION: UserInvitation = {
 	orgId: "org_heartbeat",
 	orgName: "Heartbeat",
 	imageUrl: "",
+}

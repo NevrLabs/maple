@@ -8,3 +8,4 @@ export type SheetAnswers = Readonly<{
 	runs?: Answer<CodeReviewCiRunsResponse> | undefined
 	/** The host tab's time preset, which the sheet's links keep. */
 	timePreset?: string | undefined
+}>

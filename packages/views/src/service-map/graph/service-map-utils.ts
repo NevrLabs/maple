@@ -431,8 +431,10 @@ export function buildFlowElements({
 	const services = deriveServiceList(edges, serviceOverviews, keyOf)
 
 	// One row per node key. The overview already holds one row per (service, deploy),
-	// so this is the same fold `aggregateServiceOverviews` does under the split rule.
-	const overviewMap = new Map<string, ServiceMapOverviewRow>()
+	// so this is the same fold `aggregateServiceOverviews` does under the split rule. A node
+	// is one deploy here, so the multi-environment flag upstream's merged rows carry is
+	// never set (NevrLabs selfhost: nodes keyed per deploy).
+	const overviewMap = new Map<string, AggregatedOverview<ServiceMapOverviewRow>>()
 	for (const row of serviceOverviews) {
 		const key = keyOf(row.serviceName, row.environment)
 		if (!overviewMap.has(key)) overviewMap.set(key, row)

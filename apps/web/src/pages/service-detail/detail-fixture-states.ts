@@ -1,8 +1,8 @@
 // Inputs and read responses for the service detail page.
 import type { V2SourceMap } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import type { Commit } from "../../kit/service-metrics/points"
 import type { ServiceRuntime } from "../../kit/service-runtimes"
+import type { Commit } from "../../kit/service-metrics/points"
 import type { UptimeMonitor } from "../../kit/uptime/derive"
 import type { ServiceSearch } from "../../route/search"
 import type {
@@ -61,3 +61,4 @@ export type DetailState = Readonly<{
 	nowMs: number
 	audience?: "scoped"
 	answers: DetailAnswers
+}>
