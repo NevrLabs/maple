@@ -1,6 +1,6 @@
 import type { ChatAbortReason } from "@maple/domain/chat-session-stub"
 import type { PrReviewFailureReason } from "@maple/domain/http"
-import { Deferred, Effect, Fiber } from "effect"
+import { Array as Arr, Deferred, Effect, Fiber, String as Str } from "effect"
 import { assert, describe, it } from "vitest"
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 import {
@@ -257,7 +257,7 @@ describe("an unfinished investigation's error", () => {
 describe("reviewOwnership", () => {
 	it("lets a refused resume settle only a review still running, and keeps what was saved for a queued one", () => {
 		assert.deepStrictEqual(
-			(["running", "queued", "unreadable", "completed", "gone"] as const).map((standing) =>
+			Arr.map(["running", "queued", "unreadable", "completed", "gone"] as const, (standing) =>
 				reviewOwnership(standing, true),
 			),
 			["settle", "retain", "retain", "none", "none"],
@@ -266,7 +266,7 @@ describe("reviewOwnership", () => {
 
 	it("lets the session's settle run file and fail any review still active, as it always did", () => {
 		assert.deepStrictEqual(
-			(["running", "queued", "unreadable", "completed", "gone"] as const).map((standing) =>
+			Arr.map(["running", "queued", "unreadable", "completed", "gone"] as const, (standing) =>
 				reviewOwnership(standing, false),
 			),
 			["settle", "settle", "settle", "none", "none"],
@@ -319,7 +319,7 @@ describe("settleCredentialRefusal", () => {
 		assert.deepStrictEqual(endings, [
 			{ reason: "error", error: investigationFailureError("org_key_rejected") },
 		])
-		assert.isFalse(investigationFailureError("org_key_rejected").includes("Anthropic"))
+		assert.isFalse(Str.includes("Anthropic")(investigationFailureError("org_key_rejected")))
 		assert.strictEqual(observability.outcome, "error")
 		assert.strictEqual(observability.failureReason, "ModelCredential:org_key_rejected")
 	})
