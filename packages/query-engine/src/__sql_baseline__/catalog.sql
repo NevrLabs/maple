@@ -1593,11 +1593,12 @@ SELECT
         GROUP BY containerName, hostName) AS containers
         FORMAT JSON
 
--- builder:cost:costBreakdownQuery:byServiceWithLinks  [f4ae98d8]
+-- builder:cost:costBreakdownQuery:byServiceWithLinks  [748cfa85]
 SELECT
           latest.service AS key,
           ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) AS cost,
           ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) AS previousCost,
+          greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0), ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) * -1) AS costSize,
           greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) - ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0), ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) - ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0)) AS changeSize
         FROM (SELECT
           cost_daily.Date AS date,
@@ -1635,15 +1636,16 @@ SELECT
           AND cost_daily.Currency = 'USD'
         GROUP BY date, sourceId, provider, account, cloudService, serviceCategory, usageType, region, resource, service, storedService, chargeCategory, currency) AS latest
         GROUP BY key
-        ORDER BY cost DESC, key ASC
+        ORDER BY costSize DESC, key ASC
         LIMIT 50
         FORMAT JSON
 
--- builder:cost:costBreakdownQuery:byUsageTypeEffectiveByChange  [539cbf8f]
+-- builder:cost:costBreakdownQuery:byUsageTypeEffectiveByChange  [20a0f187]
 SELECT
           latest.usageType AS key,
           ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) AS cost,
           ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) AS previousCost,
+          greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0), ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) * -1) AS costSize,
           greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) - ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0), ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) - ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0)) AS changeSize
         FROM (SELECT
           cost_daily.Date AS date,
@@ -2160,7 +2162,7 @@ SELECT
           AND error_events_by_time.Timestamp <= '2026-01-03 14:15:00'
         FORMAT JSON
 
--- builder:errors:errorTickBootstrapIssuesQuery:bootstrap-window  [43b589c9]
+-- builder:errors:errorTickBootstrapIssuesQuery:bootstrap-window  [72c94f2b]
 SELECT
           toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
           any(error_events_by_time.ServiceName) AS serviceName,
@@ -2174,23 +2176,25 @@ SELECT
           max(error_events_by_time.Timestamp) AS lastSeen
         FROM error_events_by_time
         WHERE error_events_by_time.OrgId = 'org_sql_catalog'
+          AND error_events_by_time.ServiceName != 'maple-uptime'
           AND error_events_by_time.Timestamp >= '2026-01-01 10:30:00'
           AND error_events_by_time.Timestamp < '2026-01-03 14:15:00'
         GROUP BY fingerprintHash
         FORMAT JSON
 
--- builder:errors:errorTickFirstErrorMinuteQuery:first-error-minute  [b184bf95]
+-- builder:errors:errorTickFirstErrorMinuteQuery:first-error-minute  [bfcbea21]
 SELECT
           error_fingerprints_minutely.Minute AS minute
         FROM error_fingerprints_minutely
         WHERE error_fingerprints_minutely.OrgId = 'org_sql_catalog'
+          AND error_fingerprints_minutely.ServiceName != 'maple-uptime'
           AND error_fingerprints_minutely.Minute >= '2026-01-01 10:30:00'
           AND error_fingerprints_minutely.Minute < '2026-01-03 14:15:00'
         ORDER BY minute ASC
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:errorTickIssuesQuery:cursor-window  [55871f3d]
+-- builder:errors:errorTickIssuesQuery:cursor-window  [df82a2c1]
 SELECT
           toString(error_fingerprints_minutely.FingerprintHash) AS fingerprintHash,
           any(error_fingerprints_minutely.ServiceName) AS serviceName,
@@ -2204,6 +2208,7 @@ SELECT
           max(error_fingerprints_minutely.LastSeen) AS lastSeen
         FROM error_fingerprints_minutely
         WHERE error_fingerprints_minutely.OrgId = 'org_sql_catalog'
+          AND error_fingerprints_minutely.ServiceName != 'maple-uptime'
           AND error_fingerprints_minutely.Minute >= '2026-01-01 10:30:00'
           AND error_fingerprints_minutely.Minute < '2026-01-03 14:15:00'
         GROUP BY fingerprintHash
@@ -4786,7 +4791,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:default  [e21aac86]
+-- builder:infra:listPodsQuery:default  [16cebe89]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -4860,59 +4865,9 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
-          AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-        GROUP BY MetricName, Resource, Point
-UNION ALL
-SELECT
-          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
-          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
-          sum(metrics_sum.Value) AS Total,
-          count() AS Samples,
-          max(metrics_sum.Value) AS Peak,
-          min(metrics_sum.Value) AS Floor,
-          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
-          countIf(metrics_sum.Value > 0) AS PositiveSamples,
-          min(if(Value > 0, Value, inf)) AS PositiveFloor,
-          min(metrics_sum.TimeUnix) AS FirstSeen,
-          max(metrics_sum.TimeUnix) AS LastSeen,
-          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
-          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
-          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
-        FROM metrics_sum
-        WHERE metrics_sum.OrgId = 'org_sql_catalog'
-          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
-          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
-          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
-        GROUP BY MetricName, Resource, Point
-UNION ALL
-SELECT
-          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
-          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
-          sum(metrics_gauge.Value) AS Total,
-          count() AS Samples,
-          max(metrics_gauge.Value) AS Peak,
-          min(metrics_gauge.Value) AS Floor,
-          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
-          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
-          min(if(Value > 0, Value, inf)) AS PositiveFloor,
-          min(metrics_gauge.TimeUnix) AS FirstSeen,
-          max(metrics_gauge.TimeUnix) AS LastSeen,
-          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
-          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
-          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
-        FROM metrics_gauge
-        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
-          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
-          AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
         GROUP BY MetricName, Resource, Point
 ) AS pod_partials
         GROUP BY podName) AS pods
@@ -5031,7 +4986,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:scopedFiltered  [9d2144e9]
+-- builder:infra:listPodsQuery:scopedFiltered  [e13922ba]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -5105,68 +5060,12 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
-          AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND positionCaseInsensitive(infra_metrics_hourly.Resource['k8s.pod.name'], 'checkout') > 0
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] IN ('prod')
           AND infra_metrics_hourly.Resource['k8s.node.name'] NOT IN ('node-a')
-        GROUP BY MetricName, Resource, Point
-UNION ALL
-SELECT
-          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
-          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
-          sum(metrics_sum.Value) AS Total,
-          count() AS Samples,
-          max(metrics_sum.Value) AS Peak,
-          min(metrics_sum.Value) AS Floor,
-          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
-          countIf(metrics_sum.Value > 0) AS PositiveSamples,
-          min(if(Value > 0, Value, inf)) AS PositiveFloor,
-          min(metrics_sum.TimeUnix) AS FirstSeen,
-          max(metrics_sum.TimeUnix) AS LastSeen,
-          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
-          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
-          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
-        FROM metrics_sum
-        WHERE metrics_sum.OrgId = 'org_sql_catalog'
-          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
-          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
-          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
-          AND positionCaseInsensitive(metrics_sum.ResourceAttributes['k8s.pod.name'], 'checkout') > 0
-          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
-          AND metrics_sum.ResourceAttributes['k8s.node.name'] NOT IN ('node-a')
-        GROUP BY MetricName, Resource, Point
-UNION ALL
-SELECT
-          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
-          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
-          sum(metrics_gauge.Value) AS Total,
-          count() AS Samples,
-          max(metrics_gauge.Value) AS Peak,
-          min(metrics_gauge.Value) AS Floor,
-          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
-          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
-          min(if(Value > 0, Value, inf)) AS PositiveFloor,
-          min(metrics_gauge.TimeUnix) AS FirstSeen,
-          max(metrics_gauge.TimeUnix) AS LastSeen,
-          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
-          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
-          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
-        FROM metrics_gauge
-        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
-          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
-          AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
-          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['k8s.pod.name'], 'checkout') > 0
-          AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
-          AND metrics_gauge.ResourceAttributes['k8s.node.name'] NOT IN ('node-a')
         GROUP BY MetricName, Resource, Point
 ) AS pod_partials
         GROUP BY podName) AS pods
@@ -5177,7 +5076,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsSummaryQuery:filtered  [60b65c28]
+-- builder:infra:listPodsSummaryQuery:filtered  [57fb91a3]
 SELECT
           countIf(pods.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS livePods,
           countIf(pods.lastSeen < '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS endedPods,
@@ -5211,65 +5110,11 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
-          AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] IN ('prod')
           AND infra_metrics_hourly.Resource['k8s.cluster.name'] IN ('eu-1')
-        GROUP BY MetricName, Resource, Point
-UNION ALL
-SELECT
-          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
-          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
-          sum(metrics_sum.Value) AS Total,
-          count() AS Samples,
-          max(metrics_sum.Value) AS Peak,
-          min(metrics_sum.Value) AS Floor,
-          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
-          countIf(metrics_sum.Value > 0) AS PositiveSamples,
-          min(if(Value > 0, Value, inf)) AS PositiveFloor,
-          min(metrics_sum.TimeUnix) AS FirstSeen,
-          max(metrics_sum.TimeUnix) AS LastSeen,
-          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
-          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
-          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
-        FROM metrics_sum
-        WHERE metrics_sum.OrgId = 'org_sql_catalog'
-          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
-          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
-          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
-          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
-          AND metrics_sum.ResourceAttributes['k8s.cluster.name'] IN ('eu-1')
-        GROUP BY MetricName, Resource, Point
-UNION ALL
-SELECT
-          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
-          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
-          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
-          sum(metrics_gauge.Value) AS Total,
-          count() AS Samples,
-          max(metrics_gauge.Value) AS Peak,
-          min(metrics_gauge.Value) AS Floor,
-          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
-          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
-          min(if(Value > 0, Value, inf)) AS PositiveFloor,
-          min(metrics_gauge.TimeUnix) AS FirstSeen,
-          max(metrics_gauge.TimeUnix) AS LastSeen,
-          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
-          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
-          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
-        FROM metrics_gauge
-        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
-          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
-          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
-          AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
-          AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
-          AND metrics_gauge.ResourceAttributes['k8s.cluster.name'] IN ('eu-1')
         GROUP BY MetricName, Resource, Point
 ) AS pod_partials
         GROUP BY podName) AS pods
@@ -5964,7 +5809,169 @@ SELECT
         GROUP BY podName
         FORMAT JSON
 
--- builder:infra:podFacetsQuery:default  [cc0c4122]
+-- builder:infra:podFacetsQuery:default  [ec93033c]
+SELECT
+          infra_metrics_hourly.Resource['k8s.pod.name'] AS name,
+          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
+          'pod' AS facetType
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType = 'gauge'
+          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+        GROUP BY name
+        ORDER BY count DESC
+        LIMIT 200
+UNION ALL
+SELECT
+          infra_metrics_hourly.Resource['k8s.namespace.name'] AS name,
+          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
+          'namespace' AS facetType
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType = 'gauge'
+          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['k8s.namespace.name'] != ''
+        GROUP BY name
+        ORDER BY count DESC
+        LIMIT 100
+UNION ALL
+SELECT
+          infra_metrics_hourly.Resource['k8s.node.name'] AS name,
+          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
+          'node' AS facetType
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType = 'gauge'
+          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['k8s.node.name'] != ''
+        GROUP BY name
+        ORDER BY count DESC
+        LIMIT 100
+UNION ALL
+SELECT
+          infra_metrics_hourly.Resource['k8s.cluster.name'] AS name,
+          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
+          'cluster' AS facetType
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType = 'gauge'
+          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['k8s.cluster.name'] != ''
+        GROUP BY name
+        ORDER BY count DESC
+        LIMIT 50
+UNION ALL
+SELECT
+          infra_metrics_hourly.Resource['k8s.deployment.name'] AS name,
+          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
+          'deployment' AS facetType
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType = 'gauge'
+          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['k8s.deployment.name'] != ''
+        GROUP BY name
+        ORDER BY count DESC
+        LIMIT 100
+UNION ALL
+SELECT
+          infra_metrics_hourly.Resource['k8s.statefulset.name'] AS name,
+          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
+          'statefulset' AS facetType
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType = 'gauge'
+          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['k8s.statefulset.name'] != ''
+        GROUP BY name
+        ORDER BY count DESC
+        LIMIT 100
+UNION ALL
+SELECT
+          infra_metrics_hourly.Resource['k8s.daemonset.name'] AS name,
+          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
+          'daemonset' AS facetType
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType = 'gauge'
+          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['k8s.daemonset.name'] != ''
+        GROUP BY name
+        ORDER BY count DESC
+        LIMIT 100
+UNION ALL
+SELECT
+          infra_metrics_hourly.Resource['k8s.job.name'] AS name,
+          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
+          'job' AS facetType
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType = 'gauge'
+          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['k8s.job.name'] != ''
+        GROUP BY name
+        ORDER BY count DESC
+        LIMIT 100
+UNION ALL
+SELECT
+          coalesce(nullIf(infra_metrics_hourly.Resource['deployment.environment.name'], ''), infra_metrics_hourly.Resource['deployment.environment']) AS name,
+          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
+          'environment' AS facetType
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType = 'gauge'
+          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND coalesce(nullIf(infra_metrics_hourly.Resource['deployment.environment.name'], ''), infra_metrics_hourly.Resource['deployment.environment']) != ''
+        GROUP BY name
+        ORDER BY count DESC
+        LIMIT 50
+UNION ALL
+SELECT
+          infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type'] AS name,
+          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
+          'computeType' AS facetType
+        FROM infra_metrics_hourly
+        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
+          AND infra_metrics_hourly.MetricType = 'gauge'
+          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
+          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type'] != ''
+        GROUP BY name
+        ORDER BY count DESC
+        LIMIT 10
+FORMAT JSON
+
+-- builder:infra:podFacetsQuery:rawTier  [cc0c4122]
 SELECT
           metrics_gauge.ResourceAttributes['k8s.pod.name'] AS name,
           uniq(metrics_gauge.ResourceAttributes['k8s.pod.uid']) AS count,
@@ -12198,7 +12205,7 @@ ORDER BY metricServiceName ASC, metricName ASC
 LIMIT 10000
 FORMAT JSON
 
--- builder:service-infra:serviceWorkloadsSQL:default  [b1398b84]
+-- builder:service-infra:serviceWorkloadsSQL:default  [94ff5702]
 SELECT
           swm.serviceName AS serviceName,
           swm.workloadKind AS workloadKind,
@@ -12225,17 +12232,17 @@ SELECT
           arrayElement(infra_points.ResourceAttributes, 'k8s.namespace.name') AS namespace,
           max(arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name')) AS clusterName,
           uniq(arrayElement(infra_points.ResourceAttributes, 'k8s.pod.uid')) AS podCount,
-          avgIf(infra_points.Value, infra_points.MetricName = 'k8s.pod.cpu_limit_utilization') AS avgCpuLimitPct,
+          avgIf(infra_points.Value, infra_points.MetricName IN ('k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization')) AS avgCpuLimitPct,
           avgIf(infra_points.Value, infra_points.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')) AS avgMemoryLimitPct
         FROM (
 SELECT
           metrics_gauge.TimeUnix AS TimeUnix,
-          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization'], ['k8s.pod.cpu_limit_utilization'], metrics_gauge.MetricName) AS MetricName,
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
           metrics_gauge.Value AS Value,
           metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.uid'] != ''
@@ -12536,11 +12543,12 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesForServiceQuery:default  [210f8682]
+-- builder:service-map:serviceDbEdgesForServiceQuery:default  [76881026]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
           edges.dbNamespace AS dbNamespace,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -12552,6 +12560,7 @@ SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
           service_map_db_edges_hourly.DbSystem AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
+          service_map_db_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -12564,12 +12573,13 @@ SELECT
           AND service_map_db_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_db_edges_hourly.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
           service_map_db_edges_minutely.DbSystem AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
+          service_map_db_edges_minutely.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_minutely.DurationSumMs) AS bucketDurationSumMs,
@@ -12589,12 +12599,13 @@ SELECT
           AND service_map_db_edges_minutely.Minute >= toStartOfMinute(toDateTime('2026-01-01 10:30:00')) - INTERVAL 1 DAY
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00')))
           AND service_map_db_edges_minutely.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
           coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -12615,18 +12626,19 @@ SELECT
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00'))))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesSQL:default  [6a23e07b]
+-- builder:service-map:serviceDbEdgesSQL:default  [63d1ebd9]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
           edges.dbNamespace AS dbNamespace,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -12638,6 +12650,7 @@ SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
           service_map_db_edges_hourly.DbSystem AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
+          service_map_db_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -12649,12 +12662,13 @@ SELECT
           AND service_map_db_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_db_edges_hourly.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
           service_map_db_edges_minutely.DbSystem AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
+          service_map_db_edges_minutely.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_minutely.DurationSumMs) AS bucketDurationSumMs,
@@ -12673,12 +12687,13 @@ SELECT
           AND service_map_db_edges_minutely.Minute >= toStartOfMinute(toDateTime('2026-01-01 10:30:00')) - INTERVAL 1 DAY
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00')))
           AND service_map_db_edges_minutely.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
           coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -12699,18 +12714,19 @@ SELECT
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00'))))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) != ''
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesSQL:env-scoped  [23ac4af0]
+-- builder:service-map:serviceDbEdgesSQL:env-scoped  [d5751714]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
           edges.dbNamespace AS dbNamespace,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -12722,6 +12738,7 @@ SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
           service_map_db_edges_hourly.DbSystem AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
+          service_map_db_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -12734,12 +12751,13 @@ SELECT
           AND service_map_db_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_db_edges_hourly.DbSystem != ''
           AND service_map_db_edges_hourly.DeploymentEnv = 'production'
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
           service_map_db_edges_minutely.DbSystem AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
+          service_map_db_edges_minutely.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_minutely.DurationSumMs) AS bucketDurationSumMs,
@@ -12759,12 +12777,13 @@ SELECT
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00')))
           AND service_map_db_edges_minutely.DbSystem != ''
           AND service_map_db_edges_minutely.DeploymentEnv = 'production'
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
           coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -12786,9 +12805,9 @@ SELECT
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) != ''
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, dbSystem, dbNamespace
+        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
@@ -13041,10 +13060,11 @@ SELECT
         LIMIT 10
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesForServiceQuery:default  [752efbf9]
+-- builder:service-map:serviceDependenciesForServiceQuery:default  [322a9bb8]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -13054,6 +13074,7 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
+          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -13065,11 +13086,12 @@ SELECT
           AND service_map_edges_hourly.SourceService NOT IN ('maple-uptime')
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
+          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -13103,17 +13125,18 @@ SELECT
           AND service_map_children.OrgId = 'org_sql_catalog'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesInvolvingServiceQuery:default  [c67e0d85]
+-- builder:service-map:serviceDependenciesInvolvingServiceQuery:default  [7feaa69c]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -13123,6 +13146,7 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
+          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -13134,11 +13158,12 @@ SELECT
           AND (service_map_edges_hourly.SourceService = 'web' OR service_map_edges_hourly.TargetService = 'web')
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
+          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -13172,17 +13197,18 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
           AND (p.ServiceName = 'web' OR c.ServiceName = 'web')
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesSQL:default  [a3800538]
+-- builder:service-map:serviceDependenciesSQL:default  [42045ec3]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -13192,6 +13218,7 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
+          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -13202,11 +13229,12 @@ SELECT
           AND service_map_edges_hourly.SourceService NOT IN ('maple-uptime')
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
+          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -13239,17 +13267,18 @@ SELECT
           AND service_map_children.OrgId = 'org_sql_catalog'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesSQL:env-scoped  [0f1a4626]
+-- builder:service-map:serviceDependenciesSQL:env-scoped  [4843d4f1]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -13259,6 +13288,7 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
+          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -13270,11 +13300,12 @@ SELECT
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_edges_hourly.DeploymentEnv = 'production'
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
+          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -13309,9 +13340,9 @@ SELECT
           AND service_map_children.DeploymentEnv = 'production'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
@@ -29511,10 +29542,11 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- pipe:service_dependencies:default:baseline  [0f1a4626]
+-- pipe:service_dependencies:default:baseline  [4843d4f1]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
+          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -29524,6 +29556,7 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
+          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -29535,11 +29568,12 @@ SELECT
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_edges_hourly.DeploymentEnv = 'production'
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
+          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -29574,9 +29608,9 @@ SELECT
           AND service_map_children.DeploymentEnv = 'production'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
 ) AS edges
-        GROUP BY sourceService, targetService
+        GROUP BY sourceService, targetService, deploymentEnv
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
