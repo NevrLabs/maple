@@ -704,9 +704,12 @@ describe("auditWithAgents", () => {
 						asked += 1
 						return refusing
 							? Effect.fail(
-									new Error(
-										"Anthropic refused the workload identity exchange (HTTP 503): busy",
-									),
+									new AuditAgentError({
+										message:
+											"Anthropic refused the workload identity exchange (HTTP 503): busy",
+										role: "recon",
+										agentId: "any",
+									}),
 								)
 							: Effect.succeed(scriptedAgents([]))
 					})
@@ -778,7 +781,7 @@ describe("auditWithAgents", () => {
 						}),
 					),
 				) as AuditAgentError
-				assert.isFalse(spent instanceof AuditAgentError)
+				assert.isFalse(Schema.is(AuditAgentError)(spent))
 				const agents = admissionRefusal(spent, "recon-1")
 				const budget = admissionRefusal(
 					new AuditStoreError({ message: "connection refused" }),
