@@ -625,6 +625,33 @@ describe("auditWithAgents", () => {
 			}).pipe(Effect.provide(testLayer())),
 	)
 
+	it.effect(
+		"a run refused before any agent never asks for the agents, so never for the org's provider",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				let asked = 0
+				const exit = yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), () =>
+						Effect.sync(() => {
+							asked += 1
+							return scriptedAgents([])
+						}),
+					).pipe(
+						Effect.provideService(
+							RepoSandboxService,
+							sandbox([], "5000 250000 524288000 3 3\nsrc/a.ts\nsrc/b.ts\nsrc/c.ts\n"),
+						),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					),
+				)
+				// The size refusal came before the first invocation; the agents are taken at the first one.
+				assert.strictEqual(exit._tag, "Failure")
+				assert.strictEqual(asked, 0)
+			}).pipe(Effect.provide(testLayer())),
+	)
+
 	it.effect("audits a repository whose Git LFS files are media, noting them on the run", () =>
 		Effect.gen(function* () {
 			const { store, target } = yield* setup

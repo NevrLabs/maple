@@ -74,6 +74,7 @@ import {
 	makeUnfinishedSettler,
 	runAutonomousTurn,
 	settleAbandonedTurn,
+	settleCredentialRefusal,
 	settleRow,
 } from "./autonomous-settle"
 import { AGENTS, type AgentDefinition, investigationPassOf, isAutonomousTurn, sessionOf } from "./agents"
@@ -412,18 +413,17 @@ export const runChatSessionTurn = (
 				})
 			})
 
-	// Set by the turn's body once the org's provider is in hand; the metering finalizer reads it after.
-	let ownAccount = false
+		// Set by the turn's body once the org's provider is in hand; the metering finalizer reads it after.
+		let ownAccount = false
 
-	const turnBody = (
-		orgKey: Option.Option<Redacted.Redacted>,
-		providerChoice: Effect.Effect<
-			| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
-			| undefined,
-			import("@maple/backend/services/org/model-provider-choice").ModelCredentialError
-		>,
-	) =>
-		Effect.gen(function* () {
+		const turnBody = (
+			orgKey: Option.Option<Redacted.Redacted>,
+			providerChoice: Effect.Effect<
+				import("@maple/backend/services/org/model-provider-choice").OrgModelCredential | undefined,
+				import("@maple/backend/services/org/model-provider-choice").ModelCredentialError
+			>,
+		) =>
+			Effect.gen(function* () {
 				const dbConnection = yield* MapleDbConnection
 				// Each discrete DB burst (preflight, a tool call, progress write, settlement) opens at most
 				// one Postgres connection lazily and closes it before LLM streaming resumes.
@@ -490,17 +490,30 @@ export const runChatSessionTurn = (
 
 				// The org's provider is taken here, with the settler in hand: a provider that refuses the
 				// exchange, or a stored row that carries both routes, ends the turn as a pass that could
-				// not start does, marking the rows it owns now rather than leaving them to the reaper.
-				const taken = yield* Effect.result(providerChoice)
+				// not start does, marking the rows it owns now rather than leaving them to the reaper. A
+				// settlement-only turn (an abandoned review's saved findings) calls no model and asks for none.
+				const taken: Result.Result<
+					| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
+					| undefined,
+					import("@maple/backend/services/org/model-provider-choice").ModelCredentialError
+				> =
+					input.abandoned === undefined
+						? yield* Effect.result(providerChoice)
+						: Result.succeed(undefined)
 				if (Result.isFailure(taken)) {
 					const error = taken.failure
-					const reason = credentialFailureReason(error)
-					observability.outcome = "error"
 					yield* Effect.uninterruptible(
-						withDbBurst(failUnfinished(reason, `${reason}: ${error.message}`)),
+						withDbBurst(
+							settleCredentialRefusal({
+								holdsTurn: input.session.holdsTurn(input.messageId),
+								reason: credentialFailureReason(error),
+								message: error.message,
+								observability,
+								failUnfinished,
+								endTurn: (ending) => input.session.endTurn(input.messageId, ending),
+							}),
+						),
 					)
-					observability.failureReason = `ModelCredential:${reason}`
-					input.session.endTurn(input.messageId, { reason: "error", error: error.message })
 					yield* annotateTurn()
 					return
 				}

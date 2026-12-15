@@ -160,5 +160,21 @@ describe("choiceForRun", () => {
 				new ModelProviderRowConflictError({ provider: "openai", message: "both" }),
 			),
 		).toBe("service_misconfigured")
+		// A rate limit or the provider's own outage is not a credential to replace.
+		expect(
+			credentialFailureReason(
+				new ModelFederationExchangeError({ provider: "openai", status: 429, message: "slow down" }),
+			),
+		).toBe("provider_unavailable")
+		expect(
+			credentialFailureReason(
+				new ModelFederationExchangeError({ provider: "openai", status: 503, message: "down" }),
+			),
+		).toBe("provider_unavailable")
+		expect(
+			credentialFailureReason(
+				new ModelFederationExchangeError({ provider: "openai", status: 403, message: "no" }),
+			),
+		).toBe("org_key_rejected")
 	})
 })

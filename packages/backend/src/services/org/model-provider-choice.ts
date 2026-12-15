@@ -26,7 +26,8 @@ export type ModelCredentialError = ModelFederationExchangeError | ModelProviderR
 export const credentialFailureReason = (error: ModelCredentialError): PrReviewFailureReason =>
 	Schema.is(ModelProviderRowConflictError)(error)
 		? "service_misconfigured"
-		: error.status === undefined
+		: // Not reached, rate limited, or its own side failing: retrying is the answer, not a new credential.
+			error.status === undefined || error.status === 429 || error.status >= 500
 			? "provider_unavailable"
 			: "org_key_rejected"
 

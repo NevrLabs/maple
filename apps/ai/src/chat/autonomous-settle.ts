@@ -108,6 +108,35 @@ export const settleAbandonedTurn = <Org, ReviewId, ReplyId, ReviewError, ER, EV>
 			: { failReply: turn.failReply(turn.orgId, turn.prReplyId, NO_REPLY_INTERRUPTED) }),
 	})
 
+/**
+ * A turn that could not get its model credential: the provider refused the exchange, could not be
+ * reached, or the stored row carries both routes. Nothing runs. A turn the session still holds marks
+ * its rows failed with the provider's own sentence and ends its message with it. One the session has
+ * released writes nothing: its rows belong to the recovery turn that reclaims them, and a write by
+ * status here could fail the attempt that replaced it.
+ */
+export const settleCredentialRefusal = <EI, ER, EV>(refusal: {
+	readonly holdsTurn: boolean
+	readonly reason: PrReviewFailureReason
+	readonly message: string
+	readonly observability: TurnObservability
+	readonly failUnfinished: (
+		reason: PrReviewFailureReason,
+		investigationError: string,
+	) => Effect.Effect<void, EI | ER | EV>
+	readonly endTurn: (ending: { readonly reason: "error"; readonly error: string }) => void
+}): Effect.Effect<void, EI | ER | EV> =>
+	refusal.holdsTurn
+		? Effect.gen(function* () {
+				refusal.observability.outcome = "error"
+				yield* refusal.failUnfinished(refusal.reason, `${refusal.reason}: ${refusal.message}`)
+				refusal.observability.failureReason = `ModelCredential:${refusal.reason}`
+				refusal.endTurn({ reason: "error", error: refusal.message })
+			})
+		: Effect.sync(() => {
+				refusal.observability.outcome = "aborted"
+			})
+
 export const makeUnfinishedSettler = <EI, ER, EV>(options: {
 	readonly outcome: AutonomousOutcome
 	readonly signal: AbortSignal | undefined

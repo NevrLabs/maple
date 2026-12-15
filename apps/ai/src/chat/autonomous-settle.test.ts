@@ -12,6 +12,7 @@ import {
 	investigationFailureError,
 	settleAbandoned,
 	settleAbandonedTurn,
+	settleCredentialRefusal,
 } from "./autonomous-settle"
 import { interruptOnAbort, makeTurnObservability } from "./turn-outcome"
 
@@ -249,5 +250,60 @@ describe("an unfinished investigation's error", () => {
 		assert.match(writes[0] ?? "", /^investigation:org_key_rejected: /)
 		assert.notInclude(writes[0] ?? "", "without submitting a diagnosis")
 		assert.strictEqual(writes[1], "review:org_key_rejected")
+	})
+})
+
+describe("settleCredentialRefusal", () => {
+	const REFUSED = "Anthropic refused the workload identity exchange (HTTP 400): no rule matches"
+	const setup = () => {
+		const controller = new AbortController()
+		const observability = makeTurnObservability()
+		const writes: Array<string> = []
+		const endings: Array<{ readonly reason: "error"; readonly error: string }> = []
+		const settler = makeUnfinishedSettler({
+			outcome: makeAutonomousOutcome(),
+			signal: controller.signal,
+			observability,
+			rows: {
+				failInvestigation: (error: string) =>
+					Effect.sync(() => void writes.push(`investigation:${error}`)),
+				failReview: (reason: PrReviewFailureReason) =>
+					Effect.sync(() => void writes.push(`review:${reason}`)),
+			},
+		})
+		return {
+			observability,
+			writes,
+			endings,
+			settle: (holdsTurn: boolean) =>
+				settleCredentialRefusal({
+					holdsTurn,
+					reason: "org_key_rejected",
+					message: REFUSED,
+					observability,
+					failUnfinished: settler.failUnfinished,
+					endTurn: (ending) => void endings.push(ending),
+				}),
+		}
+	}
+
+	it("a held turn fails its rows with the provider's own sentence and ends its message with it", async () => {
+		const { settle, observability, writes, endings } = setup()
+		await Effect.runPromise(settle(true))
+		assert.deepStrictEqual(writes, [
+			`investigation:org_key_rejected: ${REFUSED}`,
+			"review:org_key_rejected",
+		])
+		assert.deepStrictEqual(endings, [{ reason: "error", error: REFUSED }])
+		assert.strictEqual(observability.outcome, "error")
+		assert.strictEqual(observability.failureReason, "ModelCredential:org_key_rejected")
+	})
+
+	it("a turn the session released writes nothing: its rows belong to the recovery turn", async () => {
+		const { settle, observability, writes, endings } = setup()
+		await Effect.runPromise(settle(false))
+		assert.deepStrictEqual(writes, [])
+		assert.deepStrictEqual(endings, [])
+		assert.strictEqual(observability.outcome, "aborted")
 	})
 })

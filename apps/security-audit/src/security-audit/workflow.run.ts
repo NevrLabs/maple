@@ -227,7 +227,35 @@ interface FailedAttemptSpend {
  * in its own durable step, so a replay neither reserves nor bills it twice. After it, `charge` records
  * and bills what its models cost, which the next `admit` counts. The run's step context is captured once.
  */
-const durableAgents = (
+const durableAgents = <E>(
+	agentsOf: Effect.Effect<AuditAgentsApi, E>,
+	step: Context.Context<Cloudflare.WorkflowStep>,
+	admit: (agentId: string) => Effect.Effect<Admission, AuditStoreError | AiCreditsUnavailable>,
+	charge: (agentId: string, costUsd: number) => Effect.Effect<void, AuditStoreError>,
+	failedSpend: FailedAttemptSpend,
+): AuditAgentsApi => ({
+	// The agents, and with them the org's model credential, are taken when an invocation first
+	// needs them, never on entry: a replay whose every invocation is recorded settles without
+	// asking the provider again, and a run refused before any agent never asks.
+	run: (invocation) =>
+		Effect.flatMap(takeAgents(agentsOf, invocation), (agents) =>
+			invocationOf(agents, step, admit, charge, failedSpend).run(invocation),
+		),
+})
+
+/** The agents for one invocation; when they cannot be set up (the org's provider refused its credential), the step fails with the provider's sentence, as any agent that cannot run does. */
+const takeAgents = <E>(agentsOf: Effect.Effect<AuditAgentsApi, E>, invocation: AgentInvocation) =>
+	Effect.mapError(
+		agentsOf,
+		(error) =>
+			new AuditAgentError({
+				message: `the agents could not be set up: ${messageOf(error)}`,
+				role: invocation.role,
+				agentId: invocation.agentId,
+			}),
+	)
+
+const invocationOf = (
 	agents: AuditAgentsApi,
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	admit: (agentId: string) => Effect.Effect<Admission, AuditStoreError | AiCreditsUnavailable>,
@@ -451,16 +479,18 @@ const settleDeadRun = (payload: SecurityAuditWorkflowPayload) => (cause: Cause.C
 /**
  * The Workflow body over an agent factory: the deployed run passes real models, tests pass scripted
  * agents. Everything else (pinning, prior run, durable steps, store) is the same code either way.
- * `ownKey`: the agents run on the org's OpenRouter key, which it pays directly, so Maple bills nothing.
+ * `ownKey`: the agents run on the org's own credential (OpenRouter key or model provider), which it
+ * pays directly, so Maple bills nothing; read when a reservation is made, so it is known once the
+ * agents, and with them the credential, have been taken.
  */
-export const auditWithAgents = <E, R>(
+export const auditWithAgents = <E>(
 	payload: SecurityAuditWorkflowPayload,
 	agentsFor: (
 		source: SourceReaderApi,
 		execution?: AuditExecutionApi,
 		onFailureSpend?: (agentId: string, costUsd: number) => Effect.Effect<void>,
-	) => Effect.Effect<AuditAgentsApi, E, R>,
-	options: { readonly ownKey?: boolean } = {},
+	) => Effect.Effect<AuditAgentsApi, E>,
+	options: { readonly ownKey?: boolean | (() => boolean) } = {},
 ) =>
 	Effect.gen(function* () {
 		const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
@@ -691,10 +721,10 @@ export const auditWithAgents = <E, R>(
 
 		const credits = yield* AiCredits
 		const httpClient = yield* HttpClient.HttpClient
-		const ownKey = options.ownKey === true
+		const ownKey = () => (typeof options.ownKey === "function" ? options.ownKey() : options.ownKey === true)
 		const billingCustomers = yield* BillingCustomerResolver
 		const bill = (agentId: string, kind: "sandbox" | "model", usd: number) =>
-			ownKey
+			ownKey()
 				? Effect.void
 				: billingCustomers.customerFor(orgId).pipe(
 						Effect.flatMap((customerId) =>
@@ -736,7 +766,9 @@ export const auditWithAgents = <E, R>(
 					.recordFailedAttemptCost(payload.runId, attemptKey, costUsd)
 					.pipe(Effect.andThen(bill(attemptKey, "model", aiCreditsUsd(costUsd)))),
 		}
-		const agents = yield* agentsFor(sandboxSource(sandbox, orgId, pinned), auditExecution, onFailureSpend)
+		const agents = yield* Effect.cached(
+			agentsFor(sandboxSource(sandbox, orgId, pinned), auditExecution, onFailureSpend),
+		)
 		/**
 		 * One invocation, while the org has AI credits, its sandbox fee billed once it is granted. Known
 		 * gap: the Autumn track is fire-and-forget, so a charge is lost while Autumn is down; reconcile
@@ -745,7 +777,7 @@ export const auditWithAgents = <E, R>(
 		const admit = (agentId: string) =>
 			Effect.gen(function* () {
 				const hasCredits =
-					ownKey ||
+					ownKey() ||
 					(yield* credits.ensure(orgId).pipe(
 						Effect.as(true),
 						Effect.catchTag("@maple/backend/billing/AiCreditsExhausted", () =>
@@ -766,7 +798,7 @@ export const auditWithAgents = <E, R>(
 					since,
 					limitUsd,
 					// Waived on the org's own key, as Maple meters nothing for it.
-					sandboxFeeUsd: ownKey ? 0 : limits.sandboxFeeUsd,
+					sandboxFeeUsd: ownKey() ? 0 : limits.sandboxFeeUsd,
 				})
 				if (reservation === "granted") yield* bill(agentId, "sandbox", limits.sandboxFeeUsd)
 				return reservation
@@ -894,38 +926,37 @@ export const runSecurityAuditWorkflow = (
 		const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
 		const orgKey = yield* (yield* OrgOpenRouterKeyService).resolveForRun(orgId)
 		const row = yield* (yield* OrgModelProviderService).resolveForRun(orgId)
-		const choice: Effect.Effect<OrgModelCredential | undefined, ModelCredentialError> = Option.match(
-			row,
-			{
-				onNone: () => Effect.as(Effect.undefined, undefined),
-				onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(env)),
-			},
-		)
-		const providerChoice = yield* choice.pipe(
-			// Ahead of the run's steps, where nothing else would settle the row on a refusal.
-			Effect.tapCause(settleDeadRun(payload)),
-		)
-		// Either credential means the org pays its own way, never Maple's credits.
-		const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
-		yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
-		const deploySettings = yield* loadLlmSettings
-		const orgSettings = withOrgModelProvider(deploySettings, providerChoice)
-		// A row with no usable credential (an OpenRouter key has its own table) keeps the deployment's
-		// settings, and the add-on key below still applies.
-		const settings =
-			providerChoice === undefined
-				? Option.match(orgKey, {
-						onNone: () => orgSettings,
-						onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
-					})
-				: orgSettings
+		const choice: Effect.Effect<OrgModelCredential | undefined, ModelCredentialError> = Option.match(row, {
+			onNone: () => Effect.as(Effect.undefined, undefined),
+			onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(env)),
+		})
+		// Either credential means the org pays its own way, never Maple's credits. Read when an agent
+		// is admitted, by which time the agents, and with them the credential, have been taken.
+		let ownAccount = Option.isSome(orgKey)
 		return yield* auditWithAgents(
 			payload,
+			// Asked when the first invocation needs an agent: a run that needs none, or a replay whose
+			// invocations are all recorded, never trades the org's token, so a provider outage cannot
+			// fail it.
 			(source, execution, onFailureSpend) =>
-				agentsOn(settings, payload, source, execution, onFailureSpend),
-			{
-				ownKey: ownAccount,
-			},
+				Effect.gen(function* () {
+					const providerChoice = yield* choice
+					ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
+					yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
+					const deploySettings = yield* loadLlmSettings
+					const orgSettings = withOrgModelProvider(deploySettings, providerChoice)
+					// A row with no usable credential (an OpenRouter key has its own table) keeps the
+					// deployment's settings, and the add-on key below still applies.
+					const settings =
+						providerChoice === undefined
+							? Option.match(orgKey, {
+									onNone: () => orgSettings,
+									onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
+								})
+							: orgSettings
+					return yield* agentsOn(settings, payload, source, execution, onFailureSpend)
+				}),
+			{ ownKey: () => ownAccount },
 		)
 	})
 
