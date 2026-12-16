@@ -876,7 +876,7 @@ export const runChatSessionTurn = (
 				// traded at its start would otherwise present it expired.
 				const renew =
 					choice?.isToken === true
-						? renewingCredential(providerChoice, choice.credential)
+						? yield* renewingCredential(providerChoice, choice.credential)
 						: undefined
 				const namedClient =
 					choice !== undefined &&

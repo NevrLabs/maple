@@ -1164,7 +1164,7 @@ export const runSecurityAuditWorkflow = (
 					// recorded work trades for nothing.
 					const renew =
 						providerChoice?.isToken === true
-							? renewingCredential(choice, providerChoice.credential)
+							? yield* renewingCredential(choice, providerChoice.credential)
 							: undefined
 					const agents = yield* agentsOn(
 						settings,

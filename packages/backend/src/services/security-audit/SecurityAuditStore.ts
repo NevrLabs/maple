@@ -1206,7 +1206,7 @@ const makeAuditSpend = (orgId: OrgId, dbExecute: ReturnType<typeof makeDbExecute
 						if (held === 0 && spend.sandboxFeeUsd > 0) {
 							yield* reconcileRunCosts(db, orgId, runId)
 							const spent = yield* sumSpend(db, orgId, spend.since)
-							if (spent + spend.sandboxFeeUsd >= spend.limitUsd)
+							if (Num.sum(spent, spend.sandboxFeeUsd) >= spend.limitUsd)
 								return "spend_limit_reached" as const
 							const runs = yield* db.run(
 								PG.from(SecurityAuditRuns)
@@ -1222,15 +1222,19 @@ const makeAuditSpend = (orgId: OrgId, dbExecute: ReturnType<typeof makeDbExecute
 								// it admits has not run: its model cost is incurred after this, in the same month.
 								PG.update(SecurityAuditOrgReservations)
 									.set({ sandboxFeeUsd: spend.sandboxFeeUsd, createdAt: now })
-									.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.agentId.eq(agentId)]),
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.runId.eq(runId),
+										$.agentId.eq(agentId),
+									]),
 							)
 							yield* db.run(
 								PG.update(SecurityAuditRuns)
-									.set({ sandboxUsd: run.sandboxUsd + spend.sandboxFeeUsd })
+									.set({ sandboxUsd: Num.sum(run.sandboxUsd, spend.sandboxFeeUsd) })
 									.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
 							)
 						}
-					return "granted" as const
+						return "granted" as const
 					}
 					// Agents in flight are not priced yet, so concurrent agents can pass
 					// together; the overshoot is at most what those agents cost.

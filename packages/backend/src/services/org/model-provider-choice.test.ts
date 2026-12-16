@@ -297,10 +297,10 @@ describe("renewingCredential", () => {
 		Effect.gen(function* () {
 			let now = 1_000_000
 			let trades = 0
-			const renew = renewingCredential(
+			const renew = yield* renewingCredential(
 				Effect.sync(() => token(++trades)),
 				Redacted.make("token-0"),
-				() => now,
+				Effect.sync(() => now),
 			)
 			const read = () =>
 				Effect.map(renew(), (held) => Option.map(Option.fromUndefinedOr(held), Redacted.value))
@@ -328,10 +328,10 @@ describe("renewingCredential", () => {
 			Effect.gen(function* () {
 				let now = 1_000_000
 				let resolves = false
-				const renew = renewingCredential(
+				const renew = yield* renewingCredential(
 					Effect.sync(() => (resolves ? token(1) : undefined)),
 					Redacted.make("token-0"),
-					() => now,
+					Effect.sync(() => now),
 				)
 				now += CREDENTIAL_REUSE_MS
 				assert.isTrue(Option.isNone(Option.fromUndefinedOr(yield* renew())))

@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Redacted, Schedule, Schema } from "effect"
+import { Clock, Effect, Number as Num, Option, Redacted, Schedule, Schema } from "effect"
 import type { PrReviewFailureReason } from "@maple/domain/http"
 import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
 import { type ModelFederation, ModelProvider } from "@maple/domain/model-provider"
@@ -62,11 +62,11 @@ export const rideOutProvider = <A, E extends ModelCredentialError, R>(
 	)
 
 /**
- * How long a credential in hand answers model requests before it is traded for a new one: under
- * half the lifetime of the shortest token Maple mints, so a request begun at the end of it still
- * carries a live one. A run's many requests do not each trade.
+ * How long a credential in hand answers model requests before it is traded for a new one: ten
+ * minutes, under half the lifetime of the shortest token Maple mints, so a request begun at the end
+ * of it still carries a live one. A run's many requests do not each trade.
  */
-export const CREDENTIAL_REUSE_MS = 10 * 60 * 1000
+export const CREDENTIAL_REUSE_MS = 600_000
 
 /**
  * The org's token as each model request takes it: the one in hand while it is young, a fresh trade
@@ -83,20 +83,23 @@ interface TokenInHand {
 export const renewingCredential = (
 	choice: Effect.Effect<OrgModelCredential | undefined, ModelCredentialError>,
 	first: Redacted.Redacted,
-	now: () => number = Date.now,
-): (() => Effect.Effect<Redacted.Redacted | undefined, ModelCredentialError>) => {
-	let held: TokenInHand = { credential: first, since: now() }
-	const renewed = (next: TokenInHand): Redacted.Redacted | undefined => {
-		held = next
-		return held.credential
-	}
-	return () =>
-		held.credential !== undefined && now() - held.since < CREDENTIAL_REUSE_MS
-			? Effect.succeed(held.credential)
-			: Effect.map(rideOutProvider(choice), (next) =>
-					renewed({ credential: next?.credential, since: now() }),
-				)
-}
+	now: Effect.Effect<number> = Clock.currentTimeMillis,
+): Effect.Effect<() => Effect.Effect<Redacted.Redacted | undefined, ModelCredentialError>> =>
+	Effect.map(now, (acquiredAt) => {
+		let held: TokenInHand = { credential: first, since: acquiredAt }
+		const renewed = (next: TokenInHand): Redacted.Redacted | undefined => {
+			held = next
+			return held.credential
+		}
+		return () =>
+			Effect.gen(function* () {
+				const at = yield* now
+				if (held.credential !== undefined && Num.subtract(at, held.since) < CREDENTIAL_REUSE_MS)
+					return held.credential
+				const next = yield* rideOutProvider(choice)
+				return renewed({ credential: next?.credential, since: at })
+			})
+	})
 
 /** The two env values federation needs, read off a raw env record. */
 export interface ModelOidcEnv {
