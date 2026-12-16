@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { assert } from "vitest"
 import { Effect, Option, Redacted, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { OrgId } from "@maple/primitives"
@@ -6,11 +7,13 @@ import type { ModelFederation } from "@maple/domain/model-provider"
 import { MAPLE_TEST_OIDC_KEY } from "../integrations/aws/fake-aws"
 import { ModelFederationExchangeError } from "./model-federation"
 import {
+	CREDENTIAL_REUSE_MS,
 	choiceForRun,
 	credentialFailureReason,
 	type ModelOidcEnv,
 	ModelProviderRowConflictError,
 	type OrgModelCredential,
+	renewingCredential,
 	rideOutProvider,
 } from "./model-provider-choice"
 
@@ -279,5 +282,67 @@ describe("rideOutProvider", () => {
 			)
 			expect([asked, credentialFailureReason(error)]).toEqual([1, "org_key_rejected"])
 		}),
+	)
+})
+
+describe("renewingCredential", () => {
+	const token = (n: number): OrgModelCredential => ({
+		provider: "anthropic",
+		protocol: "anthropic",
+		credential: Redacted.make(`token-${n}`),
+		isToken: true,
+	})
+
+	it.effect("answers the token in hand while it is young, and a fresh trade once it is not", () =>
+		Effect.gen(function* () {
+			let now = 1_000_000
+			let trades = 0
+			const renew = renewingCredential(
+				Effect.sync(() => token(++trades)),
+				Redacted.make("token-0"),
+				() => now,
+			)
+			const read = () =>
+				Effect.map(renew(), (held) => Option.map(Option.fromUndefinedOr(held), Redacted.value))
+			// An audit's many requests do not each trade.
+			assert.deepStrictEqual(
+				[yield* read(), yield* read(), trades],
+				[Option.some("token-0"), Option.some("token-0"), 0],
+			)
+			now += CREDENTIAL_REUSE_MS - 1
+			assert.deepStrictEqual(yield* read(), Option.some("token-0"))
+			// Past the horizon the next request trades first.
+			now += 1
+			assert.deepStrictEqual(
+				[yield* read(), yield* read(), trades],
+				[Option.some("token-1"), Option.some("token-1"), 1],
+			)
+			now += CREDENTIAL_REUSE_MS
+			assert.deepStrictEqual([yield* read(), trades], [Option.some("token-2"), 2])
+		}),
+	)
+
+	it.effect(
+		"a row that no longer resolves to a credential answers none, and is asked again next time",
+		() =>
+			Effect.gen(function* () {
+				let now = 1_000_000
+				let resolves = false
+				const renew = renewingCredential(
+					Effect.sync(() => (resolves ? token(1) : undefined)),
+					Redacted.make("token-0"),
+					() => now,
+				)
+				now += CREDENTIAL_REUSE_MS
+				assert.isTrue(Option.isNone(Option.fromUndefinedOr(yield* renew())))
+				// The held token is gone with its row: nothing is reused, and a row that returns is picked up.
+				resolves = true
+				assert.deepStrictEqual(
+					yield* Effect.map(renew(), (held) =>
+						Option.map(Option.fromUndefinedOr(held), Redacted.value),
+					),
+					Option.some("token-1"),
+				)
+			}),
 	)
 })

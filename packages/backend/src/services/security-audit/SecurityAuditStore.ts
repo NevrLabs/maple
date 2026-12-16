@@ -1975,51 +1975,56 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 								const open = yield* lockOpenRun(db, orgId, runId, "org invocation")
 								if (Option.isNone(open)) return "run_finished" as const
 								const granted = yield* db.run(
-						PG.from(SecurityAuditOrgReservations)
-							.select("agentId", "sandboxFeeUsd")
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.runId.eq(runId),
-								$.agentId.eq(agentId),
-							])
-							.limit(1),
-					)
-					const [reservation] = granted
-					if (reservation !== undefined) {
-						// Asked for again under another account, once the run went down and the org's own
-						// credential was removed: the reservation takes that account's fee, within the limit
-						// as it stands now. The run row is locked, so its sandbox total is read safely here.
-						const held = reservation.sandboxFeeUsd
-						if (held !== spend.sandboxFeeUsd) {
-							yield* reconcileRunCosts(db, orgId, runId)
-							const spent = yield* sumSpend(db, orgId, spend.since)
-							if (spent - held + spend.sandboxFeeUsd >= spend.limitUsd)
-								return "spend_limit_reached" as const
-							const runs = yield* db.run(
-								PG.from(SecurityAuditRuns)
-									.select(($) => ({ sandboxUsd: $.sandboxUsd }))
-									.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
-									.limit(1),
-							)
-							const run = runs[0]
-							if (run === undefined) return yield* runNotFound(runId)
-							yield* db.run(
-								PG.update(SecurityAuditOrgReservations)
-									.set({ sandboxFeeUsd: spend.sandboxFeeUsd })
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.runId.eq(runId),
-										$.agentId.eq(agentId),
-									]),
-							)
-							yield* db.run(
-								PG.update(SecurityAuditRuns)
-									.set({ sandboxUsd: run.sandboxUsd - held + spend.sandboxFeeUsd })
-									.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
-							)
-						}
-						return "granted" as const
-					}
+									PG.from(SecurityAuditOrgReservations)
+										.select("agentId", "sandboxFeeUsd")
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.runId.eq(runId),
+											$.agentId.eq(agentId),
+										])
+										.limit(1),
+								)
+								const [reservation] = granted
+								if (reservation !== undefined) {
+									// Asked for again under another account, once the run went down and the org's own
+									// credential was removed: the reservation takes that account's fee, within the limit
+									// as it stands now. The run row is locked, so its sandbox total is read safely here.
+									const held = reservation.sandboxFeeUsd
+									if (held !== spend.sandboxFeeUsd) {
+										yield* reconcileRunCosts(db, orgId, runId)
+										const spent = yield* sumSpend(db, orgId, spend.since)
+										if (spent - held + spend.sandboxFeeUsd >= spend.limitUsd)
+											return "spend_limit_reached" as const
+										const runs = yield* db.run(
+											PG.from(SecurityAuditRuns)
+												.select(($) => ({ sandboxUsd: $.sandboxUsd }))
+												.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
+												.limit(1),
+										)
+										const run = runs[0]
+										if (run === undefined) return yield* runNotFound(runId)
+										yield* db.run(
+											// Dated now as well as charged now: the month that pays this fee counts it
+											// against its limit. Nothing is priced on the reservation yet, since the attempt
+											// it admits has not run: its model cost is incurred after this, in the same month.
+											PG.update(SecurityAuditOrgReservations)
+												.set({ sandboxFeeUsd: spend.sandboxFeeUsd, createdAt: now })
+												.where(($) => [
+													$.orgId.eq(orgId),
+													$.runId.eq(runId),
+													$.agentId.eq(agentId),
+												]),
+										)
+										yield* db.run(
+											PG.update(SecurityAuditRuns)
+												.set({
+													sandboxUsd: run.sandboxUsd - held + spend.sandboxFeeUsd,
+												})
+												.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
+										)
+									}
+									return "granted" as const
+								}
 								// Agents in flight are not priced yet, so concurrent agents can pass
 								// together; the overshoot is at most what those agents cost.
 								yield* reconcileRunCosts(db, orgId, runId)

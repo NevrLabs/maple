@@ -3,7 +3,13 @@
  * `/api/security-audit/*` writes/settings, isolated from `apps/ai`'s interactive MCP/chat surface.
  * Reached over `apps/api`'s `SECURITY_AUDIT_WORKER` service binding.
  */
-import { mapleDbEnv, MapleStack, mapleWorkerProps, SandboxWorker } from "@maple/infra/cloudflare"
+import {
+	createMapleAwsOidcKey,
+	mapleDbEnv,
+	MapleStack,
+	mapleWorkerProps,
+	SandboxWorker,
+} from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
 import { IsolateAge } from "@maple/infra/isolate-age"
@@ -47,6 +53,8 @@ const props = Effect.gen(function* () {
 		env: {
 			...mapleDbEnv(db, "security-audit"),
 			...(Option.isSome(sandbox) ? { SANDBOX: sandbox.value } : undefined),
+			// Same key api serves at `/oidc/models`: a federated org's audit signs its tokens with it.
+			...(yield* createMapleAwsOidcKey),
 			...env,
 			...devEnv,
 		},

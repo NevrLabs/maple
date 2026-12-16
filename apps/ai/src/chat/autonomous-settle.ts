@@ -58,22 +58,21 @@ export const investigationFailureError = (reason: PrReviewFailureReason | undefi
 export type ReviewStanding = PrReviewStatus | "gone" | "unreadable"
 
 /**
- * What a settling turn may do with the review it ran, by its row's standing. A refused resume owns a
- * review only while it is still `running`: a `queued` one may be its own, its start never acknowledged
- * before the reset, or a newer attempt's, so it is left as it is and what the dead attempt saved is
- * kept for whichever of the two settles it; a row that cannot be read is treated the same way. The
- * session's own settle run files and fails any review still active, as it always did.
+ * What a settling turn may do with the review it ran, by its row's standing. One still active is
+ * this attempt's: the turn holds its session's slot, and a newer attempt's start cannot claim that
+ * slot (its `start` fails its own row instead), so a `queued` row is this attempt's own start, never
+ * acknowledged before a reset. A row that cannot be read is treated as active, as it always was.
+ * `fenced` for a refused resume that found the row `running`: its writes then match `running` only,
+ * since a submission still in flight from the evicted attempt may complete the row between the
+ * read and the write.
  */
 export const reviewOwnership = (
 	standing: ReviewStanding,
 	refusedResume: boolean,
-): "settle" | "retain" | "none" => {
-	if (refusedResume) {
-		if (standing === "running") return "settle"
-		return standing === "queued" || standing === "unreadable" ? "retain" : "none"
-	}
-	return standing === "queued" || standing === "running" || standing === "unreadable" ? "settle" : "none"
-}
+): { readonly settle: boolean; readonly fenced: boolean } => ({
+	settle: standing === "queued" || standing === "running" || standing === "unreadable",
+	fenced: refusedResume && standing === "running",
+})
 
 /** What the reply row records when its turn was evicted: a reply is never started again. */
 export const NO_REPLY_INTERRUPTED = "interrupted: the run was restarted before it submitted an answer"

@@ -40,7 +40,7 @@ import {
 import type * as DecisionModel from "effect/ai/DecisionModel"
 import * as LanguageModel from "effect/ai/LanguageModel"
 import * as AiModel from "effect/ai/Model"
-import { FetchHttpClient, HttpBody, HttpClient, HttpClientRequest } from "effect/http"
+import { FetchHttpClient, HttpBody, HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import {
 	type GenAiContent,
 	type ModelCallAttempts,
@@ -1156,9 +1156,70 @@ export const withOrgModelProvider = (
  * `workers-ai` and `openai` share one client because they share one Context tag and one request
  * shape: {@link openAiCompatEndpoint} is what decides which endpoint it actually holds.
  */
+/**
+ * Reads the credential a token-authenticated client carries, before each request it sends to the
+ * org's endpoint. A token traded when a run began would be presented past its lifetime by a long
+ * one: a review, an audit. Its failure is the request's own, saying what the provider said.
+ */
+export type CredentialRefresh = () => Effect.Effect<
+	Redacted.Redacted | undefined,
+	{ readonly message: string }
+>
+
+/** The request as it goes out with `credential`: unchanged when there is none. */
+const carrying = (
+	request: HttpClientRequest.HttpClientRequest,
+	protocol: "openai" | "anthropic",
+	credential: Redacted.Redacted | undefined,
+): HttpClientRequest.HttpClientRequest => {
+	if (credential === undefined) return request
+	const token = Redacted.value(credential)
+	return protocol === "anthropic"
+		? HttpClientRequest.setHeader(HttpClientRequest.bearerToken(request, token), "x-api-key", token)
+		: HttpClientRequest.bearerToken(request, token)
+}
+
+/**
+ * `client`, with each request to `apiUrl` carrying the credential `refresh` reads in place of the
+ * client's own. A request anywhere else through the same client leaves with the client's headers,
+ * and so does one when the row no longer resolves to a credential: the provider then refuses it.
+ */
+const withFreshCredential = (
+	client: HttpClient.HttpClient,
+	refresh: CredentialRefresh,
+	apiUrl: string,
+	protocol: "openai" | "anthropic",
+): HttpClient.HttpClient =>
+	HttpClient.mapRequestEffect(client, (request) => {
+		if (!Str.startsWith(apiUrl)(request.url)) return Effect.succeed(request)
+		return refresh().pipe(
+			Effect.mapBoth({
+				onFailure: (error) =>
+					new HttpClientError.HttpClientError({
+						reason: new HttpClientError.TransportError({ request, description: error.message }),
+					}),
+				onSuccess: (credential) => carrying(request, protocol, credential),
+			}),
+		)
+	})
+
+/**
+ * The runnable LLM stack — every provider client, so the switch stays a pure env flip.
+ *
+ * The Workers AI shim sits in the stack unconditionally: it only intercepts POSTs to the Workers AI
+ * chat URL, so it is inert for OpenRouter and `openai` traffic. `workersAi` is the gateway binding;
+ * without it the shim is a no-op and Workers AI requests go out over `fetch` to the REST endpoint.
+ *
+ * `workers-ai` and `openai` share one client because they share one Context tag and one request
+ * shape: {@link openAiCompatEndpoint} is what decides which endpoint it actually holds.
+ *
+ * `refresh`, for an org's token, is read before each request the provider's client sends to the
+ * org's endpoint, and its answer replaces the credential the settings carry.
+ */
 export const layerLlm = (
 	settings: LlmSettings,
 	workersAi: Option.Option<WorkersAiBinding> = Option.none(),
+	refresh?: CredentialRefresh,
 ): Layer.Layer<LlmClients> => {
 	const accountId = readString(settings, "CLOUDFLARE_ACCOUNT_ID") ?? BINDING_PLACEHOLDER
 	// The binding shim wraps `fetch`: a Workers AI call the shim answers from the binding never
@@ -1166,27 +1227,52 @@ export const layerLlm = (
 	const http = layerWorkersAi(workersAi).pipe(Layer.provide(FetchHttpClient.layer))
 	const openAi = openAiCompatEndpoint(settings, accountId)
 	const anthropicKey = readSecret(settings, "ANTHROPIC_API_KEY") ?? Redacted.make("")
+	const anthropicUrl = readString(settings, "ANTHROPIC_BASE_URL") ?? DEFAULT_ANTHROPIC_BASE_URL
+	const provider = resolveLlmProvider(settings)
+	const fresh = (protocol: "openai" | "anthropic"): CredentialRefresh | undefined =>
+		refresh !== undefined && provider === protocol ? refresh : undefined
+	const freshOpenAi = fresh("openai")
+	const freshAnthropic = fresh("anthropic")
+	// `ANTHROPIC_BEARER_AUTH`: the key also travels as `Authorization: Bearer …` for a gateway that
+	// verifies tokens. Anthropic's own API wants only `x-api-key`, which the client always sets.
+	const anthropicBearer: ((client: HttpClient.HttpClient) => HttpClient.HttpClient) | undefined =
+		readLowerString(settings, "ANTHROPIC_BEARER_AUTH") === "true"
+			? (client) =>
+					HttpClient.mapRequest(client, (request) =>
+						HttpClientRequest.setHeader(
+							request,
+							"authorization",
+							`Bearer ${Redacted.value(anthropicKey)}`,
+						),
+					)
+			: undefined
+	const anthropicTransform =
+		freshAnthropic === undefined
+			? anthropicBearer
+			: (client: HttpClient.HttpClient) =>
+					withFreshCredential(
+						anthropicBearer === undefined ? client : anthropicBearer(client),
+						freshAnthropic,
+						anthropicUrl,
+						"anthropic",
+					)
 	return Layer.mergeAll(
 		layerOpenRouterClient(settings, http),
-		OpenAiClient.layer({ apiKey: openAi.apiKey, apiUrl: openAi.apiUrl }).pipe(Layer.provide(http)),
+		OpenAiClient.layer({
+			apiKey: openAi.apiKey,
+			apiUrl: openAi.apiUrl,
+			...(freshOpenAi === undefined
+				? undefined
+				: {
+						transformClient: (client: HttpClient.HttpClient) =>
+							withFreshCredential(client, freshOpenAi, openAi.apiUrl, "openai"),
+					}),
+		}).pipe(Layer.provide(http)),
 		// Native Messages API, for the `anthropic` provider and a custom endpoint of that shape.
 		AnthropicClient.layer({
 			apiKey: anthropicKey,
-			apiUrl: readString(settings, "ANTHROPIC_BASE_URL") ?? DEFAULT_ANTHROPIC_BASE_URL,
-			// `ANTHROPIC_BEARER_AUTH`: the key also travels as `Authorization: Bearer`, for a gateway that
-			// verifies tokens. Anthropic's own API wants only `x-api-key`, which the client always sets.
-			...(readLowerString(settings, "ANTHROPIC_BEARER_AUTH") === "true"
-				? {
-						transformClient: (client: HttpClient.HttpClient) =>
-							HttpClient.mapRequest(client, (request) =>
-								HttpClientRequest.setHeader(
-									request,
-									"authorization",
-									`Bearer ${Redacted.value(anthropicKey)}`,
-								),
-							),
-					}
-				: undefined),
+			apiUrl: anthropicUrl,
+			...(anthropicTransform === undefined ? undefined : { transformClient: anthropicTransform }),
 		}).pipe(Layer.provide(http)),
 	)
 }

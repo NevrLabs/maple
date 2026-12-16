@@ -1495,6 +1495,27 @@ describe("SecurityAuditStore sandbox fee", () => {
 		),
 	)
 
+	it.effect("a fee moved to Maple's account counts in the month that was charged for it", () =>
+		withStore((store) =>
+			Effect.gen(function* () {
+				const a = store.forOrg(orgA)
+				const { runId } = yield* seedRun(store, orgA, "abc")
+				// Granted on the org's own credential, which waives the sandbox fee.
+				yield* a.reserveOrgInvocation(runId, "hunter-1", { ...NO_SPEND_LIMIT, sandboxFeeUsd: 0 })
+				const fortyDays = 40 * 24 * 60 * 60 * 1000
+				yield* TestClock.adjust("40 days")
+				// The run went down, and resumed on Maple's account in a new month, where it is charged.
+				const moved = yield* a.reserveOrgInvocation(runId, "hunter-1", {
+					since: fortyDays,
+					limitUsd: Number.MAX_SAFE_INTEGER,
+					sandboxFeeUsd: 0.25,
+				})
+				// This month's spend, and so the limit the next admission checks, includes it.
+				assert.deepStrictEqual([moved, yield* a.orgSpendUsd(fortyDays)], ["granted", 0.25])
+			}),
+		),
+	)
+
 	it.effect("reserves nothing for a run that already finished, and refuses another org's run", () =>
 		withStore((store) =>
 			Effect.gen(function* () {

@@ -75,6 +75,7 @@ import {
 	runAutonomousTurn,
 	settleAbandonedTurn,
 	reviewOwnership,
+	type ReviewStanding,
 	settleCredentialRefusal,
 	settleRow,
 } from "./autonomous-settle"
@@ -295,7 +296,7 @@ export const runChatSessionTurn = (
 			},
 			{ McpToolExecutor },
 			{ withSandboxBreaker },
-			{ credentialFailureReason, choiceForRun, oidcEnvFrom, rideOutProvider },
+			{ credentialFailureReason, choiceForRun, oidcEnvFrom, renewingCredential, rideOutProvider },
 		] = yield* loadModules(() =>
 			Promise.all([
 				import("../runtime/mcp-service-graph"),
@@ -608,53 +609,54 @@ export const runChatSessionTurn = (
 							// Uninterruptible: a stop mid-filing would otherwise leave the row `running` for good.
 							yield* Effect.uninterruptible(
 								Effect.gen(function* () {
-									// Who owns the review is read from its row (`reviewOwnership`). A refused resume
-									// settles only one still running, and keeps what the dead attempt saved for a queued
-									// one, its own start never acknowledged or a newer attempt's.
-									const ownership =
-										prReviewId === undefined
-											? "none"
-											: yield* reviews.getReview(tenant.orgId, prReviewId).pipe(
-													Effect.map(
-														Option.match({
-															onNone: () =>
-																reviewOwnership("gone", refusedResume),
-															onSome: (review) =>
-																reviewOwnership(review.status, refusedResume),
-														}),
-													),
-													Effect.catchCause(() =>
-														Effect.succeed(
-															reviewOwnership("unreadable", refusedResume),
-														),
-													),
-												)
-									const active = ownership === "settle"
+									// Who owns the review is read from its row: one still active is this attempt's. This turn
+									// holds its session's slot, and a newer attempt's start cannot claim that slot (its `start`
+									// fails its own row), so a `queued` row here is this attempt's own start, never acknowledged.
+									// A refused resume fences its writes at `running`: a submission still in flight from the
+									// evicted attempt may complete the row between this read and that write.
+									const standing: ReviewStanding = yield* prReviewId === undefined
+										? Effect.succeed<ReviewStanding>("gone")
+										: reviews.getReview(tenant.orgId, prReviewId).pipe(
+												Effect.map(
+													Option.match({
+														onNone: () => "gone" as const,
+														onSome: (review) => review.status,
+													}),
+												),
+												Effect.catchCause(() =>
+													Effect.succeed("unreadable" as const),
+												),
+											)
+									const { settle: active, fenced } = reviewOwnership(
+										standing,
+										refusedResume,
+									)
 									// What the dead attempts found is filed as a partial; a review with nothing saved, or
-									// whose filing was itself reset, is failed as interrupted.
-									const filedPartial =
+									// whose filing failed, is failed as interrupted.
+									const filing =
 										prReviewId !== undefined && active && abandoned.fileFindings
 											? yield* fileAbandonedReview({
 													checkpoint: yield* readCheckpoint,
-													// Fenced at the write: a review re-queued for a newer attempt between the read above
-													// and this write is left to that attempt.
+													// Fenced at the write when the row was found running: a review completed since is left as it is.
 													submit: (request) =>
 														reviews.submitReview(
 															tenant.orgId,
 															prReviewId,
 															request,
-															refusedResume ? { from: ["running"] } : undefined,
+															fenced ? { from: ["running"] } : undefined,
 														),
 												})
-											: false
+											: "none"
+									const filedPartial = filing === "filed"
 									if (prReviewId !== undefined) {
 										yield* Effect.annotateCurrentSpan(
 											"maple.pr_review.filed_abandoned_partial",
 											filedPartial,
 										)
 									}
-									// A retained review keeps its checkpoint for whichever attempt settles it.
-									if (ownership !== "retain") yield* clearCheckpoint
+									// A dropped partial keeps its checkpoint: the review left the state it was being filed over
+									// before the write, and nothing the dead attempt saved reached it.
+									if (filing !== "dropped") yield* clearCheckpoint
 									yield* settleAbandonedTurn({
 										orgId: tenant.orgId,
 										prReviewId: filedPartial || !active ? undefined : prReviewId,
@@ -667,7 +669,7 @@ export const runChatSessionTurn = (
 												: "interrupted",
 										),
 										failReview: (orgId, id, error) =>
-											(refusedResume ? reviews.failRunningReview : reviews.failReview)(
+											(fenced ? reviews.failRunningReview : reviews.failReview)(
 												orgId,
 												id,
 												error,
@@ -675,9 +677,18 @@ export const runChatSessionTurn = (
 										failReply: (orgId, id, error) =>
 											conversations.failReply(orgId, id, error),
 									})
-									// The settle run ends on what it posted, not on the session's generic failure.
-									if (filedPartial)
+									// The settle run ends on what it posted, not on the session's generic failure. A refused
+									// resume that filed nothing ends on the reason's own sentence instead of that failure.
+									if (filedPartial) {
 										input.session.endTurn(input.messageId, { reason: "stop" })
+									} else if (refusedResume) {
+										input.session.endTurn(input.messageId, {
+											reason: "error",
+											error: investigationFailureError(
+												credentialFailureReason(credentialRefusal),
+											),
+										})
+									}
 								}),
 							)
 							yield* annotateTurn()
@@ -858,11 +869,17 @@ export const runChatSessionTurn = (
 				const openRouterClient = layerOpenRouterClient(settings)
 				// A named row's clients too: the runtime's would send the deployment's key to the
 				// deployment's endpoint, whatever endpoint and credential the row names.
+				// A token is read again as each model request takes it: a turn that outlives the one
+				// traded at its start would otherwise present it expired.
+				const renew =
+					choice?.isToken === true
+						? renewingCredential(providerChoice, choice.credential)
+						: undefined
 				const namedClient =
 					choice !== undefined &&
 					choice.credential !== undefined &&
 					choice.provider !== "openrouter"
-						? layerLlm(settings)
+						? layerLlm(settings, Option.none(), renew)
 						: undefined
 
 				// The session recorded the user's message before the run started, so the transcript's tail is

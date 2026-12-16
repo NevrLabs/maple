@@ -38,17 +38,28 @@ export const abandonedReviewPartial = (checkpoint: ReviewCheckpoint) => ({
 /** How long filing an abandoned review's partial may take; a bare failure is recorded after it. */
 const FILE_ABANDONED_TIMEOUT = "60 seconds"
 
+/** What filing an abandoned review's findings came to. */
+export type AbandonedFiling =
+	/** The partial is stored; the review is completed on it. */
+	| "filed"
+	/** The write matched no review the partial completes, so nothing was stored: the row left that state first. */
+	| "dropped"
+	/** Nothing to file, or filing failed; the review is failed. */
+	| "none"
+
 /**
  * File what the dead attempts found as a partial naming the files none read, instead of a bare
- * `interrupted`. False when there is nothing to file or filing failed; the review is then failed.
+ * `interrupted`.
  */
 export const fileAbandonedReview = <E>(input: {
 	readonly checkpoint: Option.Option<ReviewCheckpoint>
-	readonly submit: (request: SubmitPrReviewRequest) => Effect.Effect<unknown, E>
-}): Effect.Effect<boolean> => {
-	if (Option.isNone(input.checkpoint)) return Effect.succeed(false)
+	/** Answers whether the report was stored: a submission for a review it no longer completes is dropped. */
+	readonly submit: (request: SubmitPrReviewRequest) => Effect.Effect<boolean, E>
+}): Effect.Effect<AbandonedFiling> => {
+	if (Option.isNone(input.checkpoint)) return Effect.succeed("none")
 	const { findings, unreviewed } = abandonedReviewPartial(input.checkpoint.value)
-	if (findings.length === 0) return Effect.succeed(false)
+	if (findings.length === 0) return Effect.succeed("none")
+
 	return input
 		.submit(
 			savedFindingsRequest({
@@ -61,11 +72,11 @@ export const fileAbandonedReview = <E>(input: {
 			}),
 		)
 		.pipe(
-			Effect.as(true),
+			Effect.map((stored): AbandonedFiling => (stored ? "filed" : "dropped")),
 			Effect.timeout(FILE_ABANDONED_TIMEOUT),
 			Effect.catchCause((cause) =>
 				Effect.logError("Could not file an abandoned review's findings", cause).pipe(
-					Effect.as(false),
+					Effect.as<AbandonedFiling>("none"),
 				),
 			),
 		)

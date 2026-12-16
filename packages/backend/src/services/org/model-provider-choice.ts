@@ -61,6 +61,43 @@ export const rideOutProvider = <A, E extends ModelCredentialError, R>(
 		}),
 	)
 
+/**
+ * How long a credential in hand answers model requests before it is traded for a new one: under
+ * half the lifetime of the shortest token Maple mints, so a request begun at the end of it still
+ * carries a live one. A run's many requests do not each trade.
+ */
+export const CREDENTIAL_REUSE_MS = 10 * 60 * 1000
+
+/**
+ * The org's token as each model request takes it: the one in hand while it is young, a fresh trade
+ * once it is not, and none when the row no longer resolves to a credential. Read inside the
+ * request, so a run that only replays recorded work trades for nothing, and one that outlives its
+ * first token never presents it past its lifetime.
+ */
+interface TokenInHand {
+	/** None once a trade found the row gone: nothing is reused, and the next request asks again. */
+	readonly credential: Redacted.Redacted | undefined
+	readonly since: number
+}
+
+export const renewingCredential = (
+	choice: Effect.Effect<OrgModelCredential | undefined, ModelCredentialError>,
+	first: Redacted.Redacted,
+	now: () => number = Date.now,
+): (() => Effect.Effect<Redacted.Redacted | undefined, ModelCredentialError>) => {
+	let held: TokenInHand = { credential: first, since: now() }
+	const renewed = (next: TokenInHand): Redacted.Redacted | undefined => {
+		held = next
+		return held.credential
+	}
+	return () =>
+		held.credential !== undefined && now() - held.since < CREDENTIAL_REUSE_MS
+			? Effect.succeed(held.credential)
+			: Effect.map(rideOutProvider(choice), (next) =>
+					renewed({ credential: next?.credential, since: now() }),
+				)
+}
+
 /** The two env values federation needs, read off a raw env record. */
 export interface ModelOidcEnv {
 	readonly MAPLE_AWS_OIDC_SIGNING_KEY: Option.Option<Redacted.Redacted>

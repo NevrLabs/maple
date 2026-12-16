@@ -228,7 +228,7 @@ const REVIEWABLE_ACTIONS: ReadonlySet<PullRequestEventJob["action"]> = new Set([
 const MAX_SETTLER_LOOKUPS = 5
 
 /** The states a review's own turn may still move: anything else is settled or superseded. */
-const ACTIVE_STATUSES: ReadonlyArray<PrReviewStatus> = ["queued", "running"]
+const ACTIVE_STATUSES = ["queued", "running"] as const satisfies ReadonlyArray<PrReviewStatus>
 
 /** Automation authors whose pull requests are dependency bumps, not features. */
 const BOT_AUTHOR = /\[bot\]$|^(dependabot|renovate|github-actions)/i
@@ -286,16 +286,18 @@ export interface PrReviewServiceApi {
 	>
 	/**
 	 * Record the agent's report and post it to the provider. The row is `completed` once the
-	 * report is stored, whether or not the provider accepted the post. `from` names the statuses the
-	 * report completes, read at the write: a turn settling a review it found `running` passes
-	 * `["running"]`, so a newer attempt that re-queued the row meanwhile is left to that attempt.
+	 * report is stored, whether or not the provider accepted the post: `true` says it was stored,
+	 * `false` that the write matched no review the report completes, so nothing was stored. `from`
+	 * only narrows the active statuses the report completes, read at the write: a turn settling a
+	 * review it found `running` passes `["running"]`, so a newer attempt that re-queued the row
+	 * meanwhile is left to that attempt. A status no active review is in completes nothing.
 	 */
 	readonly submitReview: (
 		orgId: OrgId,
 		reviewId: PrReviewId,
 		request: SubmitPrReviewRequest,
-		options?: { readonly from?: ReadonlyArray<PrReviewStatus> },
-	) => Effect.Effect<void, PrReviewPersistenceError | PrReviewNotFoundError>
+		options?: { readonly from?: ReadonlyArray<(typeof ACTIVE_STATUSES)[number]> },
+	) => Effect.Effect<boolean, PrReviewPersistenceError | PrReviewNotFoundError>
 	/**
 	 * Review a head now, as someone asked with `@maple review`: no debounce, drafts included, and a
 	 * head that was already reviewed is reviewed again. Never fails, like the webhook entry.
@@ -2701,34 +2703,39 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					"maple.pr_review.unchecked_fixes": unchecked,
 				})
 				// From an active state only. A review superseded while its completion call was in
-				// flight stays `skipped`, and its stale findings never reach the pull request.
-				const storedRows = yield* dbExecute((db) =>
-					db.run(
-						PG.update(PrReviews)
-							.set({
-								status: "completed",
-								reportJson: report,
-								heldBack: heldBackHere,
-								score,
-								model: request.model ?? null,
-								inputTokens: request.inputTokens ?? null,
-								outputTokens: request.outputTokens ?? null,
-								finishedAt: nowMs,
-								updatedAt: nowMs,
-								...(Option.isNone(repository)
-									? { publishError: "repository is no longer connected" }
-									: Option.isNone(installation)
-										? { publishError: "installation is no longer connected" }
-										: undefined),
-							})
-							.where(($) => [
-								$.orgId.eq(orgId),
-								$.id.eq(reviewId),
-								$.status.in_(...(options?.from ?? ACTIVE_STATUSES)),
-							])
-							.returning("commentAttempt"),
-					),
-				)
+				// flight stays `skipped`, and its stale findings never reach the pull request. A caller's
+				// `from` narrows those states; it never widens them to a review that already finished.
+				const from = Arr.intersection(options?.from ?? ACTIVE_STATUSES, ACTIVE_STATUSES)
+				const storedRows =
+					from.length === 0
+						? []
+						: yield* dbExecute((db) =>
+								db.run(
+									PG.update(PrReviews)
+										.set({
+											status: "completed",
+											reportJson: report,
+											heldBack: heldBackHere,
+											score,
+											model: request.model ?? null,
+											inputTokens: request.inputTokens ?? null,
+											outputTokens: request.outputTokens ?? null,
+											finishedAt: nowMs,
+											updatedAt: nowMs,
+											...(Option.isNone(repository)
+												? { publishError: "repository is no longer connected" }
+												: Option.isNone(installation)
+													? { publishError: "installation is no longer connected" }
+													: undefined),
+										})
+										.where(($) => [
+											$.orgId.eq(orgId),
+											$.id.eq(reviewId),
+											$.status.in_(...(options?.from ?? ACTIVE_STATUSES)),
+										])
+										.returning("commentAttempt"),
+								),
+							)
 				// The attempt this submission completed; later writes are guarded on it.
 				const attempt = storedRows[0]?.commentAttempt
 				if (attempt === undefined) {
@@ -2739,7 +2746,8 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					yield* Effect.logInfo(
 						"[PrReview] submission for a review that is no longer active was dropped",
 					).pipe(Effect.annotateLogs({ orgId, reviewId, status: review.status }))
-					return
+					// Dropped, not stored: the caller is told, and keeps what it saved.
+					return false
 				}
 				// The pull request merged while this review ran: the merge found nothing to schedule.
 				const merged = yield* dbExecute((db) =>
@@ -2851,7 +2859,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					}
 				}
 
-				if (Option.isNone(repository) || Option.isNone(installation)) return
+				if (Option.isNone(repository) || Option.isNone(installation)) return true
 				const repo = repository.value
 				const ref = { externalRepoId: repo.externalRepoId, owner: repo.owner, name: repo.name }
 				const provider = yield* providers.resolve(repo.provider).pipe(Effect.result)
@@ -2860,7 +2868,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						publishError: Str.slice(0, 500)(provider.failure.message),
 						updatedAt: nowMs,
 					})
-					return
+					return true
 				}
 				// An early end gets the retry notice, not a half review that reads as finished. The partial
 				// report stays stored for the review page.
@@ -3022,7 +3030,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 
 				// A fixed finding's thread is answered and resolved, so the conversation shows it.
 				const toResolve = Arr.filter(resolved, (finding) => finding.commentId !== null)
-				if (toResolve.length === 0) return
+				if (toResolve.length === 0) return true
 				const threads = yield* provider.success
 					.fetchReviewThreads(installation.value, ref, review.number)
 					.pipe(Effect.orElseSucceed(() => []))
@@ -3056,6 +3064,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					},
 					{ discard: true },
 				)
+				return true
 			})
 
 			const addCost: PrReviewServiceApi["addCost"] = Effect.fn("PrReviewService.addCost")(

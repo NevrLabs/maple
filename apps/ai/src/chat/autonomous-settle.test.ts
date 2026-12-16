@@ -255,21 +255,31 @@ describe("an unfinished investigation's error", () => {
 })
 
 describe("reviewOwnership", () => {
-	it("lets a refused resume settle only a review still running, and keeps what was saved for a queued one", () => {
+	const STANDING = ["running", "queued", "unreadable", "completed", "failed", "skipped", "gone"] as const
+
+	it("lets a refused resume settle any review still active, fencing its writes at one found running", () => {
 		assert.deepStrictEqual(
-			Arr.map(["running", "queued", "unreadable", "completed", "gone"] as const, (standing) =>
-				reviewOwnership(standing, true),
-			),
-			["settle", "retain", "retain", "none", "none"],
+			Arr.map(STANDING, (standing) => reviewOwnership(standing, true)),
+			[
+				{ settle: true, fenced: true },
+				// Its own start, never acknowledged: this turn holds the slot a newer attempt's start needs.
+				{ settle: true, fenced: false },
+				{ settle: true, fenced: false },
+				{ settle: false, fenced: false },
+				{ settle: false, fenced: false },
+				{ settle: false, fenced: false },
+				{ settle: false, fenced: false },
+			],
 		)
 	})
 
-	it("lets the session's settle run file and fail any review still active, as it always did", () => {
+	it("lets the session's settle run file and fail any review still active, unfenced, as it always did", () => {
 		assert.deepStrictEqual(
-			Arr.map(["running", "queued", "unreadable", "completed", "gone"] as const, (standing) =>
-				reviewOwnership(standing, false),
-			),
-			["settle", "settle", "settle", "none", "none"],
+			Arr.map(STANDING, (standing) => reviewOwnership(standing, false)),
+			Arr.map(STANDING, (standing) => ({
+				settle: standing === "running" || standing === "queued" || standing === "unreadable",
+				fenced: false,
+			})),
 		)
 	})
 })

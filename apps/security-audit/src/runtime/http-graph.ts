@@ -11,6 +11,7 @@ import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
 import { AiCredits } from "@maple/backend/services/billing/AiCredits"
 import { SecurityAuditAccess } from "@maple/backend/services/security-audit/SecurityAuditAccess"
 import { SecurityAuditRepositorySize } from "@maple/backend/services/security-audit/SecurityAuditRepositorySize"
+import { OrgModelProviderService } from "@maple/backend/services/org/OrgModelProviderService"
 import { GithubAppClientSecret, GithubAppPrivateKey, GithubAppWebhookSecret } from "@maple/infra/secrets"
 import { HttpSecurityAuditLive } from "../routes/security-audit.http"
 
@@ -18,7 +19,12 @@ export const SecurityAuditRoutes = HttpApiBuilder.layer(MapleSecurityAuditApi).p
 	Layer.provide(
 		HttpSecurityAuditLive.pipe(
 			Layer.provide(
-				Layer.mergeAll(SecurityAuditAccess.layer, AiCredits.layer, SecurityAuditRepositorySize.layer),
+				Layer.mergeAll(
+					SecurityAuditAccess.layer,
+					AiCredits.layer,
+					SecurityAuditRepositorySize.layer,
+					OrgModelProviderService.layer,
+				),
 			),
 			Layer.provide(
 				Layer.mergeAll(

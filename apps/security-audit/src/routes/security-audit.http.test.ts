@@ -34,11 +34,15 @@ import {
 } from "@maple/backend/testing/test-pglite"
 import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
 import { AiCredits, AiCreditsExhausted } from "@maple/backend/services/billing/AiCredits"
+import {
+	OrgModelProviderService,
+	type ResolvedModelProvider,
+} from "@maple/backend/services/org/OrgModelProviderService"
 import { SecurityAuditRepositorySize } from "@maple/backend/services/security-audit/SecurityAuditRepositorySize"
 import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
 import { SecurityAuditAccess } from "@maple/backend/services/security-audit/SecurityAuditAccess"
 import { HttpSecurityAuditReadsLive } from "@maple/backend/http/security-audit-reads"
-import { Clock, Context, Duration, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
+import { Clock, Context, Duration, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
 import { HttpRouter, HttpServerRequest } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { HttpSecurityAuditLive } from "./security-audit.http"
@@ -113,6 +117,8 @@ const makeHarness = (
 		readonly noCredits?: { readonly resetsAt: number | null }
 		/** Repository sizes GitHub reports, by `owner/name`; read on every call. */
 		readonly repositoryBytes?: Record<string, number>
+		/** The org saved a provider row of its own (here: a federated one). */
+		readonly ownModelRow?: boolean
 	} = {},
 ) => {
 	const db = createTestDb(trackedDbs)
@@ -158,20 +164,45 @@ const makeHarness = (
 				Layer.succeed(AuditLogService, auditLog),
 				options.noCredits !== undefined
 					? Layer.succeed(AiCredits, {
-							ensure: () =>
-								Effect.fail(
-									new AiCreditsExhausted({
-										message: NO_CREDITS,
-										reason:
-											options.noCredits?.resetsAt == null ? "no_credits" : "used_up",
-										resetsAt: options.noCredits?.resetsAt ?? null,
-									}),
-								),
+							// As the credits do: an org with its own model credential is not asked.
+							ensure: (_orgId, own) =>
+								own?.ownKey === true
+									? Effect.void
+									: Effect.fail(
+											new AiCreditsExhausted({
+												message: NO_CREDITS,
+												reason:
+													options.noCredits?.resetsAt == null
+														? "no_credits"
+														: "used_up",
+												resetsAt: options.noCredits?.resetsAt ?? null,
+											}),
+										),
 						})
 					: AiCredits.unmetered,
 				// The route reads this clock, so spend windows in the tests follow it.
 				Layer.succeed(Clock.Clock, fixedClock(NOW)),
 				SecurityAuditRepositorySize.fixed(options.repositoryBytes ?? {}),
+				Layer.succeed(OrgModelProviderService, {
+					get: () => Effect.die("not read by these routes"),
+					set: () => Effect.die("not called by these routes"),
+					remove: () => Effect.die("not called by these routes"),
+					resolveForRun: () =>
+						Effect.succeed(
+							options.ownModelRow === true
+								? Option.some({
+										orgId: ORG_A,
+										provider: "anthropic",
+										protocol: "anthropic",
+										baseUrl: Option.none<string>(),
+										model: Option.none<string>(),
+										credential: "workload_identity",
+										federation: Option.none(),
+										apiKey: Option.none(),
+									} satisfies ResolvedModelProvider)
+								: Option.none<ResolvedModelProvider>(),
+						),
+				}),
 				OrganizationFeatureFlagsService.fixed(
 					options.enabled === false
 						? DISABLED_ORGANIZATION_FEATURE_FLAGS
@@ -653,6 +684,31 @@ describe("/api/security-audit runs", () => {
 		} finally {
 			await noPlan.dispose()
 			await spent.dispose()
+		}
+	})
+
+	it("starts a run on the org's own model credential with no Maple credits to spend, and still refuses one Maple pays for", async () => {
+		const spentUp = { resetsAt: Date.UTC(2026, 10, 7, 9) }
+		const ownModel = makeHarness({ noCredits: spentUp, ownModelRow: true })
+		const maplePays = makeHarness({ noCredits: spentUp })
+		try {
+			const start = async (harness: typeof ownModel) => {
+				const target = await harness.call("POST", "/targets", { body: TARGET })
+				return harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
+			}
+			const started = await start(ownModel)
+			const refused = await start(maplePays)
+			// A provider row of its own runs on that account, as the workflow admits it: Maple's
+			// credits are not asked. With no row, they are, and a spent plan still refuses the start.
+			expect([started.status, ownModel.started.length]).toEqual([200, 1])
+			expect([refused.status, refused.body._tag, maplePays.started.length]).toEqual([
+				402,
+				tag("SecurityAuditCreditsUsedUpError"),
+				0,
+			])
+		} finally {
+			await ownModel.dispose()
+			await maplePays.dispose()
 		}
 	})
 
