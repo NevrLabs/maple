@@ -2340,3 +2340,52 @@ Status: **COMPLETE — merged, gated (Actions), pushed.** Staging branch `selfho
   new line; PR #10 targets a branch from 2026-11-15. The fork's lint lane still carries 313 errors in the fork-only web
   files (none a `maple/*` design rule; outside the gate). Upstream's views browser tests fail on the MacBook with
   "Frame was detached" (Playwright there; not a gate step; upstream's CI is green at `9e9e90057e`).
+
+## Deploy — 2026-12-16T04:50Z / 05:34Z — PR #53 on CT130 and Noovoleum — COMPLETE — owner go: "keep going until it's deployed on fxcluster and noov" / "done, continue"
+
+PR #53 merged into `selfhost` as `7c51b8eb80` at 04:34:58Z (final head `d5a506d207`, gates 49717565656 green; upstream CI red only
+on the nine base-owned lanes, triaged per head; CodeRabbit's pass on the final head raised no finding, 27/27 inline threads
+resolved; the range also carries the run 25 sync, `bff6bc0884`). Images from `selfhost-images.yml` on that sha (noovoleum run
+49719495992, homelab run 49719500004; every `manifest` job green): `maple-selfhost:7c51b8eb@sha256:dd2b2863…`,
+`maple-web:7c51b8eb-noovoleum@sha256:95d95a46…`, `maple-web:7c51b8eb-homelab@sha256:d47bf537…`.
+Range `89529b46..7c51b8eb`: Postgres 271 -> 277 (`vcs_repository_pr_activity`, `gcp_security_generation`,
+`alert_flow_workflow_default`, `require_alert_tiers_and_history`, `alert_delivery_sends` from upstream, and #53's
+`model_provider_federation`: one nullable `federation` jsonb column on `org_model_providers`); ClickHouse 79 -> 81 (`0080`, `0081`:
+each drops and recreates the two `infra_metrics_hourly` views straight away, nothing rebuilt, no TTL change). Secrets files, the
+fork compose file and the stack's env are unchanged; ingest (`70b4bda4`, own `COMMIT_SHA`) and the collector (`57032169`) keep
+their pins on Noovoleum.
+
+- CT130 (fxcluster): images pulled from ghcr on the guest (image IDs == index digests), PBS snapshot
+  `ct/130/2026-12-16T04:45:40Z`, backup `/opt/maple/backups/pr53-20261216T044552Z` (hot + quiesced dumps + sha256,
+  `compose.override.pre-feature.yaml` = rollback). Rehearsals with this image: Postgres on the hot dump 271 -> 277; ClickHouse in
+  scratch databases `mpr53_r80`/`mpr53_r81` on clickhouse-01, the live ledger untouched. Cutover 04:49:12-04:49:58Z, writers down
+  43 s. Verified: api/alerting/scraper/electric-sync/migrate + web on 7c51b8eb, restarts 0, PG 277, CH 81, 174 -> 176 tables,
+  error lines 0 since start, incidents 0, health fail IDs unchanged (LOG-02 +1 = traefik entering the 6 h window, not Maple),
+  the hourly rollup writing through the recreated views. `/_api/oidc/models/.well-known/openid-configuration` answers 404 here:
+  this host sets no `MAPLE_AWS_OIDC_SIGNING_KEY`, so no federated provider row can resolve on it (by design).
+- Noovoleum: dump `20261216T043951Z` (`backup --once`, checksums OK) rehearsed on the MacBook with the pinned digest (arm64 leg):
+  Postgres 271 -> 277, 176 public tables, `migrate_rc=0`; ClickHouse schema restored (140 objects), ledger seeded with the live 79
+  rows -> 81, `apply_rc=0`, `migrate-gate: PASS (no pending)`, `tiering.sql` rc 0, `retention-assert ok (10 tables)`. Baseline
+  04:40Z: 18/18 pins == running, restarts 0, PG 271, CH 79, error-level 0. Supervisor thread answered "No window … Merge on
+  green" (05:22:35Z). infra-deploy-docker #221 squash-merged as `9f0fa0072f` at 05:32:58Z (head `49bdde1769`, four checks green,
+  CodeRabbit "No actionable comments"); `Deploy Infrastructure` run 49727348769 on that sha. Acceptance 05:36Z and 05:39Z: 18/18
+  on pinned images, restarts 0, `migrate` exit 0 ("2 migrations and 0 features applied"), PG 277, CH 81, `migrate-gate: PASS`,
+  `ch-retention` readback ok, error-level 0 on api/alerting/electric-sync/status/ingest (scraper: two `Maple API unreachable`
+  transport errors between its start and the api listening, rollout order), api 5xx 0, freshness 4-54 s, alerting `/health` ok on
+  all four worker-prefixed schedules (planetscale, cost_sync, cloudflare_analytics lanes ok). The PR #53 issuer is live:
+  `/_api/oidc/models/.well-known/openid-configuration` 200 (issuer, `jwks_uri`, RS256) and `/_api/oidc/models/jwks.json` 200;
+  `org_model_providers.federation` is `jsonb` nullable.
+- Open for the administrator (Noovoleum; CT130 cannot resolve a federated row): the stored org provider row predates #53 and is
+  not rewritten by a deploy — it is `anthropic | workload_identity | https://api.anthropic.com/v1 | claude-sonnet-5-5`, federation
+  null (saved 2026-12-15). To use the provider's federation: register Maple's issuer
+  `https://monitoring.noovoleum.dev/_api/oidc/models` and audience `maple-models` in the provider's console (Anthropic: a
+  federation rule on the token's `sub`, with the JWKS inline since the API sits behind Cloudflare Access; OpenAI: an uploaded
+  JWKS), then re-save the row with the federation IDs and no endpoint of its own.
+- Pre-existing, not touched: Noovoleum's `maple-backup-run-770eb2e2db5c` is the looping `backup sh /backup.sh --once` duplicate
+  from 2026-11-27 (a deletion candidate for the IT board).
+- Rollback: CT130 = `compose.override.pre-feature.yaml` + `up -d`; Noovoleum = revert #221. The six Postgres migrations are
+  additive and the two ClickHouse views keep their names, so the previous image ignores both.
+- Records: talos `~/deploy/maple/STATUS.md` (`fork-deploy pr53-7c51b8eb … COMPLETE` x2), Noovoleum ledger (`7c51b8eb
+  DEPLOYED+VERIFIED`). Prod dump copies deleted from this host and the MacBook after the rehearsal. The MacBook rehearsal
+  scripts lost in its disk cleanup are rebuilt in the operating skill: `scripts/mac-pg-rehearse.sh` and
+  `scripts/mac-ch-rehearse.sh`.
