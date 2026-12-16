@@ -25,6 +25,7 @@ import {
 	PrReviewNotFoundError,
 	type PrReviewModel,
 	type PrReviewSkipReason,
+	type PrReviewStatus,
 	PrReviewTelemetry,
 	openContractBreaks,
 	prReviewFailureReason,
@@ -149,13 +150,18 @@ export interface PrReviewServiceApi {
 	>
 	/**
 	 * Record the agent's report and post it to the provider. The row is `completed` once the
-	 * report is stored, whether or not the provider accepted the post.
+	 * report is stored, whether or not the provider accepted the post: `true` says it was stored,
+	 * `false` that the write matched no review the report completes, so nothing was stored. `from`
+	 * only ever narrows the active statuses the report completes, read at the write: a turn settling a
+	 * review it found `running` passes `["running"]`, so a newer attempt that re-queued the row
+	 * meanwhile is left to that attempt. A status no active review is in completes nothing.
 	 */
 	readonly submitReview: (
 		orgId: OrgId,
 		reviewId: PrReviewId,
 		request: SubmitPrReviewRequest,
-	) => Effect.Effect<void, PrReviewPersistenceError | PrReviewNotFoundError>
+		options?: { readonly from?: ReadonlyArray<(typeof ACTIVE_STATUSES)[number]> },
+	) => Effect.Effect<boolean, PrReviewPersistenceError | PrReviewNotFoundError>
 
 	/**
 	 * Review a head now, as someone asked with `@maple review`: no debounce, drafts included, and a
@@ -187,6 +193,16 @@ export interface PrReviewServiceApi {
 
 	/** The turn ended without a report. */
 	readonly failReview: (
+		orgId: OrgId,
+		reviewId: PrReviewId,
+		error: string,
+	) => Effect.Effect<void, PrReviewPersistenceError>
+	/**
+	 * `failReview` for a review still `running` only: a turn the session gave up on marks the attempt
+	 * it ran failed. One re-queued for a newer attempt (a "review now" on a review the dead attempt had
+	 * completed, waiting for the session slot) is left to that attempt.
+	 */
+	readonly failRunningReview: (
 		orgId: OrgId,
 		reviewId: PrReviewId,
 		error: string,
@@ -501,7 +517,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 
 			const submitReview: PrReviewServiceApi["submitReview"] = Effect.fn(
 				"PrReviewService.submitReview",
-			)(function* (orgId, reviewId, request) {
+			)(function* (orgId, reviewId, request, options) {
 				const nowMs = yield* Clock.currentTimeMillis
 				const existing = yield* getReview(orgId, reviewId)
 				if (Option.isNone(existing)) {
@@ -577,8 +593,12 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				})
 				const { report, score, heldBackHere } = result
 				// From an active state only. A review superseded while its completion call was in
-				// flight stays `skipped`, and its stale findings never reach the pull request.
-				const storedRows = yield* dbExecute((db) =>
+				// flight stays `skipped`, and its stale findings never reach the pull request. A caller's
+				// `from` narrows those states; it never widens them to a review that already finished.
+				const from = Arr.intersection(options?.from ?? ACTIVE_STATUSES, ACTIVE_STATUSES)
+				const storedRows = from.length === 0
+					? []
+					: yield* dbExecute((db) =>
 					db.run(
 						PG.update(PrReviews)
 							.set({
@@ -600,7 +620,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 							.where(($) => [
 								$.orgId.eq(orgId),
 								$.id.eq(reviewId),
-								$.status.in_(...ACTIVE_STATUSES),
+								$.status.in_(...from),
 							])
 							.returning("commentAttempt"),
 					),
@@ -615,7 +635,8 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					yield* Effect.logInfo(
 						"[PrReview] submission for a review that is no longer active was dropped",
 					).pipe(Effect.annotateLogs({ orgId, reviewId, status: review.status }))
-					return
+					// Dropped, not stored: the caller is told, and keeps what it saved.
+					return false
 				}
 				// The pull request merged while this review ran: the merge found nothing to schedule.
 				const merged = yield* dbExecute((db) =>
@@ -658,7 +679,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					}
 				}
 
-				if (Option.isNone(repository) || Option.isNone(installation)) return
+				if (Option.isNone(repository) || Option.isNone(installation)) return true
 
 				yield* provider.publish({
 					review,
@@ -671,6 +692,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 					result,
 					keys,
 				})
+				return true
 			})
 			const addCost: PrReviewServiceApi["addCost"] = Effect.fn("PrReviewService.addCost")(
 				function* (orgId, reviewId, costMicrousd) {
@@ -689,12 +711,12 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				},
 			)
 
-			const failReview: PrReviewServiceApi["failReview"] = Effect.fn("PrReviewService.failReview")(
-				function* (orgId, reviewId, error) {
+			const failReviewWhere = (name: string, statuses: ReadonlyArray<PrReviewStatus>) =>
+				Effect.fn(name)(function* (orgId: OrgId, reviewId: PrReviewId, error: string) {
 					const nowMs = yield* Clock.currentTimeMillis
 					yield* Effect.annotateCurrentSpan({ orgId, "maple.pr_review.id": reviewId })
 					// A superseded review's turn ending late must not overwrite `skipped`.
-					const failed = yield* updateWhere(orgId, reviewId, ACTIVE_STATUSES, {
+					const failed = yield* updateWhere(orgId, reviewId, statuses, {
 						status: "failed",
 						error,
 						finishedAt: nowMs,
@@ -716,6 +738,14 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 						...(reason === undefined ? undefined : { reason }),
 					})
 				},
+			)
+			const failReview: PrReviewServiceApi["failReview"] = failReviewWhere(
+				"PrReviewService.failReview",
+				ACTIVE_STATUSES,
+			)
+			const failRunningReview: PrReviewServiceApi["failRunningReview"] = failReviewWhere(
+				"PrReviewService.failRunningReview",
+				["running"],
 			)
 
 			const reviewTarget: PrReviewServiceApi["reviewTarget"] = Effect.fn(
@@ -900,6 +930,7 @@ export class PrReviewService extends Context.Service<PrReviewService, PrReviewSe
 				submitReview,
 				addCost,
 				failReview,
+				failRunningReview,
 			} satisfies PrReviewServiceApi
 		}),
 	},

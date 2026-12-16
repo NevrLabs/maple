@@ -15,6 +15,7 @@ import {
 	SandboxTimeoutError,
 } from "@maple/backend/services/sandbox/contract"
 import {
+	ORG_AGENTS_UNAVAILABLE,
 	ORG_BUDGET_UNAVAILABLE,
 	ORG_NO_AI_CREDITS,
 	ORG_SPEND_LIMIT_REACHED,
@@ -69,6 +70,7 @@ import {
 } from "effect"
 import { HttpClient } from "effect/http"
 import {
+	type CredentialRefresh,
 	layerLlm,
 	type LlmSettings,
 	loadLlmSettings,
@@ -78,7 +80,14 @@ import {
 	withOrgOpenRouterKey,
 } from "@maple/ai-platform/llm"
 import { makeAuditAgents } from "./agents"
-import { choiceForRun, type OrgModelCredential, oidcEnvFrom } from "@maple/backend/services/org/model-provider-choice"
+import {
+	choiceForRun,
+	type ModelCredentialError,
+	type OrgModelCredential,
+	oidcEnvFrom,
+	renewingCredential,
+	rideOutProvider,
+} from "@maple/backend/services/org/model-provider-choice"
 import { changedPaths } from "./changed-paths"
 import { inspectDependencies } from "./dependencies"
 import {
@@ -196,25 +205,78 @@ const messageOf = (error: unknown): string =>
 		? error.message
 		: String(error)
 
-/** Whether an agent may launch: the store's reservation, or the org's AI credits ran out. */
-type Admission = OrgReservation | "no_credits"
+/** The account an invocation is admitted under: the org's own model credential, which Maple bills nothing for, or Maple's. */
+type AuditAccount = "own" | "maple"
 
-/** Durable outcome persisted by an agent attempt step when the attempt fails. */
+/**
+ * Whether an agent may launch: the store's reservation, or the org's AI credits ran out. A grant names
+ * the account it was granted under (`granted:own`, `granted:maple`); a bare `granted` was recorded by
+ * an older deploy, which did not say.
+ */
+type Admission = Exclude<OrgReservation, "granted"> | "no_credits" | `granted:${AuditAccount}`
+
+/** What one ask of the store and the credits answers, before it is recorded as a grant for an account. */
+type AdmissionDecision = OrgReservation | "no_credits"
+
+/**
+ * What the step ahead of an attempt records, for work granted for the org's own credential: that the
+ * account is still the org's (`own`), or what asking for Maple's answered.
+ */
+type ReAdmission = AdmissionDecision | "own"
+
+const isGrant = (admission: Admission): boolean => Str.startsWith("granted")(admission)
+
+/** The account a grant names; undefined for one an older deploy recorded without it. */
+const grantedUnder = (admission: Admission): AuditAccount | undefined =>
+	Str.startsWith("granted:")(admission)
+		? (Str.slice("granted:".length)(admission) as AuditAccount)
+		: undefined
+
+/** The account agents run on: what their factory resolved, or the run's declared route when it does not say. */
+const accountOf = (agents: AuditAgentsApi, ownKey: () => boolean): AuditAccount =>
+	(agents.ownAccount ?? ownKey()) ? "own" : "maple"
+
+/**
+ * What an agent attempt's step records, each on the account the attempt ran on: what bills the
+ * attempt is read off it, so a replay whose cost step has yet to record charges the account that ran
+ * the work, never a guess from the admission. An answer a step recorded before accounts were
+ * recorded with outcomes was left bare: it ran under the grant that paid for it.
+ */
 interface AgentAttemptFailed {
 	readonly _tag: "AgentAttemptFailed"
 	readonly message: string
 	readonly spendUsd: number
+	readonly account: AuditAccount
 }
 
-type AgentAttemptOutcome = AgentAnswer | AgentAttemptFailed
+interface AgentAnswered {
+	readonly _tag: "AgentAnswered"
+	readonly answer: AgentAnswer
+	readonly account: AuditAccount
+}
+
+type AgentAttemptOutcome = AgentAnswered | AgentAttemptFailed | AgentAnswer
 
 const isAgentAttemptFailed = (outcome: AgentAttemptOutcome): outcome is AgentAttemptFailed =>
 	"_tag" in outcome && outcome._tag === "AgentAttemptFailed"
 
+/** The attempt's answer, bare or recorded with its account. */
+const answerOf = (outcome: AgentAnswered | AgentAnswer): AgentAnswer =>
+	"_tag" in outcome ? outcome.answer : outcome
+
+/** The account an attempt's recorded outcome says it ran on; none for an answer an older deploy recorded bare. */
+const outcomeAccount = (outcome: AgentAttemptOutcome): AuditAccount | undefined =>
+	"_tag" in outcome ? outcome.account : undefined
+
 interface FailedAttemptSpend {
 	readonly clear: (agentId: string) => Effect.Effect<void>
 	readonly take: (agentId: string) => Effect.Effect<number>
-	readonly record: (attemptKey: string, costUsd: number) => Effect.Effect<void, AuditStoreError>
+	readonly record: (
+		attemptKey: string,
+		costUsd: number,
+		/** Whether the attempt ran on the org's own credential, which bills nothing. */
+		ownAccount: boolean,
+	) => Effect.Effect<void, AuditStoreError>
 }
 
 /**
@@ -223,46 +285,126 @@ interface FailedAttemptSpend {
  * in its own durable step, so a replay neither reserves nor bills it twice. After it, `charge` records
  * and bills what its models cost, which the next `admit` counts. The run's step context is captured once.
  */
-const durableAgents = (
-	agents: AuditAgentsApi,
+const durableAgents = <E>(
+	agentsOf: Effect.Effect<AuditAgentsApi, E>,
 	step: Context.Context<Cloudflare.WorkflowStep>,
-	admit: (agentId: string) => Effect.Effect<Admission, AuditStoreError | AiCreditsUnavailable>,
-	charge: (agentId: string, costUsd: number) => Effect.Effect<void, AuditStoreError>,
+	admit: (
+		agentId: string,
+		ownAccount: boolean,
+	) => Effect.Effect<AdmissionDecision, AuditStoreError | AiCreditsUnavailable>,
+	charge: (agentId: string, costUsd: number, ownAccount: boolean) => Effect.Effect<void, AuditStoreError>,
 	failedSpend: FailedAttemptSpend,
+	/** The route the run was started on, for agents whose factory does not say which account they resolved to. */
+	ownKey: () => boolean,
+): AuditAgentsApi => invocationOf(agentsOf, step, admit, charge, failedSpend, ownKey)
+
+/** The agents for one invocation; when they cannot be set up (the org's provider refused its credential), the step fails with the provider's sentence, as any agent that cannot run does. */
+const takeAgents = <E>(agentsOf: Effect.Effect<AuditAgentsApi, E>, invocation: AgentInvocation) =>
+	Effect.mapError(
+		agentsOf,
+		(error) =>
+			new AuditAgentError({
+				message: `the agents could not be set up: ${messageOf(error)}`,
+				role: invocation.role,
+				agentId: invocation.agentId,
+			}),
+	)
+
+/**
+ * What a refused admission is recorded as. The agents could not be set up (the org's provider
+ * refused its credential): the run stops with the provider's sentence. A budget that cannot be read
+ * is not a budget with room either: the run stops rather than overspend. Matched by tag: once a
+ * step's retries are spent, the engine hands the failure back as its data and `_tag` alone.
+ */
+export const admissionRefusal = (
+	error: AuditAgentError | AuditStoreError | AiCreditsUnavailable,
+	agentId: string,
+): AuditBudgetExhaustedError =>
+	Predicate.isTagged(error, "@maple/security-audit/AgentError")
+		? new AuditBudgetExhaustedError({ message: error.message, agentId, reason: ORG_AGENTS_UNAVAILABLE })
+		: new AuditBudgetExhaustedError({
+				message: `the organization's audit spend could not be read: ${messageOf(error)}`,
+				agentId,
+				reason: ORG_BUDGET_UNAVAILABLE,
+			})
+
+const invocationOf = <E>(
+	agentsOf: Effect.Effect<AuditAgentsApi, E>,
+	step: Context.Context<Cloudflare.WorkflowStep>,
+	admit: (
+		agentId: string,
+		ownAccount: boolean,
+	) => Effect.Effect<AdmissionDecision, AuditStoreError | AiCreditsUnavailable>,
+	charge: (agentId: string, costUsd: number, ownAccount: boolean) => Effect.Effect<void, AuditStoreError>,
+	failedSpend: FailedAttemptSpend,
+	ownKey: () => boolean,
 ): AuditAgentsApi => ({
 	run: (invocation) => {
 		const refused = (message: string, reason: string) =>
 			new AuditBudgetExhaustedError({ message, agentId: invocation.agentId, reason })
-		const admitted: Effect.Effect<Admission, AuditBudgetExhaustedError> = durableStep(
-			`org-budget:${invocation.agentId}`,
-			admit(invocation.agentId),
-			ADMISSION_RETRY,
-		).pipe(
-			Effect.provide(step),
-			// A budget that cannot be read is not a budget with room: the run stops rather than overspend.
-			Effect.mapError((error) =>
-				refused(
-					`the organization's audit spend could not be read: ${messageOf(error)}`,
-					ORG_BUDGET_UNAVAILABLE,
-				),
-			),
-			// A step that dies (its timeout, an isolate past its CPU limit) refuses too, as an agent
-			// step's death costs that agent: the run settles incomplete instead of staying open.
-			Effect.catchDefect((defect) =>
-				Effect.fail(
-					refused(
-						`the organization's audit spend step died: ${Str.slice(0, 600)(Cause.pretty(Cause.die(defect)))}`,
-						ORG_BUDGET_UNAVAILABLE,
+		// What a refusal says, wherever it is raised: the admission step, or the account check below it.
+		const denial = (admission: Admission): AuditBudgetExhaustedError => {
+			switch (admission) {
+				case "spend_limit_reached":
+					return refused(
+						"the organization's monthly spend limit is reached",
+						ORG_SPEND_LIMIT_REACHED,
+					)
+				case "no_credits":
+					return refused("the organization has no AI credits left", ORG_NO_AI_CREDITS)
+				case "run_finished":
+					return refused("the run has already finished", "run_finished")
+				default:
+					// A step recorded by an older deploy replays a value this one does not know.
+					return refused(`unknown admission ${String(admission)}`, ORG_BUDGET_UNAVAILABLE)
+			}
+		}
+		// An admission's durable step. Its refusal says what it was: the agents could not be set up
+		// (the org's provider refused its credential), and the run stops with the provider's sentence;
+		// a budget that cannot be read is not a budget with room either, so the run stops rather than
+		// overspend. A step that dies (its timeout, an isolate past its CPU limit) refuses too, as an
+		// agent step's death costs that agent: the run settles incomplete instead of staying open.
+		const admissionStep = <A>(
+			name: string,
+			effect: Effect.Effect<A, AuditAgentError | AuditStoreError | AiCreditsUnavailable>,
+		): Effect.Effect<A, AuditBudgetExhaustedError> =>
+			durableStep(name, effect, ADMISSION_RETRY).pipe(
+				Effect.provide(step),
+				Effect.mapError((error) => admissionRefusal(error, invocation.agentId)),
+				Effect.catchDefect((defect) =>
+					Effect.fail(
+						refused(
+							`the organization's audit spend step died: ${Str.slice(0, 600)(Cause.pretty(Cause.die(defect)))}`,
+							ORG_BUDGET_UNAVAILABLE,
+						),
 					),
 				),
-			),
+			)
+		// The agents, and with them the org's model credential, are taken here: inside the admission
+		// step, the first work of an invocation and never recorded before it has run. The grant is
+		// recorded for the account they resolved to, so one that waives Maple's credit check and
+		// sandbox fee is given only for work on the org's own credential, never for work that falls
+		// back to the deployment's models because no credential could be had. A replay whose
+		// admission and answer are recorded never asks the provider; a run refused before any agent
+		// never asks.
+		const admitted = admissionStep(
+			`org-budget:${invocation.agentId}`,
+			Effect.flatMap(takeAgents(agentsOf, invocation), (agents) => {
+				const account = accountOf(agents, ownKey)
+				return Effect.map(admit(invocation.agentId, account === "own"), (decision): Admission =>
+					decision === "granted" ? `granted:${account}` : decision,
+				)
+			}),
 		)
+		// The account this execution bills the invocation on: read off each attempt's outcome, live or
+		// recorded, and set before its agents run.
+		let ranOn: AuditAccount | undefined
 		const charged = (answer: AgentAnswer) => {
 			const costUsd = answer.usage?.costUsd
 			if (costUsd === undefined) return Effect.void
 			return durableStep(
 				`agent-cost:${invocation.agentId}`,
-				charge(invocation.agentId, costUsd),
+				charge(invocation.agentId, costUsd, ranOn === "own"),
 				STEP_RETRY,
 			).pipe(
 				Effect.provide(step),
@@ -279,48 +421,100 @@ const durableAgents = (
 				),
 			)
 		}
-		return Effect.flatMap(
-			admitted,
-			(reservation): Effect.Effect<AgentAnswer, AuditAgentError | AuditBudgetExhaustedError> => {
-				switch (reservation) {
-					case "granted":
-						return runAgentStep(agents, step, invocation, failedSpend).pipe(Effect.tap(charged))
-					case "spend_limit_reached":
-						return Effect.fail(
-							refused(
-								"the organization's monthly spend limit is reached",
-								ORG_SPEND_LIMIT_REACHED,
+		return Effect.flatMap(admitted, (admission) => {
+			if (!isGrant(admission)) return Effect.fail(denial(admission))
+			const granted = grantedUnder(admission)
+			// The account an attempt ran on: what its outcome records, else what admitted it. A grant
+			// an older deploy recorded named no account, and its work ran on Maple's.
+			const accountOfOutcome = (outcome: AgentAttemptOutcome): AuditAccount => {
+				ranOn = outcomeAccount(outcome) ?? granted ?? "maple"
+				return ranOn
+			}
+			// Work granted for the org's own credential resolves its account again before anything of
+			// it runs, in a step of its own: one whose credential no longer resolves to any is admitted
+			// again under Maple's, with its credit check and fee. The answer is recorded like the
+			// grant, so a replay after the fee was charged asks the credits for nothing; and it is
+			// recorded ahead of the attempt, so on a run this deploy recorded, a replay of a recorded
+			// attempt never reaches its effect, and never trades for the credential.
+			const reAdmission: Effect.Effect<boolean, AuditBudgetExhaustedError> =
+				granted === "own"
+					? admissionStep(
+							`org-budget:${invocation.agentId}:maple`,
+							Effect.flatMap(takeAgents(agentsOf, invocation), (agents) =>
+								accountOf(agents, ownKey) === "maple"
+									? admit(invocation.agentId, false)
+									: Effect.succeed<ReAdmission>("own"),
+							),
+						).pipe(
+							Effect.flatMap((again) =>
+								again === "own"
+									? Effect.succeed(false)
+									: again === "granted"
+										? Effect.succeed(true)
+										: Effect.fail(denial(again)),
 							),
 						)
-					case "no_credits":
-						return Effect.fail(
-							refused("the organization has no AI credits left", ORG_NO_AI_CREDITS),
-						)
-					case "run_finished":
-						return Effect.fail(refused("the run has already finished", "run_finished"))
-					default:
-						// A step recorded by an older deploy replays a value this one does not know.
-						return Effect.fail(
-							refused(`unknown admission ${String(reservation)}`, ORG_BUDGET_UNAVAILABLE),
-						)
-				}
-			},
-		)
+					: Effect.succeed(false)
+			return Effect.flatMap(reAdmission, (moved) =>
+				runAgentStep(
+					agentsOf,
+					step,
+					invocation,
+					failedSpend,
+					(agents) => {
+						ranOn = accountOf(agents, ownKey)
+						// The account is what the admission steps recorded. A grant for the org's own
+						// credential that resolves to Maple's with no recorded re-admission cannot run:
+						// it would run on Maple's models with no credit check and no fee.
+						return ranOn === "maple" && granted === "own" && !moved
+							? Effect.fail(
+									refused(
+										"the organization's model credential was removed after this invocation was admitted on it; start the audit again",
+										ORG_AGENTS_UNAVAILABLE,
+									),
+								)
+							: Effect.succeed(ranOn)
+					},
+					accountOfOutcome,
+					() => ranOn ?? granted ?? "maple",
+				).pipe(Effect.tap(charged)),
+			)
+		})
 	},
 })
 
-const runSingleAttempt = (
+const runSingleAttempt = <E>(
 	stepName: string,
-	agents: AuditAgentsApi,
+	agentsOf: Effect.Effect<AuditAgentsApi, E>,
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	invocation: AgentInvocation,
 	failedSpend: FailedAttemptSpend,
-): Effect.Effect<AgentAttemptOutcome> =>
+	/** Runs once the agents are in hand, before they are asked anything; answers the account the attempt runs on. */
+	before: (agents: AuditAgentsApi) => Effect.Effect<AuditAccount, AuditBudgetExhaustedError>,
+	/** The account for a failure that never got to run `before`: a step that died outside its callback. */
+	fallbackAccount: () => AuditAccount,
+): Effect.Effect<AgentAttemptOutcome, AuditBudgetExhaustedError> =>
 	durableStep(
 		stepName,
 		Effect.gen(function* () {
 			yield* failedSpend.clear(invocation.agentId)
+			// Taken at admission, so this is the cached agents, except on a resume past a recorded
+			// admission, which never took them in this execution: taken here, inside the attempt's own
+			// unrecorded work. A refusal halts the run as the admission's does, rather than costing the
+			// agent an attempt.
+			const agents = yield* takeAgents(agentsOf, invocation).pipe(
+				Effect.mapError(
+					(error) =>
+						new AuditBudgetExhaustedError({
+							message: error.message,
+							agentId: invocation.agentId,
+							reason: ORG_AGENTS_UNAVAILABLE,
+						}),
+				),
+			)
+			const account = yield* before(agents)
 			return yield* agents.run(invocation).pipe(
+				Effect.map((answer): AgentAttemptOutcome => ({ _tag: "AgentAnswered", answer, account })),
 				Effect.tap(() => failedSpend.clear(invocation.agentId)),
 				Effect.catch((error) =>
 					failedSpend.take(invocation.agentId).pipe(
@@ -328,6 +522,7 @@ const runSingleAttempt = (
 							_tag: "AgentAttemptFailed",
 							message: messageOf(error),
 							spendUsd,
+							account,
 						})),
 					),
 				),
@@ -337,6 +532,7 @@ const runSingleAttempt = (
 							_tag: "AgentAttemptFailed",
 							message: `agent step died: ${Str.slice(0, 600)(Cause.pretty(Cause.die(defect)))}`,
 							spendUsd,
+							account,
 						})),
 					),
 				),
@@ -353,6 +549,7 @@ const runSingleAttempt = (
 					_tag: "AgentAttemptFailed",
 					message: `agent step died: ${Str.slice(0, 600)(Cause.pretty(Cause.die(defect)))}`,
 					spendUsd,
+					account: fallbackAccount(),
 				})),
 			),
 		),
@@ -364,12 +561,13 @@ const recordFailedAttempt = (
 	attemptIndex: number,
 	spendUsd: number,
 	failedSpend: FailedAttemptSpend,
+	ownAccount: boolean,
 ): Effect.Effect<void> => {
 	if (!(spendUsd > 0)) return Effect.void
 	const attemptKey = failedAttemptAgentId(agentId, String(attemptIndex))
 	return durableStep(
 		`agent-failed-cost:${agentId}:${attemptIndex}`,
-		failedSpend.record(attemptKey, spendUsd),
+		failedSpend.record(attemptKey, spendUsd, ownAccount),
 		ADMISSION_RETRY,
 	).pipe(
 		Effect.provide(step),
@@ -388,35 +586,64 @@ const recordFailedAttempt = (
 	)
 }
 
-const runAgentStep = (
-	agents: AuditAgentsApi,
+const runAgentStep = <E>(
+	agentsOf: Effect.Effect<AuditAgentsApi, E>,
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	invocation: AgentInvocation,
 	failedSpend: FailedAttemptSpend,
-): Effect.Effect<AgentAnswer, AuditAgentError> =>
+	before: (agents: AuditAgentsApi) => Effect.Effect<AuditAccount, AuditBudgetExhaustedError>,
+	/** Reads the account off each attempt's outcome, live or recorded, and answers it: what bills the attempt runs on that. */
+	accountOf: (outcome: AgentAttemptOutcome) => AuditAccount,
+	/** The account for a failure that never got to run `before`. */
+	fallbackAccount: () => AuditAccount,
+): Effect.Effect<AgentAnswer, AuditAgentError | AuditBudgetExhaustedError> =>
 	Effect.gen(function* () {
 		const first = yield* runSingleAttempt(
 			`agent:${invocation.agentId}`,
-			agents,
+			agentsOf,
 			step,
 			invocation,
 			failedSpend,
+			before,
+			fallbackAccount,
 		)
-		if (!isAgentAttemptFailed(first)) return first
-		yield* recordFailedAttempt(step, invocation.agentId, 0, first.spendUsd, failedSpend)
+		if (!isAgentAttemptFailed(first)) {
+			accountOf(first)
+			return answerOf(first)
+		}
+		yield* recordFailedAttempt(
+			step,
+			invocation.agentId,
+			0,
+			first.spendUsd,
+			failedSpend,
+			accountOf(first) === "own",
+		)
 		yield* Cloudflare.Workflows.sleep(
 			`agent-retry-delay:${invocation.agentId}`,
 			AGENT_STEP.retries.delay,
 		).pipe(Effect.provide(step))
 		const retry = yield* runSingleAttempt(
 			`agent-retry:${invocation.agentId}`,
-			agents,
+			agentsOf,
 			step,
 			invocation,
 			failedSpend,
+			before,
+			fallbackAccount,
 		)
-		if (!isAgentAttemptFailed(retry)) return retry
-		yield* recordFailedAttempt(step, invocation.agentId, 1, retry.spendUsd, failedSpend)
+		if (!isAgentAttemptFailed(retry)) {
+			accountOf(retry)
+			return answerOf(retry)
+		}
+		yield* recordFailedAttempt(
+			step,
+			invocation.agentId,
+			1,
+			retry.spendUsd,
+			failedSpend,
+			accountOf(retry) === "own",
+		)
 		return yield* new AuditAgentError({
 			message: retry.message,
 			role: invocation.role,
@@ -425,18 +652,39 @@ const runAgentStep = (
 	})
 
 /**
+ * Marks a run that died `failed`, unless the cause is only an interrupt (an eviction: the replay
+ * finishes it). For the run's steps and for what runs before them alike: the API has created the
+ * run by the time the workflow starts, so a provider refusing the workload identity exchange
+ * must settle it too, or the row blocks the next audit of the target until the inactivity reaper.
+ */
+const settleDeadRun = (payload: SecurityAuditWorkflowPayload) => (cause: Cause.Cause<unknown>) =>
+	Cause.hasInterruptsOnly(cause)
+		? Effect.void
+		: Effect.gen(function* () {
+				const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
+				const store = (yield* SecurityAuditStore).forOrg(orgId)
+				yield* store.finishRun(payload.runId, {
+					status: "failed",
+					error: Str.slice(0, 2_000)(Cause.pretty(cause)),
+				})
+				// A run that died leaves no executor running until its inactivity timeout.
+				yield* (yield* ExecutorService).destroy(payload.runId)
+			}).pipe(Effect.ignore)
+
+/**
  * The Workflow body over an agent factory: the deployed run passes real models, tests pass scripted
  * agents. Everything else (pinning, prior run, durable steps, store) is the same code either way.
- * `ownKey`: the agents run on the org's OpenRouter key, which it pays directly, so Maple bills nothing.
+ * `ownKey`: the route the agents are declared to run on, for a factory that does not say which
+ * account its agents resolved to. The deployed factory does say, once the org's credential resolved.
  */
-export const auditWithAgents = <E, R>(
+export const auditWithAgents = <E>(
 	payload: SecurityAuditWorkflowPayload,
 	agentsFor: (
 		source: SourceReaderApi,
 		execution?: AuditExecutionApi,
 		onFailureSpend?: (agentId: string, costUsd: number) => Effect.Effect<void>,
-	) => Effect.Effect<AuditAgentsApi, E, R>,
-	options: { readonly ownKey?: boolean } = {},
+	) => Effect.Effect<AuditAgentsApi, E>,
+	options: { readonly ownKey?: boolean | (() => boolean) } = {},
 ) =>
 	Effect.gen(function* () {
 		const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
@@ -667,29 +915,30 @@ export const auditWithAgents = <E, R>(
 
 		const credits = yield* AiCredits
 		const httpClient = yield* HttpClient.HttpClient
-		const ownKey = options.ownKey === true
+		const ownKey = () =>
+			typeof options.ownKey === "function" ? options.ownKey() : options.ownKey === true
 		const billingCustomers = yield* BillingCustomerResolver
+		// Billed to the org's AI credits only for what ran on Maple's account; what ran on the org's own
+		// credential is paid to its provider, and Maple bills nothing for it.
 		const bill = (agentId: string, kind: "sandbox" | "model", usd: number) =>
-			ownKey
-				? Effect.void
-				: billingCustomers.customerFor(orgId).pipe(
-						Effect.flatMap((customerId) =>
-							trackSecurityAuditCharge({
-								customerId,
-								runId: payload.runId,
-								agentId,
-								kind,
-								usd,
-							}),
-						),
-						// Fire-and-forget like the track itself; the reservation ledger stays the record.
-						Effect.catchTag("@maple/http/errors/BillingAccountPersistenceError", (error) =>
-							Effect.logWarning("Security audit charge not tracked").pipe(
-								Effect.annotateLogs({ orgId, agentId, kind, usd, error: error.message }),
-							),
-						),
-						Effect.provideService(HttpClient.HttpClient, httpClient),
-					)
+			billingCustomers.customerFor(orgId).pipe(
+				Effect.flatMap((customerId) =>
+					trackSecurityAuditCharge({
+						customerId,
+						runId: payload.runId,
+						agentId,
+						kind,
+						usd,
+					}),
+				),
+				// Fire-and-forget like the track itself; the reservation ledger stays the record.
+				Effect.catchTag("@maple/http/errors/BillingAccountPersistenceError", (error) =>
+					Effect.logWarning("Security audit charge not tracked").pipe(
+						Effect.annotateLogs({ orgId, agentId, kind, usd, error: error.message }),
+					),
+				),
+				Effect.provideService(HttpClient.HttpClient, httpClient),
+			)
 		// Accrued spend from the currently running attempt; captured into `AgentAttemptFailed.spendUsd`
 		// and persisted by its own durable, idempotent `agent-failed-cost:<id>:<attempt>` step.
 		const attemptFailureSpend = new Map<string, number>()
@@ -710,21 +959,27 @@ export const auditWithAgents = <E, R>(
 					attemptFailureSpend.delete(agentId)
 					return spendUsd
 				}),
-			record: (attemptKey, costUsd) =>
+			record: (attemptKey, costUsd, ownAccount) =>
 				store
 					.recordFailedAttemptCost(payload.runId, attemptKey, costUsd)
-					.pipe(Effect.andThen(bill(attemptKey, "model", aiCreditsUsd(costUsd)))),
+					.pipe(
+						Effect.andThen(
+							ownAccount ? Effect.void : bill(attemptKey, "model", aiCreditsUsd(costUsd)),
+						),
+					),
 		}
-		const agents = yield* agentsFor(sandboxSource(sandbox, orgId, pinned), auditExecution, onFailureSpend)
+		const agents = yield* Effect.cached(
+			agentsFor(sandboxSource(sandbox, orgId, pinned), auditExecution, onFailureSpend),
+		)
 		/**
 		 * One invocation, while the org has AI credits, its sandbox fee billed once it is granted. Known
 		 * gap: the Autumn track is fire-and-forget, so a charge is lost while Autumn is down; reconcile
 		 * it later from `security_audit_org_reservations`, which stays the ledger of record.
 		 */
-		const admit = (agentId: string) =>
+		const admit = (agentId: string, ownAccount: boolean) =>
 			Effect.gen(function* () {
 				const hasCredits =
-					ownKey ||
+					ownAccount ||
 					(yield* credits.ensure(orgId).pipe(
 						Effect.as(true),
 						Effect.catchTag("@maple/backend/billing/AiCreditsExhausted", () =>
@@ -744,10 +999,12 @@ export const auditWithAgents = <E, R>(
 				const reservation = yield* store.reserveOrgInvocation(payload.runId, agentId, {
 					since,
 					limitUsd,
-					// Waived on the org's own key, as Maple meters nothing for it.
-					sandboxFeeUsd: ownKey ? 0 : limits.sandboxFeeUsd,
+					// Waived on the org's own credential, as Maple meters nothing for it. A reservation
+					// granted under the other account takes this fee when it is asked for again.
+					sandboxFeeUsd: ownAccount ? 0 : limits.sandboxFeeUsd,
 				})
-				if (reservation === "granted") yield* bill(agentId, "sandbox", limits.sandboxFeeUsd)
+				if (reservation === "granted" && !ownAccount)
+					yield* bill(agentId, "sandbox", limits.sandboxFeeUsd)
 				return reservation
 			})
 
@@ -756,8 +1013,8 @@ export const auditWithAgents = <E, R>(
 		 * Billed first: a lost write is later priced from the agent's event, which bills nothing.
 		 * Kept independent of failed-attempt recovery so a failing recovery write never blocks billing.
 		 */
-		const charge = (agentId: string, costUsd: number) =>
-			bill(agentId, "model", aiCreditsUsd(costUsd)).pipe(
+		const charge = (agentId: string, costUsd: number, ownAccount: boolean) =>
+			(ownAccount ? Effect.void : bill(agentId, "model", aiCreditsUsd(costUsd))).pipe(
 				Effect.andThen(store.recordAgentCost(payload.runId, agentId, costUsd)),
 			)
 
@@ -781,7 +1038,10 @@ export const auditWithAgents = <E, R>(
 			changedSincePrior,
 		}).pipe(
 			Effect.provide([
-				Layer.succeed(AuditAgents, durableAgents(agents, workflowStep, admit, charge, failedSpend)),
+				Layer.succeed(
+					AuditAgents,
+					durableAgents(agents, workflowStep, admit, charge, failedSpend, ownKey),
+				),
 				Layer.succeed(AuditStore, retried(store)),
 			]),
 		)
@@ -858,20 +1118,7 @@ export const auditWithAgents = <E, R>(
 	}).pipe(
 		// A run that dies (no sandbox on this stage, a step past its retries) still leaves its row
 		// settled, never `in_progress` forever. An interrupt is an eviction: the replay finishes it.
-		Effect.tapCause((cause) =>
-			Cause.hasInterruptsOnly(cause)
-				? Effect.void
-				: Effect.gen(function* () {
-						const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
-						const store = (yield* SecurityAuditStore).forOrg(orgId)
-						yield* store.finishRun(payload.runId, {
-							status: "failed",
-							error: Str.slice(0, 2_000)(Cause.pretty(cause)),
-						})
-						// A run that died leaves no executor running until its inactivity timeout.
-						yield* (yield* ExecutorService).destroy(payload.runId)
-					}).pipe(Effect.ignore),
-		),
+		Effect.tapCause(settleDeadRun(payload)),
 	)
 
 /**
@@ -886,31 +1133,58 @@ export const runSecurityAuditWorkflow = (
 		const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
 		const orgKey = yield* (yield* OrgOpenRouterKeyService).resolveForRun(orgId)
 		const row = yield* (yield* OrgModelProviderService).resolveForRun(orgId)
-		const providerChoice = yield* Option.match(row, {
-			onNone: () => Effect.succeed<OrgModelCredential | undefined>(undefined),
-			onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(env)),
-		})
-		// Either credential means the org pays its own way, never Maple's credits.
-		const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
-		yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
-		const deploySettings = yield* loadLlmSettings
-		const orgSettings = withOrgModelProvider(deploySettings, providerChoice)
-		// A row with no usable credential (an OpenRouter key has its own table) keeps the deployment's
-		// settings, and the add-on key below still applies.
-		const settings =
-			providerChoice === undefined
-				? Option.match(orgKey, {
-						onNone: () => orgSettings,
-						onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
-					})
-				: orgSettings
+		const choice: Effect.Effect<OrgModelCredential | undefined, ModelCredentialError> = Option.match(
+			row,
+			{
+				onNone: () => Effect.as(Effect.undefined, undefined),
+				onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(env)),
+			},
+		)
 		return yield* auditWithAgents(
 			payload,
+			// Asked when the first invocation needs an agent: a run that needs none, or a replay whose
+			// invocations are all recorded, never trades the org's token, so a provider outage cannot
+			// fail it. A provider refusing for its own reasons is waited out first.
 			(source, execution, onFailureSpend) =>
-				agentsOn(settings, payload, source, execution, onFailureSpend),
-			{
-				ownKey: ownAccount,
-			},
+				Effect.gen(function* () {
+					const providerChoice = yield* rideOutProvider(choice)
+					const deploySettings = yield* loadLlmSettings
+					const orgSettings = withOrgModelProvider(deploySettings, providerChoice)
+					// A row with no usable credential (an OpenRouter key has its own table) keeps the
+					// deployment's settings, and the add-on key below still applies.
+					const settings =
+						providerChoice === undefined
+							? Option.match(orgKey, {
+									onNone: () => orgSettings,
+									onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
+								})
+							: orgSettings
+					// A token is read again as each model request takes it: an audit that outlives the one traded
+					// at its start would otherwise present it expired. Read inside the request, so a replay of
+					// recorded work trades for nothing.
+					const renew =
+						providerChoice?.isToken === true
+							? yield* renewingCredential(choice, providerChoice.credential)
+							: undefined
+					const agents = yield* agentsOn(
+						settings,
+						payload,
+						source,
+						execution,
+						onFailureSpend,
+						renew,
+					)
+					// Known once the credential resolved, never from the row alone: either credential means
+					// the org pays its own way, and a row that resolved to none runs on Maple's account,
+					// which is admitted and billed as such.
+					const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
+					yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
+					const built: AuditAgentsApi = {
+						run: (invocation) => agents.run(invocation),
+						ownAccount,
+					}
+					return built
+				}),
 		)
 	})
 
@@ -920,6 +1194,8 @@ const agentsOn = (
 	source: SourceReaderApi,
 	execution: AuditExecutionApi | undefined,
 	onFailureSpend?: (agentId: string, costUsd: number) => Effect.Effect<void>,
+	/** For an org's token: read before each request to its endpoint. */
+	refresh?: CredentialRefresh,
 ) =>
 	Effect.gen(function* () {
 		const tags = {
@@ -938,6 +1214,6 @@ const agentsOn = (
 		}).pipe(
 			// The Workflow run is the entry point that owns these clients.
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide(layerLlm(settings)),
+			Effect.provide(layerLlm(settings, Option.none(), refresh)),
 		)
 	})

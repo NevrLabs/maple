@@ -1,6 +1,6 @@
 import type { ChatAbortReason } from "@maple/domain/chat-session-stub"
 import type { PrReviewFailureReason } from "@maple/domain/http"
-import { Deferred, Effect, Fiber } from "effect"
+import { Array as Arr, Deferred, Effect, Fiber, String as Str } from "effect"
 import { assert, describe, it } from "vitest"
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 import {
@@ -12,6 +12,8 @@ import {
 	investigationFailureError,
 	settleAbandoned,
 	settleAbandonedTurn,
+	settleCredentialRefusal,
+	reviewOwnership,
 } from "./autonomous-settle"
 import { interruptOnAbort, makeTurnObservability } from "./turn-outcome"
 
@@ -249,5 +251,94 @@ describe("an unfinished investigation's error", () => {
 		assert.match(writes[0] ?? "", /^investigation:org_key_rejected: /)
 		assert.notInclude(writes[0] ?? "", "without submitting a diagnosis")
 		assert.strictEqual(writes[1], "review:org_key_rejected")
+	})
+})
+
+describe("reviewOwnership", () => {
+	const STANDING = ["running", "queued", "unreadable", "completed", "failed", "skipped", "gone"] as const
+
+	it("lets a refused resume settle any review still active, fencing its writes at one found running", () => {
+		assert.deepStrictEqual(
+			Arr.map(STANDING, (standing) => reviewOwnership(standing, true)),
+			[
+				{ settle: true, fenced: true },
+				// Its own start, never acknowledged: this turn holds the slot a newer attempt's start needs.
+				{ settle: true, fenced: false },
+				{ settle: true, fenced: false },
+				{ settle: false, fenced: false },
+				{ settle: false, fenced: false },
+				{ settle: false, fenced: false },
+				{ settle: false, fenced: false },
+			],
+		)
+	})
+
+	it("lets the session's settle run file and fail any review still active, unfenced, as it always did", () => {
+		assert.deepStrictEqual(
+			Arr.map(STANDING, (standing) => reviewOwnership(standing, false)),
+			Arr.map(STANDING, (standing) => ({
+				settle: standing === "running" || standing === "queued" || standing === "unreadable",
+				fenced: false,
+			})),
+		)
+	})
+})
+
+describe("settleCredentialRefusal", () => {
+	const REFUSED = "Anthropic refused the workload identity exchange (HTTP 400): no rule matches"
+	const setup = () => {
+		const controller = new AbortController()
+		const observability = makeTurnObservability()
+		const writes: Array<string> = []
+		const endings: Array<{ readonly reason: "error"; readonly error: string }> = []
+		const settler = makeUnfinishedSettler({
+			outcome: makeAutonomousOutcome(),
+			signal: controller.signal,
+			observability,
+			rows: {
+				failInvestigation: (error: string) =>
+					Effect.sync(() => void writes.push(`investigation:${error}`)),
+				failReview: (reason: PrReviewFailureReason) =>
+					Effect.sync(() => void writes.push(`review:${reason}`)),
+			},
+		})
+		return {
+			observability,
+			writes,
+			endings,
+			settle: (holdsTurn: boolean) =>
+				settleCredentialRefusal({
+					holdsTurn,
+					reason: "org_key_rejected",
+					message: REFUSED,
+					observability,
+					failUnfinished: settler.failUnfinished,
+					endTurn: (ending) => void endings.push(ending),
+				}),
+		}
+	}
+
+	it("a held turn fails its rows with the provider's own sentence, and tells the caller the reason's", async () => {
+		const { settle, observability, writes, endings } = setup()
+		await Effect.runPromise(settle(true))
+		assert.deepStrictEqual(writes, [
+			`investigation:org_key_rejected: ${REFUSED}`,
+			"review:org_key_rejected",
+		])
+		// The provider's words stay with the rows; the message carries Maple's sentence for the reason.
+		assert.deepStrictEqual(endings, [
+			{ reason: "error", error: investigationFailureError("org_key_rejected") },
+		])
+		assert.isFalse(Str.includes("Anthropic")(investigationFailureError("org_key_rejected")))
+		assert.strictEqual(observability.outcome, "error")
+		assert.strictEqual(observability.failureReason, "ModelCredential:org_key_rejected")
+	})
+
+	it("a turn the session released writes nothing: its rows belong to the recovery turn", async () => {
+		const { settle, observability, writes, endings } = setup()
+		await Effect.runPromise(settle(false))
+		assert.deepStrictEqual(writes, [])
+		assert.deepStrictEqual(endings, [])
+		assert.strictEqual(observability.outcome, "aborted")
 	})
 })

@@ -2,7 +2,7 @@
  * How an autonomous turn's rows are settled when it stops without a report: after its phases, or
  * when an abort or a stale expiry cuts them short. The runner supplies the phases and the writes.
  */
-import type { PrReviewFailureReason } from "@maple/domain/http"
+import type { PrReviewFailureReason, PrReviewStatus } from "@maple/domain/http"
 import { Effect, Option } from "effect"
 import type { AutonomousOutcome } from "./autonomous-outcome"
 import { abortReason, type TurnObservability } from "./turn-outcome"
@@ -54,6 +54,26 @@ export const investigationFailureError = (reason: PrReviewFailureReason | undefi
 		Option.flatMap(Option.fromUndefinedOr(reason), failureSentence),
 		() => NO_DIAGNOSIS_ERROR,
 	)
+/** What the review's row says when a settling turn reads it: its status, `gone` with no row, `unreadable` when it could not be read. */
+export type ReviewStanding = PrReviewStatus | "gone" | "unreadable"
+
+/**
+ * What a settling turn may do with the review it ran, by its row's standing. One still active is
+ * this attempt's: the turn holds its session's slot, and a newer attempt's start cannot claim that
+ * slot (its `start` fails its own row instead), so a `queued` row is this attempt's own start, never
+ * acknowledged before a reset. A row that cannot be read is treated as active, as it always was.
+ * `fenced` for a refused resume that found the row `running`: its writes then match `running` only,
+ * since a submission still in flight from the evicted attempt may complete the row between the
+ * read and the write.
+ */
+export const reviewOwnership = (
+	standing: ReviewStanding,
+	refusedResume: boolean,
+): { readonly settle: boolean; readonly fenced: boolean } => ({
+	settle: standing === "queued" || standing === "running" || standing === "unreadable",
+	fenced: refusedResume && standing === "running",
+})
+
 /** What the reply row records when its turn was evicted: a reply is never started again. */
 export const NO_REPLY_INTERRUPTED = "interrupted: the run was restarted before it submitted an answer"
 /** How long a row write that settles an unfinished turn may take; it can run in a finalizer. */
@@ -107,6 +127,37 @@ export const settleAbandonedTurn = <Org, ReviewId, ReplyId, ReviewError, ER, EV>
 			? undefined
 			: { failReply: turn.failReply(turn.orgId, turn.prReplyId, NO_REPLY_INTERRUPTED) }),
 	})
+
+/**
+ * A turn that could not get its model credential: the provider refused the exchange, could not be
+ * reached, or the stored row carries both routes. Nothing runs. A turn the session still holds marks
+ * its rows failed with the provider's own sentence, for whoever administers the organization's model
+ * provider, and ends its message with the reason's own sentence instead: the caller is told what
+ * went wrong in Maple's words, never in the provider's raw response text. One the session has
+ * released writes nothing: its rows belong to the recovery turn that reclaims them, and a write by
+ * status here could fail the attempt that replaced it.
+ */
+export const settleCredentialRefusal = <EI, ER, EV>(refusal: {
+	readonly holdsTurn: boolean
+	readonly reason: PrReviewFailureReason
+	readonly message: string
+	readonly observability: TurnObservability
+	readonly failUnfinished: (
+		reason: PrReviewFailureReason,
+		investigationError: string,
+	) => Effect.Effect<void, EI | ER | EV>
+	readonly endTurn: (ending: { readonly reason: "error"; readonly error: string }) => void
+}): Effect.Effect<void, EI | ER | EV> =>
+	refusal.holdsTurn
+		? Effect.gen(function* () {
+				refusal.observability.outcome = "error"
+				yield* refusal.failUnfinished(refusal.reason, `${refusal.reason}: ${refusal.message}`)
+				refusal.observability.failureReason = `ModelCredential:${refusal.reason}`
+				refusal.endTurn({ reason: "error", error: investigationFailureError(refusal.reason) })
+			})
+		: Effect.sync(() => {
+				refusal.observability.outcome = "aborted"
+			})
 
 export const makeUnfinishedSettler = <EI, ER, EV>(options: {
 	readonly outcome: AutonomousOutcome

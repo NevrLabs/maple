@@ -1147,6 +1147,34 @@ merged, not dropped.
 src/pages/service-map`; `bun run --cwd packages/query-engine test src/ch/queries/service-map.test.ts`; live:
 `ucoapp-be-api@prod`, `@staging` and `@dev` are three nodes.
 
+## #37 — The org's model provider: a named row reaches the model call, and workload identity federates through the provider's token exchange (upstream candidate)
+
+**Why:** the dashboard let an org choose OpenAI, Anthropic or a custom OpenAI-/Anthropic-shaped endpoint with a stored
+key or workload identity, but the chat turn rebuilt only the OpenRouter client, so a named row's runs went through the
+deployment's clients and keys (a federated token was never sent), a workload-identity row with no endpoint minted a token
+for the provider's own API on every pass (`no_diagnosis` on every investigation, Noovoleum 2026-12-14), and a failed pass
+recorded no reason. **Change:** PR #51 (self-host chat history and MCP in-process, pass fence), PR #52 (failure reasons in
+`autonomous-settle.ts`, the named row's per-turn `layerLlm(settings)` in `apps/ai/src/chat/turn-runner.ts`, blank
+endpoint/model = the provider's own, the settings-card fixes), PR #53 (this one): `org_model_providers.federation` jsonb
+(migration `20261216040436_model_provider_federation`, additive), `packages/backend/src/services/org/model-federation.ts`
+(Anthropic `POST /v1/oauth/token` jwt-bearer with the row's rule/org/service account; OpenAI `auth.openai.com/oauth/token`
+token-exchange with the identity provider and service account; refusal = `ModelFederationExchangeError`, the run fails
+rather than falling back to Maple's account), `model-provider-choice.ts` exchanges after minting, `OrgModelProviderService`
+validates "the provider's federation XOR an endpoint of the org's own" for `openai`/`anthropic`, `custom` keeps the
+endpoint-only model, and the settings card collects the provider's IDs. Upstream has no workload-identity code at this
+line's generation; the domain/service/exchange pieces are the upstream contribution, the selfhost surfaces are not.
+**Rollback:** a consumer older than this entry reading a federation row mints the token and presents it to the
+provider's API, which refuses it: that org's runs fail with a named reason and never reach Maple's account. Re-save
+the row as an API key before rolling back if its investigations must keep working. This entry's reader refuses a row
+that carries both a federation and an endpoint (what an older API leaves behind when it replaces the endpoint in place). An audit in flight across a rollback ends
+`org_budget_unavailable` at the first invocation it had not yet run: this entry records each grant with the account it
+was given for (`granted:own`, `granted:maple`), which the older reader does not know. Start that audit again. The
+same goes for one whose attempts this entry recorded: each attempt's step records its answer with the account it ran
+on (`AgentAnswered`), which the older reader would take for the answer itself, and a grant for the org's own
+credential carries a second recorded step ahead of the attempt (`org-budget:<agent>:maple`, its re-admission under
+Maple's), which the older reader neither reads nor needs. The security-audit image also binds
+`MAPLE_AWS_OIDC_SIGNING_KEY` from this entry on, as the api, ai and pollers images do.
+
 ## Noovoleum images
 
 **Why:** the Noovoleum host `clickhouse-monitoring-prod-1` is arm64; `apps/selfhost/dev/build-images.sh` builds

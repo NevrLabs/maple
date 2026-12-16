@@ -247,7 +247,9 @@ export interface SecurityAuditOrgStore extends AuditStoreApi {
 	/**
 	 * Reserves the invocation of `agentId` in `runId` while the org has spent less than its limit,
 	 * and adds its sandbox fee to the run. Idempotent per (run, agent): a retry finds its earlier
-	 * grant and charges nothing. A run that already finished reserves nothing.
+	 * grant and charges nothing, and a fee once charged stays the reservation's. Asked for again
+	 * under Maple's account (the org's own credential gone), a reservation whose fee was waived takes
+	 * that fee, within the limit. A run that already finished reserves nothing.
 	 */
 	readonly reserveOrgInvocation: (
 		runId: string,
@@ -1189,11 +1191,51 @@ const makeAuditSpend = (orgId: OrgId, dbExecute: ReturnType<typeof makeDbExecute
 					if (Option.isNone(open)) return "run_finished" as const
 					const granted = yield* db.run(
 						PG.from(SecurityAuditOrgReservations)
-							.select("agentId")
+							.select("agentId", "sandboxFeeUsd")
 							.where(($) => [$.orgId.eq(orgId), $.runId.eq(runId), $.agentId.eq(agentId)])
 							.limit(1),
 					)
-					if (granted.length > 0) return "granted" as const
+					const [reservation] = granted
+					if (reservation !== undefined) {
+						// A fee once charged is the reservation's for good: what was charged is what is recorded,
+						// whatever a limit change says between two attempts of one agent (the charge is idempotent
+						// under one key, so replacing the recorded fee would only put the two out of step). A waived
+						// fee takes Maple's when the invocation is asked for again under Maple's account, within
+						// the limit as it stands now. The run row is locked, so its sandbox total is read safely here.
+						const held = reservation.sandboxFeeUsd
+						if (held === 0 && spend.sandboxFeeUsd > 0) {
+							yield* reconcileRunCosts(db, orgId, runId)
+							const spent = yield* sumSpend(db, orgId, spend.since)
+							if (Num.sum(spent, spend.sandboxFeeUsd) >= spend.limitUsd)
+								return "spend_limit_reached" as const
+							const runs = yield* db.run(
+								PG.from(SecurityAuditRuns)
+									.select(($) => ({ sandboxUsd: $.sandboxUsd }))
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)])
+									.limit(1),
+							)
+							const run = runs[0]
+							if (run === undefined) return yield* runNotFound(runId)
+							yield* db.run(
+								// Dated now as well as charged now: the month that pays this fee counts it
+								// against its limit. Nothing is priced on the reservation yet, since the attempt
+								// it admits has not run: its model cost is incurred after this, in the same month.
+								PG.update(SecurityAuditOrgReservations)
+									.set({ sandboxFeeUsd: spend.sandboxFeeUsd, createdAt: now })
+									.where(($) => [
+										$.orgId.eq(orgId),
+										$.runId.eq(runId),
+										$.agentId.eq(agentId),
+									]),
+							)
+							yield* db.run(
+								PG.update(SecurityAuditRuns)
+									.set({ sandboxUsd: Num.sum(run.sandboxUsd, spend.sandboxFeeUsd) })
+									.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
+							)
+						}
+						return "granted" as const
+					}
 					// Agents in flight are not priced yet, so concurrent agents can pass
 					// together; the overshoot is at most what those agents cost.
 					yield* reconcileRunCosts(db, orgId, runId)

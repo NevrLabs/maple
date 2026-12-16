@@ -32,6 +32,7 @@ import {
 	Match,
 	Option,
 	Redacted,
+	Result,
 	Array as Arr,
 	String as Str,
 } from "effect"
@@ -74,6 +75,9 @@ import {
 	makeUnfinishedSettler,
 	runAutonomousTurn,
 	settleAbandonedTurn,
+	reviewOwnership,
+	type ReviewStanding,
+	settleCredentialRefusal,
 	settleRow,
 } from "./autonomous-settle"
 import { AGENTS, type AgentDefinition, investigationPassOf, isAutonomousTurn, sessionOf } from "./agents"
@@ -85,7 +89,6 @@ import { dataSourcesPromptSection } from "../mcp/lib/data-sources"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import { mayQueryDataSources, queryCallerOf } from "@maple/backend/services/data-sources/query-caller"
 import { creditRefusalError, creditRefusalNotice, turnCreditRefusal } from "./turn-credits"
-import type { AiCreditsExhausted } from "@maple/backend/services/billing/AiCredits"
 import { AfterTurnLive } from "./after-turn"
 import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { trackAiCredits, trackTokenUsage } from "@maple/backend/services/billing/autumn-tracker"
@@ -294,7 +297,7 @@ export const runChatSessionTurn = (
 			},
 			{ McpToolExecutor },
 			{ withSandboxBreaker },
-			{ choiceForRun, oidcEnvFrom },
+			{ credentialFailureReason, choiceForRun, oidcEnvFrom, renewingCredential, rideOutProvider },
 		] = yield* loadModules(() =>
 			Promise.all([
 				import("../runtime/mcp-service-graph"),
@@ -414,15 +417,17 @@ export const runChatSessionTurn = (
 				})
 			})
 
+		// Set by the turn's body once the org's provider is in hand; the metering finalizer reads it after.
+		let ownAccount = false
+
 		const turnBody = (
 			orgKey: Option.Option<Redacted.Redacted>,
-			providerChoice:
-				| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
-				| undefined,
+			providerChoice: Effect.Effect<
+				import("@maple/backend/services/org/model-provider-choice").OrgModelCredential | undefined,
+				import("@maple/backend/services/org/model-provider-choice").ModelCredentialError
+			>,
 		) =>
 			Effect.gen(function* () {
-				// Either credential means the org pays its own way, never Maple's credits.
-				const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
 				const dbConnection = yield* MapleDbConnection
 				// Each discrete DB burst (preflight, a tool call, progress write, settlement) opens at most
 				// one Postgres connection lazily and closes it before LLM streaming resumes.
@@ -446,17 +451,6 @@ export const runChatSessionTurn = (
 					sessionId: input.sessionId,
 					turnId: input.messageId,
 				}
-				const deploySettings = yield* loadLlmSettings
-				const orgSettings = withOrgModelProvider(deploySettings, providerChoice)
-				// A row with no usable credential (an OpenRouter key has its own table) keeps the
-				// deployment's settings, and the add-on key below still applies.
-				const settings =
-					providerChoice === undefined
-						? Option.match(orgKey, {
-								onNone: () => orgSettings,
-								onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
-							})
-						: orgSettings
 				// Every phase's ending, recorded as it settles: the PR's reason and the final turn-end
 				// are read from all of them.
 				const outcome = makeAutonomousOutcome()
@@ -488,8 +482,14 @@ export const runChatSessionTurn = (
 						...(prReviewId === undefined
 							? undefined
 							: {
+									// A resumed turn owns its review only while it is still running: one re-queued for a
+									// newer attempt (a "review now" on a review the dead attempt had completed, waiting
+									// for the slot) is left to that attempt. A turn that started the review owns it
+									// from `queued` too, as its start may not be acknowledged yet.
 									failReview: (reason: PrReviewFailureReason) =>
-										reviews.failReview(
+										(input.resume === undefined
+											? reviews.failReview
+											: reviews.failRunningReview)(
 											tenant.orgId,
 											prReviewId,
 											reviewFailureError(reason),
@@ -498,12 +498,10 @@ export const runChatSessionTurn = (
 					},
 				})
 
-				// Preflight DB burst: tenant resolution, abandoned/resume checks, credit check, target
-				// lookup, data-source list, and review model selection all share one connection scope that
-				// closes before any LLM streaming begins.
-				const preflight = yield* withDbBurst(
-					Effect.gen(function* () {
-						const runTenant = yield* turnTenant(tenant, origin).pipe(
+				/** Who the turn runs as; undefined once a linked user who may not ask was told so, and the turn ended. */
+				const asker = () =>
+					withDbBurst(
+						turnTenant(tenant, origin).pipe(
 							Effect.map((resolved): TenantContext => ({
 								...resolved,
 								chatMode: chatSessionKind(input.sessionId).mode,
@@ -521,67 +519,179 @@ export const runChatSessionTurn = (
 									return undefined
 								}),
 							),
-						)
+						),
+					)
+				// The asker's link is read before the org's provider is asked for anything: a linked Maple
+				// user who may no longer ask is refused without the exchange exercising the org's
+				// service account. A settlement-only turn calls no provider, and settles under whoever
+				// asks now.
+				const authorized = input.abandoned === undefined ? yield* asker() : undefined
+				if (input.abandoned === undefined && authorized === undefined) {
+					yield* annotateTurn()
+					return undefined
+				}
+				// The org's provider is taken here, with the settler in hand: a provider that refuses the
+				// exchange, or a stored row that carries both routes, ends the turn as a pass that could
+				// not start does, marking the rows it owns now rather than leaving them to the reaper. A
+				// settlement-only turn (an abandoned review's saved findings) calls no model and asks for none.
+				// A provider refusing for its own reasons is waited out first, so a blip delays a review
+				// (a resume included) instead of failing it. A stop during that wait settles the rows as
+				// an interrupt of the phases does.
+				const taken: Result.Result<
+					| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
+					| undefined,
+					import("@maple/backend/services/org/model-provider-choice").ModelCredentialError
+				> =
+					input.abandoned === undefined
+						? yield* Effect.result(rideOutProvider(providerChoice)).pipe(
+								Effect.onInterrupt(() => aborted),
+							)
+						: Result.succeed(undefined)
+				const credentialRefusal = Result.isFailure(taken) ? taken.failure : undefined
+				// A resume whose provider refused has nothing new to run, but what the dead attempt saved
+				// is still worth filing: it settles as an abandoned review does, under its reason.
+				const abandoned =
+					credentialRefusal !== undefined && input.resume !== undefined
+						? { attempts: input.resume.attempt, fileFindings: true }
+						: input.abandoned
+				// A resume, not a settle run the session scheduled: it owns its review only while that is still
+				// running, leaving one re-queued for a newer attempt (the same review id) to that attempt.
+				const refusedResume = credentialRefusal !== undefined && input.abandoned === undefined
+				if (refusedResume) {
+					observability.failureReason = `ModelCredential:${credentialFailureReason(credentialRefusal)}`
+				}
+				if (Result.isFailure(taken) && abandoned === undefined) {
+					const error = taken.failure
+					yield* Effect.uninterruptible(
+						withDbBurst(
+							settleCredentialRefusal({
+								holdsTurn: input.session.holdsTurn(input.messageId),
+								reason: credentialFailureReason(error),
+								message: error.message,
+								observability,
+								failUnfinished,
+								endTurn: (ending) => input.session.endTurn(input.messageId, ending),
+							}),
+						),
+					)
+					yield* annotateTurn()
+					return
+				}
+				// A refused resume carries none: it settles below on what the dead attempt saved, and calls no model.
+				const choice = Result.isSuccess(taken) ? taken.success : undefined
+				// Either credential means the org pays its own way, never Maple's credits.
+				ownAccount = choice !== undefined || Option.isSome(orgKey)
+				yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
+				const deploySettings = yield* loadLlmSettings
+				const orgSettings = withOrgModelProvider(deploySettings, choice)
+				// A row with no usable credential (an OpenRouter key has its own table) keeps the
+				// deployment's settings, and the add-on key below still applies.
+				const settings =
+					choice === undefined
+						? Option.match(orgKey, {
+								onNone: () => orgSettings,
+								onSome: (apiKey) => withOrgOpenRouterKey(orgSettings, apiKey),
+							})
+						: orgSettings
+
+				// Preflight DB burst: tenant resolution, abandoned/resume checks, credit check, target
+				// lookup, data-source list, and review model selection all share one connection scope that
+				// closes before any LLM streaming begins.
+				const preflight = yield* withDbBurst(
+					Effect.gen(function* () {
+						// Settling an abandoned review runs under whoever asks now; a turn that takes
+						// the org's provider was authorized before it did.
+						const runTenant = authorized ?? (yield* asker())
 						if (runTenant === undefined) {
 							yield* annotateTurn()
 							return undefined
 						}
-						if (input.abandoned !== undefined) {
+						if (abandoned !== undefined) {
 							observability.outcome = "abandoned"
-							const abandoned = input.abandoned
 							yield* annotateReviewAttempt(abandoned.attempts)
 							// Uninterruptible: a stop mid-filing would otherwise leave the row `running` for good.
 							yield* Effect.uninterruptible(
 								Effect.gen(function* () {
-									// A review the last attempt filed before the reset needs only its checkpoint dropped.
-									const active =
-										prReviewId === undefined
-											? false
-											: yield* reviews.getReview(tenant.orgId, prReviewId).pipe(
-													Effect.map(
-														Option.match({
-															onNone: () => false,
-															onSome: (review) =>
-																review.status === "queued" ||
-																review.status === "running",
-														}),
-													),
-													Effect.catchCause(() => Effect.succeed(true)),
-												)
+									// Who owns the review is read from its row: one still active is this attempt's. This turn
+									// holds its session's slot, and a newer attempt's start cannot claim that slot (its `start`
+									// fails its own row), so a `queued` row here is this attempt's own start, never acknowledged.
+									// A refused resume fences its writes at `running`: a submission still in flight from the
+									// evicted attempt may complete the row between this read and that write.
+									const standing: ReviewStanding = yield* prReviewId === undefined
+										? Effect.succeed<ReviewStanding>("gone")
+										: reviews.getReview(tenant.orgId, prReviewId).pipe(
+												Effect.map(
+													Option.match({
+														onNone: () => "gone" as const,
+														onSome: (review) => review.status,
+													}),
+												),
+												Effect.catchCause(() =>
+													Effect.succeed("unreadable" as const),
+												),
+											)
+									const { settle: active, fenced } = reviewOwnership(
+										standing,
+										refusedResume,
+									)
 									// What the dead attempts found is filed as a partial; a review with nothing saved, or
-									// whose filing was itself reset, is failed as interrupted.
-									const filedPartial =
+									// whose filing failed, is failed as interrupted.
+									const filing =
 										prReviewId !== undefined && active && abandoned.fileFindings
 											? yield* fileAbandonedReview({
 													checkpoint: yield* readCheckpoint,
+													// Fenced at the write when the row was found running: a review completed since is left as it is.
 													submit: (request) =>
 														reviews.submitReview(
 															tenant.orgId,
 															prReviewId,
 															request,
+															fenced ? { from: ["running"] } : undefined,
 														),
 												})
-											: false
+											: "none"
+									const filedPartial = filing === "filed"
 									if (prReviewId !== undefined) {
 										yield* Effect.annotateCurrentSpan(
 											"maple.pr_review.filed_abandoned_partial",
 											filedPartial,
 										)
 									}
-									yield* clearCheckpoint
+									// A dropped partial keeps its checkpoint: the review left the state it was being filed over
+									// before the write, and nothing the dead attempt saved reached it.
+									if (filing !== "dropped") yield* clearCheckpoint
 									yield* settleAbandonedTurn({
 										orgId: tenant.orgId,
 										prReviewId: filedPartial || !active ? undefined : prReviewId,
 										prReplyId,
-										reviewInterrupted: reviewFailureError("interrupted"),
+										// A review the session gave up on was interrupted; one whose provider refused
+										// on resume says so, when it had saved nothing to file.
+										reviewInterrupted: reviewFailureError(
+											refusedResume
+												? credentialFailureReason(credentialRefusal)
+												: "interrupted",
+										),
 										failReview: (orgId, id, error) =>
-											reviews.failReview(orgId, id, error),
+											(fenced ? reviews.failRunningReview : reviews.failReview)(
+												orgId,
+												id,
+												error,
+											),
 										failReply: (orgId, id, error) =>
 											conversations.failReply(orgId, id, error),
 									})
-									// The settle run ends on what it posted, not on the session's generic failure.
-									if (filedPartial)
+									// The settle run ends on what it posted, not on the session's generic failure. A refused
+									// resume that filed nothing ends on the reason's own sentence instead of that failure.
+									if (filedPartial) {
 										input.session.endTurn(input.messageId, { reason: "stop" })
+									} else if (refusedResume) {
+										input.session.endTurn(input.messageId, {
+											reason: "error",
+											error: investigationFailureError(
+												credentialFailureReason(credentialRefusal),
+											),
+										})
+									}
 								}),
 							)
 							yield* annotateTurn()
@@ -616,11 +726,10 @@ export const runChatSessionTurn = (
 							}
 						}
 						// Out of AI credits or at its cap, nothing runs: the surface's own failure path says why.
-						// A resumed turn was admitted before it was evicted: it finishes rather than lose its work.
-						const refusal =
-							input.resume === undefined
-								? yield* turnCreditRefusal(tenant.orgId, ownAccount)
-								: Option.none<AiCreditsExhausted>()
+						// A resumed turn is checked like a fresh one whenever it would run on Maple's account:
+						// its admission carries forward only while the org still pays its own way, which
+						// `turnCreditRefusal` asks nothing of. Its credential gone, Maple's credits are.
+						const refusal = yield* turnCreditRefusal(tenant.orgId, ownAccount)
 						if (Option.isSome(refusal)) {
 							observability.outcome = "error"
 							if (prReplyId !== undefined)
@@ -763,11 +872,17 @@ export const runChatSessionTurn = (
 				const openRouterClient = layerOpenRouterClient(settings)
 				// A named row's clients too: the runtime's would send the deployment's key to the
 				// deployment's endpoint, whatever endpoint and credential the row names.
+				// A token is read again as each model request takes it: a turn that outlives the one
+				// traded at its start would otherwise present it expired.
+				const renew =
+					choice?.isToken === true
+						? yield* renewingCredential(providerChoice, choice.credential)
+						: undefined
 				const namedClient =
-					providerChoice !== undefined &&
-					providerChoice.credential !== undefined &&
-					providerChoice.provider !== "openrouter"
-						? layerLlm(settings)
+					choice !== undefined &&
+					choice.credential !== undefined &&
+					choice.provider !== "openrouter"
+						? layerLlm(settings, Option.none(), renew)
 						: undefined
 
 				// The session recorded the user's message before the run started, so the transcript's tail is
@@ -1026,7 +1141,8 @@ export const runChatSessionTurn = (
 				Effect.gen(function* () {
 					const key = yield* (yield* OrgOpenRouterKeyService).resolveForRun(tenant.orgId)
 					const row = yield* (yield* OrgModelProviderService).resolveForRun(tenant.orgId)
-					const choice = yield* Option.match(row, {
+					// Not run here: the turn's body takes it with its settler in hand.
+					const choice = Option.match(row, {
 						onNone: () =>
 							Effect.succeed<
 								| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
@@ -1034,9 +1150,6 @@ export const runChatSessionTurn = (
 							>(undefined),
 						onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(input.env)),
 					})
-					// Either credential means the org pays its own way, never Maple's credits.
-					const ownAccount = choice !== undefined || Option.isSome(key)
-					yield* Effect.annotateCurrentSpan("maple.llm.byok", ownAccount)
 					// Resolved before the turn so the finalizer has nothing left to look up. A failed lookup
 					// meters nothing rather than a guess: the org's own customer may be the wrong card.
 					const customer = yield* (yield* BillingCustomerResolver).customerFor(tenant.orgId).pipe(
@@ -1058,8 +1171,6 @@ export const runChatSessionTurn = (
 					return { orgKey: key, providerChoice: choice, customerId: customer }
 				}),
 			)
-			// Either credential means the org pays its own way, never Maple's credits.
-			const ownAccount = providerChoice !== undefined || Option.isSome(orgKey)
 			return yield* turnBody(orgKey, providerChoice).pipe(
 				interruptOnAbort(input.signal, observability),
 				// `ensuring`, not a trailing statement: a turn that failed, was aborted, or ran out of steps

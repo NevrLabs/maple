@@ -1,6 +1,7 @@
 import { formatCost } from "@maple/agent-sessions"
 import type { SecurityAuditFinding, SecurityAuditRun, SecurityAuditTarget } from "@maple/domain/http"
 import {
+	ORG_AGENTS_UNAVAILABLE,
 	ORG_BUDGET_UNAVAILABLE,
 	ORG_NO_AI_CREDITS,
 	ORG_SPEND_LIMIT_REACHED,
@@ -144,6 +145,10 @@ const INCOMPLETE_REASON_LABEL = new Map<string, string>([
 	[ORG_SPEND_LIMIT_REACHED, "reached the monthly spend limit"],
 	[ORG_NO_AI_CREDITS, "the organization ran out of AI credits"],
 	[ORG_BUDGET_UNAVAILABLE, "billing could not be reached, so no more agents were started"],
+	[
+		ORG_AGENTS_UNAVAILABLE,
+		"the organization's model provider refused its credential, so no agents were started",
+	],
 	["cancelled", "cancelled"],
 ])
 

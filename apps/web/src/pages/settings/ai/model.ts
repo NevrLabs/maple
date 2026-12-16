@@ -8,6 +8,7 @@ import type {
 	OpenRouterKeyDocument,
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
+import { AnthropicFederation, OpenAiFederation } from "@maple/domain/model-provider"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -36,13 +37,27 @@ export type ModelProtocol = typeof ModelProtocol.Type
 export const CredentialMode = Schema.Literals(["api_key", "workload_identity"])
 export type CredentialMode = typeof CredentialMode.Type
 
-export const ProviderField = Schema.Literals(["baseUrl", "model", "apiKey"])
+/** The provider-side federation IDs a `workload_identity` card collects; empty means absent. */
+export const FEDERATION_FIELDS = [
+	"federationRuleId",
+	"organizationId",
+	"serviceAccountId",
+	"workspaceId",
+	"identityProviderId",
+] as const
+
+export const ProviderField = Schema.Literals(["baseUrl", "model", "apiKey", ...FEDERATION_FIELDS])
 export type ProviderField = typeof ProviderField.Type
 
 /** The own-endpoint form, kept while a card is open. */
 export const ProviderDraft = Schema.Struct({
 	baseUrl: Schema.String,
 	model: Schema.String,
+	federationRuleId: Schema.String,
+	organizationId: Schema.String,
+	serviceAccountId: Schema.String,
+	workspaceId: Schema.String,
+	identityProviderId: Schema.String,
 	apiKey: Schema.String,
 	credential: CredentialMode,
 	protocol: ModelProtocol,
@@ -94,7 +109,18 @@ export const AI_TAB_ENTRY: AiTabModel = {
 	isKeyTouched: false,
 	keyWrite: "Idle",
 	providerWrite: "Idle",
-	providerDraft: { baseUrl: "", model: "", apiKey: "", credential: "api_key", protocol: "openai" },
+	providerDraft: {
+		baseUrl: "",
+		model: "",
+		federationRuleId: "",
+		organizationId: "",
+		serviceAccountId: "",
+		workspaceId: "",
+		identityProviderId: "",
+		apiKey: "",
+		credential: "api_key",
+		protocol: "openai",
+	},
 	isRemoveOpen: false,
 	isAddOnOpen: false,
 	isAttachingAddOn: false,
@@ -185,17 +211,48 @@ export const savedProviderOf = (row: ModelProviderDocument | null): Provider | n
  * The own-endpoint draft as its card shows it. A saved row's card is selected before any click names
  * it, so until then it shows what is stored: a change typed there keeps the rest instead of blanking
  * it. The stored key is never echoed back, so an API-key row asks for the key again on a save.
+ * A draft kept across cards shows on another card without its federation IDs (they are one
+ * provider's, and the service-account field is shared by name); the owner's card shows them all.
  */
 export const providerDraftOf = (model: AiTabModel, row: ModelProviderDocument | null): ProviderDraft =>
 	model.picked === null && row !== null && row.provider !== "maple"
 		? {
 				baseUrl: row.baseUrl ?? "",
 				model: row.model ?? "",
+				federationRuleId: "",
+				organizationId: "",
+				serviceAccountId: "",
+				workspaceId: "",
+				identityProviderId: "",
+				...(Schema.is(AnthropicFederation)(row.federation)
+					? {
+							federationRuleId: row.federation.federationRuleId,
+							organizationId: row.federation.organizationId,
+							serviceAccountId: row.federation.serviceAccountId,
+							workspaceId: row.federation.workspaceId ?? "",
+						}
+					: Schema.is(OpenAiFederation)(row.federation)
+						? {
+								identityProviderId: row.federation.identityProviderId,
+								serviceAccountId: row.federation.serviceAccountId,
+							}
+						: {}),
 				apiKey: "",
 				credential: row.credential,
 				protocol: row.protocol,
 			}
-		: model.providerDraft
+		: model.picked === model.draftEditedFor
+			? model.providerDraft
+			: {
+					// Shown on a card that is not the draft's owner: no federation IDs, since they are one
+					// provider's and the service-account field is shared by name.
+					...model.providerDraft,
+					federationRuleId: "",
+					organizationId: "",
+					serviceAccountId: "",
+					workspaceId: "",
+					identityProviderId: "",
+				}
 
 const savedLimitsOf = (triage: AiTriageSettingsDocument): LimitsDraft => ({
 	maxRunsPerDay: String(triage.maxRunsPerDay),

@@ -12,11 +12,16 @@ import {
 } from "@maple/domain/http"
 import { focusRadio } from "@maple/views/kit/RadioGroup"
 import { toLoadFailure } from "@maple/views/data/load-failure"
-import { Effect, type Layer, Option, Schema, Stream, String as Str } from "effect"
+import { Array as Arr, Effect, type Layer, Option, Schema, Stream, String as Str } from "effect"
 import { trackProduct } from "../../../data/analytics"
 import { buildCheckoutSuccessUrl } from "../../../kit/billing/checkout-return"
 import { limitsUpdate } from "./ai-triage-limits"
-import type { CredentialMode, Provider, ProviderDraft } from "./model"
+import type { CredentialMode, Provider } from "./model"
+import {
+	ModelFederation,
+	type AnthropicFederation,
+	type OpenAiFederation,
+} from "@maple/domain/model-provider"
 import { MapleInternalApiClient } from "../../../platform/api-clients"
 import { RefreshCustomer, toast } from "../../../app-requests"
 import {
@@ -38,6 +43,8 @@ import {
 	limitsDraftOf,
 	providerDraftOf,
 	savedLimits,
+	type ProviderField,
+	type ProviderDraft,
 	savedProviderOf,
 	valueOf,
 } from "./model"
@@ -92,16 +99,43 @@ export class RemoveOpenRouterKey extends Command.Service<RemoveOpenRouterKey>()(
 }
 
 /** Stripe's checkout returns to this tab; with a card on file the attach charges at once. */
-/** One save of the provider choice; `custom` also carries the endpoint and its shape. */
+/** What one save of the provider choice takes; `custom` also carries the endpoint and its shape. */
+export const ProviderSaveArgs = Schema.Struct({
+	provider: Schema.Literals(["openai", "anthropic", "custom"]),
+	protocol: Schema.Literals(["openai", "anthropic"]),
+	credential: Schema.Literals(["api_key", "workload_identity"]),
+	baseUrl: Schema.optional(Schema.String),
+	model: Schema.optional(Schema.String),
+	apiKey: Schema.optional(Schema.String),
+	federation: Schema.optional(ModelFederation),
+})
+
+/** What the save sends, with only what was chosen on the card; apart from the command so the wire shape needs no runtime. */
+export const providerRequestOf = (args: typeof ProviderSaveArgs.Type): ModelProviderUpdateRequest =>
+	new ModelProviderUpdateRequest({
+		provider: args.provider,
+		protocol: args.protocol,
+		credential: args.credential,
+		...Option.match(Option.fromUndefinedOr(args.baseUrl), {
+			onNone: () => undefined,
+			onSome: (baseUrl) => ({ baseUrl }),
+		}),
+		...Option.match(Option.fromUndefinedOr(args.model), {
+			onNone: () => undefined,
+			onSome: (model) => ({ model }),
+		}),
+		...Option.match(Option.fromUndefinedOr(args.apiKey), {
+			onNone: () => undefined,
+			onSome: (apiKey) => ({ apiKey }),
+		}),
+		...Option.match(Option.fromUndefinedOr(args.federation), {
+			onNone: () => undefined,
+			onSome: (federation) => ({ federation }),
+		}),
+	})
+
 export class SaveModelProvider extends Command.Service<SaveModelProvider>()("ai/SaveProvider", {
-	args: {
-		provider: Schema.Literals(["openai", "anthropic", "custom"]),
-		protocol: Schema.Literals(["openai", "anthropic"]),
-		credential: Schema.Literals(["api_key", "workload_identity"]),
-		baseUrl: Schema.optional(Schema.String),
-		model: Schema.optional(Schema.String),
-		apiKey: Schema.optional(Schema.String),
-	},
+	args: ProviderSaveArgs,
 	success: Msg,
 	invalidates: () => [ModelProviderTag],
 }) {
@@ -109,23 +143,12 @@ export class SaveModelProvider extends Command.Service<SaveModelProvider>()("ai/
 		Effect.map(
 			MapleInternalApiClient,
 			(client) => (args) =>
-				client.modelProvider
-					.set({
-						payload: new ModelProviderUpdateRequest({
-							provider: args.provider,
-							protocol: args.protocol,
-							credential: args.credential,
-							...(args.baseUrl === undefined ? undefined : { baseUrl: args.baseUrl }),
-							...(args.model === undefined ? undefined : { model: args.model }),
-							...(args.apiKey === undefined ? undefined : { apiKey: args.apiKey }),
-						}),
-					})
-					.pipe(
-						Effect.match({
-							onSuccess: () => Msg.SavedProvider(),
-							onFailure: (error) => Msg.FailedSaveProvider({ error: errorText(error) }),
-						}),
-					),
+				client.modelProvider.set({ payload: providerRequestOf(args) }).pipe(
+					Effect.match({
+						onSuccess: () => Msg.SavedProvider(),
+						onFailure: (error) => Msg.FailedSaveProvider({ error: errorText(error) }),
+					}),
+				),
 		),
 	)
 }
@@ -323,6 +346,36 @@ const adoptCard = ($: Step): Partial<AiTabModel> => {
 	return { picked: card, draftEditedFor: card }
 }
 
+/**
+ * The federation IDs a federated card collected: the provider's record when complete, `undefined` when
+ * none was typed, `null` when some were (nothing is saved until all of them are).
+ */
+const federationOf = (
+	choice: "openai" | "anthropic" | "custom",
+	draft: ProviderDraft,
+): AnthropicFederation | OpenAiFederation | undefined | null => {
+	if (choice === "custom") return undefined
+	const typed = (field: ProviderField) => Str.trim(draft[field])
+	const complete = (ids: ReadonlyArray<string>) =>
+		Arr.every(ids, (id) => id === "") ? undefined : Arr.some(ids, (id) => id === "") ? null : ids
+	if (choice === "anthropic") {
+		const ids = complete([typed("federationRuleId"), typed("organizationId"), typed("serviceAccountId")])
+		if (ids === undefined || ids === null) return ids
+		const [federationRuleId = "", organizationId = "", serviceAccountId = ""] = ids
+		const workspaceId = typed("workspaceId")
+		return {
+			federationRuleId,
+			organizationId,
+			serviceAccountId,
+			...(workspaceId !== "" ? { workspaceId } : undefined),
+		}
+	}
+	const ids = complete([typed("identityProviderId"), typed("serviceAccountId")])
+	if (ids === undefined || ids === null) return ids
+	const [identityProviderId = "", serviceAccountId = ""] = ids
+	return { identityProviderId, serviceAccountId }
+}
+
 const update: Update = {
 	ClickedRetryKey: ($) => $.run(RetryAiReads.make({ read: "key" })),
 	PickedCredential: ($, { credential }) =>
@@ -359,14 +412,21 @@ const update: Update = {
 		const credential: CredentialMode = draft.credential
 		// A custom endpoint has no default to fall back on, and a key is what the mode promises.
 		if (choice === "custom" && baseUrl === "") return $.model
-		// A federated token is only good against a gateway of the org's own.
-		if (credential === "workload_identity" && baseUrl === "") return $.model
+		// A token reaches a model through the provider's federation (its IDs, all of them) or an endpoint
+		// of the org's own that verifies this deployment's JWKS; a half-filled federation saves nothing.
+		// Under an API key the card hides those fields, so what was typed there is not the card's.
+		const federation = credential === "workload_identity" ? federationOf(choice, draft) : undefined
+		if (federation === null) return $.model
+		if (credential === "workload_identity" && federation === undefined && baseUrl === "") return $.model
 		if (credential === "api_key" && apiKey === "") return $.model
 		return $.evolve({ providerWrite: "Saving" }).run(
 			SaveModelProvider.make({
 				provider: choice,
 				protocol: draft.protocol,
 				credential,
+				...(credential === "workload_identity" && federation !== undefined
+					? { federation }
+					: undefined),
 				...(baseUrl === "" ? undefined : { baseUrl }),
 				...(modelId === "" ? undefined : { model: modelId }),
 				...(credential === "api_key" ? { apiKey } : undefined),

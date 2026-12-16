@@ -1,5 +1,5 @@
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { ModelCredential, ModelProvider, ModelProtocol } from "@maple/domain/model-provider"
+import { ModelCredential, ModelFederation, ModelProvider, ModelProtocol } from "@maple/domain/model-provider"
 import { OrgId, UserId } from "@maple/primitives"
 
 /**
@@ -7,8 +7,9 @@ import { OrgId, UserId } from "@maple/primitives"
  * also what `provider = "maple"` writes: the row is removed rather than stored.
  *
  * The credential is either a sealed API key (AES-GCM, AAD-bound to the org, as the OpenRouter BYOK
- * key is) or workload identity: nothing stored, because Maple mints an OIDC token per turn from
- * `{api}/oidc/models` and the endpoint trusts that issuer.
+ * key is) or workload identity: no secret stored, because Maple mints an OIDC token per turn from
+ * `{api}/oidc/models`. A federating provider exchanges that token for its own (`federation` names
+ * the rule and service account on the provider's side); a `custom` endpoint verifies it itself.
  *
  * `org_openrouter_keys` stays what it was: the OpenRouter add-on's key, which the `openrouter`
  * provider reads. This table never holds an OpenRouter key.
@@ -29,6 +30,8 @@ export const OrgModelProviders = PG.table("org_model_providers", {
 		keyTag: PG.column(PG.nullable(PG.text), { name: "key_tag" }),
 		/** The key's last four characters, so the settings page can say which key is in use. */
 		keyHint: PG.column(PG.nullable(PG.text), { name: "key_hint" }),
+		/** The provider-side federation of a `workload_identity` row; null for a key or a custom endpoint. */
+		federation: PG.column(PG.nullable(PG.jsonb(ModelFederation)), { name: "federation" }),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 		updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 		updatedBy: PG.column(PG.brand(PG.text, UserId), { name: "updated_by" }),

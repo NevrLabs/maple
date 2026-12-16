@@ -10,7 +10,7 @@ import { Effect, Option } from "effect"
 import type { makeDbExecute } from "@maple/backend/platform/db-execute"
 
 /** The states a review's own turn may still move: anything else is settled or superseded. */
-export const ACTIVE_STATUSES: ReadonlyArray<PrReviewStatus> = ["queued", "running"]
+export const ACTIVE_STATUSES = ["queued", "running"] as const satisfies ReadonlyArray<PrReviewStatus>
 
 export const toPersistence = (error: { readonly message: string }) =>
 	new PrReviewPersistenceError({ message: error.message })

@@ -572,6 +572,112 @@ describe("PrReviewService.onPullRequestEvent", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { comments })))
 	})
 
+	it.effect(
+		"a held turn fails only a review still running, leaving one re-queued for a newer attempt",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const comments: Array<string> = []
+			return Effect.gen(function* () {
+				yield* seed(true)
+				const reviews = yield* PrReviewService
+				const outcome = yield* reviews.onPullRequestEvent(orgId, job())
+				const reviewId = outcome.reviewId!
+				const db = yield* Database
+				// A "review now" on the row while the old turn still holds the session slot.
+				const setStatus = (status: "queued" | "running") =>
+					db.execute((client) =>
+						client.run(
+							PG.update(PrReviews)
+								.set({ status })
+								.where(($) => [$.id.eq(reviewId)]),
+						),
+					)
+				yield* setStatus("queued")
+				yield* reviews.failRunningReview(orgId, reviewId, "provider_unavailable: down")
+				assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "queued")
+				assert.equal(comments.length, 1)
+				// A turn that started the review owns it from `queued` too: its start may not be acknowledged.
+				yield* reviews.failReview(orgId, reviewId, "no review")
+				assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "failed")
+				assert.equal(comments.length, 2)
+				yield* setStatus("queued")
+				// Its own attempt, still running, is failed and said so.
+				yield* setStatus("running")
+				yield* reviews.failRunningReview(orgId, reviewId, "provider_unavailable: down")
+				assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "failed")
+				assert.equal(comments.length, 2)
+				assert.include(comments[1], "could not finish")
+			}).pipe(Effect.provide(layerFor(testDb, { comments })))
+		},
+	)
+
+	it.effect("a partial filed for a review found running completes only one still running", () => {
+		const testDb = createTestDb(trackedDbs)
+		const comments: Array<string> = []
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
+			const reviewId = outcome.reviewId!
+			const db = yield* Database
+			const setStatus = (status: "queued" | "running") =>
+				db.execute((client) =>
+					client.run(
+						PG.update(PrReviews)
+							.set({ status })
+							.where(($) => [$.id.eq(reviewId)]),
+					),
+				)
+			const partial = new SubmitPrReviewRequest({ report: report([]), partial: true })
+			// Read `running`, then a "review now" re-queued the row before the partial was filed.
+			yield* setStatus("queued")
+			// Dropped, and said so: nothing was stored.
+			assert.equal(yield* reviews.submitReview(orgId, reviewId, partial, { from: ["running"] }), false)
+			assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "queued")
+			assert.equal(comments.length, 1)
+			// Its own attempt, still running, is filed over.
+			yield* setStatus("running")
+			assert.equal(yield* reviews.submitReview(orgId, reviewId, partial, { from: ["running"] }), true)
+			assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "completed")
+		}).pipe(Effect.provide(layerFor(testDb, { comments })))
+	})
+
+	it.effect("`from` never widens to a finished review: one already completed stays as it is", () => {
+		const testDb = createTestDb(trackedDbs)
+		const comments: Array<string> = []
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
+			const reviewId = outcome.reviewId!
+			assert.equal(
+				yield* reviews.submitReview(
+					orgId,
+					reviewId,
+					new SubmitPrReviewRequest({ report: report([]), model: "first-model" }),
+				),
+				true,
+			)
+			// A caller from before `from` was narrowed to the active statuses, at runtime.
+			// SAFETY: the type no longer admits a finished status; this is what an old caller sends.
+			const widened = { from: ["completed"] } as unknown as Parameters<typeof reviews.submitReview>[3]
+			const commentsBefore = comments.length
+			const stored = yield* reviews.submitReview(
+				orgId,
+				reviewId,
+				new SubmitPrReviewRequest({ report: report([]), model: "second-model" }),
+				widened,
+			)
+			const review = Option.getOrThrow(yield* reviews.getReview(orgId, reviewId))
+			// Nothing was stored and nothing was posted: the report is the first one's, and the pull
+			// request heard nothing of the second.
+			assert.deepStrictEqual(
+				[stored, review.status, review.model, comments.length - commentsBefore],
+				[false, "completed", "first-model", 0],
+			)
+		}).pipe(Effect.provide(layerFor(testDb, { comments })))
+	})
+
 	it.effect("stops pushes starting reviews at the pull request's limit, and says so on the check", () => {
 		const testDb = createTestDb(trackedDbs)
 		const checks: Array<string> = []

@@ -46,6 +46,7 @@ import {
 	DEFAULT_OPENAI_MODEL,
 	resolveTriageModel,
 	type LlmCallTags,
+	type CredentialRefresh,
 	type LlmSettings,
 	type ResolvedModel,
 	withOrgModelProvider,
@@ -72,6 +73,8 @@ const captureRequest = (
 		{ role: "system" as const, content: "You are concise." },
 		{ role: "user" as const, content: "hi" },
 	],
+	/** For an org's token: read before each request, as a turn or an audit with one passes. */
+	refresh?: CredentialRefresh,
 ): Effect.Effect<CapturedRequest> =>
 	Effect.gen(function* () {
 		let captured: CapturedRequest | undefined
@@ -105,7 +108,7 @@ const captureRequest = (
 		yield* call.pipe(
 			Effect.provide(model.layer),
 			Effect.ignore,
-			Effect.provide(layerLlm(env)),
+			Effect.provide(layerLlm(env, Option.none(), refresh)),
 			// `Fetch` is a context Reference read per request rather than a Layer requirement, so it
 			// has to reach the fiber running the call, not the layer that built the client.
 			Effect.provideService(FetchHttpClient.Fetch, fakeFetch),
@@ -308,6 +311,94 @@ describe("an org's named row on the wire — the endpoint and credential the row
 				expect(captured.headers).not.toHaveProperty("authorization")
 				expect(captured.headers["x-api-key"]).toBe("org-key")
 			}),
+	)
+
+	it.live("anthropic: a token is read again before each request, never presented past its lifetime", () =>
+		Effect.gen(function* () {
+			const settings = withOrgModelProvider(
+				{ ANTHROPIC_API_KEY: Redacted.make("deployment-key") },
+				{
+					provider: "anthropic",
+					protocol: "anthropic",
+					baseUrl: "https://gateway.example.test",
+					credential: Redacted.make("stale-token"),
+					isToken: true,
+				},
+			)
+			const traded = ["fresh-a", "fresh-b"]
+			const refresh: CredentialRefresh = () =>
+				Effect.sync(() => Redacted.make(traded.shift() ?? "late"))
+			const first = yield* captureRequest(settings, undefined, undefined, false, undefined, refresh)
+			const second = yield* captureRequest(settings, undefined, undefined, false, undefined, refresh)
+			// The token the settings carried is never sent: each request carries what the refresh reads then,
+			// as `x-api-key` and, for a gateway that verifies tokens, as the bearer.
+			expect([
+				first.headers["x-api-key"],
+				first.headers.authorization,
+				second.headers["x-api-key"],
+				second.headers.authorization,
+			]).toEqual(["fresh-a", "Bearer fresh-a", "fresh-b", "Bearer fresh-b"])
+		}),
+	)
+
+	it.live("openai: a token is read again before each request, as the bearer", () =>
+		Effect.gen(function* () {
+			const settings = withOrgModelProvider(
+				{ OPENAI_API_KEY: Redacted.make("deployment-key") },
+				{
+					provider: "openai",
+					protocol: "openai",
+					baseUrl: "https://gateway.example.test/v1",
+					credential: Redacted.make("stale-token"),
+					isToken: true,
+				},
+			)
+			const traded = ["fresh-a", "fresh-b"]
+			const refresh: CredentialRefresh = () =>
+				Effect.sync(() => Redacted.make(traded.shift() ?? "late"))
+			const first = yield* captureRequest(settings, undefined, undefined, false, undefined, refresh)
+			const second = yield* captureRequest(settings, undefined, undefined, false, undefined, refresh)
+			expect([first.headers.authorization, second.headers.authorization]).toEqual([
+				"Bearer fresh-a",
+				"Bearer fresh-b",
+			])
+		}),
+	)
+
+	it.live("a refresh that fails fails the request with what the provider said, sending nothing", () =>
+		Effect.gen(function* () {
+			const settings = withOrgModelProvider(
+				{ ANTHROPIC_API_KEY: Redacted.make("deployment-key") },
+				{
+					provider: "anthropic",
+					protocol: "anthropic",
+					baseUrl: "https://gateway.example.test",
+					credential: Redacted.make("stale-token"),
+					isToken: true,
+				},
+			)
+			let sent = 0
+			const exit = yield* LanguageModel.generateText({ prompt: "hi" }).pipe(
+				Effect.provide(
+					Layer.provide(
+						resolveTriageModel(settings).layer,
+						layerLlm(settings, Option.none(), () =>
+							Effect.fail({
+								message:
+									"Anthropic refused the workload identity exchange (HTTP 400): no rule matches",
+							}),
+						),
+					),
+				),
+				Effect.provideService(FetchHttpClient.Fetch, (() => {
+					sent++
+					return Promise.resolve(new Response("{}", { status: 400 }))
+				}) as typeof globalThis.fetch),
+				Effect.exit,
+			)
+			expect(exit._tag).toBe("Failure")
+			expect(sent).toBe(0)
+		}),
 	)
 
 	it.live("a row without a model takes the provider's default, not the deployment's gateway alias", () =>

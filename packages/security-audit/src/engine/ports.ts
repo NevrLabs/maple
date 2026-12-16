@@ -70,6 +70,12 @@ export interface AuditAgentsApi {
 	readonly run: (
 		invocation: AgentInvocation,
 	) => Effect.Effect<AgentAnswer, AuditAgentError | AuditBudgetExhaustedError>
+	/**
+	 * The account the agents' models run on, as their factory resolved it: `true` on the org's own
+	 * credential, `false` on the deployment's. A factory that does not say (scripted agents) leaves it
+	 * to the run's declared route.
+	 */
+	readonly ownAccount?: boolean
 }
 
 export class AuditAgents extends Context.Service<AuditAgents, AuditAgentsApi>()(

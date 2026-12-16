@@ -125,41 +125,61 @@ describe("fileAbandonedReview", () => {
 			const filed: Array<SubmitPrReviewRequest> = []
 			const result = yield* fileAbandonedReview({
 				checkpoint: Option.some(checkpoint),
-				submit: (request) => Effect.sync(() => filed.push(request)),
+				submit: (request) =>
+					Effect.sync(() => {
+						filed.push(request)
+						return true
+					}),
 			})
-			assert.isTrue(result)
+			assert.strictEqual(result, "filed")
 			assert.lengthOf(filed, 1)
 			const request = filed[0]!
 			assert.isTrue(request.partial)
 			assert.strictEqual(request.partialReason, "interrupted")
 			assert.strictEqual(request.model, "review-model")
-			assert.deepEqual(request.report.unreviewed, ["src/b.ts", "src/c.ts"])
-			assert.deepEqual(
+			assert.deepStrictEqual(request.report.unreviewed, ["src/b.ts", "src/c.ts"])
+			assert.deepStrictEqual(
 				Arr.map(request.report.findings, (saved) => saved.title),
 				["Empty list"],
 			)
 		}),
 	)
 
-	it.effect("files nothing without a checkpoint or without findings", () =>
+	it.effect("answers none without a checkpoint or without findings", () =>
 		Effect.gen(function* () {
 			const filed: Array<SubmitPrReviewRequest> = []
-			const submit = (request: SubmitPrReviewRequest) => Effect.sync(() => filed.push(request))
-			assert.isFalse(yield* fileAbandonedReview({ checkpoint: Option.none(), submit }))
-			assert.isFalse(
+			const submit = (request: SubmitPrReviewRequest) =>
+				Effect.sync(() => {
+					filed.push(request)
+					return true
+				})
+			assert.strictEqual(yield* fileAbandonedReview({ checkpoint: Option.none(), submit }), "none")
+			assert.strictEqual(
 				yield* fileAbandonedReview({ checkpoint: Option.some({ ...checkpoint, saved: [] }), submit }),
+				"none",
 			)
 			assert.lengthOf(filed, 0)
 		}),
 	)
 
-	it.effect("answers false when the filing fails, so the review is failed as before", () =>
+	it.effect("answers dropped when the write matched no review it completes, so nothing was stored", () =>
+		Effect.gen(function* () {
+			// The review was completed by a submission still in flight from the evicted attempt.
+			const result = yield* fileAbandonedReview({
+				checkpoint: Option.some(checkpoint),
+				submit: () => Effect.succeed(false),
+			})
+			assert.strictEqual(result, "dropped")
+		}),
+	)
+
+	it.effect("answers none when the filing fails, so the review is failed as before", () =>
 		Effect.gen(function* () {
 			const result = yield* fileAbandonedReview({
 				checkpoint: Option.some(checkpoint),
 				submit: () => Effect.fail("database unavailable"),
 			})
-			assert.isFalse(result)
+			assert.strictEqual(result, "none")
 		}),
 	)
 })

@@ -29,6 +29,7 @@ import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
 import { SecurityAuditWorkflowStarter } from "@maple/backend/platform/bindings"
 import { securityAuditLimits } from "@maple/backend/services/security-audit/limits"
 import { AiCredits } from "@maple/backend/services/billing/AiCredits"
+import { OrgModelProviderService } from "@maple/backend/services/org/OrgModelProviderService"
 import { SecurityAuditRepositorySize } from "@maple/backend/services/security-audit/SecurityAuditRepositorySize"
 import { hostedSizeViolations, refusalReason } from "../security-audit/repo-size"
 import { loadLlmSettings, securityAuditModelIds } from "@maple/ai-platform/llm"
@@ -66,6 +67,7 @@ export const HttpSecurityAuditLive = HttpApiBuilder.group(
 			const { readAccess, auditAccess, requireTarget, requireRun } = yield* SecurityAuditAccess
 			const workflow = yield* SecurityAuditWorkflowStarter
 			const credits = yield* AiCredits
+			const modelProviders = yield* OrgModelProviderService
 			const repositorySize = yield* SecurityAuditRepositorySize
 			const random = yield* SecureRandom.SecureRandom
 
@@ -215,8 +217,12 @@ export const HttpSecurityAuditLive = HttpApiBuilder.group(
 						const prior = yield* orUnavailable(store.latestPriorRun(target.id))
 						const uuid = yield* random.uuidV4()
 						const runId = decodeRunId(uuid)
-						// Paid in AI credits: the plan must include them, with some left or overage allowed under any cap.
-						yield* credits.ensure(tenant.orgId).pipe(
+						// Paid in AI credits, unless the org brings its own model credential: a provider row of its
+						// own runs on that account, as the workflow admits it, and so does a legacy OpenRouter key.
+						// With no row, the credits' own check still looks for that key.
+						const modelRow = yield* modelProviders.resolveForRun(tenant.orgId)
+						const ownModel = Option.isSome(modelRow)
+						yield* credits.ensure(tenant.orgId, ownModel ? { ownKey: true } : undefined).pipe(
 							Effect.catchTags({
 								"@maple/backend/billing/AiCreditsExhausted": (error) =>
 									Effect.fail(
