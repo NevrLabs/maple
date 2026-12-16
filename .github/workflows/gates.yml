@@ -49,7 +49,7 @@ jobs:
             - name: Typecheck workspaces
               run: |
                   set -e
-                  for ws in packages/domain packages/status-page packages/query-engine packages/query-engine-integrations packages/backend packages/views packages/db packages/primitives packages/ai-platform apps/scraper apps/web apps/api apps/status apps/ai apps/alerting apps/pollers; do
+                  for ws in packages/domain packages/status-page packages/query-engine packages/query-engine-integrations packages/backend packages/views packages/db packages/primitives packages/ai-platform apps/scraper apps/web apps/api apps/status apps/ai apps/alerting apps/pollers apps/local-ui; do
                       echo "== typecheck $ws"
                       bun run --cwd "$ws" typecheck
                   done
@@ -57,8 +57,10 @@ jobs:
             - name: Suite — query-engine host figures and infra queries (PATCHES #28)
               run: bun run --cwd packages/query-engine test src/ch/queries/infra.test.ts src/ch/queries/containers.test.ts
 
-            - name: Suite — chart legend figures (PATCHES #28)
-              run: bun run --cwd packages/views test --project node src/lib/infra-chart-units.test.ts
+            # Run 25: the service map's per-deploy fold met upstream's overview merge (#3434); the
+            # views suite that pins it sat under no gate step.
+            - name: Suite — chart legend figures (PATCHES #28) and the service map fold
+              run: bun run --cwd packages/views test --project node src/lib/infra-chart-units.test.ts src/service-map
 
             - name: Suite — query-engine-integrations (SQL catalog incl. baseline)
               run: bun run --cwd packages/query-engine-integrations test
