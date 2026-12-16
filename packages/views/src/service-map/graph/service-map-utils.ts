@@ -331,10 +331,12 @@ export type AggregatedOverview<T> = T & { readonly hasMultipleEnvironments?: tru
  */
 export function aggregateServiceOverviews<T extends ServiceMapOverviewRow & { p95LatencyMs?: number }>(
 	rows: ReadonlyArray<T>,
+	// NevrLabs selfhost: the node key resolver (`keyResolver`); the unconditional key by default.
+	keyOf: (serviceName: string, deploymentEnv?: string) => string = serviceKey,
 ): Map<string, AggregatedOverview<T>> {
 	const groups = new Map<string, T[]>()
 	for (const row of rows) {
-		const key = serviceKey(row.serviceName, row.environment)
+		const key = keyOf(row.serviceName, row.environment)
 		const group = groups.get(key)
 		if (group) group.push(row)
 		else groups.set(key, [row])
@@ -430,15 +432,10 @@ export function buildFlowElements({
 	const keyOf = keyResolver(serviceOverviews)
 	const services = deriveServiceList(edges, serviceOverviews, keyOf)
 
-	// One row per node key. The overview already holds one row per (service, deploy),
-	// so this is the same fold `aggregateServiceOverviews` does under the split rule. A node
-	// is one deploy here, so the multi-environment flag upstream's merged rows carry is
-	// never set (NevrLabs selfhost: nodes keyed per deploy).
-	const overviewMap = new Map<string, AggregatedOverview<ServiceMapOverviewRow>>()
-	for (const row of serviceOverviews) {
-		const key = keyOf(row.serviceName, row.environment)
-		if (!overviewMap.has(key)) overviewMap.set(key, row)
-	}
+	// One row per node key, merged with upstream's fold (rates sum, weighted p50, worst p95, the
+	// multi-row flag): the split rule only decides which rows share a key (NevrLabs selfhost:
+	// a node is one deploy once the name really runs in more than one).
+	const overviewMap = aggregateServiceOverviews(serviceOverviews, keyOf)
 
 	// Aggregate per-service infra rollup. Pod / workload counts are summed
 	// across all (workloadKind, workloadName, namespace, cluster) rows that map

@@ -222,7 +222,7 @@ const nodeCard = <M>(
 				.class(cn("flex items-center justify-between gap-3", silent && "opacity-50 grayscale"))
 				.children(
 					h.span
-						.class(cn("font-mono text-3xs uppercase tracking-wider", CAPTION))
+						.class(cn("font-mono text-3xs uppercase tracking-caption", CAPTION))
 						.children("CPU · 1h"),
 					MiniBars(h, {
 						values: node.cpuSpark,
@@ -532,7 +532,7 @@ const storageRow = <M>(h: Html.H<M>, store: ProxmoxStorage, compact: boolean, in
 		.children(formatPercent(fraction))
 	const bar = Meter(h, {
 		value: Number.isFinite(fraction) ? fraction : 0,
-		className: "h-1.5 min-w-0 flex-1 rounded-full",
+		className: "h-1.5 min-w-0 flex-1",
 		fillClassName: BAR_FILL[level],
 		label: `${storageLabel(store)} used`,
 	})
