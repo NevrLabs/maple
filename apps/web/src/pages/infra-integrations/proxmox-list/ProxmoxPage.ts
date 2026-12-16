@@ -7,6 +7,7 @@ import { formatBytes, formatLoad, formatPercent, formatUptime } from "@maple/ui/
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
+import { Badge } from "@maple/views/kit/Display"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
@@ -108,8 +109,6 @@ const compactRate = (bytesPerSecond: number): string => {
  * token was too faint at these sizes (review item 8). Applied per element, not as a page-wide override.
  */
 const CAPTION = "text-foreground-soft"
-const OFFLINE_BADGE =
-	"inline-flex items-center gap-1 whitespace-nowrap rounded-xs border border-severity-error/50 bg-severity-error/10 px-1.5 py-0.5 font-mono text-3xs font-semibold text-severity-error"
 
 // ── Node cards ────────────────────────────────────────────────────────────────
 
@@ -130,10 +129,10 @@ const nodeCard = <M>(
 			"data-proxmox-node": node.name,
 			"data-proxmox-node-state": silent ? "offline" : "online",
 			class: cn(
-				"flex min-w-0 flex-col gap-3 rounded-md border bg-card p-4 text-left transition-colors",
+				"flex min-w-0 flex-col gap-3 rounded-md border bg-card p-4 text-left",
 				"hover:bg-surface-sunken active:bg-surface-sunken",
 				isSelected && "border-primary ring-1 ring-primary",
-				silent && "border-severity-error/40",
+				silent && "border-severity-error/50",
 			),
 		})
 		.key(node.name)
@@ -161,8 +160,8 @@ const nodeCard = <M>(
 								.children(node.name),
 						),
 					silent
-						? h.span
-								.attrs({ class: OFFLINE_BADGE, "data-proxmox-offline-badge": "" })
+						? Badge(h, { variant: "crit", size: "xs", mono: true })
+								.attrs({ "data-proxmox-offline-badge": "" })
 								.children(`OFFLINE · ${formatAge(now - node.lastSeenMs)} ago`)
 						: h.span
 								.class(cn("font-mono text-2xs", CAPTION))
