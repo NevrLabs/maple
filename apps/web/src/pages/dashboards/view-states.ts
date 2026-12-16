@@ -1,4 +1,3 @@
-/** The dashboard view's states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import { toEpochMs } from "@maple/ui/lib/time-format"
 import { DashboardDocument } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"

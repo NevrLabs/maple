@@ -2,10 +2,9 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Issues tab on fixture data, for its tests and lab entries: no API, no writes. */
 import { Component } from "effect/ui"
-import { Effect, Layer } from "effect"
+import { Number as Num, Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import {
 	GetCodeReviewAnalytics,
 	ListCodeReviewFindings,
@@ -35,6 +34,7 @@ export const issuesFixtureData = (answers: IssuesAnswers) =>
 		RefreshReviewDetail.toLayer(() => Effect.void),
 		RefreshReviewCiRuns.toLayer(() => Effect.void),
 	)
+
 export const issuesFixtureProps = (orgId: string, answers: IssuesAnswers) => ({
 	search: answers.search ?? {},
 	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
@@ -46,7 +46,7 @@ export const issuesSeed = (answers: IssuesAnswers): IssuesModel => {
 	const entry = entryModel(answers.search ?? {})
 	return {
 		...entry,
-		limit: Math.min(PAGE * (1 + (answers.loadMore ?? 0)), MAX_ROWS),
+		limit: Num.ReducerMin.combine(Num.multiply(PAGE, Num.sum(1, answers.loadMore ?? 0)), MAX_ROWS),
 		searchDraft: answers.draft ?? entry.searchDraft,
 		searchGeneration: answers.draft === undefined ? 0 : 1,
 	}

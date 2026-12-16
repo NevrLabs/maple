@@ -38,7 +38,6 @@ export const devicesIslandFixturePage = (devices: DevicesFixture) =>
 const ok = (devices: DevicesResponse): DevicesFixture => Effect.succeed(devices)
 const now = SECURITY_NOW_MS
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const DEVICES_STATES: ReadonlyArray<readonly [string, DevicesFixture]> = [
 	["premium", ok(premiumDevices(now))],
 	["free", ok(freeDevices(now))],

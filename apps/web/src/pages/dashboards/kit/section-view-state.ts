@@ -1,5 +1,5 @@
 import type { DashboardSection, SectionMembership } from "@maple/widgets/dashboard"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 
 // Per-viewer section view state, encoded in the URL.
 //
@@ -29,9 +29,18 @@ export interface LocalSectionView {
 }
 
 export const localSectionView = (search: SectionViewSearch): LocalSectionView => ({
-	...(search.collapsed !== undefined && { collapsed: search.collapsed }),
-	...(search.expanded !== undefined && { expanded: search.expanded }),
-	...(search.tab !== undefined && { tab: search.tab }),
+	...Option.match(Option.fromUndefinedOr(search.collapsed), {
+		onNone: () => undefined,
+		onSome: (collapsed) => ({ collapsed }),
+	}),
+	...Option.match(Option.fromUndefinedOr(search.expanded), {
+		onNone: () => undefined,
+		onSome: (expanded) => ({ expanded }),
+	}),
+	...Option.match(Option.fromUndefinedOr(search.tab), {
+		onNone: () => undefined,
+		onSome: (tab) => ({ tab }),
+	}),
 })
 
 const PAIR_SEPARATOR = ":"
@@ -63,7 +72,7 @@ export function parseActiveTabs(value: string | undefined): ReadonlyMap<string, 
 		if (Option.isNone(found)) continue
 		const separator = found.value
 		const sectionId = Str.trim(Str.slice(0, separator)(entry))
-		const tabId = Str.trim(Str.slice(separator + 1)(entry))
+		const tabId = Str.trim(Str.slice(Num.increment(separator))(entry))
 		if (sectionId.length === 0 || tabId.length === 0) continue
 		pairs.set(sectionId, tabId)
 	}

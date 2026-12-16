@@ -5,7 +5,7 @@ import {
 	type StatusPageSnapshot,
 	type StatusPageTheme,
 } from "@maple/domain/status-page"
-import { Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import {
 	FIXTURE_NOW,
@@ -88,7 +88,10 @@ const hostileSnapshot = makeSnapshot({
 const barsOf = (html: string, componentId: string) => {
 	const block = between(html, `data-component="${componentId}"`, `data-component="`)
 	return Arr.map(
-		allMatches(block, /<li class="d-(\w+)" data-day="([^"]+)" data-state="\w+" title="([^"]*)">/gu),
+		allMatches(
+			block,
+			/<li class="d-(\w+)(?: f[\d_]+)?" data-day="([^"]+)" data-state="\w+" title="([^"]*)">/gu,
+		),
 		(match) => ({ state: match[1], day: match[2], title: match[3] }),
 	)
 }
@@ -143,7 +146,7 @@ describe("renderPage", () => {
 			day: "2026-10-28",
 			title: "Oct 28, 2026: Down during 30 of 1440 checks",
 		})
-		// 276 failed checks out of 128160 (PATCHES #11).
+		// 89 checked days, 276 bad checks of 128160: 87 ok days at 2, 72 failed, 30 down.
 		expect(renderPage(snapshot, live, FIXTURE_NOW)).toContain("99.78% uptime")
 	})
 
@@ -517,7 +520,7 @@ describe("renderPage layout", () => {
 			live,
 			FIXTURE_NOW,
 		)
-		// 208 failed checks in 90 days of 1440.
+		// 208 bad checks in 90 days of 1440: 89 ok days at 2, 30 down.
 		expect(rowOf(outage, fixtureComponentId(0))).toContain("99.83% uptime")
 	})
 
@@ -724,7 +727,7 @@ describe("renderStatusJson", () => {
 		const json = renderStatusJson(snapshot, delayed, "https://status.acme.com")
 		expect(Arr.map(json.incidents, (incident) => incident.id)).toEqual(["open"])
 		expect(json.incidents[0]?.started_at).toBe(
-			new Date(snapshot.incidents[0]?.startedAt ?? 0).toISOString(),
+			DateTime.formatIso(DateTime.makeUnsafe(snapshot.incidents[0]?.startedAt ?? 0)),
 		)
 		expect(json.status.delayed).toBe(true)
 		expect(json.updated_at).toBe("2026-10-28T11:00:00.000Z")

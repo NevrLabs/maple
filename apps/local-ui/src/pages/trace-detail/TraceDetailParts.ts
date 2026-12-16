@@ -18,7 +18,7 @@ import { computeServiceShares, type ServiceShare } from "@maple/views/traces/ser
 import type { SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
 import { isErrorSpan } from "@maple/views/traces/trace-errors"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { EmptyNotice } from "../../kit/Placeholders"
 
 /** An Error status, or an HTTP status in the critical band, anywhere in the trace (as on web). */
@@ -40,7 +40,7 @@ const httpInfoOf = (span: SpanNodeData) =>
 
 /** The page title: the root span, as an HTTP label when it is one. */
 export const Title = <M>(h: Html.H<M>, trace: TraceData | undefined) => {
-	const root = trace === undefined ? undefined : rootSpanOf(trace)
+	const root = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(trace), rootSpanOf))
 	if (root === undefined) return []
 	const http = httpInfoOf(root)
 	return http !== null && http !== undefined
@@ -62,7 +62,7 @@ export const Title = <M>(h: Html.H<M>, trace: TraceData | undefined) => {
 const ShareChip = <M>(h: Html.H<M>, share: ServiceShare) =>
 	ServiceLabel(h, { serviceName: share.serviceName, dot: "sm", size: "xs", truncate: "none" }, [
 		Typography(h, { size: "3xs", tone: "muted", numeric: true }).children(
-			formatPercent(share.percent / 100),
+			formatPercent(Num.divideUnsafe(share.percent, 100)),
 		),
 	])
 
@@ -71,7 +71,9 @@ export const AnatomyStrip = <M>(h: Html.H<M>, trace: TraceData) => {
 	const root = rootSpanOf(trace)
 	const shares = computeServiceShares(trace.rootSpans)
 	const hasError = traceHasError(trace)
-	const httpStatusCode = root === undefined ? undefined : httpInfoOf(root)?.statusCode
+	const httpStatusCode = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(root), (root) => httpInfoOf(root)?.statusCode),
+	)
 	const resource = root?.resourceAttributes ?? {}
 	const deploymentEnv = resource["deployment.environment.name"] || resource["deployment.environment"]
 	return h.div.class("shrink-0 space-y-2").children(

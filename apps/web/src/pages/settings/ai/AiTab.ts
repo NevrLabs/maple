@@ -239,9 +239,18 @@ export class UpdateAiTriage extends Command.Service<UpdateAiTriage>()("ai/Update
 					client.aiTriage
 						.updateSettings({
 							payload: new AiTriageSettingsUpdateRequest({
-								...(enabled !== undefined && { enabled }),
-								...(maxRunsPerDay !== undefined && { maxRunsPerDay }),
-								...(maxPassesPerDay !== undefined && { maxPassesPerDay }),
+								...Option.match(Option.fromUndefinedOr(enabled), {
+									onNone: () => undefined,
+									onSome: (enabled) => ({ enabled }),
+								}),
+								...Option.match(Option.fromUndefinedOr(maxRunsPerDay), {
+									onNone: () => undefined,
+									onSome: (maxRunsPerDay) => ({ maxRunsPerDay }),
+								}),
+								...Option.match(Option.fromUndefinedOr(maxPassesPerDay), {
+									onNone: () => undefined,
+									onSome: (maxPassesPerDay) => ({ maxPassesPerDay }),
+								}),
 							}),
 						})
 						.pipe(

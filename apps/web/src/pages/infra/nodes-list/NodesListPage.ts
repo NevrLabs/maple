@@ -12,7 +12,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { toggledValue } from "@maple/views/kit/filters/facet-lists"
-import { Schema } from "effect"
+import { Number as Num, Schema, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { nextSort, SortState } from "../../../kit/table-sort"
 import { KUBERNETES_DESCRIPTION, kubernetesBreadcrumbs, pickTimeSearch } from "../../../kit/view-tabs"
@@ -98,21 +98,26 @@ const NodesListDef = Html.component({
 			query: ListInfraNodes,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined
-					? undefined
-					: {
-							orgId: props.context.orgId,
-							...window,
-							...filtersOf(props.search),
-							limit: NODE_LIST_LIMIT,
-						}
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+						...filtersOf(props.search),
+						limit: NODE_LIST_LIMIT,
+					})),
+				)
 			},
 		},
 		facets: {
 			query: ListNodeFacets,
 			args: ({ props, queries }) => {
 				const window = windowFields(queries.window)
-				return window === undefined ? undefined : { orgId: props.context.orgId, ...window }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(window), (window) => ({
+						orgId: props.context.orgId,
+						...window,
+					})),
+				)
 			},
 		},
 	},
@@ -158,7 +163,7 @@ export const NodesListPageNoDeps = NodesListDef.make({
 			$.evolve({ filterSections: withRemembered($.model.filterSections, remembered) }),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshInfra.make({}))
 				.run(CompleteNodesReloadSpin.make({ version: refreshVersion }))

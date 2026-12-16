@@ -2,7 +2,6 @@ import { formatNumber, formatPercent, formatValueByUnit } from "@maple/ui/lib/fo
 import { muteColor } from "../oklch"
 import { defineChart, type ChartFocusStrategy, type ChartPoint } from "@tanstack/charts"
 import {
-	focusGroupAngle,
 	pie,
 	polar,
 	radialArc,
@@ -11,17 +10,15 @@ import {
 	type PolarLayoutContext,
 } from "@tanstack/charts/polar"
 import { scaleLinear } from "@tanstack/charts-scales/linear"
-import { tooltip } from "@tanstack/charts/tooltip"
-import { Option, Array as Arr } from "effect"
+import { Number as Num, Option, Array as Arr } from "effect"
 import { ChartTooltip, type ChartSpec, type PieSliceRow } from "../chart-spec"
 import type { BuiltChart } from "./built-chart"
 import { cursorTooltip, MUTED_COLOR_AMOUNT } from "./plot-constants"
 
-// The pie chart definition, plus the lab pie figure.
+// The pie chart definition.
 
 type PieSlice = PieDatum<PieSliceRow>
 type PieSpec = Extract<ChartSpec, { readonly _tag: "Pie" }>
-type PieSpikeSpec = Extract<ChartSpec, { readonly _tag: "PieSpike" }>
 
 const LABEL_MIN_FRACTION = 0.06
 const LABEL_RADIUS_DONUT = 0.5
@@ -42,7 +39,10 @@ export const resolveInnerRadius = (
 	innerRadius: number | null,
 ): number => {
 	if (!donut) return 0
-	return Math.max(8, Math.min(outerRadius - 6, innerRadius ?? outerRadius * 0.58))
+	return Num.ReducerMax.combine(
+		8,
+		Num.ReducerMin.combine(Num.subtract(outerRadius, 6), innerRadius ?? Num.multiply(outerRadius, 0.58)),
+	)
 }
 
 /** The polar layout the arcs were struck from, recorded for `wedgeFocus`. */
@@ -52,7 +52,7 @@ interface PolarLayoutBox {
 
 const pointerAngle = (dx: number, dy: number): number => {
 	const angle = Math.atan2(dx, -dy)
-	return angle < 0 ? angle + Math.PI * 2 : angle
+	return angle < 0 ? Num.sum(angle, Num.multiply(Math.PI, 2)) : angle
 }
 
 /** Focus that engages only over a wedge: containment, not proximity. */
@@ -64,11 +64,11 @@ const wedgeFocus = (
 	const wedgeAt = (points: readonly ChartPoint<PieSlice, number, number>[], x: number, y: number) => {
 		const layout = box.layout
 		if (layout === null) return Option.none()
-		const dx = x - layout.centerX
-		const dy = y - layout.centerY
+		const dx = Num.subtract(x, layout.centerX)
+		const dy = Num.subtract(y, layout.centerY)
 		const distance = Math.hypot(dx, dy)
 		if (distance < resolveInnerRadius(layout.radius, donut, innerRadius)) return Option.none()
-		if (distance > layout.radius * HOVER_GROWTH) return Option.none()
+		if (distance > Num.multiply(layout.radius, HOVER_GROWTH)) return Option.none()
 		const angle = pointerAngle(dx, dy)
 		return Arr.findFirst(
 			points,
@@ -92,7 +92,7 @@ const wedgeFocus = (
 				seen.add(point.datum.name)
 				unique.push(point)
 			}
-			return unique.sort((left, right) => left.datum.startAngle - right.datum.startAngle)
+			return unique.sort((left, right) => Num.subtract(left.datum.startAngle, right.datum.startAngle))
 		},
 	}
 }
@@ -141,7 +141,10 @@ export const buildPie = (spec: PieSpec): BuiltChart<PieSlice, number, number> =>
 			outerRadius: (context) => context.radius,
 			...(activeName === null ? undefined : { fillOpacity: REST_OPACITY }),
 		}),
-		radialArc(active, { ...arcOptions, outerRadius: (context) => context.radius * HOVER_GROWTH }),
+		radialArc(active, {
+			...arcOptions,
+			outerRadius: (context) => Num.multiply(context.radius, HOVER_GROWTH),
+		}),
 	] as const
 
 	const labels = radialText(slices, {
@@ -160,7 +163,7 @@ export const buildPie = (spec: PieSpec): BuiltChart<PieSlice, number, number> =>
 		? polar({
 				...frame,
 				scales: {
-					angle: { scale: scaleLinear().domain([0, Math.PI * 2]) },
+					angle: { scale: scaleLinear().domain([0, Num.multiply(Math.PI, 2)]) },
 					radius: {
 						scale: scaleLinear().domain([0, 1]),
 						range: [innerRadiusFor, (context) => context.radius],
@@ -177,54 +180,6 @@ export const buildPie = (spec: PieSpec): BuiltChart<PieSlice, number, number> =>
 			focus: wedgeFocus(layoutBox, donut, innerRadius),
 			focusRing: false,
 			tooltip: spec.showTooltip ? cursorTooltip<PieSlice>("pointer") : false,
-		}),
-		focusKeyOf: (point) => point.datum.name,
-		tooltipOf: sliceTooltip,
-	}
-}
-
-/** The lab pie figure's definition. Rows carry their resolved colour. */
-export const buildPieSpike = (spec: PieSpikeSpec): BuiltChart<PieSlice, number, number> => {
-	const { donut, activeName } = spec
-	const slices = pie(spec.rows, { value: (row: PieSliceRow) => row.value, gapAngle: 0.012 })
-	// NOTE: `activeName` is undefined when no legend wires it, so `=== null` is false and
-	// every slice takes REST_OPACITY.
-	const active = activeName === null ? [] : Arr.filter(slices, (slice) => slice.name === activeName)
-	const rest = activeName === null ? slices : Arr.filter(slices, (slice) => slice.name !== activeName)
-
-	const arcOptions = {
-		startAngle: (slice: PieSlice) => slice.startAngle,
-		endAngle: (slice: PieSlice) => slice.endAngle,
-		innerRadius: (context: { radius: number }) => (donut ? Math.max(8, context.radius * 0.58) : 0),
-		cornerRadius: 2,
-	}
-
-	return {
-		definition: defineChart({
-			marks: [
-				polar({
-					radiusRatio: 1,
-					inset: 8,
-					scales: { angle: null, radius: null },
-					marks: [
-						radialArc(rest, {
-							...arcOptions,
-							outerRadius: (context) => context.radius,
-							fill: (slice) => slice.color,
-							fillOpacity: activeName === null ? 1 : REST_OPACITY,
-						}),
-						radialArc(active, {
-							...arcOptions,
-							outerRadius: (context) => context.radius * HOVER_GROWTH,
-							fill: (slice) => slice.color,
-						}),
-					],
-				}),
-			],
-			scales: { x: null, y: null },
-			focus: focusGroupAngle,
-			focusRing: false,
-			tooltip: { use: tooltip, className: "maple-plot-tooltip" },
 		}),
 		focusKeyOf: (point) => point.datum.name,
 		tooltipOf: sliceTooltip,

@@ -20,7 +20,6 @@ import { downMonitor, httpMonitor } from "../../../kit/uptime/test-monitors"
 import { component, statusPage, statusPageConfig } from "../model/shared/test-pages"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import { ListMonitors } from "../../../queries/alerts-core"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {

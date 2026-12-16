@@ -3,10 +3,9 @@
 /** The Settings tab on fixture data, for its tests and lab entries: no API, no writes. */
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Option } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import { GetPrReviewConfig, GetPrReviewSettings } from "../../../queries/code-review"
 import { GithubStatus } from "../../../queries/integrations"
 import { ReadSessionGrants } from "../../../queries/session-grants"
@@ -17,11 +16,13 @@ import {
 	RefreshGithubStatus,
 	RefreshPrReviewConfig,
 	RefreshPrReviewSettings,
+	ReviewOpportunityRepos,
 	SaveCodeReviewRepoConfig,
 	SaveCodeReviewSettings,
 	SetCodeReviewPrReview,
 } from "./commands"
 import { DEFAULTS_FORM_ID, ENTRY_MODEL, SettingsDef, type SettingsModel } from "./def"
+import { initOpportunity, TrackCodeReview } from "../kit/Opportunity"
 import { activeRepositories } from "./model"
 import { settingsImpl } from "./SettingsPage"
 import type { Answer, SettingsAnswers } from "./states"
@@ -43,14 +44,17 @@ export const settingsFixtureReads = (answers: SettingsAnswers) =>
 export const settingsFixtureWrites = Layer.mergeAll(
 	SaveCodeReviewSettings.toLayer(() => Effect.never),
 	SetCodeReviewPrReview.toLayer(() => Effect.never),
+	ReviewOpportunityRepos.toLayer(() => Effect.never),
+	TrackCodeReview.toLayer(() => Effect.void),
 	SaveCodeReviewRepoConfig.toLayer(() => Effect.never),
 	RefreshPrReviewSettings.toLayer(() => Effect.void),
 	RefreshGithubStatus.toLayer(() => Effect.void),
 	RefreshPrReviewConfig.toLayer(() => Effect.void),
 )
-/** The page's props in `orgId` at UTC on a desktop viewport. */
-export const settingsFixtureProps = (orgId: string) => ({
-	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
+
+/** The page's props in `orgId` at UTC on a desktop viewport, with the org's AI card gate. */
+export const settingsFixtureProps = (orgId: string, aiCardGate: "trial" | "no_plan" | null = null) => ({
+	context: { ...fixtureNativeContext({ orgId, timeZone: "UTC" }), aiCardGate },
 	media: DESKTOP_MEDIA,
 })
 
@@ -63,8 +67,12 @@ export const settingsSeed = (answers: SettingsAnswers): SettingsModel => {
 	const config = settings?.defaults ?? EMPTY_CONFIG
 	const edit = answers.defaultsEdit
 	const edited = edit === undefined ? null : { ...stateFromConfig("organization", config), ...edit }
-	const busy = answers.busyRepo === undefined ? undefined : repositories[answers.busyRepo]
-	const configuring = answers.configure === undefined ? undefined : repositories[answers.configure.repo]
+	const busy = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(answers.busyRepo), (busyRepo) => repositories[busyRepo]),
+	)
+	const configuring = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(answers.configure), (configure) => repositories[configure.repo]),
+	)
 	return {
 		...ENTRY_MODEL,
 		isSavingModel: answers.isSavingModel === true,
@@ -92,6 +100,11 @@ export const settingsSeed = (answers: SettingsAnswers): SettingsModel => {
 		configuring: configuring?.id ?? null,
 		repoForm:
 			configuring === undefined ? null : initRulesForm(`code-review-${configuring.id}`, "repository"),
+		opportunity: {
+			...initOpportunity(),
+			phase: answers.opportunity ?? "idle",
+			error: answers.opportunity === "failed" ? failure.message : null,
+		},
 	}
 }
 

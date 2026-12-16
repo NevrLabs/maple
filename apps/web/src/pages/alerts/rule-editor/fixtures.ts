@@ -16,7 +16,6 @@ import { NOW } from "../../../kit/alert-test-rows"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { ListChatConnectors, RefreshChatConnectors } from "../../../kit/destination-dialog/data"
-
 import { RulePreview } from "../../../queries/alerts-core"
 import { AlertDestinationRows } from "../../../queries/alerts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"

@@ -1,5 +1,5 @@
 import { AiCreditUsageResponse } from "@maple/domain/http"
-import { Schema } from "effect"
+import { Number as Num, Schema } from "effect"
 
 // The AI credits fixtures `/lab/ai-credits` and `/lab/billing-orgs` share.
 
@@ -24,7 +24,7 @@ export type AiCreditsFixture = "code-review" | "chat" | "empty"
 export const aiCreditUsageFixture = (fixture: AiCreditsFixture) =>
 	Schema.decodeSync(AiCreditUsageResponse)({
 		cycleStartMs: CYCLE_START,
-		cycleEndMs: CYCLE_START + 31 * DAY,
+		cycleEndMs: Num.sum(CYCLE_START, Num.multiply(31, DAY)),
 		...(fixture === "code-review"
 			? {
 					bySource: [
@@ -34,7 +34,7 @@ export const aiCreditUsageFixture = (fixture: AiCreditsFixture) =>
 					],
 					days: [],
 					byModel: [
-						{ model: "openrouter/deepseek/deepseek-v4.1-flash-1017", credits: 14.11 },
+						{ model: "openrouter/deepseek/deepseek-v4.1-flash-1214", credits: 14.11 },
 						{ model: "openrouter/anthropic/claude-sonnet-5.5", credits: 2 },
 					],
 					codeReview: {

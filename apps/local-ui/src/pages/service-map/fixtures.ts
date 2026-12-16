@@ -14,4 +14,3 @@ export const mapProps = (search = "", tracesPresence?: PresenceState): NativePag
 		tracesPresence === undefined ? {} : { presence: { traces: tracesPresence } },
 	),
 })
-

@@ -1,4 +1,4 @@
-import { Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import {
 	formatRelativeFrom,
 	formatRelativeShortFrom,
@@ -79,7 +79,7 @@ export const timestampZoneRows = (
 	localZone: string,
 ): ReadonlyArray<TimestampZoneRow> => {
 	const zones = Arr.dedupe([resolveZone(timeZone), localZone, UTC])
-	const withMilliseconds = epochMs % 1000 !== 0
+	const withMilliseconds = Num.remainder(epochMs, 1000) !== 0
 	return Arr.map(zones, (zone) => ({
 		label: zone === UTC ? UTC : zone === localZone ? "Local" : cityOf(zone),
 		time: formatTimestampInTimezone(epochMs, { timeZone: zone, withYear: true, withMilliseconds }),
@@ -110,10 +110,14 @@ export const timestampText = (epochMs: number, options: TimestampBaseOptions): s
 	if (options.format === undefined || options.format === "absolute")
 		return formatTimestampInTimezone(epochMs, {
 			timeZone: options.timeZone,
-			...(options.withYear === undefined ? undefined : { withYear: options.withYear }),
-			...(options.withMilliseconds === undefined
-				? undefined
-				: { withMilliseconds: options.withMilliseconds }),
+			...Option.match(Option.fromUndefinedOr(options.withYear), {
+				onNone: () => undefined,
+				onSome: (withYear) => ({ withYear }),
+			}),
+			...Option.match(Option.fromUndefinedOr(options.withMilliseconds), {
+				onNone: () => undefined,
+				onSome: (withMilliseconds) => ({ withMilliseconds }),
+			}),
 		})
 	switch (options.format) {
 		case "relative":

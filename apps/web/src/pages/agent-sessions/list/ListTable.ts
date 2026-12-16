@@ -22,7 +22,7 @@ import { TableSkeleton } from "@maple/views/kit/TableSkeleton"
 import { EmptyValue } from "@maple/views/kit/Values"
 import { styleText } from "@maple/views/kit/style-text"
 import { clickableRowClass } from "@maple/views/kit/table.helpers"
-import { Array as Arr, Effect, Option, Queue, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Option, Queue, Stream } from "effect"
 import { virtualize, type VirtualWindow } from "../model/kit/virtualize"
 import type { DisplayRow, Sort } from "./derive"
 import { cellsOf, type RowContext, sessionHref, trigger } from "./ListCells"
@@ -142,7 +142,9 @@ const SPACER_ROW_CLASS = "border-0 hover:bg-transparent active:bg-transparent"
 const CELL_CLASS = "p-2 whitespace-normal leading-normal"
 
 const widthStyle = (column: Column) =>
-	column.width === undefined ? undefined : styleText({ width: `${column.width}px` })
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(column.width), (width) => styleText({ width: `${width}px` })),
+	)
 
 const SortableHeader = <M>(
 	h: Html.H<M>,
@@ -211,15 +213,22 @@ const WindowRows = <M>(
 		return [
 			Spacer(h, "top", 0),
 			...Arr.map(rows.slice(0, FIRST_PAINT_ROWS), (row, index) => SessionRow(h, row, index, context)),
-			Spacer(h, "bottom", Math.max(0, rows.length - FIRST_PAINT_ROWS) * ROW_HEIGHT),
+			Spacer(
+				h,
+				"bottom",
+				Num.multiply(
+					Num.ReducerMax.combine(0, Num.subtract(rows.length, FIRST_PAINT_ROWS)),
+					ROW_HEIGHT,
+				),
+			),
 		]
 	return [
-		Spacer(h, "top", first.start - scrollMargin),
+		Spacer(h, "top", Num.subtract(first.start, scrollMargin)),
 		...Arr.flatMap(items, (item) => {
 			const row = rows[item.index]
 			return row === undefined ? [] : [SessionRow(h, row, item.index, context)]
 		}),
-		Spacer(h, "bottom", totalSize - (last.end - scrollMargin)),
+		Spacer(h, "bottom", Num.subtract(totalSize, Num.subtract(last.end, scrollMargin))),
 	]
 }
 

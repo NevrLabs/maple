@@ -15,7 +15,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { skeletonMeterClass } from "@maple/views/kit/skeleton.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { StatRail, type StatRailColumns, StatRailItem } from "../../../kit/StatRail"
 import { AnalyticsPanel } from "./AnalyticsPanel"
 
@@ -23,12 +23,15 @@ import { AnalyticsPanel } from "./AnalyticsPanel"
 export const TITLE_WIDTHS = ["w-[62%]", "w-[48%]", "w-[71%]", "w-[40%]", "w-[56%]", "w-[66%]"]
 export const META_WIDTHS = ["w-[34%]", "w-[42%]", "w-[28%]", "w-[38%]", "w-[24%]", "w-[44%]"]
 
-export const pick = (widths: ReadonlyArray<string>, index: number) => widths[index % widths.length]
+export const pick = (widths: ReadonlyArray<string>, index: number) =>
+	widths[Num.remainder(index, widths.length)]
 
 export const rows = <T>(count: number, row: (index: number) => T): ReadonlyArray<T> => Arr.makeBy(count, row)
 
 /** A badge-sized bar: a result or state chip that has not loaded (the class, for a skeleton column). */
 export const CHIP_BAR = "h-5 w-16 rounded-md"
+export const AvatarBar = <M>(h: Html.H<M>) => Bar(h, "size-4 shrink-0 rounded-full")
+
 export const ChipBar = <M>(h: Html.H<M>) => Bar(h, CHIP_BAR)
 
 export const Bar = <M>(h: Html.H<M>, className: string) =>
@@ -36,7 +39,7 @@ export const Bar = <M>(h: Html.H<M>, className: string) =>
 
 /** A bar centred in a line box as tall as the text it stands in for. */
 export const Line = <M>(h: Html.H<M>, lineClass: string, barClass: string, className?: string) =>
-	h.span.class(cn("flex items-center", lineClass, className)).children(Bar(h, barClass))
+	HStack(h, { as: "span", className: cn(lineClass, className) }).children(Bar(h, barClass))
 
 /** A bar that sits inline in a text slot (a stat value, a subline). */
 const InlineBar = <M>(h: Html.H<M>, className: string) => Bar(h, cn("inline-block align-middle", className))
@@ -165,8 +168,10 @@ const RepositoryRows = <M>(h: Html.H<M>, title: string) =>
 		VStack(h, { as: "ul" }).children(
 			rows(5, (index) =>
 				HStack(h, { gap: "2.5", align: "center", as: "li", className: "h-8 py-1.5" }).children(
-					Bar(h, "size-4 shrink-0 rounded-full"),
-					h.span.class("min-w-0 flex-1").children(Bar(h, cn("h-3", pick(TITLE_WIDTHS, index + 1)))),
+					AvatarBar(h),
+					h.span
+						.class("min-w-0 flex-1")
+						.children(Bar(h, cn("h-3", pick(TITLE_WIDTHS, Num.increment(index))))),
 					Bar(h, "h-3 w-6"),
 				),
 			),

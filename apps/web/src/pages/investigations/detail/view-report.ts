@@ -17,7 +17,7 @@ import { Icon } from "@maple/views/kit/Icon"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option, Schema, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { CONFIDENCE_TONE, ReportCardShell } from "../../../kit/InvestigationMarks"
 import { ACTION_GLYPH } from "./view-canvas"
 import type { TipTrigger } from "./view-evidence"
@@ -29,12 +29,22 @@ const decodeTraceId = Schema.decodeUnknownOption(TraceId)
 
 /** A thread's `submit_diagnosis` report in the investigation's shape (trace ids branded, invalid ones dropped). */
 export const reportOfDiagnosis = (report: AiTriageResult): Report => ({
-	...(report.headline === undefined ? undefined : { headline: report.headline }),
-	...(report.severityAssessment === undefined
-		? undefined
-		: { severityAssessment: report.severityAssessment }),
-	...(report.ruledOut === undefined ? undefined : { ruledOut: report.ruledOut }),
-	...(report.unchecked === undefined ? undefined : { unchecked: report.unchecked }),
+	...Option.match(Option.fromUndefinedOr(report.headline), {
+		onNone: () => undefined,
+		onSome: (headline) => ({ headline }),
+	}),
+	...Option.match(Option.fromUndefinedOr(report.severityAssessment), {
+		onNone: () => undefined,
+		onSome: (severityAssessment) => ({ severityAssessment }),
+	}),
+	...Option.match(Option.fromUndefinedOr(report.ruledOut), {
+		onNone: () => undefined,
+		onSome: (ruledOut) => ({ ruledOut }),
+	}),
+	...Option.match(Option.fromUndefinedOr(report.unchecked), {
+		onNone: () => undefined,
+		onSome: (unchecked) => ({ unchecked }),
+	}),
 	summary: report.summary,
 	suspectedCause: report.suspectedCause,
 	affectedScope: report.affectedScope,
@@ -52,10 +62,11 @@ export const reportOfDiagnosis = (report: AiTriageResult): Report => ({
 export const reportActions = (report: Report): ReadonlyArray<ActionNodeData> =>
 	Arr.map(report.suggestedActions, (text, index) => ({
 		index,
-		ordinal: Str.padStart(2, "0")(String(index + 1)),
+		ordinal: Str.padStart(2, "0")(String(Num.increment(index))),
 		text,
 		...classifyAction(text, { scope: report.affectedScope }),
-		promise: index === report.suggestedActions.length - 1 ? "PULL REQ · SOON" : "AUTOFIX · SOON",
+		promise:
+			index === Num.decrement(report.suggestedActions.length) ? "PULL REQ · SOON" : "AUTOFIX · SOON",
 	}))
 
 export type ReportCardOptions<M> = Readonly<{
@@ -84,7 +95,7 @@ const ActionRow = <M>(h: Html.H<M>, action: ActionNodeData, onClick: M) => {
 					as: "span",
 					className:
 						"mt-px size-5 shrink-0 rounded-md bg-muted text-2xs tabular-nums text-muted-foreground",
-				}).children(String(action.index + 1)),
+				}).children(String(Num.increment(action.index))),
 				Icon(h, glyph.icon, { size: 14, className: "mt-1 shrink-0 text-muted-foreground" }).attr(
 					"aria-label",
 					glyph.label,

@@ -16,7 +16,7 @@ import {
 	type SpineNodeData,
 } from "@maple/web-data/investigations/provenance-graph"
 import { getSmoothStepPath, Position } from "@xyflow/system"
-import { Option, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Array as Arr, String as Str } from "effect"
 import { DEFAULT_GESTURES } from "@maple/views/service-map/xyflow/attach"
 import * as Canvas from "@maple/views/service-map/xyflow/canvas"
 import {
@@ -145,23 +145,23 @@ const spineNode = <M>(
 	const isCurrent = data.current === true
 	const body = [
 		HStack(h, { gap: "1.5" }).children(
-			h.span
-				.class(
-					cn(
-						"relative flex size-5.5 shrink-0 items-center justify-center rounded-sm",
-						isCurrent ? "bg-primary text-primary-foreground" : "bg-muted",
-						data.lifted === true && !isCurrent ? "bg-background" : null,
-					),
-				)
-				.children(
-					Icon(h, GLYPH[data.glyph], {
-						size: 14,
-						className: cn(
-							"relative",
-							isCurrent ? null : data.glyph === "verdict" ? TONE_TEXT.info : TONE_TEXT.crit,
-						),
-					}),
+			HStack(h, {
+				as: "span",
+				justify: "center",
+				className: cn(
+					"relative size-5.5 shrink-0 rounded-sm",
+					isCurrent ? "bg-primary text-primary-foreground" : "bg-muted",
+					data.lifted === true && !isCurrent ? "bg-background" : null,
 				),
+			}).children(
+				Icon(h, GLYPH[data.glyph], {
+					size: 14,
+					className: cn(
+						"relative",
+						isCurrent ? null : data.glyph === "verdict" ? TONE_TEXT.info : TONE_TEXT.crit,
+					),
+				}),
+			),
 			Eyebrow(
 				h,
 				{
@@ -171,14 +171,14 @@ const spineNode = <M>(
 				[data.eyebrow],
 			),
 		),
-		h.p
-			.class(
-				cn(
-					/\s/.test(data.title) ? "line-clamp-2 break-words" : "truncate",
-					"font-mono text-xs leading-snug text-foreground",
-					isCurrent ? "text-sm" : null,
-				),
-			)
+		Typography(h, {
+			as: "p",
+			mono: true,
+			size: isCurrent ? "sm" : "xs",
+			tone: "foreground",
+			truncate: !/\s/.test(data.title),
+			className: /\s/.test(data.title) ? "line-clamp-2 break-words leading-snug" : "leading-snug",
+		})
 			.attr("title", data.titleHint ?? data.title)
 			.children(data.title),
 		...(data.phase
@@ -252,7 +252,7 @@ const spineNode = <M>(
 					.attrs({ href: data.href, title: data.titleHint ?? data.title })
 					.attr(NODE_LINK_ATTRIBUTE, "")
 					.children(body)
-			: h.div.class(shell).children(body),
+			: VStack(h, { className: shell }).children(body),
 	]
 }
 
@@ -433,10 +433,13 @@ type Anchors = ReadonlyMap<string, ProvenanceNode>
 
 /** The handle points: zero-size ports centred on each card's left and right edges. */
 const sourceOf = (node: ProvenanceNode) => ({
-	x: node.position.x + node.width,
-	y: node.position.y + node.height / 2,
+	x: Num.sum(node.position.x, node.width),
+	y: Num.sum(node.position.y, Num.divideUnsafe(node.height, 2)),
 })
-const targetOf = (node: ProvenanceNode) => ({ x: node.position.x, y: node.position.y + node.height / 2 })
+const targetOf = (node: ProvenanceNode) => ({
+	x: node.position.x,
+	y: Num.sum(node.position.y, Num.divideUnsafe(node.height, 2)),
+})
 
 const geometryOf = (edge: ProvenanceEdge, anchors: Anchors) => {
 	const source = anchors.get(edge.source)
@@ -518,7 +521,7 @@ export const edgeLabel = <M>(h: H<M>, edge: ProvenanceEdge, anchors: Anchors) =>
 	).attr(
 		"style",
 		styleText({
-			transform: `translate(-50%, -100%) translate(${geometry.labelX}px, ${geometry.from.y - 7}px)`,
+			transform: `translate(-50%, -100%) translate(${geometry.labelX}px, ${Num.subtract(geometry.from.y, 7)}px)`,
 		}),
 	)
 }
@@ -532,8 +535,7 @@ const controls = <M>(h: H<M>) =>
 		align: "stretch",
 		className: "absolute bottom-0 left-0 divide-x rounded-sm border bg-background",
 	}).children(
-		h.span
-			.class(cn(CONTROL, "cursor-default"))
+		HStack(h, { as: "span", className: cn(CONTROL, "cursor-default") })
 			.attr("aria-hidden", "true")
 			.children(Icon(h, "CursorIcon", { size: 12 })),
 		Pressable(h, { label: "Zoom in", className: CONTROL })
@@ -615,7 +617,7 @@ const caption = <M>(h: H<M>, graph: ProvenanceGraph, nowMs: number) => {
 	)
 }
 
-const PANEL = "shrink-0 gap-3.5 bg-surface-faint px-6 pb-5.5 pt-4.5"
+const PANEL = "shrink-0 gap-3.5 px-6 pb-5.5 pt-4.5"
 
 export type ProvenanceCanvasOptions = Readonly<{
 	investigation: V2Investigation
@@ -633,13 +635,15 @@ export const ProvenanceCanvas = <M>(h: H<M>, options: ProvenanceCanvasOptions) =
 	const anchors: Anchors = new Map(Arr.map(graph.nodes, (node) => [node.id, node]))
 	const clock = { nowMs, timeZone }
 	const scale = fitScale(canvas.pane.width, graph)
-	return Panel(h, { className: PANEL }).children(
+	return Panel(h, { tone: "faint", className: PANEL }).children(
 		caption(h, graph, nowMs),
 		h.div
 			.class("relative w-full")
 			.attr(
 				"style",
-				styleText({ height: `${graph.height * scale + HEADING_GUTTER + CONTROL_GUTTER}px` }),
+				styleText({
+					height: `${Num.sum(Num.sum(Num.multiply(graph.height, scale), HEADING_GUTTER), CONTROL_GUTTER)}px`,
+				}),
 			)
 			.onMount(MountNodeLinks())
 			.children(
@@ -691,13 +695,13 @@ const SPINE_H_LIVE = 148
 const ACTION_H = 76
 const ACTION_GAP = 8
 const HEADING_OFFSET = 20
-const COLUMN_X = Arr.map([0, 1, 2, 3, 4], (index) => index * (SPINE_WIDTH + GUTTER))
-const GRAPH_W = 4 * (SPINE_WIDTH + GUTTER) + ACTION_WIDTH
-const GRAPH_H = Math.max(SPINE_H_LIVE, ACTION_H * 2 + ACTION_GAP)
+const COLUMN_X = Arr.map([0, 1, 2, 3, 4], (index) => Num.multiply(index, Num.sum(SPINE_WIDTH, GUTTER)))
+const GRAPH_W = Num.sum(Num.multiply(4, Num.sum(SPINE_WIDTH, GUTTER)), ACTION_WIDTH)
+const GRAPH_H = Num.ReducerMax.combine(SPINE_H_LIVE, Num.sum(Num.multiply(ACTION_H, 2), ACTION_GAP))
 
 type Card = Readonly<{ x: number; y: number; w: number; h: number }>
 
-const topOf = (height: number) => (GRAPH_H - height) / 2
+const topOf = (height: number) => Num.divideUnsafe(Num.subtract(GRAPH_H, height), 2)
 const spineCard = (column: number, height: number): Card => ({
 	x: COLUMN_X[column] ?? 0,
 	y: topOf(height),
@@ -711,24 +715,30 @@ const GHOST_SPINE = [SPINE_A, SPINE_B, SPINE_C]
 const GHOST_VERDICT = spineCard(3, SPINE_H)
 const GHOST_ACTIONS: ReadonlyArray<Card> = Arr.map([0, 1], (index) => ({
 	x: COLUMN_X[4] ?? 0,
-	y: topOf(ACTION_H * 2 + ACTION_GAP) + index * (ACTION_H + ACTION_GAP),
+	y: Num.sum(
+		topOf(Num.sum(Num.multiply(ACTION_H, 2), ACTION_GAP)),
+		Num.multiply(index, Num.sum(ACTION_H, ACTION_GAP)),
+	),
 	w: ACTION_WIDTH,
 	h: ACTION_H,
 }))
-const rightOf = (card: Card) => ({ x: card.x + card.w, y: card.y + card.h / 2 })
-const leftOf = (card: Card) => ({ x: card.x, y: card.y + card.h / 2 })
+const rightOf = (card: Card) => ({
+	x: Num.sum(card.x, card.w),
+	y: Num.sum(card.y, Num.divideUnsafe(card.h, 2)),
+})
+const leftOf = (card: Card) => ({ x: card.x, y: Num.sum(card.y, Num.divideUnsafe(card.h, 2)) })
 
 const stepPath = (a: { x: number; y: number }, b: { x: number; y: number }): string => {
-	if (Math.abs(a.y - b.y) < 0.5) return `M${a.x},${a.y} H${b.x}`
-	const mid = (a.x + b.x) / 2
+	if (Math.abs(Num.subtract(a.y, b.y)) < 0.5) return `M${a.x},${a.y} H${b.x}`
+	const mid = Num.divideUnsafe(Num.sum(a.x, b.x), 2)
 	const down = b.y > a.y ? 1 : -1
 	return Arr.join(
 		[
 			`M${a.x},${a.y}`,
-			`H${mid - 8}`,
-			`Q${mid},${a.y} ${mid},${a.y + down * 8}`,
-			`V${b.y - down * 8}`,
-			`Q${mid},${b.y} ${mid + 8},${b.y}`,
+			`H${Num.subtract(mid, 8)}`,
+			`Q${mid},${a.y} ${mid},${Num.sum(a.y, Num.multiply(down, 8))}`,
+			`V${Num.subtract(b.y, Num.multiply(down, 8))}`,
+			`Q${mid},${b.y} ${Num.sum(mid, 8)},${b.y}`,
 			`H${b.x}`,
 		],
 		" ",
@@ -769,13 +779,17 @@ const bar = <M>(
 			y: String(options.y),
 			width: String(options.w),
 			height: String(height),
-			rx: String(height / 2),
+			rx: String(Num.divideUnsafe(height, 2)),
 			fill: BAR,
 			opacity: String(options.opacity ?? 0.2),
 		})
 		.attr(
 			"style",
-			options.delay === undefined ? undefined : styleText({ animationDelay: `${options.delay}s` }),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(options.delay), (delay) =>
+					styleText({ animationDelay: `${delay}s` }),
+				),
+			),
 		)
 }
 
@@ -798,17 +812,34 @@ const spineGhost = <M>(h: H<M>, card: Card, delay: number) =>
 		.children(
 			cardRect(h, card),
 			h.rect.attrs({
-				x: String(card.x + 12),
-				y: String(card.y + 10),
+				x: String(Num.sum(card.x, 12)),
+				y: String(Num.sum(card.y, 10)),
 				width: "22",
 				height: "22",
 				rx: "4",
 				fill: "var(--muted)",
 			}),
-			bar(h, { x: card.x + 40, y: card.y + 18, w: 62, opacity: 0.28 }),
-			bar(h, { x: card.x + 12, y: card.y + 44, w: card.w - 24, h: 6, delay }),
-			bar(h, { x: card.x + 12, y: card.y + 58, w: (card.w - 24) * 0.62, h: 6, opacity: 0.16 }),
-			bar(h, { x: card.x + 12, y: card.y + card.h - 18, w: 44, opacity: 0.14 }),
+			bar(h, { x: Num.sum(card.x, 40), y: Num.sum(card.y, 18), w: 62, opacity: 0.28 }),
+			bar(h, {
+				x: Num.sum(card.x, 12),
+				y: Num.sum(card.y, 44),
+				w: Num.subtract(card.w, 24),
+				h: 6,
+				delay,
+			}),
+			bar(h, {
+				x: Num.sum(card.x, 12),
+				y: Num.sum(card.y, 58),
+				w: Num.multiply(Num.subtract(card.w, 24), 0.62),
+				h: 6,
+				opacity: 0.16,
+			}),
+			bar(h, {
+				x: Num.sum(card.x, 12),
+				y: Num.subtract(Num.sum(card.y, card.h), 18),
+				w: 44,
+				opacity: 0.14,
+			}),
 		)
 
 const actionGhost = <M>(h: H<M>, card: Card, delay: number) =>
@@ -817,24 +848,41 @@ const actionGhost = <M>(h: H<M>, card: Card, delay: number) =>
 		.attr("style", styleText({ animationDelay: `${delay}s` }))
 		.children(
 			cardRect(h, card),
-			bar(h, { x: card.x + 12, y: card.y + 14, w: 12, opacity: 0.24 }),
+			bar(h, { x: Num.sum(card.x, 12), y: Num.sum(card.y, 14), w: 12, opacity: 0.24 }),
 			h.rect.attrs({
-				x: String(card.x + 11),
-				y: String(card.y + 26),
+				x: String(Num.sum(card.x, 11)),
+				y: String(Num.sum(card.y, 26)),
 				width: "14",
 				height: "14",
 				rx: "3",
 				fill: BAR,
 				opacity: "0.16",
 			}),
-			bar(h, { x: card.x + 34, y: card.y + 18, w: card.w - 60, h: 6, delay }),
-			bar(h, { x: card.x + 34, y: card.y + 32, w: (card.w - 60) * 0.66, h: 6, opacity: 0.16 }),
-			bar(h, { x: card.x + 34, y: card.y + card.h - 20, w: 56, opacity: 0.14 }),
+			bar(h, {
+				x: Num.sum(card.x, 34),
+				y: Num.sum(card.y, 18),
+				w: Num.subtract(card.w, 60),
+				h: 6,
+				delay,
+			}),
+			bar(h, {
+				x: Num.sum(card.x, 34),
+				y: Num.sum(card.y, 32),
+				w: Num.multiply(Num.subtract(card.w, 60), 0.66),
+				h: 6,
+				opacity: 0.16,
+			}),
+			bar(h, {
+				x: Num.sum(card.x, 34),
+				y: Num.subtract(Num.sum(card.y, card.h), 20),
+				w: 56,
+				opacity: 0.14,
+			}),
 		)
 
 /** The chain it is about to be replaced by, drawn as a ghost. */
 export const ProvenanceLoading = <M>(h: H<M>) =>
-	Panel(h, { className: PANEL })
+	Panel(h, { tone: "faint", className: PANEL })
 		.attr("aria-busy", "true")
 		.children(
 			HStack(h, { gap: "2.5" }).children(
@@ -850,13 +898,18 @@ export const ProvenanceLoading = <M>(h: H<M>) =>
 			h.svg
 				.class("h-auto w-full")
 				.attrs({
-					viewBox: `0 ${-HEADING_OFFSET - 12} ${GRAPH_W} ${GRAPH_H + HEADING_OFFSET + 24}`,
+					viewBox: `0 ${Num.subtract(-HEADING_OFFSET, 12)} ${GRAPH_W} ${Num.sum(Num.sum(GRAPH_H, HEADING_OFFSET), 24)}`,
 					role: "img",
 					"aria-label": "Loading the provenance graph",
 					fill: "none",
 				})
 				.children(
-					bar(h, { x: COLUMN_X[4] ?? 0, y: -HEADING_OFFSET - 5, w: 128, opacity: 0.16 }),
+					bar(h, {
+						x: COLUMN_X[4] ?? 0,
+						y: Num.subtract(-HEADING_OFFSET, 5),
+						w: 128,
+						opacity: 0.16,
+					}),
 					Arr.map(STRANDS, (strand, index) =>
 						h.path
 							.class("provenance-load-strand")
@@ -867,7 +920,10 @@ export const ProvenanceLoading = <M>(h: H<M>) =>
 								"stroke-width": "1",
 								"stroke-dasharray": strand.dash,
 							})
-							.attr("style", styleText({ animationDelay: `${0.12 + index * 0.05}s` })),
+							.attr(
+								"style",
+								styleText({ animationDelay: `${Num.sum(0.12, Num.multiply(index, 0.05))}s` }),
+							),
 					),
 					Arr.map(PORTS, (port, index) =>
 						h.circle
@@ -879,10 +935,15 @@ export const ProvenanceLoading = <M>(h: H<M>) =>
 								fill: BAR,
 								opacity: "0.5",
 							})
-							.attr("style", styleText({ animationDelay: `${0.12 + index * 0.03}s` })),
+							.attr(
+								"style",
+								styleText({ animationDelay: `${Num.sum(0.12, Num.multiply(index, 0.03))}s` }),
+							),
 					),
-					Arr.map(GHOST_SPINE, (card, index) => spineGhost(h, card, index * 0.08)),
+					Arr.map(GHOST_SPINE, (card, index) => spineGhost(h, card, Num.multiply(index, 0.08))),
 					spineGhost(h, GHOST_VERDICT, 0.3),
-					Arr.map(GHOST_ACTIONS, (card, index) => actionGhost(h, card, 0.4 + index * 0.07)),
+					Arr.map(GHOST_ACTIONS, (card, index) =>
+						actionGhost(h, card, Num.sum(0.4, Num.multiply(index, 0.07))),
+					),
 				),
 		)

@@ -1,4 +1,4 @@
-import { Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Schema, Array as Arr, String as Str } from "effect"
 import {
 	ALERT_REDUCERS,
 	QUERY_BUILDER_DATA_SOURCES,
@@ -109,7 +109,8 @@ const attributeFilterFields = {
 	value: Schema.optional(Schema.String),
 	/** Candidate set for `mode: "in"`. Ignored by every other mode, which read `value`. */
 	values: Schema.optional(Schema.Array(Schema.String)),
-	mode: Schema.Literals(["equals", "exists", "gt", "gte", "lt", "lte", "contains", "in"]),
+	/** `has` matches when the JSON array stored in the attribute contains `value`. */
+	mode: Schema.Literals(["equals", "exists", "gt", "gte", "lt", "lte", "contains", "in", "has"]),
 	negated: Schema.optional(Schema.Boolean),
 }
 
@@ -166,6 +167,10 @@ export const TracesFilters = Schema.Struct({
 	serviceNames: Schema.optional(Schema.Array(ServiceName)),
 	spanNames: Schema.optional(Schema.Array(SpanName)),
 	statusCode: Schema.optional(Schema.Literals(StatusCode.literals)),
+	/**
+	 * Entry spans only: `SpanKind IN ('Server', 'Consumer') OR ParentSpanId = ''`, the
+	 * `IsEntryPoint` set the rollups store. Not trace roots only; the name is historical.
+	 */
 	rootSpansOnly: Schema.optional(Schema.Boolean),
 	environments: Schema.optional(Schema.Array(DeploymentEnvironment)),
 	namespaces: Schema.optional(Schema.Array(ServiceNamespace)),
@@ -960,17 +965,6 @@ export class QueryEngineEvaluateRequest extends Schema.Class<QueryEngineEvaluate
 	sampleCountStrategy: QueryEngineSampleCountStrategy,
 }) {}
 
-export class QueryEngineEvaluateResponse extends Schema.Class<QueryEngineEvaluateResponse>(
-	"QueryEngineEvaluateResponse",
-)({
-	value: Schema.NullOr(Schema.Number),
-	sampleCount: Schema.Number,
-	hasData: Schema.Boolean,
-	reason: Schema.optional(Schema.String),
-	reducer: QueryEngineAlertReducer,
-	observations: Schema.Array(QueryEngineAlertObservation),
-}) {}
-
 /**
  * Compiled, evaluation-ready form of an alert rule's query.
  *
@@ -1024,7 +1018,7 @@ export const SESSION_LIVE_WINDOW_SECONDS = 300
  * The browser SDK's hard cap on one session's lifetime (`@maple/browser-session`'s session record,
  * which keeps its own copy): a replay window never needs to reach further than this past its start.
  */
-export const MAX_SESSION_MS = 24 * 60 * 60 * 1000
+export const MAX_SESSION_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
 
 export {
 	SESSION_QUALITY_TAGS,

@@ -4,7 +4,7 @@ import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { formatPercent } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
-import { Option } from "effect"
+import { Number as Num, Option } from "effect"
 import type { Model } from "../../charts/chart"
 import type { ChartTooltip } from "../../charts/chart-spec"
 import {
@@ -27,7 +27,7 @@ import { LegendRow, StatsLegend } from "./PlotLegend"
 // The query-builder pie chart (Effect UI), as `../../charts/pie-chart`: the pie or donut, its chip
 // legend below or its stats table beside it once the card is measured wide, and the donut's total.
 
-export { type PieChartInputs, pieChartTokens } from "../../charts/pie-chart"
+export { type PieChartInputs } from "../../charts/pie-chart"
 
 type PieSlice = Extract<ChartTooltip, { readonly _tag: "PieSlice" }>
 
@@ -40,7 +40,10 @@ const SliceTooltipBody = <M>(h: Html.H<M>, slice: PieSlice, unit: string | undef
 		}).children(
 			h.span.attrs({
 				class: "size-1.5 rounded-full",
-				style: styleText({ "background-color": slice.color }),
+				style: styleText({
+					"--series-color": slice.color,
+					"background-color": "var(--series-color)",
+				}),
 			}),
 			h.span.children(slice.name),
 			(slice.collapsedCount ?? 0) > 0 &&
@@ -78,17 +81,16 @@ const DonutCenterTotal = <M>(
 						.attr(
 							"style",
 							styleText({
-								"font-size": `${Math.min(22, holeRadius * 0.6)}px`,
-								"letter-spacing": "-0.02em",
+								"font-size": `${Num.ReducerMin.combine(22, Num.multiply(holeRadius, 0.6))}px`,
+								"letter-spacing": "var(--tracking-figure)",
 							}),
 						)
 						.children(text),
 					h.span
 						.attrs({
-							class: "pt-1 text-muted-foreground uppercase",
+							class: "pt-1 text-muted-foreground uppercase tracking-chart-label",
 							style: styleText({
-								"font-size": `${Math.min(10, holeRadius * 0.28)}px`,
-								"letter-spacing": "0.04em",
+								"font-size": `${Num.ReducerMin.combine(10, Num.multiply(holeRadius, 0.28))}px`,
 							}),
 						})
 						.children("total"),

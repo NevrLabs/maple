@@ -7,6 +7,7 @@
  * default the decoder does not apply.
  */
 import {
+	Number as Num,
 	Clock,
 	Effect,
 	Option,
@@ -176,6 +177,20 @@ export const optionalNullableNumberOneOf = <const L extends ReadonlyArray<number
 	).annotate({ description })
 }
 
+/** `"none"`, a value a schema-validating client can send where the published schema cannot say null. */
+const NoneAsNull = Schema.Literal("none").pipe(
+	Schema.decodeTo(
+		Schema.Null,
+		SchemaTransformation.transform({ decode: () => null, encode: () => "none" as const }),
+	),
+)
+
+/** A number (a numeric string decodes too), or `"none"` to clear a stored value. `null` clears it too. */
+export const optionalNullableNumber = (description: string) =>
+	Schema.optional(Schema.NullOr(Schema.Union([Schema.Finite, NoneAsNull, NumericString]))).annotate({
+		description,
+	})
+
 /** Several values from a closed set, each listed in the item schema's `enum`. */
 export const optionalOneOfList = <const L extends ReadonlyArray<string>>(values: L, description: string) =>
 	Schema.optional(Schema.Array(Schema.Literals(values))).annotate({ description })
@@ -341,7 +356,8 @@ export const optionalJson = <S extends Schema.Codec<unknown, unknown>>(schema: S
 
 const clampTo = (spec: { readonly min: number; readonly max: number }) =>
 	SchemaTransformation.transform<number, number>({
-		decode: (value) => Math.min(Math.max(spec.min, Math.floor(value)), spec.max),
+		decode: (value) =>
+			Num.ReducerMin.combine(Num.ReducerMax.combine(spec.min, Math.floor(value)), spec.max),
 		encode: (value) => value,
 	})
 
@@ -411,8 +427,8 @@ export const environment = (description = "Only this deployment environment (e.g
 export const SERVICE_ALIASES = { service_name: "service" } as const
 
 const formatHours = (hours: number): string =>
-	hours % 24 === 0
-		? `${hours / 24} day${hours === 24 ? "" : "s"}`
+	Num.remainder(hours, 24) === 0
+		? `${Num.divideUnsafe(hours, 24)} day${hours === 24 ? "" : "s"}`
 		: `${hours} hour${hours === 1 ? "" : "s"}`
 
 export interface TimeWindowSpec {

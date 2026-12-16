@@ -1,4 +1,3 @@
-/** The review sheet's states, as answers both sheet versions are drawn from. */
 import type { CodeReviewCiRunsResponse, CodeReviewDetail } from "@maple/domain/http"
 import type { Answer } from "../analytics/states"
 

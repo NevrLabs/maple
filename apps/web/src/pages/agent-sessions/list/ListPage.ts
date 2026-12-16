@@ -9,7 +9,7 @@ import {
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
 import { RangeHistogramEvent } from "@maple/views/kit/filters/RangeHistogram"
-import { Array as Arr, Record as Rec, Stream, String as Str } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { detectionKey } from "../model/kit/detected-models"
 import { emptyWindow } from "../model/kit/virtualize"
@@ -180,7 +180,7 @@ const detailPages = (pages: ReadonlyArray<SessionsPage>) =>
 		Arr.mapAccum(pages, MAX_RETAINED_SESSIONS, (left, page) => {
 			const rows = Arr.take(page.data, left)
 			return [
-				left - rows.length,
+				Num.subtract(left, rows.length),
 				Arr.map(rows, (row) => ({
 					sessionId: row.sessionId,
 					startTime: row.startTime,
@@ -226,7 +226,7 @@ const committedRange = (model: ListModel, search: Search, range: ListModelRange,
 	const { min, max } = parsedDraft(range, model.rangeDrafts[range] ?? { min: "", max: "" })
 	const current = rangeOf(search, range)
 	const next: Partial<ListModel> = {
-		rangeDraftVersion: model.rangeDraftVersion + 1,
+		rangeDraftVersion: Num.increment(model.rangeDraftVersion),
 		rangeDrafts: canonical
 			? { ...model.rangeDrafts, [range]: draftOf(range, min, max) }
 			: model.rangeDrafts,
@@ -256,7 +256,7 @@ export const ListPageNoDeps = ListDef.make({
 		ChangedListWindow: ($, { window }) => $.evolve({ listWindow: window }),
 		ReachedListEnd: ($) => (canLoadMore($.queries) ? $.loadMore("list") : $.model),
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshAgentSessions.make({}))
 				.run(CompleteSessionsReloadSpin.make({ version: refreshVersion }))
@@ -264,7 +264,7 @@ export const ListPageNoDeps = ListDef.make({
 		CompletedReloadSpin: ($, { version }) =>
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 		ChangedSearchInput: ($, { value }) => {
-			const searchVersion = $.model.searchVersion + 1
+			const searchVersion = Num.increment($.model.searchVersion)
 			return $.evolve({ searchInput: value, searchVersion }).run(
 				DebounceSessionsSearch.make({ version: searchVersion }),
 			)
@@ -297,7 +297,7 @@ export const ListPageNoDeps = ListDef.make({
 			return $.run(navigate({ ...search, grouped: search.grouped === true ? undefined : true }))
 		},
 		ChangedRangeDraft: ($, { range, min, max }) => {
-			const rangeDraftVersion = $.model.rangeDraftVersion + 1
+			const rangeDraftVersion = Num.increment($.model.rangeDraftVersion)
 			return $.evolve({
 				rangeDrafts: { ...$.model.rangeDrafts, [range]: { min, max } },
 				rangeDraftVersion,
@@ -314,7 +314,7 @@ export const ListPageNoDeps = ListDef.make({
 		},
 		AppliedRange: ($, { range, min, max }) =>
 			$.evolve({
-				rangeDraftVersion: $.model.rangeDraftVersion + 1,
+				rangeDraftVersion: Num.increment($.model.rangeDraftVersion),
 				rangeDrafts: { ...$.model.rangeDrafts, [range]: draftOf(range, min, max) },
 			}).run(navigate(withRange(readSearch($.props), range, min, max))),
 		GotHistogramEvent: ($, { range, event }) =>
@@ -331,7 +331,7 @@ export const ListPageNoDeps = ListDef.make({
 				SelectedHistogramRange: ({ min, max }) =>
 					$.evolve({
 						histogramDrag: withoutKey($.model.histogramDrag, range),
-						rangeDraftVersion: $.model.rangeDraftVersion + 1,
+						rangeDraftVersion: Num.increment($.model.rangeDraftVersion),
 						rangeDrafts: { ...$.model.rangeDrafts, [range]: draftOf(range, min, max) },
 					}).run(navigate(withRange(readSearch($.props), range, min, max))),
 			}),
@@ -351,27 +351,6 @@ export const ListPageNoDeps = ListDef.make({
 	],
 	view: (h, model) => ListView(h, model, h.props, h.queries),
 })
-
-/** The page's view on a fixed Model, for the parity baselines; `queries` replaces reads a server render cannot reach. */
-export const listProbe = (model: ListModel, queries: Partial<ListReads> = {}) =>
-	ListDef.make({
-		init: () => model,
-		update: ($) => $.model,
-		view: (h, current) =>
-			ListView(h, current, h.props, {
-				window: h.queries.window,
-				list: queries.list ?? h.queries.list,
-				details: h.queries.details,
-				facets: h.queries.facets,
-				distributions: h.queries.distributions,
-				evaluators: h.queries.evaluators,
-				tabTotals: h.queries.tabTotals,
-				tabBreakdowns: h.queries.tabBreakdowns,
-				presence: h.queries.presence,
-				railModels: h.queries.railModels,
-				rowModels: h.queries.rowModels,
-			}),
-	})
 
 export const listDataLayers = [
 	ResolveAgentSessionsWindow.layer,

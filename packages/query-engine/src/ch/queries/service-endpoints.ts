@@ -14,14 +14,10 @@ import {
 	serviceEndpointsWithHttpQuery,
 	serviceEndpointsWithHttpRowSchema,
 	type ServiceEndpointsWithHttpOpts,
-	type ServiceEndpointsWithHttpOutput,
 } from "./service-api"
-import { String as Str, Option } from "effect"
+import { Number as Num, String as Str, Option } from "effect"
 
 export type ServiceEndpointsSummaryOpts = Omit<ServiceEndpointsWithHttpOpts, "tiers">
-
-/** The operations summary row plus migration 0048's HTTP status and body measures. */
-export type ServiceEndpointsSummaryOutput = ServiceEndpointsWithHttpOutput
 
 export const serviceEndpointsSummaryRowSchema = serviceEndpointsWithHttpRowSchema
 
@@ -57,7 +53,7 @@ export function splitEndpointName(spanName: string): EndpointName {
 			onNone: () => ({ method: "", route: spanName }),
 			onSome: (separator) => ({
 				method: Str.slice(0, separator)(spanName),
-				route: Str.slice(separator + 1)(spanName),
+				route: Str.slice(Num.increment(separator))(spanName),
 			}),
 		},
 	)

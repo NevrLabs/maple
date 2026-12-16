@@ -2,6 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /** The Local logs page on fixture data, for its tests: no server, no root. */
 import { FIXTURE_NOW_MS } from "@maple/views/logs/fixtures"
+import { Number as Num } from "effect"
 import { snapToMinute } from "../../lib/time"
 import type { NativeContext, NativePageProps } from "../../context"
 
@@ -14,7 +15,7 @@ export const fixtureContext = (search = ""): NativeContext => ({
 	rememberedRange: RANGE,
 	timeFormat: { locale: "en-US", timeZone: "UTC" },
 	canGoBack: false,
-	presence: { logs: { status: "present", lastSeenMs: FIXTURE_NOW_MS - 3_600_000 } },
+	presence: { logs: { status: "present", lastSeenMs: Num.subtract(FIXTURE_NOW_MS, 3_600_000) } },
 	presenceNowMs: FIXTURE_NOW_MS,
 	clockMs: 0,
 	lastIngestAtMs: null,
@@ -22,6 +23,5 @@ export const fixtureContext = (search = ""): NativeContext => ({
 
 export const fixtureProps = (search = ""): NativePageProps => ({ context: fixtureContext(search) })
 
-/** The window the Foldkit page anchored on the fixture clock. */
+/** The window anchored on the fixture clock. */
 export const FIXTURE_ANCHOR_MS = snapToMinute(FIXTURE_NOW_MS)
-

@@ -1,4 +1,4 @@
-/** One service's overview, operations, charts and profile for the Local service detail tests and baselines. */
+import { Number as Num } from "effect"
 
 export const SERVICE_NAME = "checkout"
 
@@ -8,7 +8,7 @@ const operation = (spanName: string, spanCount: number, errorCount: number) => (
 	estimatedSpanCount: 0,
 	errorCount,
 	estimatedErrorCount: 0,
-	errorRate: spanCount > 0 ? errorCount / spanCount : Number.NaN,
+	errorRate: spanCount > 0 ? Num.divideUnsafe(errorCount, spanCount) : Number.NaN,
 	avgDurationMs: 42.5,
 	p50DurationMs: 31,
 	p95DurationMs: 180,

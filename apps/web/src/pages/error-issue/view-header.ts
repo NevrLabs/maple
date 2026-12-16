@@ -5,7 +5,6 @@ import type { AnomalyIncidentDocument, ErrorIssueDocument, ErrorIssueId } from "
 import type { V2Investigation } from "@maple/domain/http/v2"
 import { AlertRuleId } from "@maple/primitives"
 import type { Html } from "effect/ui/html"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { Badge } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
@@ -13,14 +12,14 @@ import { Menu } from "@maple/views/kit/Menu"
 import { type MenuEntry, MenuView } from "@maple/views/kit/MenuView"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
+import { ERROR_SEVERITY_FLOOR } from "@maple/views/logs/explorer/severity-floor"
 import { Array as Arr, Option, Schema } from "effect"
 import { liveInvestigationSummary, resolveSignalState } from "../errors/model/kit/error-signal"
-import { underlineTabClass } from "../../kit/underline-tabs"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
 import { AppRoute, hrefOf } from "../../route"
 import { DetailTitle } from "../../kit/DetailHeader"
 import { IssueSeverityBadge, SignalStateChip } from "../../kit/IssueMarks"
-import { UnderlineTabLabel, UnderlineTabStrip } from "../../kit/LinkTabStrip"
+import { UnderlineTabLabel, UnderlineTabLink, UnderlineTabStrip } from "../../kit/LinkTabStrip"
 import { TimeControls } from "../../kit/TimeControls"
 import { TimeRangePicker, TimeRangePickerEvents } from "../../kit/TimeRangePicker"
 import { DEFAULT_PRESET, headlineOf, type Search, type Tab } from "./issue-data"
@@ -107,6 +106,21 @@ const WindowControls = (h: H, view: IssueView) =>
 const decodeRuleId = Schema.decodeUnknownOption(AlertRuleId)
 export const ruleIdOf = (issue: ErrorIssueDocument) => Option.getOrNull(decodeRuleId(issue.sourceRef?.ruleId))
 
+/** The issue's service on /logs at ERROR and above, over the window the page shows. */
+export const issueLogsHref = (serviceName: string, search: Search): string =>
+	hrefOf(
+		AppRoute.Logs({
+			search: {
+				services: [serviceName],
+				minSeverity: ERROR_SEVERITY_FLOOR,
+				startTime: search.startTime,
+				endTime: search.endTime,
+				timePreset:
+					search.timePreset ?? (search.startTime === undefined ? DEFAULT_PRESET : undefined),
+			},
+		}),
+	)
+
 export const overflowEntries = (issue: ErrorIssueDocument): ReadonlyArray<MenuEntry<IssueMessage>> => [
 	...(issue.kind === "error"
 		? [{ _tag: "Item" as const, value: "prompt", label: "Copy agent prompt", icon: "CopyIcon" as const }]
@@ -122,6 +136,9 @@ export const overflowEntries = (issue: ErrorIssueDocument): ReadonlyArray<MenuEn
 			]
 		: []),
 	{ _tag: "Item", value: "link", label: "Copy link to issue", icon: "LinkIcon" },
+	...(issue.serviceName === ""
+		? []
+		: [{ _tag: "Item" as const, value: "logs", label: "View logs", icon: "FileIcon" as const }]),
 	...(ruleIdOf(issue) === null
 		? []
 		: [{ _tag: "Item" as const, value: "rule", label: "View alert rule", icon: "PulseIcon" as const }]),
@@ -193,18 +210,19 @@ export const IssueTabs = (
 						: tab.value === "activity"
 							? options.activityCount
 							: undefined
-				return h.a
+				return UnderlineTabLink(h, {
+					href: hrefOf(
+						AppRoute.ErrorIssue({
+							issueId,
+							search: { ...search, tab: tab.value === "overview" ? undefined : tab.value },
+						}),
+					),
+					isCurrent: isActive,
+					isLinkActive: isActive,
+				})
 					.attrs({
 						"aria-current": isActive ? "page" : undefined,
 						"aria-selected": isActive ? "true" : "false",
-						class: cn(underlineTabClass(isActive), isActive && "active"),
-						"data-status": isActive ? "active" : undefined,
-						href: hrefOf(
-							AppRoute.ErrorIssue({
-								issueId,
-								search: { ...search, tab: tab.value === "overview" ? undefined : tab.value },
-							}),
-						),
 						role: "tab",
 					})
 					.children(

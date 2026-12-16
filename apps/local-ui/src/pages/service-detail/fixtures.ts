@@ -8,4 +8,3 @@ import { SERVICE_NAME } from "./detail-data"
 export const detailProps = (search = "", overrides: Partial<NativeContext> = {}): NativePageProps => ({
 	context: testContext(`/services/${SERVICE_NAME}`, search, overrides),
 })
-

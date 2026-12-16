@@ -2,6 +2,51 @@
 
 Keep this list minimal; every entry is a merge conflict risk.
 
+## Upstream merge reconciliation — run 25 (2026-12-16): upstream pruned its snapshots, retired the uptime rule backfill and adopted failure-counted uptime
+
+Merge onto upstream `9e9e90057e` (fork base `ccbd4a4513`). Path rules and per-patch outcomes:
+
+- Snapshot chain: upstream (#3473) keeps only its two newest snapshots, so every fork-only entity — the
+  `tier` column and `org_model_providers` with its columns — is written into both
+  `20261213133532_require_alert_tiers_and_history` and `20261213203129_alert_delivery_sends` (ids recomputed as
+  the kit does, the newer pointing at the older), and the fork's own `org_model_providers` snapshot is gone
+  with its pruned parent. The run-24 chain below is history: `db:check` and the parity suite cover the
+  two-snapshot chain.
+- Fixture, state and local-ui fixture-data files: PR #17's knip pruning and upstream's #3468/#3491 removed the
+  same dead exports, so those files are upstream's content now — the fork carries no delta on them. Where
+  upstream's new code imports an export the pruning had removed (`localTraceDetailFixtureLayer` in local-ui's
+  trace-detail fixtures, `EMPTY_SETTINGS` in `code-review/settings/states.ts`), upstream's file is back.
+- #11: upstream #3437 counts failed checks against uptime itself (`badChecks = max(failures, downChecks)`); the
+  fork's `uptimePercent` and its expectation overrides are gone. What stays is the informational tier and
+  `rowStatus` (now reading `badChecks`); the client script's window uptime is upstream's `bad(c)`.
+- #13: upstream removed the uptime rule backfill, so `UptimeAlertSource.ts` is upstream's again; `tier` enters
+  `uptimeRuleFields` at the two `writeUptimeRule` sites.
+- #16: `auditNativeSpanProfileByServiceQuery` stays; its unused row interface went with upstream's pruning
+  (#3491).
+- #22–#25: upstream split the pasted-credential adapters into `CostConnectionProviders` (`CostSyncService.ts`);
+  the fork's MongoDB and Twilio adapters sit there beside `morph`, and `COST_CONNECTION_PROVIDERS` names them.
+- #28: upstream rebuilt the pod query on `point.*` accessors with semconv variants (`infraMetricVariants`,
+  #3492/#3493); the kubelet `*_request_utilization` spellings are listed through that helper, in the cpu
+  average and the metric list.
+- #32: the whole-hour condition sits inside upstream's canonical metric filter (`hourlyPartials`).
+- #33/#35: the cluster rows ride upstream's `Num.*` window in `PlanetScaleMetricsService.ts`;
+  `PlanetScaleInfraTimeseriesOutput` was an unused interface and is gone.
+- #37 (model provider): `makeOidcSigner` keeps its `seconds` parameter (`MODEL_TOKEN_SECONDS`) beside
+  upstream's `Num.*` claims; `SourcesService` keeps the `Option`/`Record`/`Result` imports the fork's Atlas and
+  push-platform reads use.
+- #5: upstream's `canReadDeployments` sits beside `requiresSession: sessionRequired()` in both builders;
+  `ServicesSearch` carries upstream's `sortBy`/`sortDir` beside the fork's `dead`; the infra-surfaces message
+  carries upstream's `isComplete` beside the fork's presence flags.
+- #39 (service map): upstream #3434 gave `aggregateServiceOverviews` its merge math (rates sum,
+  throughput-weighted p50 and error rate, worst p95, the multi-row flag); the aggregator takes the node key
+  resolver, so `buildFlowElements` folds through it under the split rule instead of keeping the first row per
+  key.
+- The fork lines this merge touched follow upstream's #3444 arithmetic (`Num.*`), which the lint enforces
+  without a baseline now. The Proxmox page follows #3472's rendered design rules (the kit `Badge` for the
+  offline chip, the `tracking-caption` token, no radius on the kit `Meter`, no colour transition).
+- `gates.yml`: typechecks `apps/local-ui` and runs the views service-map suite; neither sat under a step
+  before.
+
 ## Upstream merge reconciliation — run 24 (2026-12-13): upstream split `WarehouseQueryService.ts`
 
 Merge onto upstream `ccbd4a4513` (fork base `282f7ba99a`). Upstream #3411/#3413 moved the warehouse drivers and
@@ -409,22 +454,21 @@ incident, so status-page auto incidents still work).
 **Upstream files touched:**
 
 - `packages/domain/src/status-page.ts` — `isInformationalGroup`; `deriveComponentStatus({informational})` (down ->
-  `degraded`); `overallStatus` (banner) ignores informational components; **fix** `uptimePercent` counts failed
-  checks (upstream counted only checks while the monitor was already down, so an orange "degraded" day showed
-  "100% uptime"); `rowStatus` = row/group icon is at least degraded when today's bar has failures.
+  `degraded`); `overallStatus` (banner) ignores informational components; `rowStatus` = row/group icon is at least
+  degraded when today's bar has bad checks. (The `uptimePercent` fix — failed checks count against uptime — is
+  upstream's since #3437, run 25: `badChecks = max(failures, downChecks)`; `rowStatus` reads it.)
 - `packages/backend/src/services/status-pages/auto-incidents.ts` — reads `group_name`; impact `minor` when every
   component of that monitor on the page is informational, else `major`.
 - `packages/backend/src/services/status-pages/StatusPageSnapshotBuilder.ts`, `packages/status-page/src/preview.ts`,
   `apps/web/src/page/status-pages/shared/derive.ts` — pass `informational` to `deriveComponentStatus`.
 - `packages/status-page/src/{page,select,script,styles}.ts` — row/group icons from `rowStatus`; hero "Affected" lists
   core only; one `Informational · does not affect the overall status` divider before the first informational group;
-  the client script's window uptime uses failures (same as the server).
+  the client script's window uptime is upstream's `bad(c)` (the same rule as the server since run 25).
 - 2026-11-17 (run 8): upstream moved the hero call into `renderPageHero` and made the System status panel a
   `flatMap` with an `onlyId` filter; the core-only "Affected" filter now lives in `renderPageHero`, and the divider
   renders only on the full panel (not the single-component preview). Upstream's new `statusReason` (editor) treats a
   down informational monitor's `degraded` as the monitor's own status, so it gives no reason (derive.test.ts).
-- Tests: `packages/domain/src/status-page.test.ts` (upstream uptime expectation 99.5 -> 99 = the new semantics, + tier
-  cases), `packages/status-page/src/render.test.ts` (divider/hero/icon), `packages/backend/src/services/alerts/
+- Tests: `packages/domain/src/status-page.test.ts` (+ tier cases; the uptime expectations are upstream's own since run 25), `packages/status-page/src/render.test.ts` (divider/hero/icon), `packages/backend/src/services/alerts/
   AlertsService.uptime.test.ts` (minor vs major auto incident). Negative controls: each of the 5 behaviours sabotaged
   -> a test went red.
 
@@ -481,8 +525,8 @@ upstream-created monitor).
 - `apps/api/src/routes/v2/uptime-monitors.http.ts` — maps `tier` both ways.
 - `packages/backend/src/services/alerts/AlertRuleModel.ts` — `uptimeRuleFields({ tier })`.
 - `packages/backend/src/services/uptime/UptimeMonitorsService.ts` — reads/writes `tier`; a tier change rewrites the
-  backing rule (through upstream's `writeUptimeRule` since run 24). `UptimeAlertSource.ts` — rule backfill honours
-  the tier.
+  backing rule (through upstream's `writeUptimeRule` since run 24). (The rule backfill that also carried the tier
+  left with upstream's removal of the backfill, run 25.)
 - Tests: `UptimeMonitorsService.test.ts` ("backs a core monitor with a critical rule and keeps an info monitor's rule
   disabled"), `AlertsService.uptime.test.ts` ("an info monitor that is down opens no incident, and demoting a core one
   resolves it"). Both red when the mapping is removed; the first also when the tier-change detection is removed.
@@ -1013,7 +1057,97 @@ cron, `/fire?worker=pollers&cron=…`. `@maple/pollers` added to the selfhost de
 **Verify:** the images workflow bundles `alerting.js`; after deploy `/health` lists `pollers */5 * * * *` lanes
 `ok`, and `maple-planetscale-api` rows resume.
 
-## #36 — The org's model provider: a named row reaches the model call, and workload identity federates through the provider's token exchange (upstream candidate)
+## 36. The self-hosted AI runtime: chat sessions over a Durable Object shim
+
+**Why:** upstream runs `apps/ai` (chat, investigations, triage, PR review, MCP) as a Worker whose `ChatSession`
+is a Durable Object; the self-host stack has no workerd, so `InvestigationStarter` answered `no_binding` and a
+configured model provider was inert (`docs/selfhost-ai-runtime.md`).
+
+**Change (fork-only, `apps/selfhost/src`):** `ai/do-shim.ts` stands in for the object (`ctx.storage.sql` over
+one bun:sqlite file per session id, alarms, `waitUntil`) so `apps/ai`'s `ChatSession` runs unchanged
+(alchemy's `fromDurableObjectState` accepts the shim); `ai/session-layer.ts` answers the `ChatSessions` port
+in-process (one activation per id, its SQLite file opened on first use, recovery on cold activation — it
+assumes one api process owns the volume); `ai/session-state.ts`, `ai/clients.ts` build the model clients from
+the org's provider (#37) or Maple's account; `mcp.ts` builds the chat router (`/api/chat/*`,
+`/internal/chat/*`) on its own graph beside `/mcp` (#29). Upstream files touched:
+`apps/ai/src/chat/{ChatSession,turn-runner,do-runtime}.ts` (the runtime layer and the evals take the shim's
+context), `apps/api/src/runtime/{http-graph,service-graph}.ts` and `apps/api/src/worker/bindings.ts` (the
+`AI_WORKER` port answered in-process), `packages/backend/src/platform/chat-sessions{,-worker}.ts`. PR #51
+wrapped the HTTP Effect in the database scope (the Worker callback path answered `program.pipe is not a
+function`) and verifies the investigation belongs to the caller's org before activation.
+
+**Verify after rebase:** `bun test apps/selfhost/src` (`ai/*.test.ts`, `mcp.test.ts`); the gates' bundles step;
+live: chat history for a well-formed session id answers 200/401 and `/mcp` `initialize` answers the Bearer
+challenge (SYNC-LOG, PR #51/#52 deploy records).
+
+## 37. Per-org model provider (OpenAI, Anthropic, custom endpoints, OIDC federation)
+
+**Why:** Maple's Workers AI / OpenRouter account is cloud-only; a self-hosted org points Maple at its own
+endpoint — OpenAI, Anthropic, or any OpenAI-/Anthropic-shaped URL — with a stored API key or a
+workload-identity token minted per run (`docs/model-providers.md`, `docs/workload-identity.md`; fork PRs
+#12/#13, #52).
+
+**Change:** domain — `ModelProvider`/`ModelProtocol`/`ModelCredential`, `ModelProviderDocument`,
+`ModelProviderUpdateRequest`, the `/internal/model-provider` group, `model-oidc.ts` (issuer,
+`aud=maple-models`); db — `org_model_providers` (one row per org, migration
+`20261210142109_org_model_providers` on the fork's snapshot chain); backend — `OrgModelProviderService`
+(get / set / remove / resolveForRun; keys sealed under `modelProviderKeySlot` with its reseal target; custom
+endpoints must be http(s); a federated row refuses to save without a signing key and, since #52, without an
+endpoint of the org's own), `model-provider-choice.ts` (the one credential resolver), `makeOidcSigner`
+generalised out of the AWS signer (AWS 300 s, model tokens 900 s); api — `/internal/model-provider`
+GET/PUT/DELETE behind `llm_keys:manage`, `/oidc/models` discovery + JWKS on the existing RSA key with a second
+audience; ai-platform — `LlmProvider` gains `openai`/`anthropic` (native Anthropic Messages path;
+`@effect/ai-anthropic` pinned in the root catalog); ai — an investigation names why its pass failed
+(`autonomous-settle.ts`, #38); web — Settings → AI (provider, protocol, endpoint, model, credential).
+
+**Upstream files touched:** `packages/ai-platform/src/Llm.ts`,
+`packages/backend/src/services/integrations/aws/oidc.ts`,
+`apps/ai/src/{chat/turn-runner.ts,routes/chat-sessions.http.ts,worker/bindings.ts}`, `apps/api/src/{runtime,
+worker}`, `apps/web/src/pages/settings/ai/*`, `packages/domain/package.json`, root `package.json`.
+
+**Verify after rebase:** `bun run --cwd packages/ai-platform test`; backend `src/services/org`; web
+`src/pages/settings/ai`; `bun test apps/selfhost/src/ai`; live: an investigation on a row with an endpoint of
+the org's own runs; `workload_identity` without one is refused at set time and named at run time.
+
+## 38. Investigation pass fence and failure reasons
+
+**Why:** `apply-diagnosis.ts` guarded a report on `status` only while `autonomousTurns` increments on every
+restart, so a swept pass's late report landed on its replacement; a failed pass recorded the one sentence that
+hid its cause (`no_diagnosis…`) while the api log held it.
+
+**Change (PR #51/#52):** an autonomous pass's writes are fenced on the pass it was reserved for
+(`apply-diagnosis.ts`: the row and the pass it is fenced to; a late write is dropped, not applied);
+`InvestigationService.ts` — a swept pass's report is refused by name, the failed start's restoration reads
+`FOR UPDATE`, a row that was never started keeps `none`, the anomaly badge settlement locks the rows it
+settles; `turn-runner.ts` + `autonomous-settle.ts` write the reason's tag and an investigation-facing sentence
+(`org_key_rejected`, `provider_unavailable`, `time_limit`, …), `no_diagnosis` staying for a pass that filed
+nothing. The upstream contribution was proposed 2026-12-14 and declined by the owner for now (SYNC-LOG,
+contributions table).
+
+**Verify after rebase:** backend `src/services/errors` (`InvestigationService.test.ts`, `apply-diagnosis`,
+`autonomous-settle`); ai `src/chat`; live: a retry on a refused credential names `org_key_rejected`.
+
+## 39. Service map: one node per (service, deploy)
+
+**Why:** the same service name runs in prod, staging and dev (`ucoapp-be-api`); a name-keyed node merged all
+three into one box with every environment's callers and databases hanging off it.
+
+**Change:** `serviceKey(serviceName, deploymentEnv)` keys a node on the deploy when the spans carry one
+(`packages/views/src/service-map/graph/service-map-utils.ts`; `serviceNameOf` reads the bare name back);
+`keyResolver` spends the split only where the collision is real (a name seen in more than one deploy), so
+saved 3D layouts, links and selections keyed on bare ids keep working and env-less data still collapses to
+one node; edges, db edges and overviews carry `deploymentEnv`/`environment`
+(`packages/query-engine/src/ch/queries/service-map.ts` groups by it; `service-map-types.ts`,
+`packages/web-data/src/warehouse/service-map.ts`). Overlays (runtimes, platforms, identities) keyed by bare
+name are matched through `serviceNameOf`. Since run 25 the per-key fold goes through upstream's
+`aggregateServiceOverviews` (rates sum, throughput-weighted p50, worst p95), so rows that share a key are
+merged, not dropped.
+
+**Verify after rebase:** `bun run --cwd packages/views test src/service-map`; `bun run --cwd apps/web test
+src/pages/service-map`; `bun run --cwd packages/query-engine test src/ch/queries/service-map.test.ts`; live:
+`ucoapp-be-api@prod`, `@staging` and `@dev` are three nodes.
+
+## #37 — The org's model provider: a named row reaches the model call, and workload identity federates through the provider's token exchange (upstream candidate)
 
 **Why:** the dashboard let an org choose OpenAI, Anthropic or a custom OpenAI-/Anthropic-shaped endpoint with a stored
 key or workload identity, but the chat turn rebuilt only the OpenRouter client, so a named row's runs went through the

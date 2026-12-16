@@ -29,13 +29,13 @@ import { EmptyActions } from "@maple/views/kit/SignalEmptyState"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Order } from "effect"
+import { Number as Num, Array as Arr, Order } from "effect"
 import { aiGatewayProjectLabel } from "../model/vercel/list-model"
 import { projectHref, ROW_CLASS } from "../model/vercel/view-parts"
 import { docsUrl } from "../../../kit/docs"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { ChartCard } from "../../../kit/ChartCard"
-import { ColumnHead, DataTable, ROW_LINK_CLASS } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, DataTableRowLink } from "../../../kit/DataTable"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 
@@ -113,7 +113,8 @@ const Bars = <M>(
 
 const NUM = "w-[96px] text-right text-xs tabular-nums text-foreground-soft"
 
-const errorRate = (errors: number, requests: number) => (requests > 0 ? errors / requests : 0)
+const errorRate = (errors: number, requests: number) =>
+	requests > 0 ? Num.divideUnsafe(errors, requests) : 0
 
 type Usage = Readonly<{
 	requests: number
@@ -156,9 +157,8 @@ const bySpend = <T extends Usage>(rows: ReadonlyArray<T>): ReadonlyArray<T> => A
 type ModelUsage = VercelAiGatewayResponse["models"][number]
 
 const ModelRow = <M>(h: H<M>, model: ModelUsage) =>
-	h.div
+	HStack(h, { gap: "4", className: ROW_CLASS })
 		.key(`${model.provider}:${model.model}`)
-		.class(ROW_CLASS)
 		.children(
 			HStack(h, { align: "baseline", gap: "2", grow: true, className: "w-0 min-w-[220px]" }).children(
 				Typography(h, {
@@ -228,13 +228,11 @@ export const AiGatewayProjectsTable = <M>(
 		[ColumnHead<M>(h, { label: "Project", width: "w-0 flex-1 min-w-[220px]" }), ...usageHeads(h)],
 		Arr.map(bySpend(projects), (project) =>
 			project.projectId === ""
-				? h.div
+				? HStack(h, { gap: "4", className: ROW_CLASS })
 						.key("")
-						.class(ROW_CLASS)
 						.children(name(""), ...UsageCells(h, project))
-				: h.a
+				: DataTableRowLink(h, projectHref(project.projectId, time))
 						.key(project.projectId)
-						.attrs({ class: ROW_LINK_CLASS, href: projectHref(project.projectId, time) })
 						.children(name(project.projectId), ...UsageCells(h, project)),
 		),
 	)
@@ -263,7 +261,7 @@ const Charts = <M>(h: H<M>, timeseries: ReadonlyArray<VercelAiGatewayBucket>, st
 					AI_GATEWAY_CHART_IDS[1],
 					Arr.map(timeseries, (row) => ({
 						bucket: row.bucket,
-						Succeeded: row.requests - row.errors,
+						Succeeded: Num.subtract(row.requests, row.errors),
 						Failed: row.errors,
 					})),
 					{ stacked: true },
@@ -293,7 +291,7 @@ const Summary = <M>(h: H<M>, options: AiGatewayPanelOptions<M>) => {
 			spark: Arr.map(series, (row) => row.costUsd),
 			subline:
 				summary.requests > 0
-					? `${formatCost(summary.costUsd / summary.requests)} per request`
+					? `${formatCost(Num.divideUnsafe(summary.costUsd, summary.requests))} per request`
 					: undefined,
 		}),
 		StatRailItem(h, {
@@ -306,7 +304,7 @@ const Summary = <M>(h: H<M>, options: AiGatewayPanelOptions<M>) => {
 			eyebrow: "Tokens",
 			value: formatNumber(summary.inputTokens),
 			hint: "in",
-			spark: Arr.map(series, (row) => row.inputTokens + row.outputTokens),
+			spark: Arr.map(series, (row) => Num.sum(row.inputTokens, row.outputTokens)),
 			subline: `${formatNumber(summary.outputTokens)} out`,
 		}),
 		StatRailItem(h, {

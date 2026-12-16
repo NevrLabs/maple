@@ -15,8 +15,7 @@ import { currentOf, occurrencesOf, pagingOf } from "./modal-data"
 import { sampleBody } from "./ErrorModalPayload"
 import { sessionLink } from "./ErrorModalRail"
 import type { ModalInputs } from "./ErrorModalView"
-import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Badge } from "@maple/views/kit/Display"
@@ -53,7 +52,12 @@ const footer = (h: H, model: Model, shown: number, total: number) => {
 						.on("click", Message.ClickedLoadMore())
 						.children(
 							"Load ",
-							String(Math.min(SAMPLES_PAGE, Math.max(total - shown, 1))),
+							String(
+								Num.ReducerMin.combine(
+									SAMPLES_PAGE,
+									Num.ReducerMax.combine(Num.subtract(total, shown), 1),
+								),
+							),
 							" more",
 						),
 				]
@@ -135,14 +139,14 @@ export const samplesPane = (
 						variant: "outline",
 						size: "icon-xs",
 						isDisabled: current === 0,
-						className: typographyClass({ tone: "muted", hoverTone: "foreground" }),
+						tone: "muted",
 					},
 					[Icon(h, "ChevronLeftIcon", {}).attr("aria-hidden", "true")],
 				).on("click", Message.PressedModalKey({ key: "NewerSample" })),
 				h.span
 					.class("w-20 text-center text-xs tabular-nums text-foreground")
 					.children(
-						rows.length === 0 ? "0" : String(current + 1),
+						rows.length === 0 ? "0" : String(Num.increment(current)),
 						" of ",
 						formatNumber(options.total),
 					),
@@ -152,8 +156,8 @@ export const samplesPane = (
 						label: "Older sample",
 						variant: "outline",
 						size: "icon-xs",
-						isDisabled: current >= rows.length - 1 && pagingOf(model) !== "more",
-						className: typographyClass({ tone: "muted", hoverTone: "foreground" }),
+						isDisabled: current >= Num.decrement(rows.length) && pagingOf(model) !== "more",
+						tone: "muted",
 					},
 					[Icon(h, "ChevronRightIcon", {}).attr("aria-hidden", "true")],
 				).on("click", Message.PressedModalKey({ key: "OlderSample" })),
@@ -178,90 +182,86 @@ const sampleRow = (
 		.attr("data-slot", "tool-error-sample")
 		.key(row.spanId)
 		.children(
-			h.div
-				.class(
-					cn(
-						"group relative flex w-full items-center gap-3.5 px-6 font-mono hover:bg-surface-sunken active:bg-surface-sunken",
-						options.isOpen ? "h-11" : "h-10",
-					),
-				)
-				.children(
-					Pressable(h, { label: `Sample at ${time}`, stretched: true })
-						.attr("aria-expanded", options.isOpen ? "true" : "false")
-						.on("click", Message.ClickedSample({ index: options.index })),
-					Icon(h, options.isOpen ? "ChevronDownIcon" : "ChevronRightIcon", {
-						size: 12,
-						className: "shrink-0 text-muted-foreground",
-					}).attr("aria-hidden", "true"),
-					Typography(h, { size: "xs", tone: "foreground", className: "shrink-0" }).children(time),
-					HStack(h, {
-						gap: "1.5",
-						align: "center",
-						shrink: true,
-						as: "span",
-						className: "shrink text-xs",
-					}).children(
-						Typography(h, { tone: "subtle", className: "shrink-0" }).children("session"),
-						sessionLink(h, {
-							tool: inputs.tool,
-							sessionId: row.sessionId,
-							spanId: row.spanId,
-							className: "max-w-[160px]",
-						}),
-					),
-					h.span
-						.class("hidden min-w-0 shrink truncate text-xs text-muted-foreground lg:block")
-						.children(row.model === "" ? "model not recorded" : row.model),
-					row.service === ""
-						? []
-						: [
-								h.span
-									.class(
-										"hidden min-w-0 shrink truncate text-xs text-foreground-subtle xl:block",
-									)
-									.children(row.service),
-							],
-					options.variant === undefined || options.variant === ""
-						? []
-						: [
-								Badge(h, {
-									variant: "meta",
-									size: "xs",
-									className: "hidden px-1.5 md:inline-flex",
-								}).children(
-									"variant ",
-									Typography(h, { tone: "soft" }).children(options.variant),
-								),
-							],
-					h.span.class("grow"),
-					options.isOpen || row.argumentsBytes === 0
-						? []
-						: [
-								h.span
-									.class(
-										"hidden shrink-0 text-2xs tabular-nums text-foreground-subtle md:block",
-									)
-									.children("args ", formatBytes(row.argumentsBytes)),
-							],
-					h.span
-						.class("w-12 shrink-0 text-right text-xs tabular-nums text-foreground-soft")
-						.children(formatDurationNs(row.durationNs)),
-					TextLink(h, {
-						// The call's own timestamp narrows the trace read to one partition.
-						href: `${hrefOf(AppRoute.Trace({ traceId: row.traceId, search: {} }))}${orderedSearch(
-							[
-								["spanId", row.spanId],
-								["t", formatWarehouseDateTime(row.timestamp)],
-							],
-						)}`,
-						tone: "muted",
-						size: "2xs",
-						className: "relative shrink-0 gap-1.5",
-					}).children(
-						"Open trace",
-						Icon(h, "ExternalLinkIcon", { size: 12 }).attr("aria-hidden", "true"),
-					),
+			HStack(h, {
+				className: cn(
+					"group relative w-full gap-3.5 px-6 font-mono hover:bg-surface-sunken active:bg-surface-sunken",
+					options.isOpen ? "h-11" : "h-10",
 				),
+			}).children(
+				Pressable(h, { label: `Sample at ${time}`, stretched: true })
+					.attr("aria-expanded", options.isOpen ? "true" : "false")
+					.on("click", Message.ClickedSample({ index: options.index })),
+				Icon(h, options.isOpen ? "ChevronDownIcon" : "ChevronRightIcon", {
+					size: 12,
+					className: "shrink-0 text-muted-foreground",
+				}).attr("aria-hidden", "true"),
+				Typography(h, { size: "xs", tone: "foreground", className: "shrink-0" }).children(time),
+				HStack(h, {
+					gap: "1.5",
+					align: "center",
+					shrink: true,
+					as: "span",
+					className: "shrink text-xs",
+				}).children(
+					Typography(h, { tone: "subtle", className: "shrink-0" }).children("session"),
+					sessionLink(h, {
+						tool: inputs.tool,
+						sessionId: row.sessionId,
+						spanId: row.spanId,
+						className: "max-w-[160px]",
+					}),
+				),
+				h.span
+					.class("hidden min-w-0 shrink truncate text-xs text-muted-foreground lg:block")
+					.children(row.model === "" ? "model not recorded" : row.model),
+				row.service === ""
+					? []
+					: [
+							h.span
+								.class(
+									"hidden min-w-0 shrink truncate text-xs text-foreground-subtle xl:block",
+								)
+								.children(row.service),
+						],
+				options.variant === undefined || options.variant === ""
+					? []
+					: [
+							Badge(h, {
+								variant: "meta",
+								size: "xs",
+								className: "hidden px-1.5 md:inline-flex",
+							}).children(
+								"variant ",
+								Typography(h, { tone: "soft" }).children(options.variant),
+							),
+						],
+				h.span.class("grow"),
+				options.isOpen || row.argumentsBytes === 0
+					? []
+					: [
+							h.span
+								.class(
+									"hidden shrink-0 text-2xs tabular-nums text-foreground-subtle md:block",
+								)
+								.children("args ", formatBytes(row.argumentsBytes)),
+						],
+				h.span
+					.class("w-12 shrink-0 text-right text-xs tabular-nums text-foreground-soft")
+					.children(formatDurationNs(row.durationNs)),
+				TextLink(h, {
+					// The call's own timestamp narrows the trace read to one partition.
+					href: `${hrefOf(AppRoute.Trace({ traceId: row.traceId, search: {} }))}${orderedSearch([
+						["spanId", row.spanId],
+						["t", formatWarehouseDateTime(row.timestamp)],
+					])}`,
+					tone: "muted",
+					size: "2xs",
+					className: "relative shrink-0 gap-1.5",
+				}).children(
+					"Open trace",
+					Icon(h, "ExternalLinkIcon", { size: 12 }).attr("aria-hidden", "true"),
+				),
+			),
 			options.isOpen ? [sampleBody(h, model, row)] : [],
 		)
 }

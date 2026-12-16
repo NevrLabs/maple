@@ -1,10 +1,9 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Active sessions tab: where the user is signed in, and signing another device out. */
+import { Typography } from "@maple/views/kit/Typography"
 import { Command, Query, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { TONE_TEXT } from "@maple/ui/lib/tone"
-import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { Badge } from "@maple/views/kit/Display"
@@ -22,7 +21,7 @@ import {
 } from "@maple/views/kit/Table"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Effect, Option, Predicate, Schema } from "effect"
+import { DateTime, Array as Arr, Effect, Option, Predicate, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	ClerkActionError,
@@ -189,7 +188,7 @@ const SessionLine = (h: H, session: SessionRow, isCurrent: boolean, inputs: Inpu
 			TableCell(h, "text-muted-foreground hidden text-xs sm:table-cell").children(session.location),
 			TableCell(h, typographyClass({ size: "xs", tone: "muted" })).children(
 				RelativeTime(h, {
-					value: new Date(session.lastActiveAtMs).toISOString(),
+					value: DateTime.formatIso(DateTime.makeUnsafe(session.lastActiveAtMs)),
 					nowMs: inputs.nowMs,
 					timeZone: inputs.timeZone,
 				}),
@@ -223,9 +222,9 @@ const Body = (h: H, list: AsyncResult.AsyncResult<SessionList, string>, inputs: 
 		)
 	if (AsyncResult.isFailure(list) && !list.waiting)
 		return HStack(h, { gap: "4", justify: "between" }).children(
-			h.p
-				.class(cn("text-sm", TONE_TEXT.crit))
-				.children(Option.getOrElse(AsyncResult.error(list), () => "Couldn't load your sessions")),
+			Typography(h, { as: "p", size: "sm", tone: "error" }).children(
+				Option.getOrElse(AsyncResult.error(list), () => "Couldn't load your sessions"),
+			),
 			Button(h, { variant: "outline", size: "sm" }, ["Try again"]).on("click", Msg.ClickedRetry()),
 		)
 	return SkeletonList(h, { rows: 2, rowClassName: "h-9", gap: "2" })

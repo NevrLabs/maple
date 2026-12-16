@@ -33,7 +33,7 @@ When a PR merges upstream, the next sync absorbs it: drop or shrink the matching
 | #30 services liveness partition pruning + ingest async-insert latency | not filed — selfhost-only page/deployment tuning, not an upstream candidate | `selfhost-perf-20261208` | MacBook targeted web vitest + typecheck for this change, not the upstream pre-check |
 | #32 pod inventory whole-hour rollup reads | not filed — selfhost-only hour-grain performance trade-off, not an upstream candidate | `prod-api-perf-20261208` | MacBook query-engine/API typechecks + targeted tests for this change, not the upstream pre-check |
 | #31 services liveness inside the dead line | not filed — selfhost-only page/warehouse tuning, not an upstream candidate | `prod-web-liveness2-20261208` | MacBook targeted web services tests + typecheck for this change, not the upstream pre-check |
-| PR #51 investigation pass fence (no PATCHES entry: the fix is generic): an autonomous pass's writes are fenced on the pass it was reserved for, a swept pass's report is refused by name instead of landing on its replacement, the anomaly badge settlement locks the rows it settles | **proposed 2026-12-14, declined by the owner for now ("Do not upstream now")**; it stays a fork change and needs a PATCHES.md entry at the next sync — upstream `apply-diagnosis.ts` guards a report on `status` only while `autonomousTurns` already increments on every restart (`InvestigationService.ts:623/684` at `afb501156296`), so a late report lands on the new run | would be `pr/investigation-pass-fence` off `upstream/main` `afb501156296`: `0f3e9e33ff`, `0f7e6a536b`, `1d73b9eac8`, `3afcae9841`, `0a9c4825c1`, `2ae5396ee1`, `054b8a9c1d`, `1bc594f770`, `48aab4b08c`, `694fd0876f` plus the `apps/ai` hunks of `4a54a57695`/`f3c4393458`; dry cherry-pick onto `afb501156296`: `0f3e9e33ff` clean, first conflict at `0f7e6a536b` in `InvestigationStarter.ts` (one file). Fork-only, not candidates: all of `apps/selfhost/src/**` and the chat-sessions ownership check (upstream already enforces tenancy there) | not started |
+| PR #51 investigation pass fence (no PATCHES entry: the fix is generic): an autonomous pass's writes are fenced on the pass it was reserved for, a swept pass's report is refused by name instead of landing on its replacement, the anomaly badge settlement locks the rows it settles | **proposed 2026-12-14, declined by the owner for now ("Do not upstream now")**; it stays a fork change, catalogued as PATCHES #38 since run 25 — upstream `apply-diagnosis.ts` guards a report on `status` only while `autonomousTurns` already increments on every restart (`InvestigationService.ts:623/684` at `afb501156296`), so a late report lands on the new run | would be `pr/investigation-pass-fence` off `upstream/main` `afb501156296`: `0f3e9e33ff`, `0f7e6a536b`, `1d73b9eac8`, `3afcae9841`, `0a9c4825c1`, `2ae5396ee1`, `054b8a9c1d`, `1bc594f770`, `48aab4b08c`, `694fd0876f` plus the `apps/ai` hunks of `4a54a57695`/`f3c4393458`; dry cherry-pick onto `afb501156296`: `0f3e9e33ff` clean, first conflict at `0f7e6a536b` in `InvestigationStarter.ts` (one file). Fork-only, not candidates: all of `apps/selfhost/src/**` and the chat-sessions ownership check (upstream already enforces tenancy there) | not started |
 
 ## Run 1 — 2026-11-11 — upstream e231894bc → current upstream/main
 
@@ -2225,3 +2225,118 @@ compose file and the ingest/collector inputs are unchanged.
 - Records: talos `~/deploy/maple/STATUS.md` (`fork-deploy pr52-89529b46 … COMPLETE` ×2), Noovoleum ledger
   (`89529b46 DEPLOYED+VERIFIED`). Prod dump copies deleted from this host and the MacBook after the rehearsal.
 
+## Run 25 — 2026-12-16 — upstream ccbd4a4513 → 9e9e90057e (upstream pruned its snapshots, retired the uptime backfill, adopted failure-counted uptime)
+
+Status: **COMPLETE — merged, gated (Actions), pushed.** Staging branch `selfhost-up-20261216`; merge `bff6bc0884`
+(parents `2595f553c0` selfhost tip + `9e9e90057e`); gated head `3a70c6bbee` (seven follow-ups on top of the merge:
+`97ee2ad570` SQL baseline, `e92ce59cd9`, `00a1640990`, `134b90e963`, `324a76ee38`, `7bb487129e`, `3a70c6bbee`);
+`selfhost` fast-forwarded `2595f553c0` → `3a70c6bbee` (read back). NOT deployed.
+
+- Driver: standing daily probe (T3 scheduled task). `git ls-remote`: `selfhost` `2595f553c0` (a docs commit on PR #52's
+  merge `89529b463d`; gated head `be3d73288f0e`, gates 49356169513 green, the merge's tree equals the gated head's),
+  upstream/main `9e9e90057e`. N = `git rev-list --count ccbd4a4513..9e9e90057e` = 82 commits, 4288 files
+  (+152.6k/−163.9k): material. (The main checkout's SYNC-LOG sits at run 6; the count reads `origin/selfhost`'s copy.)
+- Incoming range: snapshot pruning (#3473), service splits (#3440/#3443/#3447), status-page failure-counted uptime and
+  scaled day states (#3437), rendered design rules (#3472), the Effect numbers baseline removal (#3438/#3444), semconv
+  host/k8s keys (#3492/#3493), services table sorting (#3498), overview cards (#3495/#3496/#3499), DeepSeek for chat,
+  reviews and audit discovery (#3500), the alert-perf series (#3483–#3488), the Oracle laws and the Effect audit
+  (#3442–#3460), MCP tool expansions (#3396–#3405), unused query types and retired integration code
+  (#3480/#3486/#3491), deploy presets (#3425). Root `package.json` and `bun.lock` auto-merged; effect stays 4.2.1 (new:
+  `@anomaly/tear`, `magic-string`, `oxc-parser`, `postcss`; `@effect/platform-cloudflare` 4.2.1).
+- Mirror: origin `main` fast-forwarded `ccbd4a4513` → `9e9e90057e`, pushed, read back.
+- Merge `bff6bc0884`: 176 conflicts (`git merge-tree --write-tree --name-only` pre-listed the same 176; 172 content, 4
+  modify/delete), none resolved by a whole-file side pick without proof:
+  - 131 fixture/state/local-ui fixture files: PR #17's knip pruning and upstream's #3468/#3491 removed the same dead
+    exports (151 conflict hunks were both sides deleting the same block). Each hunk took upstream's side only where the
+    fork's side was a sub-sequence of upstream's or of the base's; the ten files where that rule dropped a closing
+    bracket, and the two whose comments upstream reworded, took upstream's content in `e92ce59cd9`.
+  - `apps/ai/src/{evals/chat-turn,routes/chat-sessions.http}.ts`: both sides' imports (the fork's `Layer`/
+    `FetchHttpClient` and the ownership check beside upstream's `Num`/`DateTime`).
+  - `apps/{alerting,pollers}/src/scheduled.ts`: the fork's `env-ports-worker` import beside upstream's `Num` import.
+  - `apps/web/src/root/session.ts`, `platform/oauth-return-boot.ts`, `pages/dashboards/list/view-header.ts`,
+    `pages/settings/ai/AiTab.ts`, `route/search.ts`, `root/shell/effects.ts`,
+    `pages/services/{ListView,ServicesListPage,list-messages}.ts`: #5's `sessionRequired()`/`isViewerSession`/OIDC boot,
+    #14's `dead` and liveness badge, #3/#18/#26's routes beside upstream's `canReadDeployments`, `sortBy`/`sortDir`,
+    `isComplete`, `serviceRuntime`.
+  - `packages/domain/package.json`: upstream's exports map plus the fork's two keys (`./model-oidc`, `./model-provider`)
+    where the fork had them. `source-health.ts`: the fork's four `PUSH` entries beside upstream's `Num.*` prometheus line.
+  - `packages/domain/src/status-page.ts` + its tests, `packages/status-page/src/*`: #11 re-expressed on upstream #3437 —
+    `uptimePercent` is upstream's `badChecks` fold now, `rowStatus` stays and reads `badChecks`, the client script is
+    upstream's `bad(c)`; the fork's expectation comments went with upstream's own.
+  - `packages/backend/src/services/uptime/UptimeAlertSource.ts`: upstream removed the rule backfill; the fork's only
+    lines were inside it, so the file is upstream's (#13 shrinks to the two `writeUptimeRule` sites).
+  - `CostSyncService.ts`: upstream's `...connections.adapters` spread, and the fork's MongoDB/Twilio adapters move into
+    upstream's new `CostConnectionProviders` map beside `morph`. `PlanetScaleMetricsService.ts`: the fork's cluster rows
+    in upstream's `Num.*` window. `aws/oidc.ts`: the fork's `seconds` parameter with upstream's `Num.*` claims.
+    `SourcesService.ts`: both import sets (the fork's reads use `Option`/`Rec`/`Result`). `auto-incidents.ts`: the
+    `isInformationalGroup` import beside upstream's.
+  - Query engine: `cost.ts` drops the unused `CostBreakdownOutput` interface (the `costSize` select and ordering stay);
+    `infra-partials.ts` keeps #32's whole-hour condition inside upstream's canonical metric filter; `service-infra.ts`
+    re-expresses #28's kubelet `*_request_utilization` spellings through `infraMetricVariants` in upstream's `point.*`
+    pod query; QE-integrations `planetscale-infra.ts` drops its unused output interface (the `Rec` import stays),
+    `product/setup-audit.ts` keeps #16's `auditNativeSpanProfileByServiceQuery` and drops the unused row interface.
+    `catalog.sql` took upstream's copy and the update workflow regenerated it (`97ee2ad570`, its paths filter matching a
+    branch's first push); `integrations.sql` was already byte-identical to its regeneration.
+  - `packages/views`: `planetscale-metric-series.ts` (both import sets), `kit/icons.generated.ts` (upstream's compact
+    `strokeIcon` forms plus the fork's `TwilioIcon`), `service-map-utils.ts` (the fork's `keyOf` structure with
+    upstream's `Num.divideUnsafe`).
+  - Snapshots (modify/delete ×2, content ×2 — git's rename detection had dragged the fork's `tier` edits onto upstream's
+    two new snapshots): upstream keeps only `20261213133532_require_alert_tiers_and_history` and
+    `20261213203129_alert_delivery_sends`; both now carry the 15 fork-only entities (`uptime_monitors.tier` at position
+    14 with the later columns shifted; `org_model_providers` + its 13 columns), ids recomputed with the kit's formula
+    (proven on the untouched upstream snapshots and the fork's own head first: `c1b5094ed185` → `f20fadc0a68e`), the
+    fork's `org_model_providers` snapshot removed with its pruned parent.
+- Survival sweep (`ccbd4a4513` → `2595f553c0`, 260 overlap files): 229 MISSING + 4 MISSING-FILE, every one explained —
+  reworded imports/comments (the fixture group, `chat-turn`, `AiTab`, the status-page test comments), `Num.*` forms of
+  the same expressions (`oidc.ts`, `PlanetScaleMetricsService.ts`, the PlanetScale fixture, `service-map-utils.ts`),
+  #11's superseded `uptimePercent`/script lines, #13's backfill lines, the unused interfaces (`CostBreakdownOutput`,
+  `PlanetScaleInfraTimeseriesOutput`), `catalog.sql` pending regeneration, and the two pruned snapshots plus
+  `kit/query-panel/{fixtures,states}.ts` (deleted upstream, no importers).
+- Pre-dispatch on the MacBook (`~/ci/maple-gates/regen-25{,b,c,d,e}`, a fresh clone at `~/ci/maple-gates/regen-25/src` —
+  the standing checkout was gone; ledgers assert `head=`): lock byte-identical at every pass (sha256 `9a4d5ddd…`);
+  `db:check` ok; db parity 5/5; the selfhost glue through the api tsconfig carries the same 62 (file, code) errors at
+  the tip and on the merge (none new). It caught, as follow-up commits: the dropped `Rec` import (`planetscale-infra.ts`
+  uses `Rec.values` between the hunks), `flatMap` over a `string[]` and then a spread into `CH.inList`'s single list
+  argument (`service-infra.ts`), the service-map fold typed with upstream's `AggregatedOverview` and then — after
+  upstream's own `service-map-utils.test.ts` failed — folded through `aggregateServiceOverviews` under the split rule,
+  `EMPTY_SETTINGS` and `localTraceDetailFixtureLayer` (PR #17's pruning had removed exports upstream's new code
+  imports; local-ui had not typechecked since), and the Proxmox page's four #3472 design-rule hits (`tracking-caption`,
+  no radius on the kit `Meter`, no colour transition, the kit `Badge` for the offline chip).
+- Ports parity (`Layer.succeed` names, `bindings.ts` vs `ports.ts`): `bindings.ts` unchanged; the three known gaps
+  stand. Wire surfaces: `packages/auth` is arithmetic-only (the session wire is unchanged); `apps/status` `ports.ts`
+  unchanged, `handler.ts`/`storage.ts` arithmetic-only. No tsconfig flag change in the gated workspaces.
+  `packageManager` bun 1.4.5 == `build-images.sh`'s `oven/bun:1.4.5-slim`. Mirror case: the range's 31 new web files
+  name the role predicates only as lab fixtures (`grants: Policy.allPermissions`), no new route gate; no
+  `requiresSession: isClerkAuthEnabled` site remains in the tree.
+- Regenerated: route table 754 → 756 (`integrations.githubSetPrReviewMany`, `queryEngine.deploymentTraffic`; none
+  removed), `134b90e963`. `apps/ai` MCP tool descriptors byte-identical to the textual merge.
+- Gates — GitHub Actions `selfhost gates`, workflow_dispatch on the staging branch, green run
+  https://github.com/NevrLabs/maple/actions/runs/49705168063 at `3a70c6bbee` (headSha == branch head at dispatch and on
+  the completed run; 02:52:08–03:05:26Z, attempt 1). Typechecks ×17 green; suites: query-engine host figures and infra
+  125/125, views chart units + service map 126/126, query-engine-integrations 504/504 (SQL catalog baseline ✓), backend
+  setup audit + Cloudflare 652 passed / 1 skipped, backend warehouse 266 passed / 569 skipped (real-CH e2e, env-gated),
+  backend cost 481/481, domain status-page 78/78, status-page package 126/126, backend uptime alerts + claim fence +
+  status-pages 171/171, scraper uptime spans 14/14, `apps/selfhost` bun 97 + 2 (status bundle), web 6587/6587 (688 files),
+  alerting schedulers 18/18, pollers schedulers 16/16, model provider 128/128, db parity 5/5. Bundles step green.
+- `gates.yml` (`3a70c6bbee`): typechecks `apps/local-ui` and runs the views service-map suite beside the chart-unit
+  file — the two surfaces this merge met upstream on that sat under no step.
+- bun.lock: the green run's `bun-lock` artifact byte-identical to the committed lock (sha256 `9a4d5ddd…`) — no lock
+  commit.
+- Deploy notes (owner gate, not done): 5 PG migrations, folder 271 → 276, none applied on a deployment yet. Additive:
+  `vcs_repository_pr_activity` (table + index), `alert_delivery_sends` (table, two indexes, a foreign key),
+  `gcp_connectors.security_generation` (column). `alert_flow_workflow_default` sets `alert_flow_runs.engine_version`
+  default 2 and **refuses to run while any `alert_flow_runs` row with `engine_version < 2` is `running` or
+  `incident_open`** ("Finish active token-based alert flows before upgrading") — check before the cutover.
+  `require_alert_tiers_and_history` is data-changing: it rewrites `alert_rules.thresholds_json` from the single-tier
+  columns (severity, value, upper, destination order preserved), replays `alert_rule_states` counters into
+  `history_json` where the old policy is replayable and resets them where not (open incidents and signal episodes
+  kept), then sets both NOT NULL; undone only by restoring the pre-deploy dump. ClickHouse: 2 migrations (79 → 81);
+  `0080`/`0081` drop and recreate the `infra_metrics_hourly_{sum,gauge}_mv` views — a gap, not a loss (rows inserted
+  into the raw metric tables while a view is down never reach `infra_metrics_hourly`); `infra_metrics_hourly` is not in
+  the fork's `retention.sql`, so `ch-retention` need not rerun (PATCHES #21). Runtime: effect stays 4.2.1; alert state
+  now carries `history_json`/`thresholds_json` as required columns (the fork's #27 fence tests pass on it).
+- Leftovers: `selfhost-up-20261203` (run 21) and `selfhost-homelab-up-20261209` (run 23's staging) are still on origin —
+  the owner's to delete. PR #53 (`feat/model-provider-wif-exchange`, open against `selfhost`) and PR #14 merge onto the
+  new line; PR #10 targets a branch from 2026-11-15. The fork's lint lane still carries 313 errors in the fork-only web
+  files (none a `maple/*` design rule; outside the gate). Upstream's views browser tests fail on the MacBook with
+  "Frame was detached" (Playwright there; not a gate step; upstream's CI is green at `9e9e90057e`).

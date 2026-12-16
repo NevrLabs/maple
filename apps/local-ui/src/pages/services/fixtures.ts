@@ -12,4 +12,3 @@ export const servicesProps = (search = "", tracesPresence?: PresenceState): Nati
 		tracesPresence === undefined ? {} : { presence: { traces: tracesPresence } },
 	),
 })
-

@@ -22,7 +22,6 @@ import {
 	AlertNotificationTemplate,
 	AlertRuleDocument,
 	AlertRuleStoredConfigInvalidError,
-	AlertSeverity as AlertSeveritySchema,
 	AlertSignalType as AlertSignalTypeSchema,
 	AlertThresholds as AlertThresholdsSchema,
 	AlertValidationError,
@@ -167,7 +166,7 @@ export const normalizedRuleToDocument = (
 		readonly txid?: AlertRuleDocument["txid"]
 	},
 ): AlertRuleDocument => {
-	const timestamp = decodeIsoDateTimeStringSync(new Date(options.timestamp).toISOString())
+	const timestamp = decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(options.timestamp)))
 	return new AlertRuleDocument({
 		id: rule.id,
 		name: rule.name,
@@ -360,6 +359,14 @@ export const isGroupedPlan = (plan: CompiledAlertQueryPlan): boolean =>
 	plan.kind === "raw_sql" || planGroupingTokens(plan) != null
 
 /**
+ * A rule with a group-by that alerts on no data expects each group it has seen to keep
+ * reporting. Raw SQL is not one: its rows are whatever the query returns, so it alerts
+ * only when the whole result is empty.
+ */
+export const tracksAbsentGroups = (plan: CompiledAlertQueryPlan): boolean =>
+	plan.noDataBehavior === "alert" && planGroupingTokens(plan) != null
+
+/**
  * Translate a group key from the query engine's vocabulary into storage's.
  *
  * The engine emits a generic `"all"` for an ungrouped result; storage, the wire
@@ -516,6 +523,8 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 		const groupResolved = yield* resolveRuleGroupBy()
 		const filters: Record<string, unknown> = {
 			...baseTraceFilters,
+			// Despite its name this selects entry spans (Server and Consumer kinds, plus
+			// parentless spans), so a worker or cron service with no Server span is measured.
 			rootSpansOnly: true,
 		} satisfies Record<string, unknown>
 		if (groupResolved && groupResolved.attributeKeys.length > 0) {
@@ -675,7 +684,7 @@ const parseCompiledPlan = (
 type IsoDateTimeValue = typeof AlertDestinationDocument.fields.createdAt.Type
 
 const toIso = (value: number | null | undefined): IsoDateTimeValue | null =>
-	value == null ? null : decodeIsoDateTimeStringSync(new Date(value).toISOString())
+	value == null ? null : decodeIsoDateTimeStringSync(DateTime.formatIso(DateTime.makeUnsafe(value)))
 
 type StoredRuleComponent = AlertRuleStoredConfigInvalidError["component"]
 
@@ -767,32 +776,17 @@ export const decodeStoredAlertRuleDestinationIds = (
 		),
 	)
 
-/** The rule's tiers; a pre-tier row (`thresholds_json` null) is one tier from its legacy columns. */
 const decodeStoredAlertRuleThresholds = (
 	row: StoredAlertRuleRow,
-	destinationIds: ReadonlyArray<AlertDestinationId>,
 ): Effect.Effect<AlertThresholds, AlertRuleStoredConfigInvalidError> =>
-	row.thresholdsJson === null
-		? decodeStoredRuleComponent(row.id, "thresholds", AlertSeveritySchema, row.severity).pipe(
-				Effect.map((severity) =>
-					Arr.of(
-						legacyAlertThreshold({
-							severity,
-							threshold: row.threshold,
-							thresholdUpper: row.thresholdUpper,
-							destinationIds,
-						}),
-					),
-				),
-			)
-		: decodeStoredRuleComponent(row.id, "thresholds", AlertThresholdsSchema, row.thresholdsJson).pipe(
-				Effect.map(sortAlertThresholds),
-			)
+	decodeStoredRuleComponent(row.id, "thresholds", AlertThresholdsSchema, row.thresholdsJson).pipe(
+		Effect.map(sortAlertThresholds),
+	)
 
 /** The stored condition ticks are judged against; none when the row no longer decodes. */
 export const storedRuleCondition = (row: StoredAlertRuleRow) =>
 	decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson).pipe(
-		Effect.flatMap((destinationIds) => decodeStoredAlertRuleThresholds(row, destinationIds)),
+		Effect.andThen(decodeStoredAlertRuleThresholds(row)),
 		Effect.map((thresholds) => ({ comparator: row.comparator, thresholds })),
 		Effect.option,
 	)
@@ -803,8 +797,8 @@ export const rowToRuleDocument = (
 ): Effect.Effect<AlertRuleDocument, AlertRuleStoredConfigInvalidError> =>
 	Effect.gen(function* () {
 		const stored = yield* decodeStoredAlertRuleMetadata(row)
-		const destinationIds = yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
-		const thresholds = yield* decodeStoredAlertRuleThresholds(row, destinationIds)
+		yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
+		const thresholds = yield* decodeStoredAlertRuleThresholds(row)
 		const legacy = alertThresholdLegacyFields(thresholds)
 		return yield* Effect.try({
 			try: () => {
@@ -906,8 +900,8 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 					cause,
 				}),
 		})
-		const destinationIds = yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
-		const thresholds = yield* decodeStoredAlertRuleThresholds(row, destinationIds)
+		yield* decodeStoredAlertRuleDestinationIds(row.id, row.destinationIdsJson)
+		const thresholds = yield* decodeStoredAlertRuleThresholds(row)
 		const legacy = alertThresholdLegacyFields(thresholds)
 		const auditFilters = yield* decodeStoredAuditFilters(row)
 		const costBudget = yield* decodeStoredCostBudget(row)
@@ -1186,13 +1180,6 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 			updatedAt: nowMs,
 		}
 		const compiledPlan = yield* compileRulePlan(normalizedBase)
-		// A grouped rule's missing group is already held open by its incident's
-		// liveness check; an empty result would breach under no real group.
-		if (normalizedBase.alertOnNoData && planGroupingTokens(compiledPlan) != null) {
-			return yield* invalidRuleError([
-				"alertOnNoData is not supported on grouped rules: a group that stops reporting is already held open by its incident's telemetry check",
-			])
-		}
 		return { ...normalizedBase, compiledPlan }
 	})
 

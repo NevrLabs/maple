@@ -1,11 +1,10 @@
-/** The destination dialog's states, as answers and edits both dialog versions are drawn from. */
+/** Form values and read responses for the destination dialog tests. */
 import { AlertDestinationId } from "@maple/domain/http"
 import {
 	encodePublicId,
 	PublicIdPrefixes,
 	V2ChatConnector,
 	type V2ChatDestination,
-	type V2TelegramChat,
 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -30,17 +29,6 @@ export type DestinationState = Readonly<{
 	grants?: ReadonlyArray<Policy.Permission> | undefined
 	/** `undefined` while the connectors are read. */
 	connectors?: ReadonlyArray<V2ChatConnector> | undefined
-	/** A workspace connect popup is out for this connector. */
-	waitingFor?: "slack" | "teams" | undefined
-	/** Edits made after it opened. */
-	edits?: Partial<DestinationForm> | undefined
-	telegram?:
-		| Readonly<{
-				chats?: ReadonlyArray<V2TelegramChat> | undefined
-				error?: string | undefined
-				isDetecting?: boolean | undefined
-		  }>
-		| undefined
 	channels?: Answer<ReadonlyArray<V2ChatDestination>>
 	members?: Answer<ReadonlyArray<OrgMember>>
 	linear?:
@@ -49,12 +37,8 @@ export type DestinationState = Readonly<{
 				teams?: Answer<ReadonlyArray<LinearTeamAnswer>>
 				/** `undefined` while the session is read. */
 				grants?: ReadonlyArray<Policy.Permission> | undefined
-				isConnecting?: boolean | undefined
-				connectNote?: "Blocked" | "Failed" | undefined
 		  }>
 		| undefined
-	isSaving?: boolean | undefined
-	brokenLogos?: ReadonlyArray<string> | undefined
 }>
 
 export const DIALOG_ID = "alert-destination"

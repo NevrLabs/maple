@@ -11,4 +11,3 @@ export const detailProps = (
 ): NativePageProps => ({
 	context: testContext(`/metrics/${encodeURIComponent(metricName)}`, search, overrides),
 })
-

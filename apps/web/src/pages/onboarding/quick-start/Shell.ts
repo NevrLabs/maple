@@ -14,7 +14,7 @@ import { Button } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
 import { Layer } from "@maple/views/kit/Layer"
 import { HStack, VStack } from "@maple/views/kit/Stack"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { QuickStartState, StepId } from "../model/quick-start-state"
 import {
 	DitherBackdrop,
@@ -28,7 +28,7 @@ type H = Html.H<QuickStartMessage>
 
 /** A step's column: side padding on everything but its footer, which pads itself. */
 export const STEP_BODY_CLASS =
-	"flex flex-1 flex-col gap-7 pt-4 [&>:not(:last-child)]:px-6 sm:[&>:not(:last-child)]:px-12 lg:[&>:not(:last-child)]:px-16"
+	"gap-7 pt-4 [&>:not(:last-child)]:px-6 sm:[&>:not(:last-child)]:px-12 lg:[&>:not(:last-child)]:px-16"
 
 /** A fade out of blur as each step mounts (`theme.css`); keyed, so a new step plays it again. */
 const ENTER_CLASS = "onboarding-enter"
@@ -46,7 +46,7 @@ const REACH = {
 } as const satisfies Record<ScreenStep, string>
 
 export const MotionStep = <M, R = never>(h: Html.H<M>, step: string, child: View.Input<M, R>) =>
-	h.div.key(step).class(cn("flex flex-1 flex-col", ENTER_CLASS)).children(child)
+	VStack(h, { grow: true, className: ENTER_CLASS }).key(step).children(child)
 
 type TrailItem = Readonly<{
 	label: string
@@ -73,7 +73,7 @@ const Trail = (h: H, items: ReadonlyArray<TrailItem>) =>
 export type TrailInputs = Readonly<{ hasPlan: boolean }>
 
 const trailOf = (state: QuickStartState, inputs: TrailInputs, step: ScreenStep): ReadonlyArray<TrailItem> => {
-	const picks = state.stack.languages.length + state.stack.platforms.length
+	const picks = Num.sum(state.stack.languages.length, state.stack.platforms.length)
 	// A done step other than the one on screen shows its answer and can be reopened.
 	// The region step holds the others back, so nothing reopens from it.
 	const done = (id: StepId, answer: string): Pick<TrailItem, "answer" | "to"> =>
@@ -158,19 +158,16 @@ export const Shell = <R = never>(
 		className: "relative h-dvh overflow-hidden bg-background text-foreground",
 	}).children(
 		!hasAside && Backdrop(h, REACH[options.step], false),
-		h.div
-			.class(
-				cn(
-					"relative z-10 flex h-dvh min-w-0 flex-col",
-					hasAside ? "w-full lg:w-[760px] lg:shrink-0" : "flex-1",
-				),
-			)
-			.children(
-				Header(h, options),
-				h.main
-					.class("flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain")
-					.children(...children),
-			),
+		VStack(h, {
+			shrink: true,
+			grow: !hasAside,
+			className: cn("relative z-10 h-dvh", hasAside ? "w-full lg:w-[760px] lg:shrink-0" : undefined),
+		}).children(
+			Header(h, options),
+			h.main
+				.class("flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain")
+				.children(...children),
+		),
 		options.aside !== null && Aside(h, options, options.aside),
 	)
 }

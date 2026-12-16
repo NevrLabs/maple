@@ -1,6 +1,8 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 /** The Local session page's Client, Correlated traces and Event transcript cards. */
+import { TextLink } from "@maple/views/kit/TextLink"
+import { LaneLink } from "@maple/views/kit/LaneLink"
 import type { Html } from "effect/ui/html"
 import { countLabel, EMPTY_VALUE, formatDuration } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
@@ -18,7 +20,7 @@ import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { parseClickHouseDateTime, type WarehouseTime } from "../../lib/time"
 import { hrefFor } from "../../route"
@@ -43,16 +45,11 @@ export const ClientCard = (h: H, session: SessionDetail, label: string) =>
 			KeyValue(h, { label: "Device" }, [Text(h, session.deviceType, session.deviceType || "-")]),
 			KeyValue(h, { label: "Service" }, [
 				session.serviceName
-					? h.a
-							.attrs({
-								href: hrefFor(`/services/${encodeURIComponent(session.serviceName)}`),
-								class: hstackClass({
-									gap: "1.5",
-									shrink: true,
-									className: "hover:underline active:underline",
-								}),
-							})
-							.children(ServiceLabel(h, { serviceName: session.serviceName, dot: "sm" }))
+					? TextLink(h, {
+							href: hrefFor(`/services/${encodeURIComponent(session.serviceName)}`),
+							tone: "inherit",
+							className: "flex gap-1.5 min-w-0",
+						}).children(ServiceLabel(h, { serviceName: session.serviceName, dot: "sm" }))
 					: EMPTY_VALUE,
 			]),
 			KeyValue(h, { label: "Entry URL", className: "col-span-2" }, [
@@ -66,45 +63,44 @@ export const ClientCard = (h: H, session: SessionDetail, label: string) =>
 
 const TraceItem = (h: H, trace: SessionTrace) =>
 	h.li.key(trace.traceId).children(
-		h.a
-			.attrs({
-				href: hrefFor(`/traces/${encodeURIComponent(trace.traceId)}`),
-				class: hstackClass({
-					gap: "2",
-					className:
-						"group w-full rounded-md border px-2.5 py-2 text-left hover:border-primary-a4 active:border-primary-a4 hover:bg-surface-sunken active:bg-surface-sunken",
-				}),
-			})
-			.children(
-				StatusDot(h, { tone: trace.hasError !== 0 ? "crit" : "neutral" }),
-				h.span.class("min-w-0 flex-1").children(
-					Typography(h, { size: "sm", truncate: true, className: "block" }).children(
-						trace.rootSpanName || shortId(trace.traceId, "trace", { length: 12 }),
-					),
-					HStack(h, {
-						as: "span",
-						gap: "1.5",
-						shrink: true,
-						className: typographyClass({ size: "xs", tone: "muted" }),
-					}).children(
-						trace.rootServiceName
-							? ServiceLabel(h, { serviceName: trace.rootServiceName, dot: "sm" }, [
-									Typography(h, { className: "shrink-0 whitespace-nowrap" }).children(
-										"· ",
-										countLabel(trace.spanCount, "span"),
-									),
-								])
-							: Typography(h, { truncate: true }).children(
-									"unknown · ",
+		LaneLink(h, {
+			href: hrefFor(`/traces/${encodeURIComponent(trace.traceId)}`),
+			isSelected: false,
+			className: hstackClass({
+				gap: "2",
+				className:
+					"group w-full rounded-md border px-2.5 py-2 text-left hover:border-primary-a4 active:border-primary-a4 hover:bg-surface-sunken active:bg-surface-sunken",
+			}),
+		}).children(
+			StatusDot(h, { tone: trace.hasError !== 0 ? "crit" : "neutral" }),
+			h.span.class("min-w-0 flex-1").children(
+				Typography(h, { size: "sm", truncate: true, className: "block" }).children(
+					trace.rootSpanName || shortId(trace.traceId, "trace", { length: 12 }),
+				),
+				HStack(h, {
+					as: "span",
+					gap: "1.5",
+					shrink: true,
+					className: typographyClass({ size: "xs", tone: "muted" }),
+				}).children(
+					trace.rootServiceName
+						? ServiceLabel(h, { serviceName: trace.rootServiceName, dot: "sm" }, [
+								Typography(h, { className: "shrink-0 whitespace-nowrap" }).children(
+									"· ",
 									countLabel(trace.spanCount, "span"),
 								),
-					),
+							])
+						: Typography(h, { truncate: true }).children(
+								"unknown · ",
+								countLabel(trace.spanCount, "span"),
+							),
 				),
-				Typography(h, { size: "xs", tone: "muted", numeric: true, className: "shrink-0" }).children(
-					formatDuration(trace.durationMs),
-				),
-				RevealIcon(h, "ArrowRightIcon"),
 			),
+			Typography(h, { size: "xs", tone: "muted", numeric: true, className: "shrink-0" }).children(
+				formatDuration(trace.durationMs),
+			),
+			RevealIcon(h, "ArrowRightIcon"),
+		),
 	)
 
 export const TracesCard = (
@@ -131,9 +127,9 @@ const offsetLabel = (startTime: WarehouseTime, ts: WarehouseTime): string => {
 	const start = parseClickHouseDateTime(startTime)
 	const at = parseClickHouseDateTime(ts)
 	if (start === null || at === null) return ""
-	const deltaMs = Math.max(0, at - start)
+	const deltaMs = Num.ReducerMax.combine(0, Num.subtract(at, start))
 	if (deltaMs < 1000) return `+${deltaMs}ms`
-	return `+${(deltaMs / 1000).toFixed(1)}s`
+	return `+${Num.divideUnsafe(deltaMs, 1000).toFixed(1)}s`
 }
 
 const EVENT_ICONS: ReadonlyMap<string, IconName> = new Map([
@@ -175,7 +171,7 @@ const EventBody = (h: H, event: TranscriptEvent) => {
 				.children(
 					event.netStatus !== 0 ? String(event.netStatus) : "-",
 					" · ",
-					String(Math.round(event.netDurationMs)),
+					String(Num.round(event.netDurationMs, 0)),
 					"ms",
 				),
 		)

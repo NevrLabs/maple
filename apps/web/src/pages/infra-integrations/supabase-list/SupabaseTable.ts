@@ -9,12 +9,12 @@ import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { collectingLabel, SATURATION } from "../model/supabase/health"
 import { formatBytesOfAllocatable } from "../../infra/kit/format"
 import type { ProjectView } from "./derive"
 import { AppRoute, hrefOf } from "../../../route"
-import { ColumnHead, DataTable, NUMERIC_CELL, ROW_LINK_CLASS, SkeletonRows } from "../../../kit/DataTable"
+import { ColumnHead, DataTable, NUMERIC_CELL, DataTableRowLink, SkeletonRows } from "../../../kit/DataTable"
 import { HealthPill } from "../supabase-kit/parts"
 
 const COLUMNS: ReadonlyArray<{ label: string; width: string; align?: "right"; hidden?: string }> = [
@@ -71,27 +71,22 @@ const UsageCell = <M>(h: Html.H<M>, label: string, fraction: number | null, tota
 			className: "h-1 w-12 shrink-0",
 			label: fraction === null ? undefined : `${label} ${formatPercent(fraction)}`,
 		}),
-		h.span
-			.class(
-				cn(
-					"text-2xs tabular-nums",
-					fraction === null ? "text-muted-foreground" : "text-foreground-soft",
-				),
-			)
-			.children(fraction === null ? EMPTY_VALUE : formatPercent(fraction)),
+		Typography(h, { size: "2xs", numeric: true, tone: fraction === null ? "muted" : "soft" }).children(
+			fraction === null ? EMPTY_VALUE : formatPercent(fraction),
+		),
 		fraction !== null &&
 			total > 0 &&
 			Typography(h, { size: "2xs", tone: "muted", numeric: true, truncate: true }).children(
-				formatBytesOfAllocatable(fraction * total, total),
+				formatBytesOfAllocatable(Num.multiply(fraction, total), total),
 			),
 	)
 
 const ConnectionsCell = <M>(h: Html.H<M>, view: ProjectView) => {
 	const metrics = view.metrics
 	if (metrics === null) return h.span.class(MUTED).children(EMPTY_VALUE)
-	const peak = Math.round(metrics.connectionsMax)
+	const peak = Num.round(metrics.connectionsMax, 0)
 	const limit = metrics.maxConnections
-	const isNear = limit !== null && peak >= limit * SATURATION
+	const isNear = limit !== null && peak >= Num.multiply(limit, SATURATION)
 	return h.span
 		.attrs({
 			class: cn(NUMBER, isNear && "text-severity-warn"),
@@ -123,12 +118,12 @@ const CollectingCell = <M>(h: Html.H<M>, view: ProjectView) => {
 const Row = <M>(h: Html.H<M>, view: ProjectView) => {
 	const metrics = view.metrics
 	const logs = (value: number) => (metrics === null || !view.logsEnabled ? null : value)
-	return h.a
+	return DataTableRowLink(
+		h,
+		hrefOf(AppRoute.InfraSupabaseProject({ projectRef: view.ref, search: {} })),
+		view.health._tag === "Paused" ? "opacity-60" : undefined,
+	)
 		.key(view.ref)
-		.attrs({
-			class: cn(ROW_LINK_CLASS, view.health._tag === "Paused" && "opacity-60"),
-			href: hrefOf(AppRoute.InfraSupabaseProject({ projectRef: view.ref, search: {} })),
-		})
 		.children(
 			VStack(h, { gap: "0.5", grow: true, className: "w-0 min-w-40" }).children(
 				Typography(h, {

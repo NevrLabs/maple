@@ -17,7 +17,7 @@
 //    metrics must sum per-branch averages instead of collapsing raw timestamps
 //    across branches that were sampled milliseconds apart.
 
-import { type DateTime, Record as Rec } from "effect"
+import { Record as Rec } from "effect"
 import { finiteOrZero } from "@maple/query-engine/ch/format"
 import * as CH from "@maple-dev/effect-orm/expr"
 import { from, fromQuery, param } from "@maple-dev/effect-orm/clickhouse"
@@ -54,47 +54,6 @@ const ALL_METRIC_NAMES = [
 	...POD_METRIC_NAMES,
 	...CLUSTER_METRIC_NAMES,
 ]
-
-export interface PlanetScaleInfraTimeseriesOutput {
-	readonly bucket: DateTime.Utc
-	readonly connectionsAvg: number
-	readonly cpuMaxPercent: number
-	readonly memMaxPercent: number
-	readonly replicaLagMaxSeconds: number
-	/** Disk used (0–100) at this bucket's worst moment. Read with `storageSamples`. */
-	readonly storageUsedPercent: number
-	/** Free-space samples behind this bucket; 0 means the series was absent, not full. */
-	readonly storageSamples: number
-	/** Volume size and used bytes, summed over the branches' bucket averages. */
-	readonly storageCapacityBytes: number
-	readonly storageUsedBytes: number
-	readonly walBytes: number
-	readonly walSamples: number
-	/** Per second, summed over the branches' bucket averages. */
-	readonly queries: number
-	readonly queryErrors: number
-	readonly rowsRead: number
-	readonly rowsWritten: number
-	/** Timestamps that reported the metric, summed over the branches; 0 = not reported. */
-	readonly queriesSamples: number
-	readonly rowsSamples: number
-	readonly latencySamples: number
-	/** Milliseconds: the worst branch at the bucket's worst moment. */
-	readonly latencyP50Ms: number
-	readonly latencyP95Ms: number
-	readonly latencyP99Ms: number
-	readonly iopsSamples: number
-	readonly rssSamples: number
-	readonly cacheSamples: number
-	readonly iops: number
-	readonly memRssBytes: number
-	readonly memCacheBytes: number
-	/** The branch's cluster capacity from PlanetScale's SKU table; 0 samples = unknown. */
-	readonly clusterSamples: number
-	readonly clusterCpuCores: number
-	readonly clusterRamBytes: number
-	readonly clusterName: string | null
-}
 
 /**
  * Level 1 — per (branch, timestamp): connections are summed across series (one

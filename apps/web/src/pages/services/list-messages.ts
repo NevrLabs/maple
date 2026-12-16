@@ -8,7 +8,9 @@ import { FilterSectionsMessage, ReadRememberedFilterSections } from "@maple/view
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { Effect, Schema } from "effect"
 import { TimeSearchPatch } from "../../kit/TimeRangePicker"
+import { DeploymentsTag } from "../../queries/deployments"
 import { ServicesAnomaliesTag, ServicesFacetsTag, ServicesTag } from "../../queries/services"
+import { ServicesSortKey } from "../../route/search"
 
 /** The URL's facet filters, by their include param. */
 export const Facet = Schema.Literals(["environments", "namespaces", "commitShas"])
@@ -44,6 +46,8 @@ export const ServicesListMessage = UiSchema.TaggedEnum({
 	ClickedGroupBy: { groupBy: GroupBy },
 	/** NevrLabs selfhost (PATCHES #14): show the services with no data for 24 h. */
 	ClickedShowDead: { showDead: Schema.Boolean },
+	/** A column head: sorts the rows inside each group. */
+	ClickedSort: { key: ServicesSortKey },
 	ClickedResetTimeRange: {},
 	PickedTimeRange: { patch: TimeSearchPatch },
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
@@ -92,7 +96,7 @@ export const CopyServicesCommitSha = Command.make(
 
 /** Reload: the overview, sparklines and facets read again (a custom range's window cannot move). */
 export class RefreshServices extends Command.Service<RefreshServices>()("services/Refresh", {
-	invalidates: () => [ServicesTag],
+	invalidates: () => [ServicesTag, DeploymentsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }

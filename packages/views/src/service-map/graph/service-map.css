@@ -19,29 +19,24 @@
 	}
 }
 
-/* A round traffic particle riding the link via CSS motion-path. */
 @keyframes service-map-load-flow {
-	from {
-		offset-distance: 0%;
-	}
 	to {
-		offset-distance: 100%;
+		stroke-dashoffset: -35;
 	}
 }
 
 .sm-load-node {
 	transform-box: fill-box;
 	transform-origin: center;
-	animation: service-map-load-node 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+	animation: service-map-load-node 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .sm-load-edge {
-	animation: service-map-load-edge 0.7s ease-out both;
+	animation: service-map-load-edge 300ms ease-out both;
 }
 
 .sm-load-particle {
-	offset-rotate: 0deg;
-	animation: service-map-load-flow 1.9s linear infinite;
+	animation: service-map-load-flow 1s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

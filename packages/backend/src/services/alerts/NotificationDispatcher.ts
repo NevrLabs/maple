@@ -8,7 +8,7 @@ import {
 	type AlertSignalType,
 	type OrgId,
 } from "@maple/domain/http"
-import { DateTime, Clock, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
+import { DateTime, Context, Effect, Layer, Option, Schema, Array as Arr } from "effect"
 import { HttpClient } from "effect/http"
 import { dispatchDelivery as dispatchDeliveryImpl } from "./delivery/dispatch"
 import type { DispatchContext } from "./delivery/context"
@@ -23,10 +23,15 @@ import { emailDeliverySender } from "./AlertDestinationDelivery"
 import { AlertRuntime } from "./AlertRuntime"
 import { rebaseAppUrl } from "@maple/backend/platform/app-origins"
 import { emailBrandOf, OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { makeDbExecute } from "@maple/backend/platform/db-execute"
+import { makePersistenceError } from "./alert-persistence"
+import { ledgerResult, makeDeliverySendLedger } from "./delivery/send-ledger"
 
 /*
  * Shared notification dispatch for alert-adjacent features (error issues /
  * incidents). Best-effort side channel: failures are logged and swallowed.
+ * Sends go on the alert send ledger under (destination, deliveryKey), so a caller that
+ * retries after a landed send whose own success write was lost records it instead of resending.
  */
 
 const NOTIFICATION_DELIVERY_CONCURRENCY = 5
@@ -59,6 +64,11 @@ export interface NotificationRequest {
 	readonly value: number | null
 	readonly sampleCount: number | null
 	readonly linkUrl: string
+	/**
+	 * Epoch ms fixed when the notification was queued, sent as `sentAt`: every attempt of one
+	 * `deliveryKey` then has the same body, which a receiver binding its idempotency key to the body needs.
+	 */
+	readonly occurredAtMs: number
 	/**
 	 * Triage-escalation extension: merged into the outbound JSON payload (and
 	 * flips its eventType to "escalation") so a customer's agent/webhook gets
@@ -125,6 +135,9 @@ const make: Effect.Effect<
 	const orgProduct = yield* OrgProductService
 
 	const keyring = yield* secretKeyringFromEnv(env, (message) => new NotificationDispatchError({ message }))
+	const sendLedger = makeDeliverySendLedger(
+		makeDbExecute(database, "NotificationDispatcher", makePersistenceError),
+	)
 
 	const dispatchOne = Effect.fn("NotificationDispatcher.dispatchOne")(function* (
 		row: AlertDestinationRow,
@@ -134,6 +147,20 @@ const make: Effect.Effect<
 			"maple.destination.id": row.id,
 			"maple.destination.type": row.type,
 		})
+		const ledgerTarget = {
+			orgId: row.orgId,
+			destinationId: row.id,
+			deliveryKeys: [request.deliveryKey],
+		} as const
+		const recorded = (yield* sendLedger.sentFor(ledgerTarget)).get(request.deliveryKey)
+		if (recorded !== undefined) {
+			yield* Effect.annotateCurrentSpan({
+				"maple.delivery.ledger_hit": true,
+				"maple.delivery.outcome": "delivered",
+			})
+			return ledgerResult(recorded)
+		}
+		const attemptedAt = yield* runtime.now
 		const hydrated = yield* hydrateDestinationRow(row, keyring, {
 			onPublicConfigInvalid: () =>
 				new NotificationDispatchError({ message: "Stored destination config is invalid" }),
@@ -169,7 +196,6 @@ const make: Effect.Effect<
 		const linkUrl = rebaseAppUrl(request.linkUrl, env.MAPLE_APP_BASE_URL, links.baseUrl)
 		// Every request here is an error issue or its escalation, which no alert incident or rule page has.
 		const chatUrl = linkUrl
-		const sentAtMs = yield* Clock.currentTimeMillis
 		const payloadJson = yield* encodeJson({
 			eventType: request.escalation ? "escalation" : request.eventType,
 			...(request.escalation ? { escalation: request.escalation } : undefined),
@@ -193,7 +219,7 @@ const make: Effect.Effect<
 			},
 			linkUrl,
 			chatUrl,
-			sentAt: DateTime.formatIso(DateTime.makeUnsafe(sentAtMs)),
+			sentAt: DateTime.formatIso(DateTime.makeUnsafe(request.occurredAtMs)),
 		}).pipe(
 			Effect.mapError(
 				(cause) =>
@@ -219,6 +245,9 @@ const make: Effect.Effect<
 			Effect.provideService(HttpClient.HttpClient, httpClient),
 			Effect.tapError(() => Effect.annotateCurrentSpan({ "maple.delivery.outcome": "failed" })),
 		)
+		// No all-clear follows these notices, so a late send needs none.
+		const sentAt = yield* runtime.now
+		yield* sendLedger.recordSent(ledgerTarget, { attemptedAt, sentAt, resolveIfLate: false }, result)
 		yield* Effect.annotateCurrentSpan({
 			"maple.delivery.outcome": "delivered",
 			...(result.responseCode != null

@@ -14,7 +14,7 @@ import { Skeleton, SkeletonSlowNote } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { displayName, type ListDashboard } from "./data"
@@ -42,7 +42,7 @@ const MAX_ROW_TAGS = 3
 const RowTags = (h: H, tags: ReadonlyArray<string>) => {
 	if (tags.length === 0) return null
 	const shown = tags.slice(0, MAX_ROW_TAGS)
-	const overflow = tags.length - shown.length
+	const overflow = Num.subtract(tags.length, shown.length)
 	return HStack(h, {
 		gap: "1",
 		align: "center",
@@ -112,13 +112,14 @@ export const DashboardRow = (h: H, context: RowContext, dashboard: ListDashboard
 	const isFocused = context.focusedId === dashboard.id
 	const widgets = `${dashboard.widgetCount} ${pluralize(dashboard.widgetCount, "widget")}`
 	const name = displayName(dashboard.name)
-	const row = h.div.key(dashboard.id).attrs({
-		class: cn(
+	const row = HStack(h, {
+		className: cn(
 			ROW_FOCUSED_CLASS,
-			"group relative flex items-center border-b border-border last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken focus-within:bg-surface-sunken",
+			"group relative border-b border-border last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken focus-within:bg-surface-sunken",
 		),
-		...rowFocusAttributes(isFocused),
 	})
+		.key(dashboard.id)
+		.attrs({ ...rowFocusAttributes(isFocused) })
 	return (isFocused ? row.ref(DashboardsFocusedRow) : row).children(
 		h.span.attrs({
 			"aria-hidden": "true",
@@ -208,7 +209,7 @@ export const ListSkeleton = (h: H) =>
 					className:
 						"h-13 border-b border-border last:border-b-0 animate-tile-in motion-reduce:animate-none",
 				})
-					.attrs({ style: `animation-delay: ${index * 40}ms` })
+					.attrs({ style: `animation-delay: ${Num.multiply(index, 40)}ms` })
 					.children(
 						h.span.class("w-0.5 shrink-0"),
 						ghost(h, "ml-3 size-5.5 shrink-0 rounded-sm"),

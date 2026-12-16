@@ -1,10 +1,12 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
+import { ListDeployments, ReadDeployment } from "../../queries/deployments"
+import { fleetDeployment, deploymentsList, deploymentDetail } from "../../lab/deployments-fixture"
 /** The service page on fixture data, for its tests and lab entries: no API, no writes. */
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
-import { Array as Arr, Effect, Layer, Stream } from "effect"
+import { Number as Num, Array as Arr, Effect, Layer, Stream, Option } from "effect"
 import { resolveWindow } from "../../data/time-range"
 import type { ServiceSearch } from "../../route/search"
 import { appRequestsLayer } from "../../app-requests"
@@ -34,7 +36,6 @@ import {
 	ListServiceUptimeMonitors,
 	ResolveServiceDetailWindow,
 } from "../../queries/service-detail"
-
 import type { Answer, DetailAnswers, DetailState } from "./detail-fixture-states"
 import { RefreshServiceDetail, RetryServiceDetail } from "./messages"
 
@@ -53,7 +54,9 @@ const isBeforeSide = (answers: DetailAnswers, endTime: string) =>
 	Arr.some(
 		answers.deploys.deploys,
 		(row) =>
-			formatWarehouseDateTime(Math.floor(toEpochMs(row.firstSeen) / MINUTE_MS) * MINUTE_MS) === endTime,
+			formatWarehouseDateTime(
+				Num.multiply(Math.floor(Num.divideUnsafe(toEpochMs(row.firstSeen), MINUTE_MS)), MINUTE_MS),
+			) === endTime,
 	)
 
 /** The page's reads answered as given at `nowMs`, the chart environment ready, Reload's refreshes dropped. */
@@ -74,6 +77,12 @@ const detailData = (answers: DetailAnswers, nowMs: number) =>
 		GetDeployOperations.toLayer(({ input }) =>
 			answer(isBeforeSide(answers, input.endTime) ? answers.deployBefore : answers.deployAfter),
 		),
+		ReadDeployment.toLayer(({ id }) => {
+			const fleet = fleetDeployment(nowMs)
+			const detail = id === fleet.id ? fleet : deploymentDetail(id)
+			return detail ? Effect.succeed(detail) : Effect.fail(FAILURE)
+		}),
+		ListDeployments.toLayer(() => Effect.succeed([fleetDeployment(nowMs), ...deploymentsList])),
 		GetServiceDeploys.toLayer(() => answer(answers.deploys)),
 		GetShippedDeploys.toLayer(() => answer(answers.shipped)),
 		GetServiceUsage.toLayer(() => answer(answers.usage)),
@@ -116,7 +125,10 @@ export const serviceDetailFixtureProps = (
 	search: state.search satisfies typeof ServiceSearch.Type,
 	context: {
 		...fixtureNativeContext({ orgId, timeZone: "UTC" }),
-		...(state.audience !== undefined && { audience: state.audience }),
+		...Option.match(Option.fromUndefinedOr(state.audience), {
+			onNone: () => undefined,
+			onSome: (audience) => ({ audience }),
+		}),
 	},
 	media: DESKTOP_MEDIA,
 })

@@ -43,7 +43,7 @@ export type McpAnswers = Readonly<{
 
 const pending = () => Effect.never
 
-/** The chart chunk's failure, as the Foldkit hub got it. */
+/** The chart chunk's load failure. */
 export const CHARTS_FAILURE = toLoadFailure(
 	new ChartRuntimeLoadError({ message: "chunk 404", cause: "chunk 404" }),
 )

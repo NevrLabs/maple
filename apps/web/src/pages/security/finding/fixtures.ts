@@ -58,7 +58,6 @@ export const findingFixtureProps = (
 
 const CRITICAL = { targetId: TARGET_IDS.gateway, fingerprint: "exports-tenant-body-8b9e" }
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const FINDING_STATES: ReadonlyArray<readonly [string, FindingFixture]> = [
 	["finding", CRITICAL],
 	// Dismiss picked and submitted without a reason.

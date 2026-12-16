@@ -7,7 +7,6 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Effect, Layer } from "effect"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import { makeAccountPage } from "./AccountPage"
 import {
 	ConnectionsTabDef,

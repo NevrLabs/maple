@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
-import { TONE_FILL, TONE_TEXT } from "@maple/ui/lib/tone"
+import { TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import {
 	commonErrorPrefix,
@@ -20,7 +20,7 @@ import { ShareCell, Th, ToolTable, ToolTableBody, ToolTableHead, ToolTableRow } 
 import { ToolMessage as Message } from "./messages"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { columnClass } from "@maple/views/kit/column.helpers"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str, Option } from "effect"
 import { type SortState, sortRows } from "../../../kit/table-sort"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -63,7 +63,7 @@ export type Prepared = ToolErrorRow &
 
 /** Messages unwrapped, the shared prefix hoisted, trends filled over the window. */
 export const prepare = (rows: ReadonlyArray<ToolErrorRow>, range: Range) => {
-	const failures = Arr.reduce(rows, 0, (sum, row) => sum + row.calls)
+	const failures = Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.calls))
 	const bucket = errorTrendBucket(range.startMs, range.endMs)
 	const texts = Arr.map(rows, (row) => unwrapToolErrorText(row.message).text)
 	const prefix = commonErrorPrefix(
@@ -85,7 +85,7 @@ export const prepare = (rows: ReadonlyArray<ToolErrorRow>, range: Range) => {
 				...row,
 				display,
 				tokens: errorTextTokens(display),
-				share: failures > 0 ? row.calls / failures : 0,
+				share: failures > 0 ? Num.divideUnsafe(row.calls, failures) : 0,
 				spark: fillTrend(row.trend, range.startMs, range.endMs, bucket.seconds),
 			}
 		}),
@@ -149,7 +149,8 @@ const errorRow = (
 							Badge(h, {
 								variant: "meta",
 								size: "xs",
-								className: cn("px-1.5", TONE_TEXT.crit),
+								className: "px-1.5",
+								textTone: "crit",
 							}).children(row.errorType),
 						]
 					: [],
@@ -211,7 +212,7 @@ const loadingRows = (h: H): ReadonlyArray<View.Content<Message>> =>
 			className: "h-[38px] border-b border-border-subtle px-2.5 last:border-0",
 		})
 			.key(String(width))
-			.attr("style", styleText({ opacity: String(1 - index * 0.2) }))
+			.attr("style", styleText({ opacity: String(Num.subtract(1, Num.multiply(index, 0.2))) }))
 			.children(
 				h.span.class(columnClass({ min: "0" })).children(
 					Skeleton(h, {
@@ -291,7 +292,7 @@ const head = (h: H, inputs: ErrorsTableInputs, headHint: string) => {
 }
 
 const showMore = (h: H, hidden: ReadonlyArray<Prepared>, isExpanded: boolean) => {
-	const hiddenCalls = Arr.reduce(hidden, 0, (sum, row) => sum + row.calls)
+	const hiddenCalls = Arr.reduce(hidden, 0, (sum, row) => Num.sum(sum, row.calls))
 	return Pressable(h, {
 		className:
 			"flex h-[38px] w-full items-center gap-2.5 px-2.5 text-left font-mono text-xs hover:bg-surface-sunken active:bg-surface-sunken",
@@ -346,9 +347,9 @@ const maskLabels = (rows: ReadonlyArray<Prepared>): ReadonlyArray<string> =>
 
 /** How one tool fails, one row per distinct error. */
 export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
-	const failures = Arr.reduce(inputs.rows, 0, (sum, row) => sum + row.calls)
+	const failures = Arr.reduce(inputs.rows, 0, (sum, row) => Num.sum(sum, row.calls))
 	const prepared = prepare(inputs.rows, inputs.range)
-	const maxShare = Arr.reduce(prepared.rows, 0, (max, row) => Math.max(max, row.share))
+	const maxShare = Arr.reduce(prepared.rows, 0, (max, row) => Num.ReducerMax.combine(max, row.share))
 	const sorted = sortRows(prepared.rows, inputs.sort, (row, key) => SORT_FIELDS.get(key)?.(row))
 	const visible = inputs.isExpanded ? sorted : sorted.slice(0, VISIBLE_GROUPS)
 	const hidden = sorted.slice(VISIBLE_GROUPS)
@@ -356,8 +357,8 @@ export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
 		inputs.rows.length === 0
 			? undefined
 			: failureStatus({
-					lastSeen: Math.max(...Arr.map(inputs.rows, (row) => row.lastSeen)),
-					callsSince: Math.min(...Arr.map(inputs.rows, (row) => row.callsSince)),
+					lastSeen: Num.ReducerMax.combineAll(Arr.map(inputs.rows, (row) => row.lastSeen)),
+					callsSince: Num.ReducerMin.combineAll(Arr.map(inputs.rows, (row) => row.callsSince)),
 					failures,
 					calls: inputs.toolCalls,
 					nowMs: inputs.nowMs,
@@ -367,7 +368,12 @@ export const ErrorsTable = (h: H, inputs: ErrorsTableInputs) => {
 		Arr.filter(
 			[
 				prepared.prefix === "" ? undefined : `all start “${Str.trim(prepared.prefix)}”`,
-				prepared.errorType === undefined ? undefined : `error.type ${prepared.errorType}`,
+				Option.getOrUndefined(
+					Option.map(
+						Option.fromUndefinedOr(prepared.errorType),
+						(errorType) => `error.type ${errorType}`,
+					),
+				),
 			],
 			(part) => part !== undefined,
 		),

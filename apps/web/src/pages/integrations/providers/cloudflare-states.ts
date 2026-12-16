@@ -1,4 +1,3 @@
-/** Cloudflare's card states: the Foldkit baselines, the Effect UI parity test and the lab draw each. */
 import type { CloudflareIntegrationStatus, CloudflareUsageResponse } from "@maple/domain/http"
 import type * as Policy from "@maple/domain/policy"
 import type { LoadFailure } from "@maple/views/data/load-failure"

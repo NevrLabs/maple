@@ -22,7 +22,7 @@ import {
 import { Icon } from "@maple/views/kit/Icon"
 import { SkeletonList } from "@maple/views/kit/Skeleton"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Option } from "effect"
+import { Number as Num, Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { WIDEST_RANGE } from "../../lib/time"
 import { hasNewDataSince, type NativePageProps, presenceOf, rangeOf } from "../../context"
@@ -40,7 +40,6 @@ import {
 import {
 	CompleteErrorsReloadSpin,
 	errorsArgsOf,
-	type ErrorTypeRow,
 	LocalErrorsDef,
 	type LocalErrorsModel,
 	LocalErrorsMessage,
@@ -55,9 +54,6 @@ import { replaceHash as replace } from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalErrorsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalErrorsMessage>
-
-/** The card component a row draws with: the page's own, or an opened one in parity. */
-export type CardFor = (row: ErrorTypeRow, index: number) => typeof ErrorTypeCard
 
 const Rail = (
 	h: H,
@@ -104,13 +100,7 @@ const Rail = (
 	)
 }
 
-const Content = (
-	h: H,
-	props: NativePageProps,
-	queries: Queries,
-	activeFilterCount: number,
-	cardFor: CardFor,
-) => {
+const Content = (h: H, props: NativePageProps, queries: Queries, activeFilterCount: number) => {
 	const byType = queries.byType
 	if (AsyncResult.isInitial(byType) || (byType.waiting && Option.isNone(AsyncResult.value(byType))))
 		return SkeletonList(h, { rows: 6, gap: "2", className: "p-4", rowClassName: "h-[68px] rounded-md" })
@@ -144,14 +134,14 @@ const Content = (
 	const windowNowMs = AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
 	const args = errorsArgsOf(props, queries.window) ?? null
 	return h.div.class(cn("space-y-2 p-4", byType.waiting && "opacity-60 transition-opacity")).children(
-		Arr.map(rows, (row, index) =>
-			cardFor(row, index)(h, {
+		Arr.map(rows, (row) =>
+			ErrorTypeCard(h, {
 				key: row.fingerprintHash,
 				props: {
 					row,
 					search: props.context.location.search,
 					args,
-					nowMs: Math.max(windowNowMs, props.context.clockMs),
+					nowMs: Num.ReducerMax.combine(windowNowMs, props.context.clockMs),
 					timeZone: props.context.timeFormat.timeZone,
 				},
 			}),
@@ -159,13 +149,7 @@ const Content = (
 	)
 }
 
-export const LocalErrorsView = (
-	h: H,
-	model: LocalErrorsModel,
-	props: NativePageProps,
-	queries: Queries,
-	cardFor: CardFor = () => ErrorTypeCard,
-) => {
+const LocalErrorsView = (h: H, model: LocalErrorsModel, props: NativePageProps, queries: Queries) => {
 	const filters = errorsFiltersOf(searchParamsOf(props))
 	const activeFilterCount = Arr.filter([filters.service, filters.env, filters.rootOnly], Boolean).length
 	const stats = Option.getOrNull(Option.flatMap(AsyncResult.value(queries.summary), Option.fromNullishOr))
@@ -177,12 +161,12 @@ export const LocalErrorsView = (
 			toolbar: Toolbar(h).children(
 				ToolbarStats(h, "flex-wrap").children(
 					ToolbarStat(h, {
-						value: Math.round(stats?.totalErrors ?? 0),
+						value: Num.round(stats?.totalErrors ?? 0, 0),
 						label: "errors",
 						isDanger: true,
 					}),
 					ToolbarStat(h, {
-						value: Math.round(stats?.affectedTracesCount ?? 0),
+						value: Num.round(stats?.affectedTracesCount ?? 0, 0),
 						label: "affected traces",
 					}),
 					Typography(h, { size: "sm", tone: "muted", className: "whitespace-nowrap" }).children(
@@ -209,7 +193,7 @@ export const LocalErrorsView = (
 			onOpenFilters: LocalErrorsMessage.ClickedOpenFilters(),
 			onCloseFilters: LocalErrorsMessage.ClosedFilters(),
 		},
-		Content(h, props, queries, activeFilterCount, cardFor),
+		Content(h, props, queries, activeFilterCount),
 	)
 }
 
@@ -228,7 +212,7 @@ export const initialLocalErrorsModel: LocalErrorsModel = {
 const update: Parameters<typeof LocalErrorsDef.make>[0]["update"] = {
 	ClickedRefresh: ($) => {
 		if ($.model.isReloading) return $.model
-		const refreshVersion = $.model.refreshVersion + 1
+		const refreshVersion = Num.increment($.model.refreshVersion)
 		return $.evolve({ refreshVersion, isReloading: true })
 			.run(RefreshErrors.make({}))
 			.run(RefetchedInPlace.make({}))

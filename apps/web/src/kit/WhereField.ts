@@ -4,7 +4,7 @@ import { Command, Component, Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { QUERY_BUILDER_DATA_SOURCES, QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { liftPlacedToTopLayer } from "@maple/views/kit/overlay/top-layer"
-import { Effect, Option, Predicate, Result, Schema, Stream } from "effect"
+import { Number as Num, Effect, Option, Predicate, Result, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import {
 	getWhereClauseAutocomplete,
@@ -215,14 +215,18 @@ const WhereFieldDef = Html.component({
 			query: ReadWhereKeyValues,
 			args: ({ props, model }) => {
 				const request = requestOf(props.lookups.attr, model.activeAttributeKey)
-				return request === undefined ? undefined : { request }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(request), (request) => ({ request })),
+				)
 			},
 		},
 		resourceValues: {
 			query: ReadWhereKeyValues,
 			args: ({ props, model }) => {
 				const request = requestOf(props.lookups.resource, model.activeResourceAttributeKey)
-				return request === undefined ? undefined : { request }
+				return Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(request), (request) => ({ request })),
+				)
 			},
 		},
 	},
@@ -279,7 +283,13 @@ export const WhereFieldNoDeps = WhereFieldDef.make({
 			case "MovedSuggestion": {
 				if (!isOpen()) return caret
 				const count = autocompleteAt(props, caret, $.queries).suggestions.length
-				return { ...caret, activeIndex: (caret.activeIndex + message.step + count) % count }
+				return {
+					...caret,
+					activeIndex: Num.remainder(
+						Num.sum(Num.sum(caret.activeIndex, message.step), count),
+						count,
+					),
+				}
 			}
 			case "DismissedSuggestions":
 				return isOpen() ? { ...caret, isDismissed: true } : caret

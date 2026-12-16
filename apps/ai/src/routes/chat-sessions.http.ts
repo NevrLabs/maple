@@ -39,7 +39,18 @@ import {
 } from "@maple/domain/chat-session-stub"
 import { ChatSessions } from "@maple/backend/platform/bindings"
 import { Database } from "@maple/backend/platform/DatabaseLive"
-import { Array as Arr, Context, Effect, Layer, Option, Result, Schema, Stream, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Result,
+	Schema,
+	Stream,
+	String as Str,
+} from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { Investigations } from "@maple/db/tables"
@@ -66,7 +77,7 @@ const encodeHistory = Schema.encodeUnknownSync(ChatHistoryResponse)
 const encodeSend = Schema.encodeUnknownSync(ChatSendResponse)
 const decodeSendRequest = Schema.decodeUnknownEffect(Schema.fromJsonString(ChatSendRequest))
 /** Room for the longest allowed text JSON-escaped (6 bytes a char at worst), so the read stays bounded. */
-const MAX_SEND_BODY_BYTES = MAX_CHAT_SEND_TEXT_CHARS * 6 + 1024
+const MAX_SEND_BODY_BYTES = Num.sum(Num.multiply(MAX_CHAT_SEND_TEXT_CHARS, 6), 1024)
 
 /**
  * A Durable Object call that did not complete.

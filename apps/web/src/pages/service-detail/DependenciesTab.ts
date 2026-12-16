@@ -22,12 +22,11 @@ import { ServiceDetailMessage as Message } from "./messages"
 import type { Detail } from "./state"
 import type { DependencyBundle } from "./data"
 import { barCell, headLabel, rangeNote, sortColumnHead, tableSkeletonHead, tableTitle } from "./TableCells"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
 import { stripClass } from "@maple/views/kit/rule.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
-import { Badge } from "@maple/views/kit/Display"
+import { Badge, type BadgeOptions } from "@maple/views/kit/Display"
 import { EmptyMessage } from "@maple/views/kit/Empty"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
@@ -44,25 +43,22 @@ import { ErrorRateValue, LatencyValue } from "@maple/views/kit/Values"
 
 type H = Html.H<Message>
 
-// `tone` recolours the neutral chip for a kind without a status tone.
-type KindBadge = Readonly<{ label: string; variant?: "info"; tone?: string; icon: IconName }>
+type KindBadge = Readonly<{ label: string; variant: NonNullable<BadgeOptions["variant"]>; icon: IconName }>
 
-const BADGE = new Map<DependencyKind, KindBadge>([
-	["service", { label: "Service", variant: "info", icon: "ServerIcon" }],
-	["database", { label: "Database", tone: "bg-chart-3/10 text-chart-3", icon: "DatabaseIcon" }],
-	["http", { label: "HTTP", tone: "bg-surface-sunken text-muted-foreground", icon: "GlobeIcon" }],
-	["messaging", { label: "Queue", tone: "bg-chart-4/10 text-chart-4", icon: "PaperPlaneIcon" }],
-	["rpc", { label: "RPC", tone: "bg-chart-5/10 text-chart-5", icon: "NetworkNodesIcon" }],
-])
+const BADGE = {
+	service: { label: "Service", variant: "info", icon: "ServerIcon" },
+	database: { label: "Database", variant: "chart-3", icon: "DatabaseIcon" },
+	http: { label: "HTTP", variant: "sunken", icon: "GlobeIcon" },
+	messaging: { label: "Queue", variant: "chart-4", icon: "PaperPlaneIcon" },
+	rpc: { label: "RPC", variant: "chart-5", icon: "NetworkNodesIcon" },
+} as const satisfies Record<DependencyKind, KindBadge>
 
 const typeBadge = (h: H, kind: DependencyKind) => {
-	const entry: KindBadge = BADGE.get(kind) ?? { label: kind, icon: "GlobeIcon" }
-	return Badge(h, {
-		variant: entry.variant ?? "secondary",
-		size: "sm",
-		caps: true,
-		className: entry.tone,
-	}).children(Icon(h, entry.icon, { size: 10 }), entry.label)
+	const entry = BADGE[kind]
+	return Badge(h, { variant: entry.variant, size: "sm", caps: true }).children(
+		Icon(h, entry.icon, { size: 10 }),
+		entry.label,
+	)
 }
 
 /** "~" when estimated; an estimate carries its tooltip trigger. */
@@ -128,8 +124,8 @@ const dependencyRow = (h: H, row: DependencyRow, maxima: Readonly<{ calls: numbe
 const dependencyTable = (h: H, model: Detail, rows: ReadonlyArray<DependencyRow>) => {
 	const sort = model.sorts.dependencies
 	const maxima = Arr.reduce(rows, { calls: 0, p95: 0 }, (acc, row) => ({
-		calls: Math.max(acc.calls, row.callsPerSec),
-		p95: Math.max(acc.p95, row.p95DurationMs),
+		calls: Num.ReducerMax.combine(acc.calls, row.callsPerSec),
+		p95: Num.ReducerMax.combine(acc.p95, row.p95DurationMs),
 	}))
 	const sorted = sortRows(rows, sort, (row, key) =>
 		key === "errorRate" ? row.errorRate : key === "p95DurationMs" ? row.p95DurationMs : row.callsPerSec,
@@ -266,11 +262,13 @@ const dependenciesBody = (h: H, model: Detail, bundle: DependencyBundle, isWaiti
 	const window = model.window
 	const startMs = window === null ? 0 : parseWarehouseDateTime(window.startTime)
 	const endMs = window === null ? 0 : parseWarehouseDateTime(window.endTime)
-	const seconds = startMs > 0 && endMs > 0 ? Math.max((endMs - startMs) / 1000, 1) : 3600
+	const seconds =
+		startMs > 0 && endMs > 0
+			? Num.ReducerMax.combine(Num.divideUnsafe(Num.subtract(endMs, startMs), 1000), 1)
+			: 3600
 	const rows = foldHostRows(dependencyRows(bundle, seconds))
 	const summary = dependencySummary(rows)
-	return h.div
-		.class(cn(vstackClass({ gap: "3" }), refreshingClass(isWaiting)))
+	return VStack(h, { gap: "3", className: refreshingClass(isWaiting) })
 		.attr("aria-busy", isWaiting ? "true" : undefined)
 		.children(
 			summary === undefined ? [] : [summaryStrip(h, summary)],

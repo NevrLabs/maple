@@ -11,7 +11,7 @@ import {
 	formatPercent,
 } from "@maple/ui/lib/format"
 import { errorRateLevel } from "@maple/ui/lib/error-rate"
-import { TONE_SOFT, type Tone } from "@maple/ui/lib/tone"
+import { type Tone } from "@maple/ui/lib/tone"
 import { formatTimeInTimezone } from "@maple/ui/lib/timezone-format"
 import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
@@ -45,7 +45,7 @@ import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { Typography } from "@maple/views/kit/Typography"
 import { columnClass } from "@maple/views/kit/column.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr, Order, String as Str } from "effect"
+import { Number as Num, Array as Arr, Order, String as Str, Option } from "effect"
 import { dayKey, dayLabel } from "../../kit/day-label"
 import { WORKFLOW_LABEL } from "../../kit/issue-workflow"
 import { browserIconFor, osIconFor } from "../../kit/SessionMarks"
@@ -210,7 +210,7 @@ export const UserTabs = <M>(h: Html.H<M>, detail: UserDetail, options: UserDetai
 				href: options.hrefOf(tab),
 				label: TAB_LABEL[tab],
 				icon: TAB_ICON[tab],
-				count: count === undefined ? undefined : formatNumber(count),
+				count: Option.getOrUndefined(Option.map(Option.fromUndefinedOr(count), formatNumber)),
 				countTone: tab === "errors" && count !== undefined && count > 0 ? "error" : "muted",
 				onClick: options.onSelectTab(tab),
 				isCurrent: tab === options.tab,
@@ -311,7 +311,9 @@ export type UserGroupStats<M = never> =
 	| null
 
 const shareOf = (count: number, of: number): string | undefined =>
-	count === 0 ? undefined : `${formatPercent(count / Math.max(1, of))} of group`
+	count === 0
+		? undefined
+		: `${formatPercent(Num.divideUnsafe(count, Num.ReducerMax.combine(1, of)))} of group`
 
 /** The group's name, a link to its users, over its id when the name stands in for it. */
 const groupHeading = <M>(
@@ -375,15 +377,21 @@ const groupFigures = <M>(
 			{
 				label: "Active 24h",
 				value: formatNumber(stats.activeToday),
-				...(activeShare !== undefined && { detail: activeShare }),
+				...Option.match(Option.fromUndefinedOr(activeShare), {
+					onNone: () => undefined,
+					onSome: (activeShare) => ({ detail: activeShare }),
+				}),
 			},
 			{
 				label: "Hit an error",
 				value: formatNumber(stats.withErrors),
-				...(errorShare !== undefined && { detail: errorShare }),
+				...Option.match(Option.fromUndefinedOr(errorShare), {
+					onNone: () => undefined,
+					onSome: (errorShare) => ({ detail: errorShare }),
+				}),
 				...(stats.withErrors > 0 && { tone: "error" as const }),
 			},
-			{ label: "Sessions per user", value: perUserText(stats.sessions / stats.users) },
+			{ label: "Sessions per user", value: perUserText(Num.divideUnsafe(stats.sessions, stats.users)) },
 		]),
 		...(groupHref === null
 			? []
@@ -612,7 +620,7 @@ const namespacesGroup = <M>(
 	namespaces: ReadonlyArray<Readonly<{ name: string; signals: number }>>,
 	scope: UserNamespaceScope<M>,
 ) => {
-	const total = Arr.reduce(namespaces, 0, (sum, namespace) => sum + namespace.signals)
+	const total = Arr.reduce(namespaces, 0, (sum, namespace) => Num.sum(sum, namespace.signals))
 	if (namespaces.length === 0)
 		return DetailRailGroup(h, "Namespaces").children(
 			Typography(h, { size: "xs", tone: "subtle" }).children("No namespace recorded in this window"),
@@ -620,7 +628,7 @@ const namespacesGroup = <M>(
 	return DetailRailGroup(h, "Namespaces").children(
 		Arr.map(namespaces, (namespace) => {
 			const isActive = namespace.name === scope.active
-			const share = total === 0 ? 0 : namespace.signals / total
+			const share = total === 0 ? 0 : Num.divideUnsafe(namespace.signals, total)
 			const row = (className?: string) =>
 				VStack(h, { gap: "1", as: "span", className: cn("px-1.5 py-1.5", className) }).children(
 					HStack(h, { gap: "2", as: "span" }).children(
@@ -785,7 +793,8 @@ const activityRow = <M>(h: Html.H<M>, item: ActivityItem, timeZone: string) =>
 			HStack(h, { gap: "2", className: "min-w-0" }).children(
 				Badge(h, {
 					variant: "tag",
-					className: cn("shrink-0", TONE_SOFT[KIND_TONE[item.kind]]),
+					className: "shrink-0",
+					softTone: KIND_TONE[item.kind],
 				}).children(KIND_LABEL[item.kind]),
 				Typography(h, { size: "xs", weight: "medium", truncate: true }).children(item.title),
 			),
@@ -1077,7 +1086,9 @@ const operationsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
 						h,
 						operation.errors === 0
 							? EMPTY_VALUE
-							: formatPercent(operation.errors / operation.requests, { floor: 0.001 }),
+							: formatPercent(Num.divideUnsafe(operation.errors, operation.requests), {
+									floor: 0.001,
+								}),
 						"w-20 shrink-0",
 						{ right: true, mono: false, tone: operation.errors === 0 ? "muted" : "error" },
 					),
@@ -1271,7 +1282,7 @@ const mcpBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
 								}),
 								cellText(
 									h,
-									formatLatency(session.lastSeenMs - session.firstSeenMs),
+									formatLatency(Num.subtract(session.lastSeenMs, session.firstSeenMs)),
 									"w-16 shrink-0",
 									{
 										right: true,

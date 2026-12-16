@@ -1,6 +1,6 @@
 /** The PlanetScale database page's fixture rows and states, shared by its baselines, parity, story tests and lab. */
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, String as Str } from "effect"
+import { Number as Num, Array as Arr, String as Str } from "effect"
 import type {
 	BranchStat,
 	DatabaseList,
@@ -42,8 +42,8 @@ export const branchStat = (branch: string, connections: number, storage: number 
 	branch,
 	database: DB,
 	connectionsAvg: connections,
-	connectionsMax: connections * 1.5,
-	cpuMaxPercent: 30 + connections / 10,
+	connectionsMax: Num.multiply(connections, 1.5),
+	cpuMaxPercent: Num.sum(30, Num.divideUnsafe(connections, 10)),
 	memMaxPercent: 60,
 	replicaLagMaxSeconds: 0.4,
 	storageUsedPercent: storage,
@@ -54,26 +54,26 @@ export const BRANCH_STATS = [branchStat("main", 120, 72), branchStat("staging", 
 /** Hourly buckets over the default 12h window, ending at `NOW`. */
 export const SERIES: ReadonlyArray<TimeseriesRow> = Arr.makeBy(12, (index) => ({
 	bucket: `2026-10-01 ${Str.padStart(2, "0")(String(index))}:00:00`,
-	connectionsAvg: 100 + index * 4,
-	cpuMaxPercent: 30 + index,
+	connectionsAvg: Num.sum(100, Num.multiply(index, 4)),
+	cpuMaxPercent: Num.sum(30, index),
 	memMaxPercent: 60,
 	replicaLagMaxSeconds: 0.3,
-	storageUsedPercent: 70 + index * 0.2,
+	storageUsedPercent: Num.sum(70, Num.multiply(index, 0.2)),
 	storageSamples: 12,
 	storageCapacityBytes: 100e9,
-	storageUsedBytes: 70e9 + index * 0.2e9,
+	storageUsedBytes: Num.sum(70e9, Num.multiply(index, 0.2e9)),
 	walBytes: 2.3e9,
 	walSamples: 12,
 	queriesSamples: 12,
-	queries: 420 + index * 10,
+	queries: Num.sum(420, Num.multiply(index, 10)),
 	queryErrors: 0.5,
 	rowsSamples: 12,
-	rowsRead: 18_000 + index * 300,
+	rowsRead: Num.sum(18_000, Num.multiply(index, 300)),
 	rowsWritten: 900,
 	latencySamples: 12,
 	latencyP50Ms: 1.2,
 	latencyP95Ms: 6.5,
-	latencyP99Ms: 18 + index,
+	latencyP99Ms: Num.sum(18, index),
 	iopsSamples: 12,
 	iops: 310,
 	rssSamples: 12,
@@ -109,8 +109,13 @@ const event = (
 })
 
 export const EVENTS: ReadonlyArray<EventEntry> = [
-	event("12", "deploy_request.schema_applied", "Add index on orders.customer_id", NOW - 2 * 3_600_000),
-	event("11", "branch.sleeping", "pr-42 went to sleep", NOW - 5 * 3_600_000, {
+	event(
+		"12",
+		"deploy_request.schema_applied",
+		"Add index on orders.customer_id",
+		Num.subtract(NOW, Num.multiply(2, 3_600_000)),
+	),
+	event("11", "branch.sleeping", "pr-42 went to sleep", Num.subtract(NOW, Num.multiply(5, 3_600_000)), {
 		branchName: "pr-42",
 		actorLogin: null,
 		url: null,
@@ -133,7 +138,7 @@ export const insights = (overrides: Partial<QueryInsights> = {}): QueryInsights 
 			p50LatencyMillis: 4,
 			p99LatencyMillis: 40,
 			rowsReadPerQuery: 12,
-			lastRunAt: NOW - 60_000,
+			lastRunAt: Num.subtract(NOW, 60_000),
 		},
 		{
 			fingerprint: "f2",

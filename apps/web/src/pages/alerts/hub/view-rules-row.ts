@@ -22,7 +22,7 @@ import type { Html } from "effect/ui/html"
 import type { Tone } from "@maple/ui/lib/tone"
 import { HubMessage as Message, type RuleBucket } from "./messages"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { styleText } from "@maple/views/kit/style-text"
 import { Badge } from "@maple/views/kit/Display"
 import { HStack } from "@maple/views/kit/Stack"
@@ -161,29 +161,28 @@ export const headroomMeter = (
 	const label = meter.breached
 		? "over threshold"
 		: meter.headroom !== null
-			? `${Math.round(meter.headroom * 100)}% headroom`
+			? `${Num.round(Num.multiply(meter.headroom, 100), 0)}% headroom`
 			: "within threshold"
 	return h.div.class("min-w-0 space-y-1").children(
 		h.div.class("relative h-1.5 rounded-full bg-muted").children(
 			h.span
 				.class(cn("absolute inset-y-0 left-0 rounded-full", HEADROOM_FILL[tone]))
-				.attr("style", styleText({ width: `${meter.fill * 100}%` })),
+				.attr("style", styleText({ width: `${Num.multiply(meter.fill, 100)}%` })),
 			Arr.map(meter.ticks, (tick) =>
 				h.span
 					.class("absolute -top-0.5 h-2.5 w-px bg-foreground/70")
 					.attr("aria-hidden", "true")
 					.key(String(tick))
-					.attr("style", styleText({ left: `${tick * 100}%` })),
+					.attr("style", styleText({ left: `${Num.multiply(tick, 100)}%` })),
 			),
 		),
-		h.p
-			.class(
-				cn(
-					"truncate font-mono text-2xs",
-					meter.breached ? "text-severity-error" : "text-muted-foreground",
-				),
-			)
-			.children(formatSignalValue(rule.signalType, value), " · ", label),
+		Typography(h, {
+			as: "p",
+			truncate: true,
+			mono: true,
+			size: "2xs",
+			tone: meter.breached ? "error" : "muted",
+		}).children(formatSignalValue(rule.signalType, value), " · ", label),
 	)
 }
 
@@ -205,9 +204,7 @@ export const routesTo = (
 	warnWhenEmpty: boolean,
 ) => {
 	if (destinations.length === 0)
-		return h.span
-			.class(cn("text-xs", warnWhenEmpty ? "text-severity-warn" : "text-muted-foreground"))
-			.children("Nobody")
+		return Typography(h, { size: "xs", tone: warnWhenEmpty ? "warning" : "muted" }).children("Nobody")
 	const names = Arr.join(
 		Arr.map(destinations, (d) => d.name),
 		", ",

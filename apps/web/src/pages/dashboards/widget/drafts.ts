@@ -13,7 +13,7 @@ import {
 } from "@maple/query-model"
 import { METRICS_PERCENTILES } from "@maple/domain/query-engine"
 import { widgetUnitFromOtel } from "@maple/views/lib/otel-units"
-import { Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, Record as Rec, Schema, Array as Arr, String as Str } from "effect"
 import { keepsMetricUnit } from "../../metrics/detail-derive"
 import type { FormulaDraft, QueryDraft } from "./editor-state"
 
@@ -58,9 +58,10 @@ const normalizeLoadedQuery = (raw: QueryBuilderQueryDraftPayload, index: number)
 			metricName: metrics?.metricName ?? "",
 			metricType,
 			isMonotonic: metrics?.isMonotonic ?? metrics?.metricType === "sum",
-			...(metrics?.spaceAggregation === undefined
-				? undefined
-				: { spaceAggregation: metrics.spaceAggregation }),
+			...Option.match(Option.fromUndefinedOr(metrics?.spaceAggregation), {
+				onNone: () => undefined,
+				onSome: (spaceAggregation) => ({ spaceAggregation }),
+			}),
 		}
 	}
 	if (source === "logs") return { ...shared, dataSource: "logs" }
@@ -212,10 +213,10 @@ const uniqueName = (taken: ReadonlyArray<string>, base: string): string => {
 	if (!taken.includes(base)) return base
 	const suffix = Option.getOrElse(
 		Arr.findFirst(
-			Array.from({ length: taken.length + 1 }, (_, index) => index + 2),
+			Array.from({ length: Num.increment(taken.length) }, (_, index) => Num.sum(index, 2)),
 			(candidate) => !taken.includes(`${base} (${candidate})`),
 		),
-		() => taken.length + 2,
+		() => Num.sum(taken.length, 2),
 	)
 	return `${base} (${suffix})`
 }

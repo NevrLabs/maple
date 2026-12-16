@@ -35,7 +35,7 @@ import {
 	WorkloadDetailSummaryRequest,
 } from "@maple/domain/http/query-engine"
 import { utcSecondsParam } from "../ch/tables"
-import { Array as Arr, DateTime, Effect, Result, Schema } from "effect"
+import { Number as Num, Array as Arr, DateTime, Effect, Result, Schema } from "effect"
 import type { QueryBuilderError } from "@maple-dev/effect-orm/clickhouse"
 import {
 	type BuilderFixture,
@@ -74,9 +74,9 @@ const USER_ANALYTICS_SERVICE_SCOPE = {
 	services: ["storefront-web"],
 	eventServices: ["storefront-web"],
 } as const
-const FIXTURE_END_DAY = Math.floor(DateTime.toEpochMillis(END_UTC) / 86_400_000)
-const USER_ANALYTICS_DAYS = { startDay: FIXTURE_END_DAY - 90, endDay: FIXTURE_END_DAY }
-const USER_ANALYTICS_HISTORY = { ...USER_ANALYTICS_DAYS, historyDay: FIXTURE_END_DAY - 366 }
+const FIXTURE_END_DAY = Math.floor(Num.divideUnsafe(DateTime.toEpochMillis(END_UTC), 86_400_000))
+const USER_ANALYTICS_DAYS = { startDay: Num.subtract(FIXTURE_END_DAY, 90), endDay: FIXTURE_END_DAY }
+const USER_ANALYTICS_HISTORY = { ...USER_ANALYTICS_DAYS, historyDay: Num.subtract(FIXTURE_END_DAY, 366) }
 const USER_ANALYTICS_PARAMS = { orgId: ORG_ID }
 const SESSION_ID = "sess_0af7651916cd43dd"
 const TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
@@ -420,7 +420,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 					}),
 				),
 				window,
@@ -436,7 +436,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelQuery({
 						steps: REFERRAL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 						filters: WEB_ANALYTICS_ALL_FILTERS,
 					}),
 				),
@@ -485,7 +485,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelBreakdownQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 						breakdownBy: "utmSource",
 						limit: 10,
 					}),
@@ -503,7 +503,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelBreakdownQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 						breakdownBy: "user:plan",
 						userPropertyFilters: [{ key: "role", value: "admin", mode: "equals" }],
 						groupPropertyFilters: [{ key: "tier", value: "gold", mode: "equals", negated: true }],
@@ -523,7 +523,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelBreakdownQuery({
 						steps: REFERRAL_STEPS,
 						keyBy: "user",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 						breakdownBy: "attribute:plan",
 						limit: 5,
 					}),
@@ -541,7 +541,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "group",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 					}),
 				),
 				window,
@@ -557,7 +557,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelCoverageQuery({
 						steps: REFERRAL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 					}),
 				),
 				window,
@@ -656,7 +656,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelTimingQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "person",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 					}),
 				),
 				window,
@@ -672,7 +672,7 @@ const productEventsFixtures: ReadonlyArray<BuilderFixture> = [
 					CH.productEventsFunnelLeaversQuery({
 						steps: FUNNEL_STEPS,
 						keyBy: "visitor",
-						windowSeconds: 7 * 86_400,
+						windowSeconds: Num.multiply(7, 86_400),
 						filters: WEB_ANALYTICS_ALL_FILTERS,
 					}),
 				),
@@ -1526,6 +1526,21 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	})),
 	{
+		// observability metricDistribution: the units of the datapoints a distribution read.
+		module: "metrics",
+		name: "histogramUnitsQuery",
+		label: "filtered",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.histogramUnitsQuery({
+					metricType: "histogram",
+					serviceName: "api",
+					environments: ["production"],
+				}),
+				{ ...window, metricName: "http.server.request.duration" },
+			),
+	},
+	{
 		// apps/api route `metricExemplars`: the traces behind the metric chart.
 		module: "metrics",
 		name: "metricExemplarsQuery",
@@ -1557,6 +1572,27 @@ const remainderFixtures: ReadonlyArray<BuilderFixture> = [
 				}),
 			),
 	},
+	// query_data's unit line: every unit a metric declared in range, newest first.
+	...Arr.map(
+		[
+			["org-wide", undefined],
+			["one service", "api"],
+		] as const,
+		([label, serviceName]): BuilderFixture => ({
+			module: "metrics",
+			name: "metricDeclaredUnitsQuery",
+			label,
+			compile: () =>
+				CH.compileUnsafe(
+					CH.metricDeclaredUnitsQuery({
+						metricName: "http.server.request.duration",
+						metricType: "histogram",
+						serviceName,
+					}),
+					window,
+				),
+		}),
+	),
 ]
 
 const searchConsoleWindow = {
@@ -2221,7 +2257,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 
 	// Error fixtures reached through ErrorsService, v2 telemetry, and observability.
 	{
-		// telemetry.http.ts v2GetSpan / observability/span-detail.ts
+		// telemetry.http.ts v2GetSpan / query-engine.http.ts spanDetail / observability/span-detail.ts
 		module: "errors",
 		name: "spanDetailQuery",
 		label: "default",
@@ -2239,20 +2275,22 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 	},
 	{
-		// query-engine.http.ts spanDetail, after the detail row resolves the span's keys
+		// dashboard-reads spanHierarchy / inspect-trace, counting a trace past the span cap
 		module: "errors",
-		name: "spanEventsQuery",
+		name: "traceSpanCountQuery",
 		label: "default",
+		compile: () => viaRegistry(Queries.spanHierarchyCount, { traceId: TRACE_ID }),
+	},
+	{
+		module: "errors",
+		name: "traceSpanCountQuery",
+		label: "narrowByTime",
 		compile: () =>
-			CH.compileUnsafe(
-				CH.spanEventsQuery({
-					traceId: TRACE_ID,
-					spanId: SPAN_ID,
-					serviceName: "api",
-					spanName: "GET",
-				}),
-				window,
-			),
+			viaRegistry(Queries.spanHierarchyCount, {
+				traceId: TRACE_ID,
+				startTime: START_TIME,
+				endTime: END_TIME,
+			}),
 	},
 	{
 		// query-engine.http.ts traceSpanEvents, the trace timeline's event markers
@@ -2260,6 +2298,20 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		name: "spanEventsByTraceQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.spanEventsByTraceQuery({ traceId: TRACE_ID }), window),
+	},
+	{
+		// inspect-trace: per-span event counts, first exception and sampling weight
+		module: "errors",
+		name: "traceSpanSignalsQuery",
+		label: "default",
+		compile: () => CH.compileUnsafe(CH.traceSpanSignalsQuery({ traceId: TRACE_ID }), { orgId: ORG_ID }),
+	},
+	{
+		module: "errors",
+		name: "traceSpanSignalsQuery",
+		label: "narrowByTime",
+		compile: () =>
+			CH.compileUnsafe(CH.traceSpanSignalsQuery({ traceId: TRACE_ID, narrowByTime: true }), window),
 	},
 	{
 		// ErrorsService errorIssuesScan (the scheduled sweep)
@@ -2693,6 +2745,24 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		name: "runningCommitsQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.runningCommitsQuery(), window),
+	},
+
+	{
+		module: "deployment-traffic",
+		name: "deploymentTrafficQuery",
+		label: "regionalRollout",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.deploymentTrafficQuery({
+					environment: "production",
+					region: "eu",
+					targets: [
+						{ service: "api", release: "a123456" },
+						{ service: "web", release: "b123456" },
+					],
+				}),
+				window,
+			),
 	},
 
 	// MCP `service_deployments`, `route_usage` and `ingest_freshness`.
@@ -3519,7 +3589,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 				CH.podGaugeTimeseriesQuery({
 					podName: "api-7d9f8b6c5-x2n4k",
 					namespace: "backend",
-					metricName: "k8s.pod.cpu.utilization",
+					metricName: "k8s.pod.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
@@ -3559,7 +3629,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 			CH.compileUnsafe(
 				CH.nodeGaugeTimeseriesQuery({
 					nodeName: "ip-10-0-1-42.ec2.internal",
-					metricName: "k8s.node.cpu.utilization",
+					metricName: "k8s.node.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
@@ -3574,7 +3644,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					kind: "deployment",
 					workloadName: "api",
 					namespace: "backend",
-					metricName: "k8s.pod.cpu.utilization",
+					metricName: "k8s.pod.cpu.usage",
 				}),
 				{ ...window, bucketSeconds: 300 },
 			),
@@ -4339,6 +4409,26 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "promql",
+		name: "promqlSelectorQuery",
+		label: "target_info",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlSelectorQuery({
+					table: "target_info",
+					component: "value",
+					targets: [],
+					widthMs: 60_000,
+					needsValues: false,
+					accumulateDeltas: false,
+					limit: 1001,
+					conditions: () => [],
+					boundConditions: () => [],
+				}),
+				PROMQL_SELECTOR_PARAMS,
+			),
+	},
+	{
+		module: "promql",
 		name: "promqlCatalogQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.promqlCatalogQuery({ limit: 50_000 }), window),
@@ -4409,6 +4499,22 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 					metrics: [{ metricName: "http.server.requests", unit: "1" }],
 					conditions: () => [],
 					limit: 10_000,
+				}),
+				PROMQL_RANGE_PARAMS,
+			),
+	},
+	{
+		module: "promql",
+		name: "promqlExemplarsQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.promqlExemplarsQuery({
+					table: "metrics_histogram",
+					metrics: [{ metricName: "http.server.duration", unit: "s" }],
+					conditions: () => [],
+					slotMs: 12_000,
+					limit: 101,
 				}),
 				PROMQL_RANGE_PARAMS,
 			),

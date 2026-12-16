@@ -27,9 +27,10 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { Sources, type SourceRow } from "@maple/db/tables"
 import { CH, formatWarehouseDateTime } from "@maple/query-engine"
 import {
+	DateTime,
+	Number as Num,
 	Array as Arr,
 	Clock,
-	DateTime,
 	Context,
 	Effect,
 	Layer,
@@ -73,13 +74,13 @@ const toPersistenceError = (error: DatabaseError) => new SourcePersistenceError(
 const invalid = (message: string) => new SourceValidationError({ message })
 
 const decodeIsoSync = Schema.decodeUnknownSync(IsoDateTimeString)
-const toIso = (epochMs: number) => decodeIsoSync(new Date(epochMs).toISOString())
+const toIso = (epochMs: number) => decodeIsoSync(DateTime.formatIso(DateTime.makeUnsafe(epochMs)))
 
 // A browser source gets a public token (`maple_src_pk_`), safe in client code; the gateway treats both alike.
 const generateSecret = (platform: SourcePlatform) => {
 	const prefix = sourceTokenPrefix(platform)
 	const secret = `${prefix}${randomBytes(24).toString("base64url")}`
-	return { secret, keyPrefix: Str.slice(0, prefix.length + 5)(secret) }
+	return { secret, keyPrefix: Str.slice(0, Num.sum(prefix.length, 5))(secret) }
 }
 
 const isoOrNull = (epochMs: number | null) => (epochMs === null ? null : toIso(epochMs))

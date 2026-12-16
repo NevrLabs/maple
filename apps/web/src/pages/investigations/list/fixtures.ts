@@ -10,7 +10,6 @@ import { Effect, Layer } from "effect"
 import type { InvestigationsSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-
 import {
 	type InvestigationPage,
 	ListInvestigationsPage,

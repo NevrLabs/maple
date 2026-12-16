@@ -29,12 +29,7 @@ import {
 	ListRepoScanRepositories,
 	ReadRepoScanClock,
 } from "../../../queries/security-repo-scan"
-import {
-	type FixtureGrants,
-	grantsLayer,
-	SECURITY_NOW_MS,
-	securityFixtureEnvelope,
-} from "../fixtures"
+import { type FixtureGrants, grantsLayer, SECURITY_NOW_MS } from "../fixtures"
 import {
 	PollRepoScans,
 	RefreshRepoScanFindings,
@@ -74,7 +69,7 @@ const failureOf = (state: "forbidden" | "error") =>
 		? toLoadFailure(new RepoScanForbiddenError({ message: "Missing security:manage" }))
 		: toLoadFailure(new IntegrationsPersistenceError({ message: "Database unavailable" }))
 
-/** One lab state of one page, as the Foldkit lab answered it. */
+/** One lab state of one page. */
 export const repoScanFixture = (kind: RepoScanFindingKind, state: RepoScanState): RepoScanFixture => {
 	const now = SECURITY_NOW_MS
 	const findings = kind === "secret" ? secretsOf(now) : misconfigurationsOf(now)
@@ -117,7 +112,7 @@ export const repoScanFixture = (kind: RepoScanFindingKind, state: RepoScanState)
 	}
 }
 
-/** Every state of both pages, named `<kind>-<state>` as the baselines are. */
+/** Every state of both pages, named `<kind>-<state>`. */
 export const REPO_SCAN_FIXTURES: ReadonlyArray<readonly [string, RepoScanFixture]> = Arr.flatMap(
 	["secret", "misconfiguration"] as const,
 	(kind) =>
@@ -154,6 +149,3 @@ export const repoScanFixtureProps = <E extends NativePageEnvelope>(
 	context: { ...envelope.context, hasSecurityPosture: fixture.isEnabled },
 	kind: fixture.kind,
 })
-
-export const repoScanFixtureEnvelope = (fixture: RepoScanFixture) =>
-	repoScanFixtureProps(securityFixtureEnvelope("org_lab"), fixture)

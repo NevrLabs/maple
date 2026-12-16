@@ -1,6 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** The destination dialog on fixture reads, for its parity and behaviour tests and the lab: no API, no writes. */
+/** The destination dialog on fixture reads, for its behaviour tests. */
 import { Effect, Layer } from "effect"
 import { ListOrgMembers } from "../../queries/oncall"
 import {

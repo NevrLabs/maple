@@ -34,7 +34,6 @@ const readFailed = toLoadFailure(
 	new AuditTrailPersistenceError({ message: "The audit trail could not be read" }),
 )
 
-/** Each state the page draws, as the lab and the baselines name it. */
 export const DETECTIONS_STATES: ReadonlyArray<readonly [string, DetectionsFixture]> = [
 	["detections", { grants: "admin", list: Effect.succeed(detectionsOf(SECURITY_NOW_MS)) }],
 	["detections-empty", { grants: "admin", list: Effect.succeed(noDetections) }],

@@ -3,6 +3,7 @@ import type { V2UptimeMonitorTestResult } from "@maple/domain/http/v2"
 import { httpMonitor, monitorId } from "../../../kit/uptime/test-monitors"
 
 export const ZONES: ReadonlyArray<string> = ["UTC", "Europe/Paris", "America/New_York"]
+
 export const PASSED_TEST: V2UptimeMonitorTestResult = {
 	object: "uptime_monitor.test_result",
 	ok: true,

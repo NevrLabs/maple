@@ -5,13 +5,11 @@ import { Component } from "effect/ui"
 import { AWS_INFRA_KINDS } from "@maple/domain/aws-infra"
 import type { V2AwsIntegration } from "@maple/domain/http/v2"
 import { pluralize } from "@maple/ui/lib/format"
-import { cn } from "@maple/ui/lib/utils"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Icon } from "@maple/views/kit/Icon"
-import { HStack } from "@maple/views/kit/Stack"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { vstackClass } from "@maple/views/kit/stack.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { resourceViews } from "../model/aws/derive"
 import { AppRoute, hrefOf } from "../../../route"
@@ -84,7 +82,7 @@ export const AwsListPageNoDeps = AwsListDef.make({
 		ClickedRetryStatus: ($) => $.run(RetryAwsStatus.make({})),
 		// The window re-reads up to now; a custom range cannot move, so its reads refetch too.
 		ClickedReload: ($) => {
-			const refreshVersion = $.model.refreshVersion + 1
+			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true })
 				.run(RefreshAwsInfra.make({}))
 				.run(CompleteAwsReloadSpin.make({ version: refreshVersion }))
@@ -163,7 +161,7 @@ export const AwsListPageNoDeps = AwsListDef.make({
 				),
 			},
 			[
-				h.div.class(cn(vstackClass({ gap: "4" }))).children(
+				VStack(h, { gap: "4" }).children(
 					AwsBody(h, search, h.queries.status, h.queries.fleet, {
 						window,
 						sparks: valueOf(h.queries.sparks) ?? [],

@@ -5,6 +5,7 @@ import type { ReplaysFacets } from "../../queries/replays-list"
 
 export const LIST_WINDOW = { startTime: "2026-09-30 12:00:00", endTime: "2026-10-01 12:00:00" }
 export const LIST_NOW = Date.UTC(2026, 9, 1, 12)
+
 export const sessionRow = (sessionId: string, userName = ""): SessionRow => ({
 	sessionId,
 	startTime: "2026-10-01 11:00:00",

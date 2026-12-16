@@ -7,6 +7,7 @@ import { formatWarehouseDateTime } from "@maple/query-client"
 import { formatLatency, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { EmptyMessage } from "@maple/views/kit/Empty"
+import { TextLink } from "@maple/views/kit/TextLink"
 import { Icon } from "@maple/views/kit/Icon"
 import { Pressable } from "@maple/views/kit/Pressable"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
@@ -14,7 +15,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { ROW_LINK_LIFT, RowLink } from "@maple/views/kit/Table"
 import { Typography } from "@maple/views/kit/Typography"
 import { formatDurationNs } from "@maple/web-data/lib/tool-analytics"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { formatClock } from "../../kit/timezone-zones"
 import type { SessionData, SessionsData } from "../../queries/mcp"
 import { StatRail, StatRailItem } from "../../kit/StatRail"
@@ -85,7 +86,7 @@ const FailedCell = <M>(h: Html.H<M>, errors: number) =>
 		cn("w-14", errors > 0 ? "text-severity-error" : "text-foreground-subtle"),
 	)
 
-const USER_CELL = "hidden w-36 shrink-0 truncate font-mono text-xs @min-[950px]/panel:block"
+const USER_CELL = "hidden w-36 shrink-0 truncate @min-[950px]/panel:block"
 
 /** Who the session belongs to: their name, else their id, linked to their user page; else nobody named. */
 const UserCell = <M>(
@@ -95,13 +96,17 @@ const UserCell = <M>(
 	userHref: (userId: string) => string,
 ) =>
 	user === null
-		? h.span.class(cn(USER_CELL, "text-foreground-subtle")).children(sessionUserLabel(user, userName))
-		: h.a
-				.attrs({
-					href: userHref(user),
-					title: `Open user ${user}`,
-					class: cn(USER_CELL, ROW_LINK_LIFT, "text-foreground hover:underline active:underline"),
-				})
+		? h.span
+				.class(cn(USER_CELL, "text-foreground-subtle font-mono text-xs"))
+				.children(sessionUserLabel(user, userName))
+		: TextLink(h, {
+				href: userHref(user),
+				tone: "foreground",
+				isMono: true,
+				size: "xs",
+				className: cn(USER_CELL, ROW_LINK_LIFT),
+			})
+				.attr("title", `Open user ${user}`)
 				.children(sessionUserLabel(user, userName))
 
 const SessionRow = <M>(h: Html.H<M>, row: McpSessionItem, options: SessionsBodyOptions<M>) =>
@@ -149,7 +154,7 @@ const SessionRow = <M>(h: Html.H<M>, row: McpSessionItem, options: SessionsBodyO
 			),
 			NumberCell(
 				h,
-				formatLatency(row.lastSeenMs - row.firstSeenMs),
+				formatLatency(Num.subtract(row.lastSeenMs, row.firstSeenMs)),
 				"hidden w-20 text-muted-foreground @min-[560px]/panel:block",
 			),
 			IdCell(h, formatClock(row.firstSeenMs, options.timeZone), "w-16 text-muted-foreground"),
@@ -170,7 +175,7 @@ const ActivityCut = <M>(h: Html.H<M>, data: SessionsData) =>
 const PartialCoverage = <M>(h: Html.H<M>, data: SessionsData) =>
 	data.inSession < data.toolCalls &&
 	FootNote(h).children(
-		`${formatNumber(data.toolCalls - data.inSession)} of ${formatNumber(data.toolCalls)} tool calls carry neither `,
+		`${formatNumber(Num.subtract(data.toolCalls, data.inSession))} of ${formatNumber(data.toolCalls)} tool calls carry neither `,
 		Attr(h, "mcp.session.id"),
 		" nor ",
 		Attr(h, "user.id"),
@@ -202,7 +207,8 @@ const SessionsOverview = <M>(h: Html.H<M>, data: SessionsData, options: Sessions
 			}),
 			StatRailItem(h, {
 				eyebrow: "Calls a session",
-				value: totals.sessions === 0 ? "–" : (totals.calls / totals.sessions).toFixed(1),
+				value:
+					totals.sessions === 0 ? "–" : Num.divideUnsafe(totals.calls, totals.sessions).toFixed(1),
 				subline: `${formatNumber(totals.calls)} tool calls`,
 			}),
 		),
@@ -312,7 +318,11 @@ const RequestRow = <M>(
 	ToolTableRow(h, { onClick: context.options.onOpenTrace(row.traceId) })
 		.key(row.spanId)
 		.children(
-			NumberCell(h, offsetLabel(row.timeMs - context.startMs), "w-20 text-left text-muted-foreground"),
+			NumberCell(
+				h,
+				offsetLabel(Num.subtract(row.timeMs, context.startMs)),
+				"w-20 text-left text-muted-foreground",
+			),
 			HStack(h, {
 				gap: "2",
 				align: "baseline",
@@ -424,7 +434,7 @@ const ToolRow = <M>(h: Html.H<M>, tool: SessionTool, max: number, options: Sessi
 
 const ToolsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions<M>) => {
 	const tools = sessionToolsOf(data.requests)
-	const max = Math.max(...Arr.map(tools, (tool) => tool.calls), 1)
+	const max = Num.ReducerMax.combineAll([...Arr.map(tools, (tool) => tool.calls), 1])
 	return h.section
 		.attrs({ "aria-label": "Tools", class: "@container/panel min-w-0 px-6 pt-6" })
 		.children(
@@ -448,7 +458,7 @@ const ToolsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOpti
 
 const RequestsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyOptions<M>) => {
 	const startMs = data.requests[0]?.timeMs ?? 0
-	const max = Math.max(...Arr.map(data.requests, (row) => row.durationNs), 1)
+	const max = Num.ReducerMax.combineAll([...Arr.map(data.requests, (row) => row.durationNs), 1])
 	return h.section
 		.attrs({ "aria-label": "Requests", class: "@container/panel min-w-0 px-6 pt-6 pb-6" })
 		.children(
@@ -491,7 +501,7 @@ const RequestsPanel = <M>(h: Html.H<M>, data: SessionData, options: SessionBodyO
 const SessionStats = <M>(h: Html.H<M>, data: SessionData) => {
 	const calls = sessionCalls(data.requests)
 	const failed = Arr.filter(calls, (row) => row.errorType !== null).length
-	const callTime = Arr.reduce(calls, 0, (sum, row) => sum + row.durationNs)
+	const callTime = Arr.reduce(calls, 0, (sum, row) => Num.sum(sum, row.durationNs))
 	const requests = `${data.isTruncated ? "the first " : ""}${formatNumber(data.requests.length)} ${pluralize(data.requests.length, "request")}`
 	return StatRail(h, { columns: 4, isFlush: true }).children(
 		StatRailItem(h, {
@@ -504,7 +514,9 @@ const SessionStats = <M>(h: Html.H<M>, data: SessionData) => {
 			value: formatNumber(failed),
 			valueClassName: failed > 0 ? "text-severity-error" : undefined,
 			subline:
-				calls.length === 0 ? undefined : `${Math.round((failed / calls.length) * 100)}% of calls`,
+				calls.length === 0
+					? undefined
+					: `${Num.round(Num.multiply(Num.divideUnsafe(failed, calls.length), 100), 0)}% of calls`,
 		}),
 		StatRailItem(h, {
 			eyebrow: "Length",
@@ -514,7 +526,10 @@ const SessionStats = <M>(h: Html.H<M>, data: SessionData) => {
 		StatRailItem(h, {
 			eyebrow: "Time in tools",
 			value: formatDurationNs(callTime),
-			subline: calls.length === 0 ? undefined : `${formatDurationNs(callTime / calls.length)} a call`,
+			subline:
+				calls.length === 0
+					? undefined
+					: `${formatDurationNs(Num.divideUnsafe(callTime, calls.length))} a call`,
 		}),
 	)
 }

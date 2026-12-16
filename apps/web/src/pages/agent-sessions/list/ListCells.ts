@@ -18,9 +18,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Measure, NIL_VALUE } from "@maple/views/kit/Values"
 import { RowLink } from "@maple/views/kit/Table"
 import type { IconName } from "@maple/views/kit/icon.helpers"
-import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Array as Arr } from "effect"
+import { Number as Num, Array as Arr } from "effect"
 import { type DetectedModel, modelTitle } from "../model/kit/detected-models"
 import { sessionHeading } from "../model/kit/session-name"
 import { TOKEN_BUCKETS } from "../model/kit/token-buckets"
@@ -65,7 +64,7 @@ const InlineModel = <M>(h: Html.H<M>, row: DisplayRow, context: RowContext) => {
 				.children(
 					ModelLabel(h, {
 						detected: context.detect(firstModel),
-						moreCount: row.models.length - 1,
+						moreCount: Num.decrement(row.models.length),
 						size: 12,
 					}),
 				)
@@ -80,13 +79,8 @@ const SessionCell = <M>(h: Html.H<M>, row: DisplayRow, context: RowContext) => {
 	return h.div.class("min-w-0").children(
 		RowLink(h, { href }).attrs({ "aria-hidden": "true", tabindex: "-1" }),
 		HStack(h, { gap: "2", shrink: true }).children(
-			h.span
-				.attrs({
-					"aria-label": vendor,
-					class: hstackClass({ className: "shrink-0" }),
-					...trigger(vendor),
-					role: "img",
-				})
+			HStack(h, { as: "span", className: "shrink-0" })
+				.attrs({ "aria-label": vendor, ...trigger(vendor), role: "img" })
 				.children(
 					Icon(h, vendorIcon(row.vendorId), {
 						size: 16,
@@ -158,7 +152,7 @@ const ModelCell = <M>(h: Html.H<M>, row: DisplayRow, context: RowContext) => {
 			).children(
 				ModelLabel(h, {
 					detected: context.detect(firstModel),
-					moreCount: row.models.length - 1,
+					moreCount: Num.decrement(row.models.length),
 					title: null,
 				}),
 			)
@@ -196,7 +190,7 @@ const tokenTooltip = (row: DisplayRow, total: number): string => {
 	const drawn = Arr.filter(TOKEN_BUCKETS, (bucket) => buckets[bucket.key] > 0)
 	const sideLines = (title: string, isInput: boolean): ReadonlyArray<string> => {
 		const parts = Arr.filter(drawn, (bucket) => INPUT_BUCKETS.has(bucket.key) === isInput)
-		const count = Arr.reduce(parts, 0, (sum, bucket) => sum + buckets[bucket.key])
+		const count = Arr.reduce(parts, 0, (sum, bucket) => Num.sum(sum, buckets[bucket.key]))
 		return [
 			`${title}: ${count.toLocaleString("en-US")}`,
 			...Arr.map(
@@ -211,7 +205,7 @@ const tokenTooltip = (row: DisplayRow, total: number): string => {
 	)
 }
 
-const sum = (values: ReadonlyArray<number>) => Arr.reduce(values, 0, (total, value) => total + value)
+const sum = (values: ReadonlyArray<number>) => Arr.reduce(values, 0, (total, value) => Num.sum(total, value))
 
 /** In then out on one line, each in its side's colour; the exact counts ride on the tooltip. */
 const TokenBar = <M>(h: Html.H<M>, row: DisplayRow) => {
@@ -244,8 +238,8 @@ const ErrorChips = <M>(h: Html.H<M>, row: DisplayRow) => {
 	// A measured zero reads "0"; the dash is kept for a value that does not apply.
 	if (row.errorSpanCount === 0)
 		return h.span.class(cn(typographyClass({ size: "xs", numeric: true }), NIL_VALUE)).children("0")
-	const classified = row.toolErrorCount + row.turnErrorCount
-	const other = row.errorSpanCount - classified
+	const classified = Num.sum(row.toolErrorCount, row.turnErrorCount)
+	const other = Num.subtract(row.errorSpanCount, classified)
 	return VStack(h, { gap: "1", align: "start" }).children(
 		row.turnErrorCount > 0 &&
 			ErrorChip(h, {
@@ -289,7 +283,8 @@ const ServicesCell = <M>(h: Html.H<M>, services: ReadonlyArray<string>) => {
 				className: typographyClass({ size: "xs", tone: "muted" }),
 			}).children(
 				first,
-				services.length > 1 && MoreChip(h, { count: services.length - 1, names: services.slice(1) }),
+				services.length > 1 &&
+					MoreChip(h, { count: Num.decrement(services.length), names: services.slice(1) }),
 			)
 }
 

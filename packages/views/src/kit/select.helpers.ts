@@ -1,5 +1,4 @@
-import { Effect, Queue, Schema, Stream } from "effect"
-import { initPopup, PopupState } from "./overlay/popup-state.helpers"
+import { Number as Num, Effect, Queue, Stream } from "effect"
 
 // Framework-free state, ids and helpers the Effect UI kit reads.
 
@@ -16,9 +15,9 @@ export type ScrollArrows = Readonly<{ up: boolean; down: boolean }>
 
 export const scrollArrowsOf = (scroller: HTMLElement | null): ScrollArrows => {
 	if (scroller === null) return { up: false, down: false }
-	const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-	const top = Math.min(Math.max(scroller.scrollTop, 0), max)
-	return { up: top > SCROLL_EDGE_TOLERANCE_PX, down: max - top > SCROLL_EDGE_TOLERANCE_PX }
+	const max = Num.ReducerMax.combine(0, Num.subtract(scroller.scrollHeight, scroller.clientHeight))
+	const top = Num.ReducerMin.combine(Num.ReducerMax.combine(scroller.scrollTop, 0), max)
+	return { up: top > SCROLL_EDGE_TOLERANCE_PX, down: Num.subtract(max, top) > SCROLL_EDGE_TOLERANCE_PX }
 }
 
 /** The list's scroll events, as arrow visibility; resting on an arrow scrolls an item per 40 ms. */
@@ -41,7 +40,7 @@ export const listScrolls = (root: Element, id: string) =>
 					timer.handle = window.setInterval(() => {
 						const item = scroller.querySelector<HTMLElement>("[role=option]")
 						const before = scroller.scrollTop
-						scroller.scrollTop = before + step * (item?.offsetHeight ?? 32)
+						scroller.scrollTop = Num.sum(before, Num.multiply(step, item?.offsetHeight ?? 32))
 						if (scroller.scrollTop === before) stop()
 					}, 40)
 				}
@@ -75,24 +74,3 @@ export const cutOutTrigger = (backdrop: Element | null, trigger: HTMLElement | n
 	const { left, top, right, bottom } = trigger.getBoundingClientRect()
 	backdrop.style.clipPath = `polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ${left}px ${top}px, ${left}px ${bottom}px, ${right}px ${bottom}px, ${right}px ${top}px, ${left}px ${top}px)`
 }
-
-export const Model = Schema.Struct({
-	...PopupState.fields,
-	value: Schema.String,
-	highlighted: Schema.NullOr(Schema.Number),
-	isAlignedWithTrigger: Schema.Boolean,
-	/** `SelectScrollUpArrow` / `SelectScrollDownArrow`: shown while the list can scroll that way. */
-	scrollArrows: Schema.Struct({ up: Schema.Boolean, down: Schema.Boolean }),
-})
-export type Model = typeof Model.Type
-
-export const init = (
-	id: string,
-	options: Readonly<{ value: string; selectedIndex: number | null; isOpen?: boolean }>,
-): Model => ({
-	...initPopup(id, { isOpen: options.isOpen ?? false, side: "bottom", align: "start" }),
-	value: options.value,
-	highlighted: options.isOpen === true ? options.selectedIndex : null,
-	isAlignedWithTrigger: true,
-	scrollArrows: { up: false, down: false },
-})

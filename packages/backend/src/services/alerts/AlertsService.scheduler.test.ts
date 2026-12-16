@@ -8,6 +8,7 @@ import {
 import type { WarehouseQuerySettings } from "@maple/query-engine/profiles"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import {
+	Number as Num,
 	Fiber,
 	Array as Arr,
 	Cause,
@@ -700,7 +701,10 @@ describe("AlertsService scheduler pool", () => {
 
 			assert.strictEqual(tick.evaluatedCount, RULE_COUNT)
 			assert.strictEqual(tick.deferredCount, 0)
-			assert.isBelow(Math.max(...offsets) - Math.min(...offsets), roomMs + 500)
+			assert.isBelow(
+				Num.ReducerMax.combineAll(offsets) - Num.ReducerMin.combineAll(offsets),
+				roomMs + 500,
+			)
 			// The tick span reports the spread it actually used, not the configured 60 s.
 			const [reported] = Arr.map(spansNamed(spans, "AlertsService.evaluateScheduledRules"), (span) =>
 				span.attributes.get("maple.alerting.spread_ms"),
@@ -808,7 +812,7 @@ describe("AlertsService scheduler pool", () => {
 		const tracked = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 			Effect.acquireUseRelease(
 				Ref.updateAndGet(inFlight, (n) => n + 1).pipe(
-					Effect.tap((n) => Ref.update(peak, (max) => Math.max(max, n))),
+					Effect.tap((n) => Ref.update(peak, (max) => Num.ReducerMax.combine(max, n))),
 				),
 				() => effect,
 				() => Ref.update(inFlight, (n) => n - 1),
@@ -1084,14 +1088,14 @@ describe("AlertsService claim fence", () => {
 					Arr.map(incidents, (incident) => incident.status),
 					["resolved", "resolved"],
 				)
-				// Each group resolved once, by one tick each: the first tick stopped at
-				// the group the second tick had already resolved.
-				assert.sameMembers(
-					Arr.map(incidents, (incident) => incident.resolvedAt),
+				// Each group resolved once. Groups run concurrently, so the other group may
+				// resolve under the first claim before the re-claim lands; either tick may own it.
+				assert.includeMembers(
 					[
 						DateTime.formatIso(DateTime.makeUnsafe(firstClaimAt)),
 						DateTime.formatIso(DateTime.makeUnsafe(secondClaimAt)),
 					],
+					Arr.map(incidents, (incident) => incident.resolvedAt),
 				)
 				const resolveEvents = Arr.filter(
 					(yield* alerts.listDeliveryEvents(orgId)).events,
@@ -1102,22 +1106,28 @@ describe("AlertsService claim fence", () => {
 					Arr.map(incidents, (incident) => incident.id),
 				)
 
-				const lateGroup = Option.getOrUndefined(
-					Arr.findFirst(
-						incidents,
-						(incident) =>
-							incident.resolvedAt === DateTime.formatIso(DateTime.makeUnsafe(secondClaimAt)),
-					),
-				)!.groupKey
-				const lateState = yield* Effect.promise(() =>
-					queryFirstRow<{ lastEvaluatedAt: Date | null; consecutiveHealthy: number }>(
-						testDb,
-						`select last_evaluated_at as "lastEvaluatedAt", consecutive_healthy as "consecutiveHealthy"
-					   from alert_rule_states where rule_id = $1 and group_key = $2`,
-						[rule.id, lateGroup],
+				// Each group's state was written by the tick that resolved it: the first tick
+				// wrote nothing for a group once the second had re-claimed the rule.
+				const states = yield* Effect.promise(() =>
+					testDb.pglite.query<{ groupKey: string; lastEvaluatedAt: Date | null }>(
+						`select group_key as "groupKey", last_evaluated_at as "lastEvaluatedAt"
+						   from alert_rule_states where rule_id = $1`,
+						[rule.id],
 					),
 				)
-				assert.strictEqual(lateState?.lastEvaluatedAt?.getTime(), secondClaimAt)
+				assert.sameDeepMembers(
+					Arr.map(states.rows, (state) => ({
+						groupKey: state.groupKey,
+						at:
+							state.lastEvaluatedAt === null
+								? null
+								: DateTime.formatIso(DateTime.makeUnsafe(state.lastEvaluatedAt)),
+					})),
+					Arr.map(incidents, (incident) => ({
+						groupKey: incident.groupKey,
+						at: incident.resolvedAt,
+					})),
+				)
 			}).pipe(Effect.provide(makeLayer(testDb, stub, overrides)))
 		},
 	)
@@ -1286,7 +1296,7 @@ describe("AlertsService post-evaluation writes", () => {
 									span?.name === "AlertsService.flushRuleStates" &&
 									(yield* Ref.modify(flushFailures, (left) => [
 										left > 0,
-										Math.max(0, left - 1),
+										Num.ReducerMax.combine(0, left - 1),
 									]))
 								if (fail) {
 									return yield* new DatabaseError({
@@ -1516,7 +1526,7 @@ describe("AlertsService investigation starts", () => {
 						const states = yield* committedStates(rule.id)
 						yield* Ref.update(statesAtFirstCall, (seen) => seen ?? states)
 						const current = yield* Ref.updateAndGet(inFlight, (n) => n + 1)
-						yield* Ref.update(peakInFlight, (peak) => Math.max(peak, current))
+						yield* Ref.update(peakInFlight, (peak) => Num.ReducerMax.combine(peak, current))
 						yield* Effect.yieldNow.pipe(Effect.repeat({ times: 5 }))
 						yield* Ref.update(inFlight, (n) => n - 1)
 						return null

@@ -8,7 +8,8 @@ import {
 	type PodInfraTimeseriesRequest,
 	type WorkloadInfraTimeseriesRequest,
 } from "@maple/domain/http"
-import { Array as Arr, Effect, Result } from "effect"
+import { Number as Num, Array as Arr, Effect, Result } from "effect"
+import type { InfraMetric } from "@maple/domain/infra-rollup"
 
 /**
  * Helpers shared between the query-engine handlers and the app-side query
@@ -55,13 +56,15 @@ export const toCloudflareFilters = (payload: {
 export const partitionWindowAround = (timestamp: string): { startTime: string; endTime: string } => {
 	const ms = parseWarehouseDateTime(timestamp)
 	return {
-		startTime: formatWarehouseDateTime(ms - 3_600_000),
-		endTime: formatWarehouseDateTime(ms + 3_600_000),
+		startTime: formatWarehouseDateTime(Num.subtract(ms, 3_600_000)),
+		endTime: formatWarehouseDateTime(Num.sum(ms, 3_600_000)),
 	}
 }
 
 /** Metric name + response unit for a pod infra metric. */
-export const podMetricSpec = (metric: PodInfraTimeseriesRequest["metric"]) => {
+export const podMetricSpec = (
+	metric: PodInfraTimeseriesRequest["metric"],
+): { readonly metricName: InfraMetric; readonly unit: "cores" | "percent" } => {
 	switch (metric) {
 		case "cpu_usage":
 			return { metricName: "k8s.pod.cpu.usage", unit: "cores" as const }
@@ -89,7 +92,13 @@ export const podMetricSpec = (metric: PodInfraTimeseriesRequest["metric"]) => {
 }
 
 /** Metric name + response unit for a node infra metric. */
-export const nodeMetricSpec = (metric: NodeInfraTimeseriesRequest["metric"]) => {
+export const nodeMetricSpec = (
+	metric: NodeInfraTimeseriesRequest["metric"],
+): {
+	readonly metricName: InfraMetric
+	readonly capacityMetricName?: InfraMetric
+	readonly unit: "cores" | "percent" | "bytes" | "seconds"
+} => {
 	switch (metric) {
 		case "cpu_usage":
 			return { metricName: "k8s.node.cpu.usage", unit: "cores" as const }
@@ -113,7 +122,9 @@ export const nodeMetricSpec = (metric: NodeInfraTimeseriesRequest["metric"]) => 
 }
 
 /** Metric name + response unit for a workload infra metric. */
-export const workloadMetricSpec = (metric: WorkloadInfraTimeseriesRequest["metric"]) => {
+export const workloadMetricSpec = (
+	metric: WorkloadInfraTimeseriesRequest["metric"],
+): { readonly metricName: InfraMetric; readonly unit: "cores" | "percent" } => {
 	switch (metric) {
 		case "cpu_usage":
 			return { metricName: "k8s.pod.cpu.usage", unit: "cores" as const }

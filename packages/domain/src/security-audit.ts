@@ -2,7 +2,7 @@
  * Identifiers and states of the scheduled security audit: a target (one repository branch the org
  * audits), its runs, and the findings followed across runs.
  */
-import { Option, Schema, Array as Arr } from "effect"
+import { DateTime, Number as Num, Option, Schema, Array as Arr } from "effect"
 
 export { executionModeLine, type ExecutionProfile } from "@maple/security-audit/ecosystems"
 import {
@@ -10,6 +10,7 @@ import {
 	Severity as SecurityAuditSeverity,
 	Verdict as SecurityAuditVerdict,
 } from "@maple/security-audit/schema"
+import { currentModelId } from "./http/pr-review"
 
 export { SecurityAuditProfile, SecurityAuditSeverity, SecurityAuditVerdict }
 export { isSafeScopePath } from "@maple/security-audit/scope-path"
@@ -73,10 +74,10 @@ export const ORG_AGENTS_UNAVAILABLE = "org_agents_unavailable"
 export const securityAuditSpendWindow = (
 	epochMs: number,
 ): { readonly since: number; readonly resetsAt: number } => {
-	const now = new Date(epochMs)
+	const now = DateTime.toDateUtc(DateTime.makeUnsafe(epochMs))
 	return {
 		since: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-		resetsAt: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+		resetsAt: Date.UTC(now.getUTCFullYear(), Num.increment(now.getUTCMonth()), 1),
 	}
 }
 
@@ -89,7 +90,7 @@ export const securityAuditSpendWindow = (
  */
 export const SECURITY_AUDIT_MODELS = [
 	{
-		id: "deepseek/deepseek-v4.1-flash-1017:nitro",
+		id: "deepseek/deepseek-v4.1-flash-1214:nitro",
 		label: "DeepSeek V4.1 Flash",
 		provider: "DeepSeek",
 		eu: false,
@@ -154,10 +155,12 @@ type LevelBounds = readonly [number, number, number, number]
 export const SECURITY_AUDIT_RATING_LEVELS = 5
 
 const levelWithin = (bounds: LevelBounds, value: number): number =>
-	Option.getOrElse(
-		Arr.findFirstIndex(bounds, (bound) => value <= bound),
-		() => bounds.length,
-	) + 1
+	Num.increment(
+		Option.getOrElse(
+			Arr.findFirstIndex(bounds, (bound) => value <= bound),
+			() => bounds.length,
+		),
+	)
 
 /** Audit agents read far more than they write (about 4.6M input tokens a run), so input weighs 3 to 1. */
 type ListPrice = Readonly<{ inputUsd: number; outputUsd: number }>
@@ -167,7 +170,10 @@ const PRICE_LEVEL_BOUNDS: LevelBounds = [0.5, 1.5, 5, 15]
 
 /** A model's list price as a level from 1 (cheapest) to 5. */
 export const securityAuditPriceLevel = (model: ListPrice): number =>
-	levelWithin(PRICE_LEVEL_BOUNDS, (3 * model.inputUsd + model.outputUsd) / 4)
+	levelWithin(
+		PRICE_LEVEL_BOUNDS,
+		Num.divideUnsafe(Num.sum(Num.multiply(3, model.inputUsd), model.outputUsd), 4),
+	)
 
 /** Where `intelligenceIndex` comes from, as the picker's tooltip names it. */
 export const SECURITY_AUDIT_INTELLIGENCE_SOURCE = "Artificial Analysis Intelligence Index v5.0.1, high effort"
@@ -179,9 +185,11 @@ const INTELLIGENCE_LEVEL_BOUNDS: LevelBounds = [15, 25, 35, 45]
 export const securityAuditIntelligenceLevel = (model: Readonly<{ intelligenceIndex: number }>): number =>
 	levelWithin(INTELLIGENCE_LEVEL_BOUNDS, model.intelligenceIndex)
 
-/** The catalogue entry for an id, or undefined for one the catalogue no longer lists. */
-export const securityAuditModelOption = (id: string): SecurityAuditModelOption | undefined =>
-	Option.getOrUndefined(Arr.findFirst(SECURITY_AUDIT_MODELS, (model) => model.id === id))
+/** The catalogue entry for an id, a retired id's successor, or undefined for an id dropped outright. */
+export const securityAuditModelOption = (id: string): SecurityAuditModelOption | undefined => {
+	const current = currentModelId(id)
+	return Option.getOrUndefined(Arr.findFirst(SECURITY_AUDIT_MODELS, (model) => model.id === current))
+}
 
 /**
  * Security-audit default models per deployment region. Discovery hunts on a cheap model so
@@ -190,6 +198,6 @@ export const securityAuditModelOption = (id: string): SecurityAuditModelOption |
  * on Claude Haiku there.
  */
 export const DEFAULT_AUDIT_MODELS = {
-	us: { discovery: "deepseek/deepseek-v4.1-flash-1017:nitro", validation: "anthropic/claude-sonnet-5.5" },
+	us: { discovery: "deepseek/deepseek-v4.1-flash-1214:nitro", validation: "anthropic/claude-sonnet-5.5" },
 	eu: { discovery: "anthropic/claude-haiku-5.5", validation: "anthropic/claude-sonnet-5.5" },
 } as const satisfies Record<"us" | "eu", Record<"discovery" | "validation", string>>

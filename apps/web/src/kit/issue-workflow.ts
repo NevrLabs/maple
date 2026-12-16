@@ -1,3 +1,4 @@
+import * as Num from "effect/Number"
 import type { WorkflowState } from "@maple/domain/http"
 import { TONE_COLOR } from "@maple/ui/lib/tone"
 
@@ -16,26 +17,26 @@ export const WORKFLOW_LABEL = {
 } satisfies Record<WorkflowState, string>
 
 const WORKFLOW_COLOR = {
-	triage: "oklch(0.72 0.17 55)",
+	triage: "var(--workflow-triage)",
 	regressed: TONE_COLOR.crit,
-	todo: "oklch(0.60 0.02 286)",
-	in_progress: "oklch(0.75 0.15 85)",
-	in_review: "oklch(0.65 0.16 290)",
-	verifying: "oklch(0.68 0.13 190)",
+	todo: "var(--workflow-todo)",
+	in_progress: "var(--workflow-in-progress)",
+	in_review: "var(--workflow-in-review)",
+	verifying: "var(--workflow-verifying)",
 	done: TONE_COLOR.done,
-	cancelled: "oklch(0.55 0.01 286)",
-	wontfix: "oklch(0.55 0.01 286)",
+	cancelled: "var(--workflow-cancelled)",
+	wontfix: "var(--workflow-wontfix)",
 } satisfies Record<WorkflowState, string>
 
 const polarToCartesian = (cx: number, cy: number, r: number, angleDeg: number) => {
-	const rad = ((angleDeg - 90) * Math.PI) / 180
-	return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) }
+	const rad = Num.divideUnsafe(Num.multiply(Num.subtract(angleDeg, 90), Math.PI), 180)
+	return { x: Num.sum(cx, Num.multiply(r, Math.cos(rad))), y: Num.sum(cy, Num.multiply(r, Math.sin(rad))) }
 }
 
 const describeArc = (cx: number, cy: number, r: number, startAngle: number, endAngle: number): string => {
 	const start = polarToCartesian(cx, cy, r, endAngle)
 	const end = polarToCartesian(cx, cy, r, startAngle)
-	const largeArc = endAngle - startAngle <= 180 ? 0 : 1
+	const largeArc = Num.subtract(endAngle, startAngle) <= 180 ? 0 : 1
 	return `M ${cx} ${cy} L ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y} Z`
 }
 

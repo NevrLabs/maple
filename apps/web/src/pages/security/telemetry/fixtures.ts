@@ -7,7 +7,7 @@ import { Effect, Layer } from "effect"
 import { emptyExposureOf, exposureOf, runtimesOf } from "../../../lab/security-telemetry-fixture"
 import { appRequestsLayer } from "../../../app-requests"
 import { ReadTelemetryClock, SecurityExposure, SecurityRuntimes } from "../../../queries/security-telemetry"
-import { SECURITY_NOW_MS, securityFixtureEnvelope } from "../fixtures"
+import { SECURITY_NOW_MS } from "../fixtures"
 import type { Exposure, Runtimes } from "./derive"
 import { RetryTelemetry } from "./messages"
 import { type TelemetryTab, TelemetryPageNoDeps } from "./TelemetryPage"
@@ -28,11 +28,6 @@ const fixtureData = (fixture: TelemetryFixture) =>
 		ReadTelemetryClock.toLayer(() => Effect.succeed(SECURITY_NOW_MS)),
 		RetryTelemetry.toLayer(() => Effect.void),
 	)
-/** The page's props over the hosted product's envelope, on the fixture's tab. */
-export const telemetryFixtureProps = (fixture: TelemetryFixture) => ({
-	...securityFixtureEnvelope("org_lab"),
-	tab: fixture.tab,
-})
 
 /** The page on fixtures with the real app requests, for the shell lab's island. */
 export const telemetryIslandFixturePage = (fixture: TelemetryFixture) =>
@@ -40,7 +35,6 @@ export const telemetryIslandFixturePage = (fixture: TelemetryFixture) =>
 
 const now = SECURITY_NOW_MS
 
-/** Each state the tabs draw, as the lab and the baselines name it. */
 export const TELEMETRY_STATES: ReadonlyArray<readonly [string, TelemetryFixture]> = [
 	["exposure", { tab: "exposure", exposure: Effect.succeed(exposureOf(now)) }],
 	["exposure-empty", { tab: "exposure", exposure: Effect.succeed(emptyExposureOf()) }],

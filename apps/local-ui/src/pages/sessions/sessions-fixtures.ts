@@ -1,7 +1,6 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
-/** Session rows, facets and fixture reads for the Local sessions page's tests and baselines. */
-import { DateTime } from "effect"
+import { Number as Num, DateTime } from "effect"
 import type { NativePageProps } from "../../context"
 import { TEST_NOW_MS, testContext } from "../../testing/context"
 
@@ -24,11 +23,11 @@ export type FixtureSessionRow = Readonly<{
 	traceCount: number
 }>
 
-const ago = (ms: number) => DateTime.makeUnsafe(TEST_NOW_MS - ms)
+const ago = (ms: number) => DateTime.makeUnsafe(Num.subtract(TEST_NOW_MS, ms))
 
 export const sessionRow = (index: number, overrides: Partial<FixtureSessionRow> = {}): FixtureSessionRow => ({
 	sessionId: `sess-${index}-4f1c2a9b`,
-	startTime: ago(60_000 * (index + 1)),
+	startTime: ago(Num.multiply(60_000, Num.increment(index))),
 	durationMs: 45_000,
 	status: "ended",
 	lastActivityAt: null,
@@ -65,4 +64,3 @@ export const FIXTURE_SESSIONS: ReadonlyArray<FixtureSessionRow> = [
 ]
 
 export const sessionsProps = (search = ""): NativePageProps => ({ context: testContext("/sessions", search) })
-

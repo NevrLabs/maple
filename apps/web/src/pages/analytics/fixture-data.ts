@@ -1,5 +1,5 @@
 // The web analytics page's fixture data: one week of a small shop's traffic, its AI visits and
-// its Search Console numbers. Shared by the parity baselines, the tests and the lab.
+// its Search Console numbers. Shared by the tests and the lab.
 import type { SearchConsoleIntegrationStatus } from "@maple/domain/http"
 import type { SignalPresences } from "@maple/views/data/signal-presence"
 import type { Breakdowns } from "../../kit/AnalyticsFilterRail"

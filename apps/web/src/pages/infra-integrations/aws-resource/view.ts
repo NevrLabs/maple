@@ -16,12 +16,13 @@ import type { Tone } from "@maple/ui/lib/tone"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
+import { Typography } from "@maple/views/kit/Typography"
 import type * as Chart from "@maple/views/kit/charts/Chart"
 import { ChartError, ChartLoading } from "@maple/views/kit/ChartState"
 import { Icon } from "@maple/views/kit/Icon"
 import { Panel, PanelHeader } from "@maple/views/kit/Panel"
 import { HStack } from "@maple/views/kit/Stack"
-import { Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Array as Arr, Record as Rec } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { HOT, type Judgement, judge, perMinute, tracedAs } from "../model/aws/derive"
 import { type BucketRow, CHARTS, type Figure, figureOf } from "./charts"
@@ -30,8 +31,6 @@ import { AppRoute, hrefOf } from "../../../route"
 import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
 import { MetricChartCards, MetricChartsLoading } from "../../../kit/MetricChartCards"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
-
-const MUTED = "text-muted-foreground"
 
 type Tile = Readonly<{
 	eyebrow: string
@@ -43,9 +42,9 @@ type Tile = Readonly<{
 
 const percentTile = (eyebrow: string, figure: Figure | null): Tile => ({
 	eyebrow,
-	value: figure === null ? EMPTY_VALUE : formatPercent(figure.value / 100),
-	subline: figure === null ? "not reported" : `peak ${formatPercent(figure.peak / 100)}`,
-	tone: figure !== null && figure.value / 100 >= HOT ? "warn" : undefined,
+	value: figure === null ? EMPTY_VALUE : formatPercent(Num.divideUnsafe(figure.value, 100)),
+	subline: figure === null ? "not reported" : `peak ${formatPercent(Num.divideUnsafe(figure.peak, 100))}`,
+	tone: figure !== null && Num.divideUnsafe(figure.value, 100) >= HOT ? "warn" : undefined,
 	spark: figure?.trend,
 })
 
@@ -57,7 +56,7 @@ const perMinuteTile = (eyebrow: string, figure: Figure | null, windowMs: number)
 })
 
 const rateTile = (eyebrow: string, part: number, whole: Figure | null): Tile => {
-	const rate = whole === null || whole.value <= 0 ? null : part / whole.value
+	const rate = whole === null || whole.value <= 0 ? null : Num.divideUnsafe(part, whole.value)
 	return {
 		eyebrow,
 		value: rate === null ? EMPTY_VALUE : formatErrorRate(rate),
@@ -103,17 +102,19 @@ const tilesOf = (
 		}
 		case "loadBalancers": {
 			const requests = f("requests")
-			const errors = (f("target5xx")?.value ?? 0) + (f("elb5xx")?.value ?? 0)
+			const errors = Num.sum(f("target5xx")?.value ?? 0, f("elb5xx")?.value ?? 0)
 			return [
 				perMinuteTile("Requests / min", requests, windowMs),
 				rateTile("5xx", errors, requests),
-				plainTile("Target response", f("responseTime"), (seconds) => formatLatency(seconds * 1000)),
+				plainTile("Target response", f("responseTime"), (seconds) =>
+					formatLatency(Num.multiply(seconds, 1000)),
+				),
 			]
 		}
 		case "rds":
 			return [
 				percentTile("CPU", f("cpu")),
-				plainTile("Connections", f("connections"), (value) => String(Math.round(value))),
+				plainTile("Connections", f("connections"), (value) => String(Num.round(value, 0))),
 				plainTile("Free storage", f("freeStorage"), formatBytes, "most"),
 				plainTile("Free memory", f("freeMemory"), formatBytes, "most"),
 			]
@@ -128,7 +129,7 @@ const tilesOf = (
 		}
 		case "sqs":
 			return [
-				plainTile("Visible messages", f("visible"), (value) => formatRate(Math.round(value))),
+				plainTile("Visible messages", f("visible"), (value) => formatRate(Num.round(value, 0))),
 				plainTile("Oldest message", f("oldestAge"), formatUptime),
 				perMinuteTile("Sent / min", f("sent"), windowMs),
 			]
@@ -147,24 +148,22 @@ export const judgementOf = (kind: AwsInfraKindId, rows: ReadonlyArray<BucketRow>
 }
 
 const Stat = <M>(h: Html.H<M>, label: string, value: string) =>
-	h.span.children(h.span.class(MUTED).children(label), value)
+	h.span.children(Typography(h, { tone: "muted" }).children(label), value)
 
 const TracedPanel = <M>(h: Html.H<M>, service: TracedService | null, kind: AwsInfraKindId, name: string) =>
 	Panel(h).children(
 		PanelHeader(h, { title: service === null ? "Not traced" : `Traced as ${service.serviceName}` }),
 		h.div.class("px-4 pb-4 text-xs").children(
 			service === null
-				? h.p
-						.class(MUTED)
-						.children(
-							`No traced service is named ${name}. Set OTEL_SERVICE_NAME=${name} on the ${AWS_INFRA_KINDS[kind].noun} and its traces line up with these metrics.`,
-						)
+				? Typography(h, { as: "p", tone: "muted" }).children(
+						`No traced service is named ${name}. Set OTEL_SERVICE_NAME=${name} on the ${AWS_INFRA_KINDS[kind].noun} and its traces line up with these metrics.`,
+					)
 				: HStack(h, {
 						align: "center",
 						wrap: true,
 						className: "gap-x-6 gap-y-2 tabular-nums",
 					}).children(
-						Stat(h, "calls/min ", formatRate(service.throughput * 60)),
+						Stat(h, "calls/min ", formatRate(Num.multiply(service.throughput, 60))),
 						Stat(h, "errors ", formatErrorRate(service.errorRate)),
 						Stat(h, "p95 ", formatLatency(service.p95LatencyMs)),
 						LinkButton(
