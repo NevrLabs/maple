@@ -1156,7 +1156,7 @@ for the provider's own API on every pass (`no_diagnosis` on every investigation,
 recorded no reason. **Change:** PR #51 (self-host chat history and MCP in-process, pass fence), PR #52 (failure reasons in
 `autonomous-settle.ts`, the named row's per-turn `layerLlm(settings)` in `apps/ai/src/chat/turn-runner.ts`, blank
 endpoint/model = the provider's own, the settings-card fixes), PR #53 (this one): `org_model_providers.federation` jsonb
-(migration `20261215114854_model_provider_federation`, additive), `packages/backend/src/services/org/model-federation.ts`
+(migration `20261216040436_model_provider_federation`, additive), `packages/backend/src/services/org/model-federation.ts`
 (Anthropic `POST /v1/oauth/token` jwt-bearer with the row's rule/org/service account; OpenAI `auth.openai.com/oauth/token`
 token-exchange with the identity provider and service account; refusal = `ModelFederationExchangeError`, the run fails
 rather than falling back to Maple's account), `model-provider-choice.ts` exchanges after minting, `OrgModelProviderService`

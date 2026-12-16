@@ -1,9 +1,9 @@
 {
 	"version": "1",
 	"dialect": "postgres",
-	"id": "e0422b69b542e32cabd4c02a008e63b403b90adacc13d4cd71f07f49a6e53ad4",
+	"id": "4f0acf4e6015d405a360af741ba8a91a298f187e2cbd41bd8d1fc14fd3e4376e",
 	"prevIds": [
-		"a8e2e1dd4cb0bdd4df2faa9974e305c5f2c0e0a8dd65cad9df7fdbde9e0059db"
+		"f20fadc0a68e3596a1d8face4fa4b4aa10a4b723b14201f4514cd034ad1973b6"
 	],
 	"entities": [
 		{
@@ -75,6 +75,18 @@
 				"name": "alert_delivery_events_pkey",
 				"columns": [
 					"id"
+				]
+			}
+		},
+		{
+			"kind": "table",
+			"name": "alert_delivery_sends",
+			"primaryKey": {
+				"name": "alert_delivery_sends_pk",
+				"columns": [
+					"org_id",
+					"destination_id",
+					"delivery_key"
 				]
 			}
 		},
@@ -1726,6 +1738,17 @@
 		},
 		{
 			"kind": "table",
+			"name": "vcs_repository_pr_activity",
+			"primaryKey": {
+				"name": "vcs_repository_pr_activity_pk",
+				"columns": [
+					"repository_id",
+					"day"
+				]
+			}
+		},
+		{
+			"kind": "table",
 			"name": "vcs_webhook_deliveries",
 			"primaryKey": {
 				"name": "vcs_webhook_deliveries_provider_key_pk",
@@ -2431,6 +2454,96 @@
 			"name": "updated_at",
 			"position": 21,
 			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "destination_id",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "delivery_key",
+			"position": 2,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "attempted_at",
+			"position": 3,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "sent_at",
+			"position": 4,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "provider_message",
+			"position": 5,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "provider_reference",
+			"position": 6,
+			"type": "text",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "response_code",
+			"position": 7,
+			"type": "integer",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "alert_delivery_sends",
+			"name": "resolve_if_late",
+			"position": 8,
+			"type": "boolean",
 			"notNull": true,
 			"default": null,
 			"identity": null
@@ -3222,7 +3335,7 @@
 			"position": 18,
 			"type": "integer",
 			"notNull": true,
-			"default": "1",
+			"default": "2",
 			"identity": null
 		},
 		{
@@ -4451,8 +4564,8 @@
 			"name": "history_json",
 			"position": 5,
 			"type": "jsonb",
-			"notNull": false,
-			"default": null,
+			"notNull": true,
+			"default": "'[]'",
 			"identity": null
 		},
 		{
@@ -4741,7 +4854,7 @@
 			"name": "thresholds_json",
 			"position": 19,
 			"type": "jsonb",
-			"notNull": false,
+			"notNull": true,
 			"default": null,
 			"identity": null
 		},
@@ -12308,17 +12421,17 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "secret_ciphertext",
+			"name": "security_generation",
 			"position": 9,
-			"type": "text",
+			"type": "integer",
 			"notNull": true,
-			"default": null,
+			"default": "0",
 			"identity": null
 		},
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "secret_iv",
+			"name": "secret_ciphertext",
 			"position": 10,
 			"type": "text",
 			"notNull": true,
@@ -12328,7 +12441,7 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "secret_tag",
+			"name": "secret_iv",
 			"position": 11,
 			"type": "text",
 			"notNull": true,
@@ -12338,7 +12451,7 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "secret_hash",
+			"name": "secret_tag",
 			"position": 12,
 			"type": "text",
 			"notNull": true,
@@ -12348,8 +12461,18 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "last_received_at",
+			"name": "secret_hash",
 			"position": 13,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "gcp_connectors",
+			"name": "last_received_at",
+			"position": 14,
 			"type": "timestamp with time zone",
 			"notNull": false,
 			"default": null,
@@ -12359,7 +12482,7 @@
 			"kind": "column",
 			"table": "gcp_connectors",
 			"name": "last_error",
-			"position": 14,
+			"position": 15,
 			"type": "text",
 			"notNull": false,
 			"default": null,
@@ -12369,16 +12492,6 @@
 			"kind": "column",
 			"table": "gcp_connectors",
 			"name": "applied_logs_enabled",
-			"position": 15,
-			"type": "boolean",
-			"notNull": false,
-			"default": null,
-			"identity": null
-		},
-		{
-			"kind": "column",
-			"table": "gcp_connectors",
-			"name": "applied_metrics_enabled",
 			"position": 16,
 			"type": "boolean",
 			"notNull": false,
@@ -12388,9 +12501,9 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "setup_reported_at",
+			"name": "applied_metrics_enabled",
 			"position": 17,
-			"type": "timestamp with time zone",
+			"type": "boolean",
 			"notNull": false,
 			"default": null,
 			"identity": null
@@ -12398,7 +12511,7 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "metrics_watermark_at",
+			"name": "setup_reported_at",
 			"position": 18,
 			"type": "timestamp with time zone",
 			"notNull": false,
@@ -12408,7 +12521,7 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "last_metrics_received_at",
+			"name": "metrics_watermark_at",
 			"position": 19,
 			"type": "timestamp with time zone",
 			"notNull": false,
@@ -12418,8 +12531,18 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "last_metrics_error",
+			"name": "last_metrics_received_at",
 			"position": 20,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "gcp_connectors",
+			"name": "last_metrics_error",
+			"position": 21,
 			"type": "text",
 			"notNull": false,
 			"default": null,
@@ -12429,16 +12552,6 @@
 			"kind": "column",
 			"table": "gcp_connectors",
 			"name": "metrics_lease_until",
-			"position": 21,
-			"type": "timestamp with time zone",
-			"notNull": false,
-			"default": null,
-			"identity": null
-		},
-		{
-			"kind": "column",
-			"table": "gcp_connectors",
-			"name": "metrics_hold_until",
 			"position": 22,
 			"type": "timestamp with time zone",
 			"notNull": false,
@@ -12448,7 +12561,7 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "metrics_polled_at",
+			"name": "metrics_hold_until",
 			"position": 23,
 			"type": "timestamp with time zone",
 			"notNull": false,
@@ -12458,7 +12571,7 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "resources_synced_at",
+			"name": "metrics_polled_at",
 			"position": 24,
 			"type": "timestamp with time zone",
 			"notNull": false,
@@ -12468,8 +12581,18 @@
 		{
 			"kind": "column",
 			"table": "gcp_connectors",
-			"name": "last_resources_error",
+			"name": "resources_synced_at",
 			"position": 25,
+			"type": "timestamp with time zone",
+			"notNull": false,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "gcp_connectors",
+			"name": "last_resources_error",
+			"position": 26,
 			"type": "text",
 			"notNull": false,
 			"default": null,
@@ -12479,7 +12602,7 @@
 			"kind": "column",
 			"table": "gcp_connectors",
 			"name": "created_by",
-			"position": 26,
+			"position": 27,
 			"type": "text",
 			"notNull": true,
 			"default": null,
@@ -12489,7 +12612,7 @@
 			"kind": "column",
 			"table": "gcp_connectors",
 			"name": "created_at",
-			"position": 27,
+			"position": 28,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -12499,7 +12622,7 @@
 			"kind": "column",
 			"table": "gcp_connectors",
 			"name": "updated_at",
-			"position": 28,
+			"position": 29,
 			"type": "timestamp with time zone",
 			"notNull": true,
 			"default": null,
@@ -23867,6 +23990,46 @@
 		},
 		{
 			"kind": "column",
+			"table": "vcs_repository_pr_activity",
+			"name": "org_id",
+			"position": 0,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "vcs_repository_pr_activity",
+			"name": "repository_id",
+			"position": 1,
+			"type": "text",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "vcs_repository_pr_activity",
+			"name": "day",
+			"position": 2,
+			"type": "timestamp with time zone",
+			"notNull": true,
+			"default": null,
+			"identity": null
+		},
+		{
+			"kind": "column",
+			"table": "vcs_repository_pr_activity",
+			"name": "opened",
+			"position": 3,
+			"type": "integer",
+			"notNull": true,
+			"default": "0",
+			"identity": null
+		},
+		{
+			"kind": "column",
 			"table": "vcs_webhook_deliveries",
 			"name": "provider",
 			"position": 0,
@@ -24723,6 +24886,28 @@
 			"columns": [
 				"\"org_id\"",
 				"\"incident_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_delivery_sends",
+			"name": "alert_delivery_sends_destination_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"destination_id\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
+			"table": "alert_delivery_sends",
+			"name": "alert_delivery_sends_sent_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"sent_at\""
 			],
 			"where": null
 		},
@@ -28194,6 +28379,18 @@
 		},
 		{
 			"kind": "index",
+			"table": "vcs_repository_pr_activity",
+			"name": "vcs_repository_pr_activity_org_day_idx",
+			"unique": false,
+			"method": "btree",
+			"columns": [
+				"\"org_id\"",
+				"\"day\""
+			],
+			"where": null
+		},
+		{
+			"kind": "index",
 			"table": "vcs_webhook_deliveries",
 			"name": "vcs_webhook_deliveries_expires_idx",
 			"unique": false,
@@ -28261,6 +28458,20 @@
 				"\"project_id\""
 			],
 			"where": null
+		},
+		{
+			"kind": "foreign_key",
+			"table": "alert_delivery_sends",
+			"name": "alert_delivery_sends_destination_id_alert_destinations_id_fk",
+			"columns": [
+				"destination_id"
+			],
+			"foreignTable": "alert_destinations",
+			"foreignColumns": [
+				"id"
+			],
+			"onDelete": "CASCADE",
+			"onUpdate": "NO ACTION"
 		},
 		{
 			"kind": "foreign_key",
