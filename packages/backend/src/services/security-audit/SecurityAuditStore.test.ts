@@ -1461,6 +1461,12 @@ describe("SecurityAuditStore sandbox fee", () => {
 				// The org's credential was removed while the run was down: admitted again under Maple's.
 				const moved = yield* a.reserveOrgInvocation(runId, "hunter-1", fee)
 				const again = yield* a.reserveOrgInvocation(runId, "hunter-1", fee)
+				// The sandbox fee rose before a replay asked again: what was charged stays recorded, and
+				// with it the run's total, so the store and the charge never disagree.
+				const raised = yield* a.reserveOrgInvocation(runId, "hunter-1", {
+					...fee,
+					sandboxFeeUsd: 0.5,
+				})
 				const run = yield* a.getRun(runId)
 				// A limit that fee would pass refuses the move, and leaves the reservation as it was.
 				const b = store.forOrg(orgB)
@@ -1476,6 +1482,7 @@ describe("SecurityAuditStore sandbox fee", () => {
 						first,
 						moved,
 						again,
+						raised,
 						sandboxUsd: Option.map(run, (r) => r.sandboxUsd),
 						spend: yield* a.orgSpendUsd(0),
 						refused,
@@ -1485,6 +1492,7 @@ describe("SecurityAuditStore sandbox fee", () => {
 						first: "granted",
 						moved: "granted",
 						again: "granted",
+						raised: "granted",
 						sandboxUsd: Option.some(0.25),
 						spend: 0.25,
 						refused: "spend_limit_reached",

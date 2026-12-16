@@ -1986,14 +1986,16 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 								)
 								const [reservation] = granted
 								if (reservation !== undefined) {
-									// Asked for again under another account, once the run went down and the org's own
-									// credential was removed: the reservation takes that account's fee, within the limit
-									// as it stands now. The run row is locked, so its sandbox total is read safely here.
+									// A fee once charged is the reservation's for good: what was charged is what is recorded,
+									// whatever a limit change says between two attempts of one agent (the charge is idempotent
+									// under one key, so replacing the recorded fee would only put the two out of step). A waived
+									// fee takes Maple's when the invocation is asked for again under Maple's account, within
+									// the limit as it stands now. The run row is locked, so its sandbox total is read safely here.
 									const held = reservation.sandboxFeeUsd
-									if (held !== spend.sandboxFeeUsd) {
+									if (held === 0 && spend.sandboxFeeUsd > 0) {
 										yield* reconcileRunCosts(db, orgId, runId)
 										const spent = yield* sumSpend(db, orgId, spend.since)
-										if (spent - held + spend.sandboxFeeUsd >= spend.limitUsd)
+										if (spent + spend.sandboxFeeUsd >= spend.limitUsd)
 											return "spend_limit_reached" as const
 										const runs = yield* db.run(
 											PG.from(SecurityAuditRuns)
@@ -2018,7 +2020,7 @@ export class SecurityAuditStore extends Context.Service<SecurityAuditStore, Secu
 										yield* db.run(
 											PG.update(SecurityAuditRuns)
 												.set({
-													sandboxUsd: run.sandboxUsd - held + spend.sandboxFeeUsd,
+													sandboxUsd: run.sandboxUsd + spend.sandboxFeeUsd,
 												})
 												.where(($) => [$.orgId.eq(orgId), $.id.eq(runId)]),
 										)

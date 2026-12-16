@@ -812,6 +812,7 @@ describe("auditWithAgents", () => {
 			const granted = yield* replay(first.id, true)
 			// The run went down right after its first grant, before that agent answered, and the org's
 			// own credential was removed before it resumed. The grant stays recorded, for its own account.
+			// Its re-admission under Maple's is then refused for want of credits, before it runs.
 			const grant = Arr.findFirst([...recorded.keys()], (name) => Str.startsWith("org-budget:")(name))
 			assert.isTrue(Option.isSome(grant))
 			const grantName = Option.getOrThrow(grant)
@@ -829,6 +830,11 @@ describe("auditWithAgents", () => {
 			assert.isTrue(credits.asked() > 0)
 			assert.deepStrictEqual(refusedForNoCredits(row), Option.some(true))
 			assert.strictEqual(recorded.get(grantName), "granted:own")
+			// That agent, not a later one: the grant it kept is `granted:own`, its own re-admission under
+			// Maple's was refused, and nothing of it ran.
+			const grantAgent = Str.slice("org-budget:".length)(grantName)
+			assert.strictEqual(recorded.get(`org-budget:${grantAgent}:maple`), "no_credits")
+			assert.isFalse(recorded.has(`agent:${grantAgent}`))
 		}).pipe(withoutCredits(credits.layer))
 	})
 
