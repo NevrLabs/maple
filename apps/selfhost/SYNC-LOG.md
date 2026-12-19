@@ -2546,3 +2546,36 @@ the supervisor's answer) was met. CT130 keeps `7c51b8eb` until that answer.
   fidelity columns stay empty until it); the looping `maple-backup-run-770eb2e2db5c` (pre-existing, IT board).
 - Records: talos `~/deploy/maple/STATUS.md` (`fork-deploy run26-3056e3a8 NOOVOLEUM COMPLETE 2026-12-19T07:31Z`), the
   Noovoleum ledger (`3056e3a8 … DEPLOYED+VERIFIED`). Prod dump copies deleted from this host and the MacBook.
+
+## Deploy — 2026-12-19T16:06:24Z and 17:07:03Z — the MCP protocol fixes on Noovoleum — COMPLETE; CT130 on the run 26 hold
+
+Two code-only deploys on Noovoleum the same day, both from one owner ask: Executor's new-format `noov-maple` app
+(`RemoteMcp.proxy`, Executor `2.0.0-beta.95`) reported Maple as "did not answer as an MCP server", and the owner's word
+was to take "whichever is the more proper and least complex to maintain solution". CT130 keeps `7c51b8eb` under the run 26
+preflight hold; both commits are upstream PR MapleTechLabs/maple#3555.
+
+- `0a9a66df` — `fix(mcp): answer 2025-11-25 clients in their own revision` (gates 50504524561 green at `0a9a66dfbd`;
+  images 50507699991, every job green incl. the arm64 smoke). infra-deploy-docker #228 (head `7ec6a424e7`) squash-merged as
+  `f9ff07bd40` at 16:06:24Z after the supervisor's "No window … Merge on green" (16:04:39Z); Deploy Infrastructure run
+  50508873275. selfhost x7 `0a9a66df@sha256:842d0726…`, web `0a9a66df-noovoleum@sha256:d3094b4f…`; rollout 16:07:56–16:08:00Z,
+  acceptance 16:1xZ clean (18/18 pins, restarts 0, PG 281, CH 86, error-level 0). The Executor side still failed: "did not list
+  its tools (failed) (code -32603)". A first image dispatch without `-f source` had rebuilt the workflow's stale default
+  (`fbcd319f0c…`, whose collector build is the broken one); harmless — the stacks pin digests — and re-dispatched correctly.
+- `b75a2979` — `fix(mcp): answer a 2026-07-28 server/discover with -32022, not an undecodable envelope`. Diagnosis: a packet
+  capture of the live exchange on the Noovoleum host (caddy → api:3472; shredded after reading) showed the proxy sending only
+  the 2026-07-28 `server/discover` and giving up — Maple coerced the header, routed it into 2025-11-25 as an unknown method and
+  answered -32601 in the RpcServer's error envelope, whose `_tag` is an excess property for Effect's own `McpClient`
+  ("Invalid JSON-RPC message", no code): a broken server to it, not a revision to fall back from. Reproduced on the MacBook with
+  `McpClient.layerHttp({ protocol: v2026_07_28 })` against this server (`ProtocolError` before, `reason.code === -32022` after,
+  which Executor's `RemoteMcp.mismatched` accepts). Gates 50511389252 green at `b75a297987`; images 50514015847, every job green
+  incl. the smoke. infra-deploy-docker #229 (head `372c99066f`) squash-merged as `fb592b8839` at 17:07:03Z after the
+  supervisor's "No window … Merge on green" (17:05:09Z); Deploy Infrastructure run 50515154562. selfhost x7
+  `b75a2979@sha256:4c9bcced…`, web `b75a2979-noovoleum@sha256:52a41e84…`; ingest `70b4bda4` / collector `57032169` unchanged.
+  Rollout 17:08:31–34Z. Acceptance 17:12:16Z and 17:16:50Z: 18/18 pins == running, restarts 0; `migrate` exit 0 ("0 migrations
+  and 0 features applied"), `migrate-gate: PASS (no pending)`; PG 281, CH 86; error-level 0 except the scraper's two
+  rollout-order transport errors (as #221/#226, none after); `/health` 200, `/mcp` 401 + `Bearer … scope="mcp:tools"`;
+  freshness 1–12 s. Executor side, after: `search noov-maple` lists Maple's tools (142; `unavailableApps` empty), and
+  `call tools["noov-maple"].search_traces` returns Noovoleum traces in 0.7 s through the proxy.
+- Not settled by this: the MCP Apps surface through Executor's `native` mode — `describe` returns Executor's own
+  `{path, description, signature}` and `call`'s result carries no `_meta`, so whether the `io.modelcontextprotocol/ui`
+  resource reaches a caller is Executor's rendering path (UsefulSoftwareCo/executor#2584, #2607), not this server's.
