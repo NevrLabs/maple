@@ -7,7 +7,7 @@ import { afterEach, assert, describe, it } from "@effect/vitest"
 import { Array as Arr, Effect, Ref } from "effect"
 import { TestClock } from "effect/testing"
 import { AlertRuleUpsertRequest } from "@maple/domain/http"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import {
 	cleanupTestDbs,
 	createTestDb,
@@ -120,13 +120,13 @@ describe("AlertsService state fence at the driver's timestamp precision", () => 
 			)
 			// An operator's raw-SQL reset script touches the claim row after the tick claimed the rule and
 			// before its state rows are flushed: the same claim at the driver's precision.
-			const touched: WarehouseQueryServiceApi = {
+			const touched = makeWarehouseServiceStub({
 				...stub,
-				compiledQuery: (tenant, compiled) =>
-					touchClaim.pipe(Effect.andThen(stub.compiledQuery(tenant, compiled))),
+				compiledQuery: (tenant, compiled, options) =>
+					touchClaim.pipe(Effect.andThen(stub.compiledQuery(tenant, compiled, options))),
 				compiledQueryWithCapabilities: (tenant, compile) =>
 					touchClaim.pipe(Effect.andThen(stub.compiledQueryWithCapabilities(tenant, compile))),
-			}
+			})
 			return Effect.gen(function* () {
 				yield* TestClock.setTime(DEFAULT_CLOCK_EPOCH_MS)
 				const alerts = yield* alertServices
