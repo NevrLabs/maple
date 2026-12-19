@@ -2579,3 +2579,70 @@ preflight hold; both commits are upstream PR MapleTechLabs/maple#3555.
 - Not settled by this: the MCP Apps surface through Executor's `native` mode — `describe` returns Executor's own
   `{path, description, signature}` and `call`'s result carries no `_meta`, so whether the `io.modelcontextprotocol/ui`
   resource reaches a caller is Executor's rendering path (UsefulSoftwareCo/executor#2584, #2607), not this server's.
+
+## Run 27 — 2026-12-20 — upstream 89480bf567 → 4fc1f572f5 — BLOCKED before the merge: upstream #3542 moved the pollers and alerting wakes to Effect Cluster
+
+Status: **BLOCKED — not merged, nothing staged, nothing pushed but this record.** Last completed run remains 26
+(`89480bf567`); `selfhost` stays at `1918b9defe` (docs on gated `b75a297987`) plus this entry. Mirror: origin
+`main` fast-forwarded `89480bf567` → `4fc1f572f5`, pushed, read back (the mirror is ff-only and independent of
+the merge). Written 2026-12-19T23:1xZ.
+
+- Probe (2026-12-20 06:0x WIB): `git ls-remote` — `selfhost` `1918b9defe` (docs on gated `b75a297987`, gates
+  50511389252 green; the MCP protocol commits are upstream PR #3555, not yet merged), `main` `89480bf567`,
+  upstream/main `4fc1f572f5`. N = `git rev-list --count 89480bf567..4fc1f572f5` = 22 commits; 5 218 paths across
+  the range's history (apps/web 2 649, packages/backend 626, packages/views 477, apps/ai 212, packages/domain 132,
+  query-engine 124, apps/api 118); by endpoint diff ≈13.6k files (rename detection skipped): material. Range:
+  #3542 Effect Cluster, #3553/#3559 suite pruning and consolidation, #3543/#3545–#3547 wire-keys mappers and
+  infra Frame handlers, #3548 50 kit helpers inlined, #3539–#3544 deps (ts 7.1.2, tsgo 0.78.0, oxlint 1.97.0,
+  tsrs 7.1.0-rc.3), #3534–#3537/#3550/#3554/#3557/#3558 fixes, #3560 architecture scores, #3561 sidebar.
+- `git merge-tree --write-tree --name-only 1918b9defe 4fc1f572f5` (before any worktree): 49 conflicted paths —
+  42 content, 7 modify/delete. Groups: generated 2 (the SQL baselines), modify/delete 7, source 9, suites 31.
+  The five fork-touched suites upstream #3553 deleted: `apps/ai/src/chat/investigation.test.ts` (#38),
+  `apps/web/src/pages/sources/model/kit/snippets.test.ts`, `apps/web/src/pages/status-pages/model/shared/derive.test.ts`
+  (#11), `packages/backend/src/services/integrations/planetscale/api-metrics.test.ts` (#33/#35),
+  `packages/views/src/lib/infra-chart-units.test.ts` (#28). Source conflicts: `apps/api/src/worker/bindings.ts`,
+  `apps/alerting/src/{scheduled,worker}.ts`, `apps/pollers/src/scheduled.ts`, `apps/org-eraser/src/worker.ts`
+  (all four: #29's `env-ports-worker`/`chat-sessions-worker` beside upstream's new `cluster-wake` imports),
+  `apps/api/src/routes/v2/uptime-monitors.http.ts` (#13 beside #3543), `InvestigationService.ts` (#38 beside
+  #3537/#3554, the hard one), `PlanetScaleMetricsService.ts` (#33/#35).
+- Staged in a worktree (`selfhost-up-20261220` off `1918b9defe`), five import-only conflicts resolved (residual vs
+  upstream == #29's lines), then **aborted** at the finding below; worktree and branch removed. Analysis kept beside
+  the receipt as `4fc1f572f5….conflicts.json`, `….forkfiles.json`, `….merge-tree.txt`.
+- **The blocker — a runtime contract, invisible to every gate.** #3542 moved per-item work off cron triggers onto
+  Effect Cluster entities/workflows hosted by `@effect/platform-cloudflare/AlchemyCloudflareCluster` (Durable
+  Object alarms), reached through four new ports read with `Effect.serviceOption` (`PollersClusterWake`,
+  `AlertingClusterWake`, `OrgEraserClusterWake`, `ApiClusterWake`): no type requirement, no text conflict, green
+  typechecks. Upstream's `POLLERS_SCHEDULE` dropped 16 lanes / 18 ticks (`cloudflare_analytics`, `cost_sync`,
+  `planetscale`, `aws_security`, `aws_connections`, `gcp_metrics`, `gcp_security`, `supabase_{logs,insights,discovery}`,
+  `search_console`, `vercel`, `railway_metrics`, `fleet`, `fleet_findings`, `pr_review_post_merge`), keeping
+  `digest`, `session_checks`, `secret_reseal`, `first_data` and an hourly `cluster_reconcile`; `ALERTING_SCHEDULE`
+  dropped the `escalation`, `alertFlows` and `fixVerification` ticks (`status_pages` became its own lane).
+  The selfhost has no Cluster: `apps/selfhost/src/alerting.ts` (#19) calls `runScheduled` with no wake and no
+  `seedCluster` (both optional trailing params, so it still compiles), so after a clean merge every one of those
+  lanes is a no-op. `cron.test.ts` asserts only that the declared crons fire, and no suite builds the selfhost
+  graph, so the hosted gate would be green. Lost on CT130 and Noovoleum alike: cloud cost sync (Cloudflare, AWS,
+  PlanetScale, Twilio #25, Atlas #22), Cloudflare analytics (#17), PlanetScale inventory + metrics (#33/#35),
+  Search Console, AWS/GCP security, Supabase, Vercel, Railway, Fleet, post-merge PR reviews, alert flow runs,
+  issue escalations, fix verification, member and Smart Alerts drains, status-page custom domains. `ApiClusterWake`
+  falls back to the fork's #6 queue (`VcsSyncQueue`, `review-admission`), so the api needs no port. The sweeps
+  themselves survive in `packages/backend` (`CostSyncService.pollAllSources`, `pollAll` ×5, `pollAllOrgs` ×6,
+  `pollAllSites`, `discoverAllOrgs`, `runTick` on `AlertFlowRunner`/`FixVerificationTickService`/
+  `PrReviewPostMergeService`, `EscalationService.runEscalationTick`); only the Workers' cron wiring and lane
+  layers are gone. Upstream ships no non-Cloudflare runner (local-server, CLI: none).
+- Not mechanical, so stopped per the charter. **Owner decision needed** before the next sync:
+  (A, recommended) the fork keeps the cron model — re-add the 16 poller lanes and 3 alerting ticks as fork-only
+  wiring over the surviving sweeps (a new PATCHES entry beside #19; the lane layer graphs have to be rebuilt from
+  upstream's deleted factories, ~a day with a per-lane suite in the gate), then this sync on top;
+  (B) an in-process cluster stand-in (Postgres alarm table + entity handler execution + the hourly seed into the
+  same executor) — parity with upstream's per-ID cadence that a single-process selfhost does not need, new table,
+  larger; (C) hold the line at `89480bf567` until upstream ships a non-Cloudflare runner (none planned) — every
+  further range compounds in cluster terms.
+- Also waiting in the range once the sync proceeds: two PG migrations with snapshots (`error_notification_env_routing`,
+  additive; `backfill_json_null_alert_tiers` is an UPDATE — data-changing), the three-way snapshot chain again;
+  #3553 retired the SQL baseline (`catalog.sql`, `integrations.sql`, `catalog.baseline.test.ts`) — take the
+  deletions, drop `update-sql-baseline.yml` and the gate step's "incl. baseline" label; `bindings.ts` ports
+  parity: the four wake ports are `serviceOption`, nothing to add to `ports.ts`.
+- Receipt: `~/.local/share/terminus/maple-sync/4fc1f572f582b90ede2b28a938b984c850a67803.md`. Next ticks carry the
+  blocker forward without re-running the analysis unless the cluster-wake contract changes (compare
+  `git diff 4fc1f572f5..upstream/main -- apps/{alerting,pollers}/src/{schedule,scheduled}.ts
+  packages/backend/src/platform/cluster-wake.ts`) or the owner decides.
