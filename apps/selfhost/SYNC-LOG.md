@@ -2513,3 +2513,36 @@ at 20), LOG-02 3 (> 1: stellarc-gateway, jellyseerr, traefik; zitadel partial). 
 LOG-01 5, RES-04/05 51, STAT-02 1, TRC-01 1. CT130 pins read: selfhost `7c51b8eb` x5, web `7c51b8eb`, status
 `status-07818b05`, ingest/collector `up-593f6100`; PG 277, CH 81. Images dispatched 06:54Z; Noovoleum read-only prep:
 origin/main pins = PR #53's, no window in the ledger, SSO valid.
+
+## Deploy — 2026-12-19T07:23:54Z — run 26 on Noovoleum — COMPLETE; CT130 on a preflight hold
+
+Noovoleum went first: CT130's Setup Health preflight (the hold above) still waits for the owner's word, and the
+owner's "good, go for it." covered both targets; the company stack's own gate (rehearsal + green checks + no window +
+the supervisor's answer) was met. CT130 keeps `7c51b8eb` until that answer.
+
+- Noovoleum (Komodo stack `ucollect-internal-prod-maple`): infra-deploy-docker #226 (head `50fa10a8b4`) squash-merged as
+  `2eb41fde5d` at 07:23:54Z — Validate Configuration and Fleet inventory acceptance green, CodeRabbit no findings; the
+  supervisor thread (`Recover conversation context #4`) answered "No window … Merge on green" at 07:22:10Z after the
+  recreate announcement; `Deploy Infrastructure` run 50459540982 success. selfhost x7 `3056e3a8@sha256:dd05b32a…`, web
+  `3056e3a8-noovoleum@sha256:9426b151…` (both pre-staged on the host by digest, image IDs == index digests, arm64);
+  ingest `70b4bda4` and collector `57032169` keep their pins. Rehearsal on dump `20261219T070546Z` (`backup --once`,
+  checksums OK) with the exact pinned digest: Postgres 277 → 281, 176 → 179 public tables, `migrate_rc=0`; ClickHouse
+  schema restored, ledger seeded with the live 81 rows → 86, `apply_rc=0` ("features: all reconciled"),
+  `migrate-gate: PASS (no pending)`, `tiering.sql` rc 0, `retention-assert ok tiering.sql (10 tables)`. The first CH pass
+  tripped only the storage-policy assert — the scratch lacked the live server's
+  `<merge_tree><storage_policy>telemetry</storage_policy>` default, so the migration's two new tables sat on `default`
+  there; with it mirrored the rehearsal is clean (`scripts/mac-ch-rehearse.sh` now carries it), and live the new tables
+  landed on `telemetry` as the assert requires.
+- Rollout 07:25:20–24Z. Acceptance reads 07:25:55Z and 07:30:17Z: 18/18 pins == running, restarts 0; `migrate` exit 0
+  (four Postgres migrations, "5 migrations and 0 features applied" on ClickHouse), `migrate-gate: PASS (no pending)`,
+  `ch-retention` readback ok; PG 281, CH 86; error-level 0 on api/alerting/electric-sync/status/ingest/collector
+  (scraper: two "Maple API unreachable" transport errors at 07:25:26Z, rollout order, as #221); `/health` 200, `/mcp` 401
+  with the Bearer challenge (the MCP transport is up on the build that carries MCP Apps), `/internal/model-provider` 401,
+  control 404; alerting and poller lanes `ok` on their own schedules at 07:30Z (planetscale, cost_sync,
+  cloudflare_analytics among them); freshness 5–12 s. Rollback: revert #226.
+- Open: the CT130 cutover (images `maple-selfhost:3056e3a8` / `maple-web:3056e3a8-homelab` are published: homelab run
+  50456889515's `smoke arm64` fails at its hard-coded `grep "Noovoleum SSO"` on the homelab bundle — every manifest job
+  green, the same step as the #53 homelab run); the ingest bump (this range changed `apps/ingest`; the new span/log
+  fidelity columns stay empty until it); the looping `maple-backup-run-770eb2e2db5c` (pre-existing, IT board).
+- Records: talos `~/deploy/maple/STATUS.md` (`fork-deploy run26-3056e3a8 NOOVOLEUM COMPLETE 2026-12-19T07:31Z`), the
+  Noovoleum ledger (`3056e3a8 … DEPLOYED+VERIFIED`). Prod dump copies deleted from this host and the MacBook.
