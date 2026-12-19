@@ -2389,3 +2389,105 @@ their pins on Noovoleum.
   DEPLOYED+VERIFIED`). Prod dump copies deleted from this host and the MacBook after the rehearsal. The MacBook rehearsal
   scripts lost in its disk cleanup are rebuilt in the operating skill: `scripts/mac-pg-rehearse.sh` and
   `scripts/mac-ch-rehearse.sh`.
+
+## Run 26 — 2026-12-19 — upstream 9e9e90057e → 89480bf567 (MCP Apps on the public MCP server, Smart Alerts, the trace-list rework)
+
+Status: **COMPLETE — merged, gated (Actions), pushed.** Staging branch `selfhost-up-20261219`; merge `efcca49f20`
+(parents `7fea025f48` selfhost tip + `89480bf567`); gated head `3056e3a808` (seven follow-ups on top of the merge:
+`ada82745c2` SQL baseline, `ed98ac7ae2` #33's page, `260e182eff` + `3fc75bae1a` snapshots, `c9859ff717` + `3056e3a808`
+backend test doubles, `050e44c9c7` route table); `selfhost` fast-forwarded `7fea025f48` → 3056e3a808 (read back).
+NOT deployed.
+
+- Driver: the owner's ask ("Maple has implemented MCP app support just a couple of days ago; check upstream and
+  merge it") — the standing probe had not run since run 25. `git ls-remote`: `selfhost` `7fea025f48` (PR #53's merge
+  `7c51b8eb80` gated on its own head `d5a506d207`, 49717565656 green, plus the deploy-record docs commit), `main`
+  `9e9e90057e`, upstream/main `89480bf567`. N = `git rev-list --count 9e9e90057e..89480bf567` = 41 commits, 819 files
+  (+199.8k/−8.0k; `packages/backend` 190, `apps/web` 157, `apps/ai` 85, `packages/query-engine` 78): material.
+  No pushed-but-unrecorded candidate (`selfhost-up-20261203`, `selfhost-homelab-up-20261209` and
+  `selfhost-homelab-up-20261115` are runs 21/23's and the old line's staging branches, all recorded complete).
+- Incoming range: **MCP Apps** (#3518: nine read-only tools link `ui://maple/investigate-v1.html`, a self-contained
+  browser document the host opens on the tool's structured result; follow-ups #3530 repeat guard and warehouse-read
+  reuse, #3533 service versions and HTTP request rates apart from entry spans), Smart Alerts (the page, settings,
+  shadow decisions and evidence #3505–#3513/#3516/#3532; the shadow worker #3504 is an opt-in Alchemy Worker, not
+  self-hosted), the infra chart rework (#3502/#3503: linked cursor, synced readouts, drag-to-zoom, a required
+  `onLinkedCursor`), the trace list (rootless traces, span-count sort/filter, linked-from #3479/#3520), OTel
+  fidelity (span flags and dropped counts, log event names #3519/#3524), metric temporality and key rollups
+  (#3478/#3521), service dependencies (#3517), runtime templates (#3522), GenAI on the trace list (#3529), the
+  Effect architecture dashboard (#3525/#3527), deps: ts 7.1.2, tsgo 0.78.0, oxlint 1.97.0, tsrs 7.1.0-rc.3,
+  `@clerk/backend` ^3.41.0 (#3544); effect stays 4.2.1, bun 1.4.5 == `build-images.sh`.
+- Mirror: origin `main` fast-forwarded `9e9e90057e` → `89480bf567`, pushed, read back.
+- Merge `efcca49f20`: 2 content conflicts (`git merge-tree --write-tree --name-only` pre-listed the same 2), 54
+  auto-merged overlap files. `apps/web/src/kit/MetricChartCards.ts`: the fork's delta is #33 alone (`4b40a4d3b2`,
+  a `SeriesLegend` on multi-series cards) and upstream #3503 ships an interactive multi-series legend on the same
+  cards, so the file is upstream's; #33's own caller (`planetscale-db/Usage.ts`) is the third `MetricChartCards`
+  caller upstream made `onLinkedCursor` required on, ported the way #3503 threaded its AWS and Railway pages
+  (`UsageOptions.onLinkedCursor`, `GotLinkedCursor` beside `GotChartMessage`, `navigate(... zoomSearchPatch(range))`
+  keeping the branch filters and dropping the preset; the story pins the URL) in `ed98ac7ae2`.
+  `packages/query-engine/src/__sql_baseline__/catalog.sql`: upstream's copy in the merge; `update-sql-baseline.yml`
+  regenerated it on the branch (`ada82745c2`, 36 873 lines = upstream's 36 836 + the fork's; run 50451247623).
+- Survival sweep (`9e9e90057e` → `7fea025f48`, 51 overlap files): 165 MISSING lines, all explained — 155 in
+  `catalog.sql` (pending regeneration; 152 return verbatim, the three #39 service-map builders return under new
+  hash tags because upstream #3533 changed the SQL they embed) and 10 in `MetricChartCards.ts` (#33's legend,
+  superseded). No MISSING-FILE; every other fork line is present.
+- Snapshots (the run-24 three-way chain again): upstream's four new migrations (`smart_alerts_shadow`,
+  `alert_rule_states_last_reported_at`, `smart_alerts_settings`, `smart_alerts_evidence`) were generated on
+  upstream's chain — no fork entities, the first pointing at upstream's `alert_delivery_sends` id — and
+  `db:check` refused ("parent snapshot add55289368d is not in the folder"). Each of the four now carries the 16
+  fork-only entities (`uptime_monitors`' columns in the fork's order, `tier` at position 14; `org_model_providers`
+  with 14 columns, `federation` included, since #53's migration predates them on both deployments), ids recomputed
+  with the kit's formula (proven on the six untouched snapshots first) and `prevIds` relinked. The kit requires a
+  snapshot on every migration sorting after the first one carrying one, so the fork's `model_provider_federation`
+  keeps its snapshot and the chain hangs off it: `f20fadc0a6` → `4f0acf4e60` → `8aebc3ff49` → `a07ed88198` →
+  `62226b8ddc` → `809e30c76d`, one leaf (2 846 entities = upstream's 2 830 + 16). Proven on the MacBook:
+  `db:check` ok, parity 5/5, the db suite 99/99.
+- Pre-dispatch on the MacBook (`~/ci/maple-gates/regen-26{,b,c}`, a fresh clone at `regen-26/src`, left in place as
+  the standing checkout; ledgers assert `head=`): lock byte-identical at every pass (sha256 `3bbfec84…`, no lock
+  commit); `apps/ai` MCP tool descriptors byte-identical to the textual merge; route table 756 → 762
+  (`queryEngine.serviceProcessRuntimes`, `queryEngine.spanLinkedFrom`, four `smartAlerts` reads; none removed;
+  `050e44c9c7`); the selfhost glue through the api tsconfig carries the same 62 (file, code) errors at the tip and
+  on the head. It caught, as follow-up commits: upstream dropped the `exclude` of `src/**/*.test.ts` from
+  `packages/backend/tsconfig.json`, so the workspace's typecheck now reads the fork's test files — the claim-fence
+  suite typed its services as `AlertsServiceApi` where `alertServices` is `AlertServices` (five APIs) and its
+  hand-built warehouse double's `compiledQuery` lambda had untyped parameters on the overloaded port (now through
+  `makeWarehouseServiceStub`); the model-provider suite's `ride` helper takes `E extends ModelCredentialError`; the
+  Atlas presence read answers the wire row through `answeringCompiledQuery` instead of decoded rows.
+- Ports parity (`Layer.succeed` names, `bindings.ts` vs `ports.ts`): `bindings.ts` unchanged; the three known gaps
+  stand. Wire surfaces: `Env.ts` adds an optional `SHADOW_INTERNAL_TOKEN` (the shadow worker's; nothing to pass on
+  the selfhost), `packages/auth` is a `@clerk/backend` bump only. Mirror case: the range's eight
+  `requiresSession`/`Policy.allPermissions` lines sit in `SmartAlertsPage.ts` (reads `props.context.requiresSession`,
+  which `sessionRequired()` feeds in both builders), its fixtures and the lab entry — no new route gate.
+  `apps/ai`'s typecheck adds `mcp-app/tsconfig.json`; `.oxlintrc.effect.json` scopes `apps/ai/mcp-app/**` out of
+  the Effect rules; `.oxlintrc.json` tightens the alert-flow import boundaries; `knip.json` lists the mcp-app
+  entries (lint, not gated).
+- MCP Apps on the self-hosted `/mcp` (PATCHES #29): nothing to port — `MapleAppResource` is registered in
+  upstream's `server.ts` (`ui://maple/investigate-v1.html`, `text/html;profile=mcp-app`, the committed
+  `maple-app.generated.ts` string), which #29's in-process graph builds; `apps/ai` gains `@maple/cache` at runtime
+  (`dispatcher.ts`, `repeat-guard.ts`), a workspace package the bundles step resolves. Hosts without MCP Apps
+  support get the text as before. Upstream's MCP suites (`app`, `repeat-guard`, `dispatcher`,
+  `search-traces-filters`, `read-only-key`) 100/100 on the MacBook; `bun test apps/selfhost/src` 97/97 (`mcp.test.ts`
+  among them). #29's "Browser clients are not supported" stands: the app renders inside the MCP host's sandbox, not
+  on Maple's origin.
+- Gates — GitHub Actions `selfhost gates`, workflow_dispatch on the staging branch, green run
+  https://github.com/NevrLabs/maple/actions/runs/50453723420 at `3056e3a808` (headSha == branch head at dispatch and on the completed run;
+  06:20:19–06:33:54Z, attempt 1). Typechecks ×17 green (the backend one now reads test files); bundles step green; suites:
+  query-engine host figures and infra 125/125, views chart units + service map 126/126, query-engine-integrations 512/512
+  (SQL catalog baseline ✓), backend setup audit + Cloudflare 677 passed / 1 skipped, backend warehouse 294 passed / 571
+  skipped (real-CH e2e, env-gated), backend cost 481/481, domain status-page 78/78, status-page package 126/126, backend
+  uptime alerts + claim fence + status-pages 171/171, scraper uptime spans 14/14, `apps/selfhost` bun 97 + 2 (status
+  bundle), web 6713/6713 (698 files), alerting schedulers 19/19, pollers schedulers 16/16, model provider 131/131, db
+  parity 5/5. Bundles step green.
+- bun.lock: the green run's `bun-lock` artifact byte-identical to the committed merged lock (sha256 `3bbfec84…`, the same on the
+  MacBook's three installs) — no lock commit.
+- Deploy notes (owner gate, not done): Postgres 277 → 281, all additive — `smart_alerts_shadow_decisions` and
+  `smart_alerts_shadow_state` (tables), `alert_rule_states.last_reported_at`, `smart_alerts_settings` (table) and
+  two nullable columns on the shadow decisions, `smart_alerts_shadow_decisions.evidence_json`; no `GRANT`/`SET ROLE`,
+  no data-changing statement. ClickHouse 81 → 86: `0082` adds `trace_index` columns and the `span_links` table + MV
+  (TTL 30 d); `0083` drops and recreates the four dependency-edge MVs; `0084` adds `metric_catalog.Temporalities`
+  and the `metric_resources` table + MVs (TTL 90 d) and recreates the metric/log key rollups; `0085` adds span
+  flag/dropped-count and log event columns to `traces`/`logs`; `0086` adds `ai_trace_index` provider/operation and
+  recreates its MV. Every `DROP VIEW` is followed by its `CREATE` in the same migration — a gap, not a loss — and no
+  raw or rollup table is recreated or re-TTL'd, so `ch-retention` need not rerun (PATCHES #21); the two new tables
+  carry upstream's own 30/90-day TTLs, the fork's raw retention. Smart Alerts reads its shadow decisions from the
+  opt-in worker's tables; a self-hosted page shows no shadow data until something writes them.
+- Leftovers: `selfhost-up-20261203` and `selfhost-homelab-up-20261209` are still on origin (the owner's to delete,
+  as in run 25); the fork's lint lane was not re-measured after #3544's oxlint bump (outside the gate).

@@ -2,6 +2,28 @@
 
 Keep this list minimal; every entry is a merge conflict risk.
 
+## Upstream merge reconciliation — run 26 (2026-12-19): MCP Apps, Smart Alerts, the infra chart rework, a test-inclusive backend typecheck
+
+Merge onto upstream `89480bf567` (fork base `9e9e90057e`). Per-patch outcomes:
+
+- Snapshot chain: upstream's four new snapshots carry the 16 fork-only entities (run 25's fifteen plus
+  `org_model_providers.federation`) and hang off the fork's `model_provider_federation` snapshot, which keeps its own
+  (the kit wants a snapshot on every migration sorting after the first one that has one). The chain reads
+  `f20fadc0a6` → `4f0acf4e60` → `8aebc3ff49` → `a07ed88198` → `62226b8ddc` → `809e30c76d`; `db:check` and the parity
+  suite cover it.
+- #33: `MetricChartCards` is upstream's again — #3503 ships an interactive multi-series legend where the fork drew a
+  static one; the PlanetScale page passes the `onLinkedCursor` that change made required (a drag across the usage
+  charts writes the URL's window, as on the AWS and Railway pages).
+- #27, #24, #37 (test doubles): upstream's `packages/backend` typecheck now includes `src/**/*.test.ts`. The
+  claim-fence suite reads `AlertServices` and builds its warehouse double through `makeWarehouseServiceStub`; the
+  Atlas presence read answers the wire row through `answeringCompiledQuery`; the model-provider `ride` helper
+  constrains `E` to `ModelCredentialError`.
+- #29: upstream's MCP App (`ui://maple/investigate-v1.html`, #3518) rides the in-process `/mcp` with no port — the
+  resource is registered in the server #29 builds, and `apps/ai`'s new runtime import of `@maple/cache` resolves in
+  the selfhost bundle (the gates' bundles step).
+- The fork lines this merge touched follow #3444's `Num.*` arithmetic where upstream did. The lint lane was not
+  re-measured after #3544's oxlint bump (outside the gate).
+
 ## Upstream merge reconciliation — run 25 (2026-12-16): upstream pruned its snapshots, retired the uptime rule backfill and adopted failure-counted uptime
 
 Merge onto upstream `9e9e90057e` (fork base `ccbd4a4513`). Path rules and per-patch outcomes:
@@ -1021,7 +1043,9 @@ own dashboard shows the bytes behind the percent, queries/s, errors, latency p50
 workload/pod series (`planetscale_api_*`, latency `_ms`); `planetscale-infra.ts` returns capacity/used/WAL bytes
 and those series with per-family sample counts (a missing series is a gap, not 0); the database page gains a
 "Usage and workload" rail and six charts; a decimal `storage_bytes` chart unit (100 GB reads 100 GB, as
-PlanetScale bills it); `MetricChartCards` draws a legend on multi-series cards (Railway/AWS pages too).
+PlanetScale bills it); `MetricChartCards` drew a legend on multi-series cards (Railway/AWS pages too) until upstream #3503 shipped an
+interactive one (run 26); the database page passes the `onLinkedCursor` that change made required, so a drag across
+the usage charts zooms the URL as on the AWS and Railway pages.
 
 **Upstream files touched:** all of the above; generic, filed upstream from `pr/planetscale-absolute-metrics`.
 
