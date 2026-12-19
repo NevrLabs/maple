@@ -15,6 +15,7 @@ import {
 import { SourcesService } from "./SourcesService"
 import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { answeringCompiledQuery } from "@maple/backend/testing/compiled-query-test-support"
 
 const trackedDbs: TestDb[] = []
 afterEach(() => cleanupTestDbs(trackedDbs))
@@ -826,7 +827,8 @@ describe("SourcesService", () => {
 		const arriving = Layer.succeed(
 			WarehouseQueryService,
 			makeWarehouseServiceStub({
-				compiledQuery: () => Effect.succeed([{ lastSeen: DateTime.makeUnsafe(3_500_000) }]),
+				// A recent sample as the wire sends it (DateTime64(9), UTC): 3 500 000 ms after the epoch.
+				compiledQuery: answeringCompiledQuery(() => [{ lastSeen: "1970-01-01 00:58:20.000000000" }]),
 			}),
 		)
 		const withWarehouse = makeLayerWithWarehouse(testDb, arriving)

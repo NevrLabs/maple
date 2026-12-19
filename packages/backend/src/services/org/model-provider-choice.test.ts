@@ -10,6 +10,7 @@ import {
 	CREDENTIAL_REUSE_MS,
 	choiceForRun,
 	credentialFailureReason,
+	type ModelCredentialError,
 	type ModelOidcEnv,
 	ModelProviderRowConflictError,
 	type OrgModelCredential,
@@ -213,7 +214,7 @@ describe("rideOutProvider", () => {
 	 * it is waited on: the clock does not move on its own, and the waits (2, 4, 8, 16 seconds) are
 	 * what is under test.
 	 */
-	const ride = <A, E>(credential: Effect.Effect<A, E>) =>
+	const ride = <A, E extends ModelCredentialError>(credential: Effect.Effect<A, E>) =>
 		Effect.scoped(
 			Effect.gen(function* () {
 				yield* Effect.forkScoped(

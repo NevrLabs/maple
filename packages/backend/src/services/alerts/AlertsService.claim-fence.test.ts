@@ -15,9 +15,9 @@ import {
 	queryFirstRow,
 	type TestDb,
 } from "@maple/backend/testing/test-pglite"
-import type { AlertsServiceApi } from "./AlertsService"
 import {
 	adminGrants,
+	type AlertServices,
 	alertServices,
 	asOrgId,
 	asUserId,
@@ -40,7 +40,7 @@ const stub = makeWarehouseStub({
 })
 
 const createRule = (
-	alerts: AlertsServiceApi,
+	alerts: AlertServices,
 	orgId: ReturnType<typeof asOrgId>,
 	userId: ReturnType<typeof asUserId>,
 ) =>
