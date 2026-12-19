@@ -344,7 +344,8 @@ One schema change came out of the wave and waits for the train: #3399 wants a
 Decisions taken on 2026-12-13, for the waves that follow:
 
 - `target_info` ships with the full-scan read (#3374). The rollup that replaces it is a wave 2
-  migration.
+  migration: `metric_resources`, in migration b below. Hours from before it went live still read
+  the raw points.
 - L7, errors from logs: a log with a known severity below ERROR is skipped, and the error-rate
   numerator stays spans only.
 - T18 and L5, typed attributes: the composite text changes in place for new rows behind a gateway
@@ -370,6 +371,137 @@ wire each one into the dashboard and the tools.
 
 About six migration PRs and ten consumer lanes, run four at a time because each waits on its
 migration.
+
+Lane c, built 2026-12-14: `trace_index` gained a span count and a root marker, and `span_links`
+answers the linked-from lookup. The query engine lists rootless traces and marks them (T10), sorts
+and filters the grouped trace list by span count (T15), counts traces by root state as a facet, and
+has `linkedFrom` (T1 reverse lookup). Rows written before the deploy carry no count or marker; see
+"Span count and the root marker" in `docs/warehouse-rollups.md`.
+
+Lane c consumers, built 2026-12-17: the trace list sorts and filters by span count, lists the
+traces with no stored root and marks them, and shows a notice in place of the table when such a
+search covers more than a day. The span panel lists the spans that link to a span. `search_traces`
+and `find_slow_traces` rows carry the span count from the index, `search_traces` marks rootless
+traces and searches by span count and root state, and `inspect_span` lists linking spans. Still
+open: a span count bound on `find_slow_traces` (the index page cannot sort by duration), span
+filters beside a span count search in `search_traces`, the linked-from read in Maple Local, and
+rail service counts that follow the missing-root filter.
+
+Migration b (ClickHouse migration 0084) covers M3, M8, R6 and the `target_info` rollup; M12 is the
+gateway's and has its own lane. Nothing is backfilled: hours from before the deploy hold no
+temporality, sum labels only and trace resources only, and each read falls back for them
+(`docs/warehouse-rollups.md`).
+
+Its consumer lane, built 2026-12-17: the metric list, the metric page and the metric pickers show a
+temporality badge beside the type, read from the catalog mask (`listMetricsWithTemporalityQuery`,
+with a logged fallback to the plain list on a catalog without the column). On a counter that
+reports only running totals `sum` is marked "not meaningful" and a newly picked metric defaults to
+rate; a saved query keeps its `sum` and shows why it says nothing. `list_metrics` returns
+`temporalities`. `explore_attributes` answers a log's resource scope with the read. Logs filters
+and the query builder suggest log record keys and log resource keys, and a logs query reads a
+key's values from log records. The PromQL label endpoints
+read resource keys from the `metric_resource` scope, per-instance values (`k8s_pod_name`) from
+`metric_resources`, and fall back to the trace-fed scope with a warning where the scope is empty.
+Still open: the metric page does not ask `Observability.metricTemporality` for a metric whose
+window predates the column, so that metric shows no badge; a metrics read narrowed to a service
+alone still lists org-wide label keys.
+
+Migration a (ClickHouse migration 0085, local schema v77) covers T4, L8, L9 and the L6 column.
+`traces` stores the span's `Flags` and its three dropped counts, `logs` stores `ObservedTimestamp`,
+`DroppedAttributesCount` and a computed `EventName`. The span detail read and the log detail read
+return them, and `LogsFilters.eventNames` filters on the name. The span panel, the logs page and the
+tools are the consumer lane's, in the next paragraph. Nothing is
+backfilled: a row from before the deploy reads NULL for the numbers and the observed time, which
+means unknown, and computes its event name from the attribute it already holds. The hosted gateway
+does not write the new columns to a self-managed ClickHouse yet; see "Fidelity columns on `traces`
+and `logs`" in `docs/warehouse-rollups.md`.
+
+Migration a consumers, built 2026-12-17. The span panel marks a span whose SDK dropped anything
+(`truncated` in the summary, and a `Dropped by SDK` row saying which and how many) and shows a
+`Flags` row: `sampled` or `not sampled` from the W3C bit, and `remote parent` when the SDK
+recorded one. Flags of 0 (an SDK that reports none), the random trace id bit and a local parent
+draw nothing, and so does a NULL count. The logs rail has an Event facet that filters with
+`LogsFilters.eventNames` (the list request now takes `eventNames`), and its `Events only` box is
+the events view: it adds the `event.name exists` attribute filter and lives in the URL as
+`eventsOnly`. A row shows the name as an `event` chip, and the log detail shows the name, the
+observed delay where the observed time differs from the event time, and the dropped attribute
+count when above 0. `inspect_span` returns `flags`, `sampledFlag`, `parentIsRemote` and the three
+dropped counts, each absent when unknown, and `search_logs` returns `eventName` on a record that
+has one (its `event_name` filter already existed). Still open: the facet reads its names from the
+hourly attribute value rollup, so its counts cover whole hours, ignore the other filters and are
+hidden once a pin or attribute filter narrows the page, until an hourly log rollup carries the
+event name; an event name cannot be excluded (`LogsFilters` has no excluded names); the sheet
+opened from the stream shows the name only, because the list read returns neither the observed
+time nor the dropped count; Maple Local's span detail read does not ask for the columns, so its
+panel shows neither row; no agent tool reads one log record, so the observed time and the
+dropped attribute count do not reach an agent.
+
+Lane d consumers, built 2026-12-17: the Dependencies tab already existed on the service page (a
+bundle of the three service-scoped edge reads), so the lane extended it instead of adding one. A
+service row links to that service, a service edge shows no p95 (its rollup stores an average and a
+max), and the empty state names all five naming attributes. `Observability.serviceDependencies`
+folds the same three reads into one list per direction (what a service calls, who calls it) and the
+`service_dependencies` tool returns it; `service_map` now says it holds traced service-to-service
+edges only. The tab and the tool read the same edges but do not group them alike: the tab folds an
+HTTP host that names a traced service into that service's row and sums their calls, the tool lists
+the host and the service as two edges. No warehouse change. Still open: callers on the tab (the tool and `maple service-map -s`
+have them), a p95 for service edges (needs the edge rollup off its JSON bridge), and an internal
+gRPC call with a traced callee is still listed twice, as a service and as an RPC target.
+
+#### Wave 2 status (2026-12-17)
+
+Four of the six migrations are merged and live in both production regions (local schema v77,
+ClickHouse migration 0085), and each has its consumer lane merged. The runtime half of lane f
+needed no migration and is merged too. The GenAI half of lane f (S14) is in review on local schema
+v78 and ClickHouse migration 0086. Not started: migration e, the rest of migration d (S6, S9, R3,
+T3) and M12. The next migration takes local schema v79 and ClickHouse migration 0087.
+
+| Migration                        | Migration PR      | Consumer PR | State                     | Still open                                                                                                                                         |
+| -------------------------------- | ----------------- | ----------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| a Span and log fidelity          | #3519             | #3524       | merged                    | the hosted gateway does not write the six stored columns to a self-managed ClickHouse; event name search in the rail beyond the 50 most used names |
+| b Metric catalog and key rollups | #3478             | #3521       | merged                    | M12; `timestamp(target_info)` is exact to the 5-minute bucket; a metric whose window predates the temporality column shows no badge                |
+| c Trace index                    | #3479             | #3520       | merged                    | a span count bound on `find_slow_traces`; the linked-from read in Maple Local; rail service counts under the missing-root filter                   |
+| d Edges and endpoints            | #3469             | #3517       | merged                    | S6, S9, R3 and T3 (a second migration); callers on the Dependencies tab; a p95 for service edges                                                   |
+| e Infra rollup                   |                   |             | not started               | #3492 and #3493 fixed host CPU and memory state and the Kubernetes semconv names; cut the lane's scope against them                                |
+| f Runtime and GenAI              | #3529 (S14, 0086) | #3522       | R16 merged, S14 in review | S14 is in review on migration 0086 and local schema v78: see the lane f GenAI paragraph below for what it leaves open                              |
+
+What each lane left open in full is in its paragraph above and in its pull request under "Found,
+not fixed".
+
+Lane f, runtime half (R16), built 2026-12-17 with no migration: the metric names every runtime
+template and the service page read are one sourced list (`packages/domain/src/runtime-metrics.ts`,
+current semconv names and the older ones still emitted). Go, .NET and Python templates exist, the
+Node and JVM ones read current and older names, and the service page has a Runtime card. Still
+open: an older name in another unit (Node event loop lag in ms or ns, .NET GC time in ns) is read
+on the card but not charted in a template; the card covers every environment (its header says so
+under an environment filter) and is not shown to a namespace-limited role; a runtime that reports
+running totals shows its longest GC pause since the process started, not per window; no real
+runtime's metrics were ingested end to end. A template parameter that no filter can spell (a value
+holding both quote kinds) is refused by the dashboard API and the dashboard tool, for every
+template.
+
+Lane f, GenAI half (S14), built 2026-12-17 on local schema v78 and ClickHouse migration 0086. A
+trace that holds GenAI spans shows its model (or "n models") with its input and output tokens, and
+its cost, in the trace list, and `search_traces` returns the same as `genAi` on the row. No column
+went onto `trace_index`: the list reads `ai_trace_index` for the page's trace ids after the page is
+read, inside the page's own time extent, so a page with no GenAI trace reads no granule, and usage
+is netted as Agent Sessions nets it, so the two lists agree. Cost is what the instrumentation
+reported (`maple_ai.usage.cost`); Maple holds no price table and a call nobody priced shows no
+cost. The migration adds `Provider` (`gen_ai.provider.name`, else `gen_ai.system` under its current
+name) and `Operation` (`gen_ai.operation.name`) to `ai_trace_index` in place, with no backfill:
+both are facets and filters on the Agent Sessions list and parameters of `list_agent_sessions`, and
+a store below 0086 reads its facets without them. A model call whose span attributes hold no
+prompt or reply now gets them from its span events, then from the log records correlated to it
+(GenAI conventions v0.1.0: `gen_ai.client.inference.operation.details`; and the older one event
+per message and `gen_ai.content.*` forms still in use), each read bounded by the page's trace
+ids, span ids and time window. Still open: rows from before the migration have no provider or
+operation; the dialect provider keys (`ai.model.provider`, `llm.provider`) are not read because
+the gateway does not stamp a provider; Model and Cost are not sortable or filterable on the trace
+list; tool call arguments and results captured only as events are not read; and no real SDK that
+captures content as events was ingested end to end.
+
+The `last_reported_at` column that wave 1 left for the train merged as #3467: a split rule forgets
+a group after 24 hours without data and resolves its incident.
 
 ### Wave 3: projects, each with its own plan
 

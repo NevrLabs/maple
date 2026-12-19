@@ -4,6 +4,8 @@
 import { Mount, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { parseWarehouseDateTime } from "@maple/query-client/datetime"
+import { genAiModelLabel } from "@maple/query-client/trace-genai"
+import { formatCost } from "@maple/agent-sessions"
 import { formatDuration, formatNumber, pluralize } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { formatTimestampInTimezone } from "@maple/ui/lib/timezone-format"
@@ -19,6 +21,7 @@ import {
 	virtualizerStream,
 } from "@maple/views/lib/virtualizer.helpers"
 import { Button } from "@maple/views/kit/Button"
+import { Badge } from "@maple/views/kit/Display"
 import { ExcludedEmptyHint } from "@maple/views/kit/filters/ExcludedEmptyHint"
 import { HttpSpanLabel } from "@maple/views/kit/HttpSpanLabel"
 import { ListFooter, LoadingMoreRow } from "@maple/views/kit/ListFooter"
@@ -47,9 +50,9 @@ import { Virtualizer } from "@tanstack/virtual-core"
 import { Number as Num, Array as Arr, Effect, Queue, Schema, Stream, String as Str, Option } from "effect"
 import { ListRelativeTime } from "../../kit/RelativeTime"
 import { RowIdLink } from "../../kit/RowIdLink"
-import { TraceRow } from "../../queries/traces"
+import { type TraceGenAi, TraceRow } from "../../queries/traces"
 import { TracesSearch } from "../../route/search"
-import { type Search, SortKey, traceHrefFrom } from "./list-derive"
+import { canSortByDuration, type Search, SortKey, traceHrefFrom } from "./list-derive"
 
 /** One rendered row of the virtual window. */
 export const VirtualRow = Schema.Struct({ index: Schema.Number, start: Schema.Number, end: Schema.Number })
@@ -69,7 +72,7 @@ export const COLUMNS = [
 	{
 		id: "spanCount",
 		header: "Spans",
-		width: 70,
+		width: 84,
 		skeleton: "w-8",
 		responsive: "hidden @min-[560px]/page:table-cell",
 	},
@@ -89,7 +92,41 @@ export const COLUMNS = [
 	responsive?: string
 }>
 
-type Column = (typeof COLUMNS)[number]
+/**
+ * Model, tokens and cost of a trace's GenAI spans, ahead of Status: the tokens sit under the model,
+ * so the root span keeps its room. Drawn only while a loaded row has some, so a list with no GenAI
+ * trace keeps the columns it had.
+ */
+const GENAI_COLUMNS = [
+	{
+		id: "genAiModel",
+		header: "Model",
+		width: 150,
+		skeleton: "w-20",
+		responsive: "hidden @min-[960px]/page:table-cell",
+	},
+	{
+		id: "genAiCost",
+		header: "Cost",
+		width: 72,
+		skeleton: "w-10",
+		responsive: "hidden @min-[700px]/page:table-cell",
+	},
+] as const
+
+type Column = (typeof COLUMNS)[number] | (typeof GENAI_COLUMNS)[number]
+
+const WITH_GENAI: ReadonlyArray<Column> = [
+	...Arr.filter(COLUMNS, (column) => column.id !== "status"),
+	...GENAI_COLUMNS,
+	...Arr.filter(COLUMNS, (column) => column.id === "status"),
+]
+
+/** Whether any loaded row holds GenAI spans: what turns the two columns on. */
+export const hasGenAiRows = (rows: ReadonlyArray<TraceRow>): boolean =>
+	Arr.some(rows, (row) => row.genAi !== null)
+
+const columnsFor = (showGenAi: boolean): ReadonlyArray<Column> => (showGenAi ? WITH_GENAI : COLUMNS)
 
 const responsiveOf = (column: Column): string | undefined =>
 	"responsive" in column ? column.responsive : undefined
@@ -128,21 +165,36 @@ export type TableMessages<M> = Readonly<{
 	onShowNoise: M
 }>
 
-const Header = <M>(h: Html.H<M>, search: Search, messages: TableMessages<M>) => {
+/**
+ * The columns a click sorts by. The per-span list has no trace to count, so its Spans stays plain;
+ * Duration does while a span count bound or a root filter has the trace index answer the list.
+ */
+const sortKeyOf = (column: Column, search: Search): SortKey | undefined => {
+	if (column.id === "durationMs") return canSortByDuration(search) ? "durationMs" : undefined
+	return column.id === "spanCount" && (search.rootOnly ?? true) ? "spanCount" : undefined
+}
+
+const Header = <M>(
+	h: Html.H<M>,
+	search: Search,
+	columns: ReadonlyArray<Column>,
+	messages: TableMessages<M>,
+) => {
 	const sortBy = search.sortBy ?? "timestamp"
 	const sortDir = search.sortDir ?? "desc"
 	return TableHeader(h, { sticky: true, className: "z-20" }).children(
 		TableRow(h).children(
-			Arr.map(COLUMNS, (column) => {
+			Arr.map(columns, (column) => {
 				const width = widthOf(column)
+				const sortKey = sortKeyOf(column, search)
 				return TableHead(
 					h,
 					[
-						column.id === "durationMs"
-							? SortButton(h, { isActive: sortBy === "durationMs", direction: sortDir }, [
+						sortKey === undefined
+							? column.header
+							: SortButton(h, { isActive: sortBy === sortKey, direction: sortDir }, [
 									column.header,
-								]).on("click", messages.onSort("durationMs"))
-							: column.header,
+								]).on("click", messages.onSort(sortKey)),
 					],
 					cn("px-2", responsiveOf(column)),
 				).attrs({
@@ -176,6 +228,16 @@ const displayName = (row: TraceRow): string => {
 
 const CELL = "p-2 whitespace-normal leading-normal"
 
+/** What the marker on a trace with no stored root says on hover. */
+export const ROOTLESS_HINT =
+	"No root span is stored within an hour of the window. This row shows the earliest span that was."
+
+/** A trace's marker when no root span is stored for it, in the look of the kit's other span notes. */
+const RootlessMark = <M>(h: Html.H<M>) =>
+	Badge(h, { variant: "muted", size: "dense", weight: "normal" })
+		.attr("title", ROOTLESS_HINT)
+		.children("no root")
+
 const RootSpanCell = <M>(
 	h: Html.H<M>,
 	row: TraceRow,
@@ -194,12 +256,24 @@ const RootSpanCell = <M>(
 				"data-peek-index": String(index),
 				tabindex: "-1",
 			}),
-			HttpSpanLabel(h, {
-				spanName: displayName(row),
-				spanAttributes: row.rootAttributes,
-				spanKind: row.rootKind,
-				textClassName: "text-xs",
-			}),
+			row.rootless
+				? HStack(h, { gap: "1.5", align: "center", shrink: true }).children(
+						h.span.class("min-w-0").children(
+							HttpSpanLabel(h, {
+								spanName: displayName(row),
+								spanAttributes: row.rootAttributes,
+								spanKind: row.rootKind,
+								textClassName: "text-xs",
+							}),
+						),
+						RootlessMark(h),
+					)
+				: HttpSpanLabel(h, {
+						spanName: displayName(row),
+						spanAttributes: row.rootAttributes,
+						spanKind: row.rootKind,
+						textClassName: "text-xs",
+					}),
 			TruncatedText(
 				h,
 				{ text: stamp, tooltip: "none", className: typographyClass({ size: "3xs", tone: "muted" }) },
@@ -219,7 +293,58 @@ const RootSpanCell = <M>(
 	)
 }
 
-export type RowState = Readonly<{ search: Search; isFocused: boolean; isActive: boolean; isMobile: boolean }>
+const GENAI_COST_HINT = "As the instrumentation priced the calls"
+
+const wholeNumber = (value: number): string => value.toLocaleString("en-US")
+
+const tokensHint = (genAi: TraceGenAi): string =>
+	`${wholeNumber(genAi.inputTokens)} input and ${wholeNumber(genAi.outputTokens)} output tokens, ${wholeNumber(genAi.totalTokens)} with cache and reasoning`
+
+/** The two GenAI cells of a row, empty on a trace with no GenAI span. */
+const GenAiCells = <M>(h: Html.H<M>, row: TraceRow) => {
+	const genAi = row.genAi
+	const models = genAi?.models ?? []
+	return [
+		TableCell(h, cn(CELL, "hidden @min-[960px]/page:table-cell")).children(
+			genAi === null
+				? ""
+				: VStack(h, { shrink: true }).children(
+						models.length > 0 &&
+							h.span.attrs({ class: "min-w-0", title: Arr.join(models, ", ") }).children(
+								TruncatedText(h, {
+									text: genAiModelLabel(models),
+									tooltip: "none",
+									className: typographyClass({ size: "xs" }),
+								}),
+							),
+						genAi.totalTokens > 0 &&
+							h.span.attrs({ class: "min-w-0", title: tokensHint(genAi) }).children(
+								TruncatedText(h, {
+									text: `${formatNumber(genAi.inputTokens)} → ${formatNumber(genAi.outputTokens)} tok`,
+									tooltip: "none",
+									className: typographyClass({ size: "3xs", tone: "muted" }),
+								}),
+							),
+					),
+		),
+		TableCell(h, cn(CELL, "hidden @min-[700px]/page:table-cell")).children(
+			genAi === null || genAi.cost === 0
+				? ""
+				: Typography(h, { size: "xs", tone: "muted" })
+						.attr("title", GENAI_COST_HINT)
+						.children(formatCost(genAi.cost)),
+		),
+	]
+}
+
+export type RowState = Readonly<{
+	search: Search
+	isFocused: boolean
+	isActive: boolean
+	isMobile: boolean
+	/** The list draws the GenAI columns: a loaded row has GenAI spans. */
+	showGenAi: boolean
+}>
 
 /** One trace row; keyed by index so a scrolled-in row is a new node the virtualizer measures. */
 export const TraceRowView = <M>(
@@ -266,6 +391,7 @@ export const TraceRowView = <M>(
 			TableCell(h, cn(CELL, "hidden @min-[480px]/page:table-cell")).children(
 				LatencyValue(h, { ms: row.durationMs, className: "text-xs" }),
 			),
+			state.showGenAi ? GenAiCells(h, row) : [],
 			TableCell(h, CELL).children(
 				TraceStatusBadge(h, { hasError: row.hasError, httpStatusCode: row.httpStatusCode }),
 			),
@@ -282,8 +408,18 @@ const LazyTraceRow = <M>(
 	isFocused: boolean,
 	isActive: boolean,
 	isMobile: boolean,
+	showGenAi: boolean,
 	messages: Pick<TableMessages<M>, "onPeekRow" | "onOpenRow">,
-) => TraceRowView(h, row, index, timeZone, nowMs, { search, isFocused, isActive, isMobile }, messages)
+) =>
+	TraceRowView(
+		h,
+		row,
+		index,
+		timeZone,
+		nowMs,
+		{ search, isFocused, isActive, isMobile, showGenAi },
+		messages,
+	)
 
 /** The hidden-noise tally after the footer count, with the way back. */
 const NoiseNote = <M>(h: Html.H<M>, hidden: number, onShow: M) =>
@@ -452,6 +588,8 @@ export type LoadedTableEvents<M> = TableMessages<M> &
 
 export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: LoadedTableEvents<M>) => {
 	const count = input.rows.length
+	const showGenAi = hasGenAiRows(input.rows)
+	const columns = columnsFor(showGenAi)
 	const tally = {
 		shown: count,
 		noun: "traces",
@@ -474,7 +612,7 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 				.onMount(VirtualizeTraces().pipe(Mount.map(messages.onWindow)))
 				.children(
 					Table(h, { scroll: false, className: "table-fixed", ariaLabel: "Traces" }).children(
-						Header(h, input.search, messages),
+						Header(h, input.search, columns, messages),
 						TableBody(h).children(
 							first !== undefined && Spacer(h, "spacer-before", first.start),
 							Arr.flatMap(input.virtualRows, (item) => {
@@ -494,6 +632,7 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 												input.focusedIndex === item.index,
 												input.activeIndex === item.index,
 												input.isMobile,
+												showGenAi,
 												messages,
 											),
 										]
@@ -505,7 +644,7 @@ export const LoadedTable = <M>(h: Html.H<M>, input: LoadedTableInput, messages: 
 									.key("loading-more")
 									.children(
 										TableCell(h, "p-2")
-											.attr("colspan", String(COLUMNS.length))
+											.attr("colspan", String(columns.length))
 											.children(LoadingMoreRow(h, "Loading more traces…")),
 									),
 						),

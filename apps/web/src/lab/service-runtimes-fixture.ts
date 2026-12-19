@@ -4,7 +4,7 @@ import { DateTime, Number as Num, Array as Arr, Order, Schema } from "effect"
 import type { ServiceRuntime } from "../kit/service-runtimes"
 import type { Issue, Usage, Workload } from "../pages/service-detail/data"
 import type { ServiceDeploys } from "../pages/service-detail/data"
-import type { DependencyBundle, Operation } from "../pages/service-detail/data"
+import type { DependencyBundle, Operation, RuntimeMetrics } from "../pages/service-detail/data"
 import { type Commit, type DetailPoint, type Release } from "../kit/service-metrics/points"
 
 // `/lab/service-runtimes`: one hour of `fleet-api`, a Go API on Google Cloud Run behind
@@ -286,12 +286,64 @@ export const RUNTIMES_DEPENDENCIES: DependencyBundle = {
 		{
 			sourceService: RUNTIMES_SERVICE,
 			targetType: "http",
-			targetSystem: "http",
+			targetSystem: "",
 			targetName: "routes.googleapis.com",
 			p95DurationMs: 212.4,
 			...edgeStats(2_310, 11, 96.2, 3_020),
 		},
 	],
+}
+
+/** One row of every dependency kind, for `?item=dependencies-kinds`. */
+export const RUNTIMES_DEPENDENCIES_KINDS: DependencyBundle = {
+	// A service edge's rollup stores an average and a max, no percentile.
+	serviceEdges: [
+		{ sourceService: RUNTIMES_SERVICE, targetService: "dispatch", ...edgeStats(48_200, 96, 41.5, 2_150) },
+		{ sourceService: RUNTIMES_SERVICE, targetService: "billing", ...edgeStats(6_400, 0, 18.2, 310) },
+	],
+	dbEdges: [
+		...RUNTIMES_DEPENDENCIES.dbEdges,
+		{
+			sourceService: RUNTIMES_SERVICE,
+			dbSystem: "redis",
+			dbNamespace: "",
+			p95DurationMs: 1.9,
+			...edgeStats(92_700, 0, 0.6, 44),
+		},
+	],
+	externalEdges: [
+		{
+			sourceService: RUNTIMES_SERVICE,
+			targetType: "http",
+			targetSystem: "",
+			targetName: "routes.googleapis.com",
+			p95DurationMs: 212.4,
+			...edgeStats(2_310, 11, 96.2, 3_020),
+		},
+		{
+			sourceService: RUNTIMES_SERVICE,
+			targetType: "rpc",
+			targetSystem: "grpc",
+			targetName: "fleet.Telemetry",
+			p95DurationMs: 9.4,
+			...edgeStats(31_900, 12, 4.1, 180),
+		},
+		{
+			sourceService: RUNTIMES_SERVICE,
+			targetType: "messaging",
+			targetSystem: "gcp_pubsub",
+			targetName: "vehicle-positions",
+			p95DurationMs: 6.2,
+			...edgeStats(118_300, 0, 2.3, 95),
+		},
+	],
+}
+
+/** A service whose spans name no target, for `?item=dependencies-empty`. */
+export const RUNTIMES_DEPENDENCIES_NONE: DependencyBundle = {
+	serviceEdges: [],
+	dbEdges: [],
+	externalEdges: [],
 }
 
 /** The newest release's maps, uploaded with the deploy; one has already mapped a stack. */
@@ -311,3 +363,74 @@ export const RUNTIMES_SOURCE_MAPS: ReadonlyArray<V2SourceMap> = Arr.map(
 			last_used_at: index === 0 ? iso(Num.subtract(RUNTIMES_NOW, Num.multiply(12, MINUTE))) : null,
 		}),
 )
+
+const runtimePoints = (value: (index: number) => number) =>
+	Array.from({ length: BUCKETS }, (_, index) => ({
+		bucket: iso(Num.sum(start, Num.multiply(index, MINUTE))),
+		value: value(index),
+	}))
+
+/** `fleet-api` is a Go service: memory climbs between collections, goroutines follow the traffic. */
+export const RUNTIMES_RUNTIME_METRICS: RuntimeMetrics = {
+	runtime: "go",
+	version: "1.25.4",
+	reports: "charted",
+	series: [
+		{
+			id: "memory",
+			label: "Memory used",
+			hint: "Memory the Go runtime uses, summed over memory types and instances.",
+			unit: "bytes",
+			aggregation: "avg",
+			metricName: "go.memory.used",
+			points: runtimePoints((index) =>
+				Num.round(
+					Num.multiply(
+						Num.sum(
+							Num.sum(148, Num.multiply(Num.remainder(index, 9), 6)),
+							Num.multiply(wobble(index, 0.7), 5),
+						),
+						1_048_576,
+					),
+					0,
+				),
+			),
+		},
+		{
+			id: "goroutines",
+			label: "Goroutines",
+			hint: "Live goroutines, summed over instances.",
+			unit: "count",
+			aggregation: "avg",
+			metricName: "go.goroutine.count",
+			points: runtimePoints((index) =>
+				Num.round(
+					Num.sum(Num.sum(214, Num.multiply(wobble(index, 0.3), 28)), index > 38 ? 22 : 0),
+					0,
+				),
+			),
+		},
+		{
+			id: "gc-pause",
+			label: "GC pause (p99)",
+			hint: "The 99th percentile of collection pauses in each interval, estimated from the histogram's buckets across instances.",
+			unit: "seconds",
+			aggregation: "p99",
+			metricName: "go.memory.gc.pause.duration",
+			points: runtimePoints((index) =>
+				Num.sum(
+					Num.sum(0.00042, Num.multiply(Math.abs(wobble(index, 1.9)), 0.00031)),
+					index === 41 ? 0.0019 : 0,
+				),
+			),
+		},
+	],
+}
+
+/** The same service before its runtime instrumentation is started: spans name Go, no `go.*` metric arrives. */
+export const RUNTIMES_RUNTIME_ONRAMP: RuntimeMetrics = {
+	runtime: "go",
+	version: "1.25.4",
+	reports: "none",
+	series: [],
+}

@@ -16,6 +16,8 @@ import {
 import type { AlertChecksRow } from "@maple/domain/tinybird"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertIncidents, AlertRuleClaims, AlertRules, AlertRuleStates } from "@maple/db/tables"
+import type { MapleDb } from "@maple/db/client"
+import { SILENT_GROUP_RESOLVE_DETAIL } from "./delivery/resolution-notes"
 import {
 	Number as Num,
 	Array as Arr,
@@ -44,7 +46,7 @@ import { summarizeCause } from "@maple/backend/platform/describe-cause"
 import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
 import { closeLastPeriod } from "@maple/backend/services/cost/cost-budget-rule"
 import type { MaybeEnqueueTriageInput } from "@maple/backend/services/errors/ai-triage-enqueue"
-import type { OrgClickHouseSettingsServiceApi } from "@maple/backend/services/org/OrgClickHouseSettingsService"
+import type { OrgClickHouseRuntimeConfigApi } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import type { MobilePushServiceApi } from "@maple/backend/services/push/MobilePushService"
 import { UPTIME_CERTIFICATE_GROUP_KEY } from "@maple/backend/services/uptime/UptimeAlertSource"
 import {
@@ -75,6 +77,7 @@ import type { AlertEvaluationProcessor } from "./alert-evaluation-processor"
 import type { AlertIncidentResolution, AlertRulePersistenceApi } from "./alert-incident-resolution"
 import type { AlertRuleClaimsApi } from "./alert-rule-claims"
 import type { AlertRuleEvaluator } from "./alert-rule-evaluator"
+import type { LogCountRead } from "./alert-log-counts"
 import type { AlertSchedulerPrefetch } from "./alert-scheduler-prefetch"
 import {
 	AlertRuleClaimLostError,
@@ -89,7 +92,7 @@ import {
 	type RuleStateWrites,
 } from "./alert-service-shared"
 
-const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], deferred: [] }
+const NO_ABSENT_GROUPS: AbsentGroupPlan = { check: [], forget: [], deferred: [], expired: [] }
 
 // Storm fuse: cap issue-hub upserts per scheduler tick so a pathological
 // group-by rule opening hundreds of incidents can't stall the per-minute tick.
@@ -168,7 +171,7 @@ export const makeAlertScheduler = (options: {
 	readonly database: DatabaseApi
 	readonly runtime: AlertRuntimeApi
 	readonly workerId: string
-	readonly orgChSettings: OrgClickHouseSettingsServiceApi
+	readonly orgChSettings: Pick<OrgClickHouseRuntimeConfigApi, "primeRuntimeConfigs">
 	readonly mobilePush: MobilePushServiceApi
 	readonly rulePersistence: AlertRulePersistenceApi
 	readonly ruleClaims: AlertRuleClaimsApi
@@ -627,9 +630,19 @@ export const makeAlertScheduler = (options: {
 
 		// A budget has no rolling window to snap. It is judged at its claim's own time, which
 		// is what its incident's `firstTriggeredAt` records: the two name the same period.
-		const evaluateBeforeDeadline = (row: StoredAlertRuleRow, rule: NormalizedRule, claimedAt: number) =>
+		const evaluateBeforeDeadline = (
+			row: StoredAlertRuleRow,
+			rule: NormalizedRule,
+			claimedAt: number,
+			logCount?: LogCountRead,
+		) =>
 			Effect.flatMap(now, (startedAt) =>
-				evaluateRule(row.orgId, rule, rule.costBudget === null ? tickWindowEndMs : claimedAt).pipe(
+				evaluateRule(
+					row.orgId,
+					rule,
+					rule.costBudget === null ? tickWindowEndMs : claimedAt,
+					logCount,
+				).pipe(
 					Effect.timeoutOrElse({
 						duration: Duration.millis(
 							Num.ReducerMax.combine(
@@ -652,7 +665,12 @@ export const makeAlertScheduler = (options: {
 
 		// A rule whose claim this tick won. `timestamp` is its chunk's claim time,
 		// which processEvaluation stamps on state and incident rows.
-		const evaluateClaimedRule = (row: StoredAlertRuleRow, timestamp: number, startedAt: number) =>
+		const evaluateClaimedRule = (
+			row: StoredAlertRuleRow,
+			timestamp: number,
+			startedAt: number,
+			logCount?: LogCountRead,
+		) =>
 			Effect.gen(function* () {
 				// Uptime rules never read the warehouse, so its outage does not skip them.
 				if (row.signalType !== "uptime" && row.signalType !== "anomaly") {
@@ -731,7 +749,7 @@ export const makeAlertScheduler = (options: {
 				// UNGROUPED_GROUP_KEY entry (with a no-data fallback) when the
 				// compiled plan is ungrouped. So both shapes flow through the
 				// same loop with no key translation here.
-				const results = yield* evaluateBeforeDeadline(row, normalized, timestamp)
+				const results = yield* evaluateBeforeDeadline(row, normalized, timestamp, logCount)
 				// An uptime rule has no plan; it is keyed by its monitor's service when linked.
 				// An anomaly rule is always keyed by anomaly incident.
 				const grouped =
@@ -778,6 +796,7 @@ export const makeAlertScheduler = (options: {
 								const open = prefetch.openIncidentFor(row.orgId, row.id, groupKey) !== null
 								return {
 									groupKey,
+									lastReportedAt: known === null ? null : known.lastReportedAt,
 									lastEvaluatedAt: known === null ? null : known.lastEvaluatedAt,
 									firing: open || (known !== null && known.signalSince !== null),
 									retired: !open && HashSet.has(retiredGroups, groupKey),
@@ -877,6 +896,9 @@ export const makeAlertScheduler = (options: {
 				// A retired group still remembered (its flow episode runs) keeps its quiet, or
 				// the next tick would expect it again.
 				const forgotten = HashSet.fromIterable(absent.forget)
+				// A group silent past the rule's memory: its episode or incident ends on that alone,
+				// with no telemetry check. The silence is what it fired for.
+				const expiredGroups = HashSet.fromIterable(absent.expired)
 				const staysRetired = (groupKey: string) =>
 					tracked &&
 					HashSet.has(retiredGroups, groupKey) &&
@@ -914,37 +936,55 @@ export const makeAlertScheduler = (options: {
 					: []
 				yield* Effect.forEach(
 					routedQuiet,
-					(quiet) =>
-						signalEpisodeQuietEnded(
-							row.orgId,
-							normalized,
-							quiet.groupKey,
-							quiet.signalSince,
-							timestamp,
-						).pipe(
-							Effect.flatMap((ended) =>
-								ended
-									? // Fenced to the episode the probe read: a newer one for the group stays.
-										dbExecute((db) =>
-											db.transaction(
-												closeSignalEpisode(
-													db,
-													{
-														orgId: row.orgId,
-														ruleId: row.id,
-														groupKey: quiet.groupKey,
-														severity: normalized.severity,
-														value: null,
-														labels: {},
-														nowMs: timestamp,
-													},
-													quiet.signalSince,
-												),
-											),
-										)
-									: Effect.void,
-							),
-						),
+					(quiet) => {
+						const expired = HashSet.has(expiredGroups, quiet.groupKey)
+						// Fenced to the episode the probe read: a newer one for the group stays.
+						const close = (db: MapleDb) =>
+							closeSignalEpisode(
+								db,
+								{
+									orgId: row.orgId,
+									ruleId: row.id,
+									groupKey: quiet.groupKey,
+									severity: normalized.severity,
+									value: null,
+									labels: {},
+									nowMs: timestamp,
+								},
+								quiet.signalSince,
+								expired ? SILENT_GROUP_RESOLVE_DETAIL : null,
+							)
+						if (!expired) {
+							return signalEpisodeQuietEnded(
+								row.orgId,
+								normalized,
+								quiet.groupKey,
+								quiet.signalSince,
+								timestamp,
+							).pipe(
+								Effect.flatMap((ended) =>
+									ended ? dbExecute((db) => db.transaction(close(db))) : Effect.void,
+								),
+							)
+						}
+						// Forgotten with its episode, or a group that comes back on the next check
+						// would count the breaches of its silence toward a new one.
+						return writeUnderClaim(
+							{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
+							(db) =>
+								Effect.andThen(
+									close(db),
+									db.run(
+										PG.deleteFrom(AlertRuleStates).where(($) => [
+											$.orgId.eq(row.orgId),
+											$.ruleId.eq(row.id),
+											$.groupKey.eq(quiet.groupKey),
+											$.signalSince.isNull(),
+										]),
+									),
+								),
+						)
+					},
 					{ discard: true },
 				)
 				if (normalized.signalType !== "anomaly") {
@@ -957,6 +997,7 @@ export const makeAlertScheduler = (options: {
 						prefetch.openIncidentsForRule(row.orgId, row.id),
 						pushBudget,
 						{ ruleId: row.id, claimedAt: timestamp, ruleUpdatedAt: row.updatedAt },
+						expiredGroups,
 					)
 				}
 
@@ -1155,17 +1196,16 @@ export const makeAlertScheduler = (options: {
 						Effect.catchDefect((defect) => skipChunk(Cause.die(defect))),
 					)
 					const claimedIds = new Set(Arr.map(claimed, (row) => row.id))
-					return Arr.map(
-						Arr.filter(chunk, (row) => claimedIds.has(row.id)),
-						(row) => ({ row, timestamp }),
-					)
+					const won = Arr.filter(chunk, (row) => claimedIds.has(row.id))
+					const logCounts = yield* evaluator.prepareLogCounts(won, tickWindowEndMs)
+					return Arr.map(won, (row) => ({ row, timestamp, logCount: logCounts.get(row) }))
 				}),
 			),
 			Stream.flattenIterable,
 			// One at a time, so the next chunk is claimed only when its first rule's slot comes up.
 			Stream.mapEffect((claimed, index) => Effect.as(waitForStartSlot(index), claimed)),
 			Stream.mapEffect(
-				({ row, timestamp }) =>
+				({ row, timestamp, logCount }) =>
 					Effect.flatMap(now, (startedAt) =>
 						Num.sum(startedAt, lane.startRoomMs(row)) >= deadline
 							? deferRules(1).pipe(
@@ -1173,7 +1213,7 @@ export const makeAlertScheduler = (options: {
 										Ref.update(retryClaims, Chunk.append({ id: row.id, timestamp })),
 									),
 								)
-							: evaluateClaimedRule(row, timestamp, startedAt).pipe(
+							: evaluateClaimedRule(row, timestamp, startedAt, logCount).pipe(
 									Effect.andThen(Ref.update(evaluatedRules, (n) => Num.increment(n))),
 								),
 					),

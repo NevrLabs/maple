@@ -29,6 +29,10 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"`SeverityText` casing varies by SDK ('Error' from Effect services, 'ERROR' from OTel SDKs), so filter on the OTel level number instead: `SeverityNumber BETWEEN 17 AND 20` is ERROR, 13-16 WARN, 9-12 INFO, 5-8 DEBUG, 1-4 TRACE, 21-24 FATAL. Where you must use text, use `upper(SeverityText) = 'ERROR'`.",
 		"`SeverityNumber` follows OTel: 1-4 Trace, 5-8 Debug, 9-12 Info, 13-16 Warn, 17-20 Error, 21-24 Fatal.",
 		"`ResourceAttributes` and `LogAttributes` are `Map(LowCardinality(String), String)` — access with `LogAttributes['key']`; missing keys return '' (empty string), not NULL.",
+		"`Timestamp` is when the event happened, as its source said. A record that carries no time of its own is stored at `ObservedTimestamp`, so `Timestamp = ObservedTimestamp` is either that or a source that stamped both alike. `ObservedTimestamp` (Nullable DateTime64) is when the collection pipeline first saw the record: the sender's observed time, or the time Maple received it where the sender gave none. NULL on rows stored before the column. Pipeline delay in nanoseconds: `dateDiff('nanosecond', Timestamp, ObservedTimestamp)`, NULL where `ObservedTimestamp` is.",
+		"`EventName` (LowCardinality String) is the OTel event name of a log record that is an event (`browser.click`, `gen_ai.choice`), '' on an ordinary log. It is computed from `LogAttributes['event.name']`, where the ingest gateway also writes the OTLP `EventName` field, so it reads right on every row: `EventName != ''` finds events, `GROUP BY EventName` counts them by name.",
+		"`DroppedAttributesCount` (Nullable UInt32) is how many attributes the SDK left off the record at its limits. 0 is none dropped, NULL is unknown: a row stored before the column, or a self-managed cluster the gateway does not write it to. Count truncated records with `DroppedAttributesCount > 0`, which skips NULL.",
+		"`ObservedTimestamp`, `EventName` and `DroppedAttributesCount` exist from migration 0085 (Maple Local schema v77). A self-managed cluster below it has no such columns: a query that names one fails, it does not read NULL. Read the event name as `LogAttributes['event.name']` there.",
 		"Sorting key: `(OrgId, toStartOfFiveMinutes(Timestamp), ServiceName, Timestamp)`: filter on a `Timestamp` window and `ServiceName = '…'`. Partitions are daily on `TimestampTime` (DateTime), so `$__timeFilter(TimestampTime)` also skips whole days. `Timestamp` is DateTime64 (nanosecond precision).",
 	],
 	traces: [
@@ -43,6 +47,9 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"`ScopeName` / `ScopeVersion` are the instrumentation library that made the span (`@opentelemetry/instrumentation-http`, `effect`), '' where the SDK names none.",
 		"`TraceState` is the span's W3C `tracestate` header as one string, '' on most spans. `SampleRate` already reads its `th:` sampling threshold.",
 		"`ResourceSchemaUrl` / `ScopeSchemaUrl` are the semantic-convention schema URL the SDK declared for the resource and the scope (`https://opentelemetry.io/schemas/1.27.0`), often ''.",
+		"`DroppedAttributesCount`, `DroppedEventsCount` and `DroppedLinksCount` (Nullable UInt32) are how many attributes, events and links the SDK left off the span at its limits: the stored span is incomplete where one is above 0. 0 is none dropped, NULL is unknown (a row stored before the columns, or a self-managed cluster the gateway does not write them to), and `> 0` skips NULL.",
+		"`Flags` (Nullable UInt32) is the span's OTLP flags: the W3C trace flags in the low byte (`bitAnd(Flags, 1) = 1` is sampled), `bitAnd(Flags, 256) != 0` says the next bit is meaningful and `bitAnd(Flags, 512) != 0` then says the parent span is in another process. NULL as for the dropped counts.",
+		"`Flags` and the three dropped counts exist from migration 0085 (Maple Local schema v77). A self-managed cluster below it has no such columns: a query that names one fails, it does not read NULL.",
 		"Sorting key: `(OrgId, ServiceName, toStartOfFiveMinutes(Timestamp), TraceId)` — filter on `ServiceName` and a `Timestamp` window first.",
 		"To read whole traces by id, seek them through `trace_index`: `(ServiceName, toStartOfFiveMinutes(Timestamp), TraceId) IN (SELECT ServiceName, Bucket, TraceId FROM trace_index WHERE OrgId = … AND TraceId IN (…))`. A bare `TraceId = …` probes every daily partition.",
 		"Before scanning raw spans, check the rollups: per-service requests, errors and latency are in `service_overview_minutely` / `service_overview_hourly`, per span name in `service_operations_minutely` / `service_operations_hourly`, per HTTP route and status in `service_endpoint_details_hourly`, agent spans in `ai_trace_index`. Raw `traces` reads of the attribute maps run out of time past about a day without a `ServiceName` filter.",
@@ -60,6 +67,12 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	trace_index: [
 		"Where each trace's spans live in `traces`: one row per (TraceId, ServiceName, 5-minute `Bucket`), with `MinTimestamp`/`MaxTimestamp` of the spans in that bucket. No span data; use it to locate traces, then read `traces`.",
 		"A trace's time range: `SELECT min(MinTimestamp), max(MaxTimestamp) FROM trace_index WHERE OrgId = … AND TraceId = … GROUP BY TraceId`.",
+		"`SpanCount` is the row's spans and `HasRoot` is 1 when one of them is the trace's root (`ParentSpanId = ''`). Per trace: `sum(SpanCount)` spans, and `max(HasRoot) = 0` means no root span is stored. `AllSpansCounted` is 1 on a row whose spans were all counted and 0 on one written before these columns existed, also after it merged with a newer row: the trace is then unknown, so keep only traces with `min(AllSpansCounted) = 1`.",
+	],
+	span_links: [
+		"One row per span link, keyed by the span the link points AT: `LinkedTraceId` / `LinkedSpanId` are the link's target, `TraceId` / `SpanId` the span that carries the link, with its `ServiceName`, `SpanName`, `SpanKind` and start `Timestamp`. At most 128 links a span.",
+		"Which spans link to a trace: `SELECT TraceId, SpanId, ServiceName, SpanName FROM span_links WHERE OrgId = … AND LinkedTraceId = …` (add `AND LinkedSpanId = …` for one span). A span's own links, with their attributes, are the `Links*` arrays on its `traces` row.",
+		"Sorting key: `(OrgId, LinkedTraceId, LinkedSpanId, Timestamp)`. Filled forward by its view, so links recorded before the cluster's schema apply are missing.",
 	],
 	ai_evaluations: [
 		"LLM evaluation scores, one row per score: the OTel `gen_ai.evaluation.result` event from log records and span events. `TraceId`/`SpanId` are the span the score GRADES; join to `ai_trace_index` on them for the model and agent. For the session, use the score's `SessionId` when `Scope` is 'session'; otherwise resolve `max(SessionId) GROUP BY TraceId` over `ai_trace_index`, because the graded span's row can have an empty `SessionId`.",
@@ -172,7 +185,13 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 	metric_catalog: [
 		"Where to discover metrics: one row per (`Hour`, `MetricType`, `ServiceName`, `MetricName`). `MetricType` is 'sum', 'gauge', 'histogram' or 'exponential_histogram', and names the table holding the points: `metrics_<MetricType>`.",
 		"One line per metric: `SELECT MetricName, MetricType, anyLast(MetricUnit), anyLast(MetricDescription), max(IsMonotonic), sum(DataPointCount), max(LastSeen) FROM metric_catalog WHERE $__orgFilter AND Hour >= toStartOfHour($__startTime) AND Hour <= $__endTime GROUP BY MetricName, MetricType`. `IsMonotonic` is 1 for a counter (sum metrics only).",
+		"`Temporalities` is a bit mask of the aggregation temporalities the metric reported with that hour: 1 delta, 2 cumulative, 3 both (it switched). Merge with `groupBitOr(Temporalities)`. 0 is a gauge, or an hour written before the column existed: the metric's own table names the temporality of each of its points for those.",
 		"Keeps 90 days at hour grain: `Hour` is the top of the hour, so snap the window start with `toStartOfHour` as above or a window inside one hour reads empty. list_metrics reads it without SQL.",
+	],
+	metric_resources: [
+		"One row per resource that reported metrics and 5-minute `Bucket`: `ServiceName`, the whole `ResourceAttributes` map, and the datapoint attributes `Job` and `Instance` (set on scraped targets). Prefer it over the `metrics_*` tables to list which services, hosts or pods report metrics, or when one last did.",
+		"Aggregate: `sum(Samples)` (points reported), `min(FirstSeen)`, `max(LastSeen)`. No metric names: `metric_catalog` has those. Holds rows only from the day the rollup went live; `min(FirstInsertedAt)` is when.",
+		"Keeps a bucket as long as the metric points it came from (`RetentionDays`, 90 days by default). Sorting key: `(OrgId, toStartOfHour(Bucket), ServiceName, Job, Instance, ResourceAttributes, Bucket)`: filter on a `Bucket` window whose start is snapped, `Bucket >= toStartOfFiveMinutes($__startTime) AND Bucket <= $__endTime`, or a window inside one bucket reads empty. The first and last bucket can hold reports from just outside the window.",
 	],
 	product_events: [
 		"Event properties live in `Attributes` (Map(String, String)), read with `Attributes['plan']`. There is no `Properties` column.",
@@ -206,12 +225,12 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"The time column is `Hour` (a top-of-hour DateTime), NOT `Timestamp`. Use `$__timeFilter(Hour)` and snap range bounds with `toStartOfHour`.",
 		"The count column is `UsageCount` (SimpleAggregateFunction(sum, UInt64)) — aggregate with `sum(UsageCount)`. There is no `Count` column.",
 		"There is NO `ServiceName` column: this rollup is per (org, scope, hour, key) only, so attribute keys cannot be split by service here. Query `traces` / `logs` directly for a per-service breakdown.",
-		"`AttributeScope` values are lowercase: 'span', 'resource', 'log', 'metric'. Filter with `AttributeScope = 'span'` (NOT 'Span').",
+		"`AttributeScope` values are lowercase: 'span' and 'resource' (a trace's span and resource attributes), 'log' and 'log_resource', 'metric' (datapoint attributes of every metric type) and 'metric_resource'. Filter with `AttributeScope = 'span'` (NOT 'Span'). Hours from before 'log_resource' and 'metric_resource' existed hold trace resources only.",
 		"Sorting key: `(OrgId, AttributeScope, Hour, AttributeKey)` — filtering on `AttributeScope` first is what makes this table fast.",
 	],
 	attribute_values_hourly: [
 		"Same shape as `attribute_keys_hourly` one level deeper, adding `AttributeValue`. Time column is `Hour`, count column is `UsageCount`, and there is no `ServiceName`.",
-		"`AttributeScope` values are lowercase: 'span', 'resource', 'log', 'metric'.",
+		"`AttributeScope` values are lowercase: 'span', 'resource' (trace resources), 'log', 'log_resource', 'metric', 'metric_resource'. 'log_resource' and 'metric_resource' hold no values for per-instance keys (`k8s.pod.name`, `k8s.pod.hostname`, `k8s.job.name`, `k8s.replicaset.name`, `container.name`, `process.creation.time`, `faas.instance`, and any key ending in `.uid`, `.ip`, `.mac`, `.pid`, `.parent_pid` or `.start_time`): read those from the signal's own table.",
 		"Sorting key: `(OrgId, AttributeScope, AttributeKey, Hour, AttributeValue)` — pin `AttributeKey` to look up one key's values cheaply.",
 	],
 	service_usage: [
@@ -292,7 +311,6 @@ const TABLE_NAME_ALIASES: ReadonlyMap<string, ReadonlyArray<string>> = new Map([
 	["span", ["traces"]],
 	["trace", ["traces"]],
 	["span_events", ["traces"]],
-	["span_links", ["traces"]],
 	["exemplars", METRIC_TABLES],
 	["otel_logs", ["logs"]],
 	["log", ["logs"]],

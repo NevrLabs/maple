@@ -481,6 +481,106 @@ SELECT
         LIMIT 200
         FORMAT JSON
 
+-- builder:attribute-keys:resourceAttributeKeysQuery:logs  [7fd92d77]
+SELECT
+          attribute_keys_hourly.AttributeKey AS attributeKey,
+          sum(attribute_keys_hourly.UsageCount) AS usageCount
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = (if((SELECT count() FROM (SELECT
+          attribute_keys_hourly.Hour AS hour
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = 'log_resource'
+        LIMIT 1)) > 0, 'log_resource', 'resource'))
+        GROUP BY attributeKey
+        ORDER BY usageCount DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:attribute-keys:resourceAttributeKeysQuery:metrics  [7fd92d77]
+SELECT
+          attribute_keys_hourly.AttributeKey AS attributeKey,
+          sum(attribute_keys_hourly.UsageCount) AS usageCount
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = (if((SELECT count() FROM (SELECT
+          attribute_keys_hourly.Hour AS hour
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = 'metric_resource'
+        LIMIT 1)) > 0, 'metric_resource', 'resource'))
+        GROUP BY attributeKey
+        ORDER BY usageCount DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:attribute-keys:resourceAttributeKeysQuery:traces  [6cac4985]
+SELECT
+          attribute_keys_hourly.AttributeKey AS attributeKey,
+          sum(attribute_keys_hourly.UsageCount) AS usageCount
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = 'resource'
+        GROUP BY attributeKey
+        ORDER BY usageCount DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:attribute-keys:resourceAttributeValuesQuery:logs  [a21c6ca8]
+SELECT
+          attribute_values_hourly.AttributeValue AS attributeValue,
+          sum(attribute_values_hourly.UsageCount) AS usageCount
+        FROM attribute_values_hourly
+        WHERE attribute_values_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_values_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_values_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_values_hourly.AttributeScope = (if((SELECT count() FROM (SELECT
+          attribute_keys_hourly.Hour AS hour
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = 'log_resource'
+        LIMIT 1)) > 0, 'log_resource', 'resource'))
+          AND attribute_values_hourly.AttributeKey = 'host.name'
+        GROUP BY attributeValue
+        ORDER BY usageCount DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- builder:attribute-keys:resourceAttributeValuesQuery:metrics  [a21c6ca8]
+SELECT
+          attribute_values_hourly.AttributeValue AS attributeValue,
+          sum(attribute_values_hourly.UsageCount) AS usageCount
+        FROM attribute_values_hourly
+        WHERE attribute_values_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_values_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_values_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_values_hourly.AttributeScope = (if((SELECT count() FROM (SELECT
+          attribute_keys_hourly.Hour AS hour
+        FROM attribute_keys_hourly
+        WHERE attribute_keys_hourly.OrgId = 'org_sql_catalog'
+          AND attribute_keys_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND attribute_keys_hourly.Hour <= '2026-01-03 14:15:00'
+          AND attribute_keys_hourly.AttributeScope = 'metric_resource'
+        LIMIT 1)) > 0, 'metric_resource', 'resource'))
+          AND attribute_values_hourly.AttributeKey = 'host.name'
+        GROUP BY attributeValue
+        ORDER BY usageCount DESC
+        LIMIT 50
+        FORMAT JSON
+
 -- builder:attribute-keys:serviceScopedAttributeKeysQuery:default  [c0eaf78e]
 SELECT
           arrayJoin(mapKeys(sampled.attrs)) AS attributeKey,
@@ -1593,12 +1693,11 @@ SELECT
         GROUP BY containerName, hostName) AS containers
         FORMAT JSON
 
--- builder:cost:costBreakdownQuery:byServiceWithLinks  [748cfa85]
+-- builder:cost:costBreakdownQuery:byServiceWithLinks  [f4ae98d8]
 SELECT
           latest.service AS key,
           ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) AS cost,
           ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) AS previousCost,
-          greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0), ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) * -1) AS costSize,
           greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) - ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0), ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) - ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0)) AS changeSize
         FROM (SELECT
           cost_daily.Date AS date,
@@ -1636,16 +1735,15 @@ SELECT
           AND cost_daily.Currency = 'USD'
         GROUP BY date, sourceId, provider, account, cloudService, serviceCategory, usageType, region, resource, service, storedService, chargeCategory, currency) AS latest
         GROUP BY key
-        ORDER BY costSize DESC, key ASC
+        ORDER BY cost DESC, key ASC
         LIMIT 50
         FORMAT JSON
 
--- builder:cost:costBreakdownQuery:byUsageTypeEffectiveByChange  [20a0f187]
+-- builder:cost:costBreakdownQuery:byUsageTypeEffectiveByChange  [539cbf8f]
 SELECT
           latest.usageType AS key,
           ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) AS cost,
           ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) AS previousCost,
-          greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0), ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) * -1) AS costSize,
           greatest(ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0) - ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0), ifNull(sumIf(latest.cost, NOT (latest.date >= '2026-10-01 00:00:00')), 0) - ifNull(sumIf(latest.cost, latest.date >= '2026-10-01 00:00:00'), 0)) AS changeSize
         FROM (SELECT
           cost_daily.Date AS date,
@@ -2162,7 +2260,7 @@ SELECT
           AND error_events_by_time.Timestamp <= '2026-01-03 14:15:00'
         FORMAT JSON
 
--- builder:errors:errorTickBootstrapIssuesQuery:bootstrap-window  [72c94f2b]
+-- builder:errors:errorTickBootstrapIssuesQuery:bootstrap-window  [43b589c9]
 SELECT
           toString(error_events_by_time.FingerprintHash) AS fingerprintHash,
           any(error_events_by_time.ServiceName) AS serviceName,
@@ -2176,25 +2274,23 @@ SELECT
           max(error_events_by_time.Timestamp) AS lastSeen
         FROM error_events_by_time
         WHERE error_events_by_time.OrgId = 'org_sql_catalog'
-          AND error_events_by_time.ServiceName != 'maple-uptime'
           AND error_events_by_time.Timestamp >= '2026-01-01 10:30:00'
           AND error_events_by_time.Timestamp < '2026-01-03 14:15:00'
         GROUP BY fingerprintHash
         FORMAT JSON
 
--- builder:errors:errorTickFirstErrorMinuteQuery:first-error-minute  [bfcbea21]
+-- builder:errors:errorTickFirstErrorMinuteQuery:first-error-minute  [b184bf95]
 SELECT
           error_fingerprints_minutely.Minute AS minute
         FROM error_fingerprints_minutely
         WHERE error_fingerprints_minutely.OrgId = 'org_sql_catalog'
-          AND error_fingerprints_minutely.ServiceName != 'maple-uptime'
           AND error_fingerprints_minutely.Minute >= '2026-01-01 10:30:00'
           AND error_fingerprints_minutely.Minute < '2026-01-03 14:15:00'
         ORDER BY minute ASC
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:errorTickIssuesQuery:cursor-window  [df82a2c1]
+-- builder:errors:errorTickIssuesQuery:cursor-window  [55871f3d]
 SELECT
           toString(error_fingerprints_minutely.FingerprintHash) AS fingerprintHash,
           any(error_fingerprints_minutely.ServiceName) AS serviceName,
@@ -2208,7 +2304,6 @@ SELECT
           max(error_fingerprints_minutely.LastSeen) AS lastSeen
         FROM error_fingerprints_minutely
         WHERE error_fingerprints_minutely.OrgId = 'org_sql_catalog'
-          AND error_fingerprints_minutely.ServiceName != 'maple-uptime'
           AND error_fingerprints_minutely.Minute >= '2026-01-01 10:30:00'
           AND error_fingerprints_minutely.Minute < '2026-01-03 14:15:00'
         GROUP BY fingerprintHash
@@ -2243,7 +2338,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:spanDetailQuery:default  [c73c0002]
+-- builder:errors:spanDetailQuery:default  [e7917bd1]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -2272,7 +2367,11 @@ SELECT
           toJSONString(traces.LinksTraceId) AS linksTraceId,
           toJSONString(traces.LinksSpanId) AS linksSpanId,
           toJSONString(traces.LinksTraceState) AS linksTraceState,
-          toJSONString(traces.LinksAttributes) AS linksAttributes
+          toJSONString(traces.LinksAttributes) AS linksAttributes,
+          NULL AS flags,
+          NULL AS droppedAttributesCount,
+          NULL AS droppedEventsCount,
+          NULL AS droppedLinksCount
         FROM traces
         WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
           AND traces.SpanId = 'b7ad6b7169203331'
@@ -2287,7 +2386,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:errors:spanDetailQuery:narrowByTime  [097c9142]
+-- builder:errors:spanDetailQuery:narrowByTime  [113a23b8]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -2316,7 +2415,11 @@ SELECT
           toJSONString(traces.LinksTraceId) AS linksTraceId,
           toJSONString(traces.LinksSpanId) AS linksSpanId,
           toJSONString(traces.LinksTraceState) AS linksTraceState,
-          toJSONString(traces.LinksAttributes) AS linksAttributes
+          toJSONString(traces.LinksAttributes) AS linksAttributes,
+          traces.Flags AS flags,
+          traces.DroppedAttributesCount AS droppedAttributesCount,
+          traces.DroppedEventsCount AS droppedEventsCount,
+          traces.DroppedLinksCount AS droppedLinksCount
         FROM traces
         WHERE traces.TraceId = '0af7651916cd43dd8448eb211c80319c'
           AND traces.SpanId = 'b7ad6b7169203331'
@@ -4791,7 +4894,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:default  [16cebe89]
+-- builder:infra:listPodsQuery:default  [e21aac86]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -4865,9 +4968,59 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
         GROUP BY MetricName, Resource, Point
 ) AS pod_partials
         GROUP BY podName) AS pods
@@ -4986,7 +5139,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsQuery:scopedFiltered  [e13922ba]
+-- builder:infra:listPodsQuery:scopedFiltered  [9d2144e9]
 SELECT
           pods.podName AS podName,
           pods.namespace AS namespace,
@@ -5060,12 +5213,68 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND positionCaseInsensitive(infra_metrics_hourly.Resource['k8s.pod.name'], 'checkout') > 0
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] IN ('prod')
           AND infra_metrics_hourly.Resource['k8s.node.name'] NOT IN ('node-a')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND positionCaseInsensitive(metrics_sum.ResourceAttributes['k8s.pod.name'], 'checkout') > 0
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_sum.ResourceAttributes['k8s.node.name'] NOT IN ('node-a')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name'], 'k8s.namespace.name', ResourceAttributes['k8s.namespace.name'], 'k8s.node.name', ResourceAttributes['k8s.node.name'], 'k8s.cluster.name', ResourceAttributes['k8s.cluster.name'], 'deployment.environment', ResourceAttributes['deployment.environment'], 'deployment.environment.name', ResourceAttributes['deployment.environment.name'], 'k8s.deployment.name', ResourceAttributes['k8s.deployment.name'], 'k8s.statefulset.name', ResourceAttributes['k8s.statefulset.name'], 'k8s.daemonset.name', ResourceAttributes['k8s.daemonset.name'], 'k8s.job.name', ResourceAttributes['k8s.job.name'], 'k8s.pod.qos_class', ResourceAttributes['k8s.pod.qos_class'], 'k8s.pod.uid', ResourceAttributes['k8s.pod.uid'], 'eks.amazonaws.com/compute-type', ResourceAttributes['eks.amazonaws.com/compute-type']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
+          AND positionCaseInsensitive(metrics_gauge.ResourceAttributes['k8s.pod.name'], 'checkout') > 0
+          AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_gauge.ResourceAttributes['k8s.node.name'] NOT IN ('node-a')
         GROUP BY MetricName, Resource, Point
 ) AS pod_partials
         GROUP BY podName) AS pods
@@ -5076,7 +5285,7 @@ SELECT
         OFFSET 0
         FORMAT JSON
 
--- builder:infra:listPodsSummaryQuery:filtered  [57fb91a3]
+-- builder:infra:listPodsSummaryQuery:filtered  [60b65c28]
 SELECT
           countIf(pods.lastSeen >= '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS livePods,
           countIf(pods.lastSeen < '2026-01-03 14:15:00' - INTERVAL 300 SECOND) AS endedPods,
@@ -5110,11 +5319,65 @@ SELECT
         WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
           AND infra_metrics_hourly.MetricType IN ('sum', 'gauge')
           AND infra_metrics_hourly.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND infra_metrics_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND infra_metrics_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
           AND infra_metrics_hourly.Resource['k8s.namespace.name'] IN ('prod')
           AND infra_metrics_hourly.Resource['k8s.cluster.name'] IN ('eu-1')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_sum.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_sum.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_sum.Value) AS Total,
+          count() AS Samples,
+          max(metrics_sum.Value) AS Peak,
+          min(metrics_sum.Value) AS Floor,
+          sumIf(metrics_sum.Value, metrics_sum.Value > 0) AS PositiveTotal,
+          countIf(metrics_sum.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_sum.TimeUnix) AS FirstSeen,
+          max(metrics_sum.TimeUnix) AS LastSeen,
+          argMin(metrics_sum.Value, metrics_sum.TimeUnix) AS Earliest,
+          argMax(metrics_sum.Value, metrics_sum.TimeUnix) AS Latest,
+          argMax(metrics_sum.TimeUnix, metrics_sum.Value * 4294967296 - toUnixTimestamp(metrics_sum.TimeUnix)) AS PeakAt
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_sum.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_sum.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_sum.ResourceAttributes['k8s.cluster.name'] IN ('eu-1')
+        GROUP BY MetricName, Resource, Point
+UNION ALL
+SELECT
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
+          CAST(map('k8s.pod.name', ResourceAttributes['k8s.pod.name']), 'Map(LowCardinality(String), String)') AS Resource,
+          CAST(map(), 'Map(LowCardinality(String), String)') AS Point,
+          sum(metrics_gauge.Value) AS Total,
+          count() AS Samples,
+          max(metrics_gauge.Value) AS Peak,
+          min(metrics_gauge.Value) AS Floor,
+          sumIf(metrics_gauge.Value, metrics_gauge.Value > 0) AS PositiveTotal,
+          countIf(metrics_gauge.Value > 0) AS PositiveSamples,
+          min(if(Value > 0, Value, inf)) AS PositiveFloor,
+          min(metrics_gauge.TimeUnix) AS FirstSeen,
+          max(metrics_gauge.TimeUnix) AS LastSeen,
+          argMin(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Earliest,
+          argMax(metrics_gauge.Value, metrics_gauge.TimeUnix) AS Latest,
+          argMax(metrics_gauge.TimeUnix, metrics_gauge.Value * 4294967296 - toUnixTimestamp(metrics_gauge.TimeUnix)) AS PeakAt
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory.request.utilization', 'k8s.pod.memory.usage', 'k8s.pod.memory.working_set')
+          AND TimeUnix >= toDateTime('2026-01-01 10:30:00')
+          AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
+          AND (TimeUnix < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR TimeUnix >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND metrics_gauge.ResourceAttributes['k8s.pod.name'] != ''
+          AND metrics_gauge.ResourceAttributes['k8s.namespace.name'] IN ('prod')
+          AND metrics_gauge.ResourceAttributes['k8s.cluster.name'] IN ('eu-1')
         GROUP BY MetricName, Resource, Point
 ) AS pod_partials
         GROUP BY podName) AS pods
@@ -5585,7 +5848,7 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- builder:infra:nodeGaugeTimeseriesQuery:utilization  [d08c6811]
+-- builder:infra:nodeGaugeTimeseriesQuery:utilization  [3bb29ff0]
 SELECT
           toStartOfInterval(infra_points.TimeUnix, INTERVAL 300 SECOND) AS bucket,
           '' AS attributeValue,
@@ -5620,6 +5883,8 @@ SELECT
           AND metrics_gauge.ResourceAttributes['k8s.node.name'] = 'ip-10-0-1-42.ec2.internal'
 ) AS infra_points
         GROUP BY bucket
+        HAVING countIf(infra_points.MetricName = 'k8s.node.memory.working_set') > 0
+          AND ifNotFinite(maxIf(infra_points.Value, infra_points.MetricName = 'k8s.node.allocatable_memory'), 0) > 0
         ORDER BY bucket ASC
         FORMAT JSON
 
@@ -5809,169 +6074,7 @@ SELECT
         GROUP BY podName
         FORMAT JSON
 
--- builder:infra:podFacetsQuery:default  [ec93033c]
-SELECT
-          infra_metrics_hourly.Resource['k8s.pod.name'] AS name,
-          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
-          'pod' AS facetType
-        FROM infra_metrics_hourly
-        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType = 'gauge'
-          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 200
-UNION ALL
-SELECT
-          infra_metrics_hourly.Resource['k8s.namespace.name'] AS name,
-          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
-          'namespace' AS facetType
-        FROM infra_metrics_hourly
-        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType = 'gauge'
-          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND infra_metrics_hourly.Resource['k8s.namespace.name'] != ''
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 100
-UNION ALL
-SELECT
-          infra_metrics_hourly.Resource['k8s.node.name'] AS name,
-          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
-          'node' AS facetType
-        FROM infra_metrics_hourly
-        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType = 'gauge'
-          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND infra_metrics_hourly.Resource['k8s.node.name'] != ''
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 100
-UNION ALL
-SELECT
-          infra_metrics_hourly.Resource['k8s.cluster.name'] AS name,
-          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
-          'cluster' AS facetType
-        FROM infra_metrics_hourly
-        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType = 'gauge'
-          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND infra_metrics_hourly.Resource['k8s.cluster.name'] != ''
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-UNION ALL
-SELECT
-          infra_metrics_hourly.Resource['k8s.deployment.name'] AS name,
-          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
-          'deployment' AS facetType
-        FROM infra_metrics_hourly
-        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType = 'gauge'
-          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND infra_metrics_hourly.Resource['k8s.deployment.name'] != ''
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 100
-UNION ALL
-SELECT
-          infra_metrics_hourly.Resource['k8s.statefulset.name'] AS name,
-          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
-          'statefulset' AS facetType
-        FROM infra_metrics_hourly
-        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType = 'gauge'
-          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND infra_metrics_hourly.Resource['k8s.statefulset.name'] != ''
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 100
-UNION ALL
-SELECT
-          infra_metrics_hourly.Resource['k8s.daemonset.name'] AS name,
-          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
-          'daemonset' AS facetType
-        FROM infra_metrics_hourly
-        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType = 'gauge'
-          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND infra_metrics_hourly.Resource['k8s.daemonset.name'] != ''
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 100
-UNION ALL
-SELECT
-          infra_metrics_hourly.Resource['k8s.job.name'] AS name,
-          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
-          'job' AS facetType
-        FROM infra_metrics_hourly
-        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType = 'gauge'
-          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND infra_metrics_hourly.Resource['k8s.job.name'] != ''
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 100
-UNION ALL
-SELECT
-          coalesce(nullIf(infra_metrics_hourly.Resource['deployment.environment.name'], ''), infra_metrics_hourly.Resource['deployment.environment']) AS name,
-          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
-          'environment' AS facetType
-        FROM infra_metrics_hourly
-        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType = 'gauge'
-          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND coalesce(nullIf(infra_metrics_hourly.Resource['deployment.environment.name'], ''), infra_metrics_hourly.Resource['deployment.environment']) != ''
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 50
-UNION ALL
-SELECT
-          infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type'] AS name,
-          uniq(infra_metrics_hourly.Resource['k8s.pod.uid']) AS count,
-          'computeType' AS facetType
-        FROM infra_metrics_hourly
-        WHERE infra_metrics_hourly.OrgId = 'org_sql_catalog'
-          AND infra_metrics_hourly.MetricType = 'gauge'
-          AND infra_metrics_hourly.MetricName = 'k8s.pod.cpu.usage'
-          AND infra_metrics_hourly.Resource['k8s.pod.name'] != ''
-          AND infra_metrics_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND infra_metrics_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND infra_metrics_hourly.Resource['eks.amazonaws.com/compute-type'] != ''
-        GROUP BY name
-        ORDER BY count DESC
-        LIMIT 10
-FORMAT JSON
-
--- builder:infra:podFacetsQuery:rawTier  [cc0c4122]
+-- builder:infra:podFacetsQuery:default  [cc0c4122]
 SELECT
           metrics_gauge.ResourceAttributes['k8s.pod.name'] AS name,
           uniq(metrics_gauge.ResourceAttributes['k8s.pod.uid']) AS count,
@@ -6719,7 +6822,7 @@ SELECT
           AND service_operations_minutely.DeploymentEnv = 'production'
         FORMAT JSON
 
--- builder:logs:getLogByKeyQuery:byRecordIdentity  [e7f4f22c]
+-- builder:logs:getLogByKeyQuery:byRecordIdentity  [294915dc]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -6733,7 +6836,10 @@ SELECT
           logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
-          toJSONString(logs.ResourceAttributes) AS resourceAttributes
+          toJSONString(logs.ResourceAttributes) AS resourceAttributes,
+          NULL AS observedTimestamp,
+          logs.LogAttributes['event.name'] AS eventName,
+          NULL AS droppedAttributesCount
         FROM logs
         WHERE logs.OrgId = 'org_sql_catalog'
           AND logs.TimestampTime >= '2026-01-01 10:30:00'
@@ -6743,7 +6849,7 @@ SELECT
         LIMIT 1
         FORMAT JSON
 
--- builder:logs:getLogByKeyQuery:bySpan  [f5ef3ca1]
+-- builder:logs:getLogByKeyQuery:bySpan  [9d589b29]
 SELECT
           logs.Timestamp AS timestamp,
           toString(logs.Timestamp) AS exactTimestamp,
@@ -6757,7 +6863,39 @@ SELECT
           logs.ScopeVersion AS scopeVersion,
           hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
           toJSONString(logs.LogAttributes) AS logAttributes,
-          toJSONString(logs.ResourceAttributes) AS resourceAttributes
+          toJSONString(logs.ResourceAttributes) AS resourceAttributes,
+          toString(logs.ObservedTimestamp) AS observedTimestamp,
+          logs.EventName AS eventName,
+          logs.DroppedAttributesCount AS droppedAttributesCount
+        FROM logs
+        WHERE logs.OrgId = 'org_sql_catalog'
+          AND logs.TimestampTime >= '2026-01-01 10:30:00'
+          AND logs.TimestampTime <= '2026-01-03 14:15:00'
+          AND logs.Timestamp = '2026-01-01 10:30:00'
+          AND logs.ServiceName = 'api'
+          AND logs.TraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND logs.SpanId = 'b7ad6b7169203331'
+        LIMIT 1
+        FORMAT JSON
+
+-- builder:logs:getLogByKeyQuery:bySpanWithoutFidelity  [1b486ed1]
+SELECT
+          logs.Timestamp AS timestamp,
+          toString(logs.Timestamp) AS exactTimestamp,
+          logs.SeverityText AS severityText,
+          logs.SeverityNumber AS severityNumber,
+          logs.ServiceName AS serviceName,
+          logs.Body AS body,
+          logs.TraceId AS traceId,
+          logs.SpanId AS spanId,
+          logs.ScopeName AS scopeName,
+          logs.ScopeVersion AS scopeVersion,
+          hex(MD5(toJSONString(tuple(logs.Timestamp, logs.TraceId, logs.SpanId, logs.TraceFlags, logs.SeverityText, logs.SeverityNumber, logs.ServiceName, logs.Body, logs.ResourceSchemaUrl, logs.ResourceAttributes, logs.ScopeSchemaUrl, logs.ScopeName, logs.ScopeVersion, logs.ScopeAttributes, logs.LogAttributes)))) AS recordIdentity,
+          toJSONString(logs.LogAttributes) AS logAttributes,
+          toJSONString(logs.ResourceAttributes) AS resourceAttributes,
+          NULL AS observedTimestamp,
+          logs.LogAttributes['event.name'] AS eventName,
+          NULL AS droppedAttributesCount
         FROM logs
         WHERE logs.OrgId = 'org_sql_catalog'
           AND logs.TimestampTime >= '2026-01-01 10:30:00'
@@ -7682,6 +7820,58 @@ SELECT
         ORDER BY lastSeen DESC
         FORMAT JSON
 
+-- builder:metrics:listMetricsWithTemporalityQuery:one metric  [8ed8cfa2]
+SELECT
+          metric_catalog.MetricName AS metricName,
+          metric_catalog.MetricType AS metricType,
+          metric_catalog.ServiceName AS serviceName,
+          argMaxIf(MetricDescription, Hour, MetricDescription != '') AS metricDescription,
+          argMaxIf(MetricUnit, Hour, MetricUnit != '') AS metricUnit,
+          sum(metric_catalog.DataPointCount) AS dataPointCount,
+          min(metric_catalog.FirstSeen) AS firstSeen,
+          max(metric_catalog.LastSeen) AS lastSeen,
+          any(metric_catalog.IsMonotonic) AS isMonotonic,
+          groupBitOr(Temporalities) AS temporalities,
+          toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown,
+          toUnixTimestamp(minIf(Hour, Temporalities = 0)) AS unknownFromSec,
+          toUnixTimestamp(maxIf(Hour, Temporalities = 0)) AS unknownToSec
+        FROM metric_catalog
+        WHERE metric_catalog.OrgId = 'org_sql_catalog'
+          AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
+          AND metric_catalog.Hour <= '2026-01-03 14:15:00'
+          AND metric_catalog.MetricType = 'histogram'
+          AND metric_catalog.MetricName = 'http.server.request.duration'
+        GROUP BY metricName, metricType, serviceName
+        ORDER BY lastSeen DESC, metricName ASC, metricType ASC, serviceName ASC
+        LIMIT 100
+        OFFSET 0
+        FORMAT JSON
+
+-- builder:metrics:listMetricsWithTemporalityQuery:org-wide  [a773dabd]
+SELECT
+          metric_catalog.MetricName AS metricName,
+          metric_catalog.MetricType AS metricType,
+          metric_catalog.ServiceName AS serviceName,
+          argMaxIf(MetricDescription, Hour, MetricDescription != '') AS metricDescription,
+          argMaxIf(MetricUnit, Hour, MetricUnit != '') AS metricUnit,
+          sum(metric_catalog.DataPointCount) AS dataPointCount,
+          min(metric_catalog.FirstSeen) AS firstSeen,
+          max(metric_catalog.LastSeen) AS lastSeen,
+          any(metric_catalog.IsMonotonic) AS isMonotonic,
+          groupBitOr(Temporalities) AS temporalities,
+          toUInt8(countIf(Temporalities = 0) > 0) AS temporalityUnknown,
+          toUnixTimestamp(minIf(Hour, Temporalities = 0)) AS unknownFromSec,
+          toUnixTimestamp(maxIf(Hour, Temporalities = 0)) AS unknownToSec
+        FROM metric_catalog
+        WHERE metric_catalog.OrgId = 'org_sql_catalog'
+          AND metric_catalog.Hour >= toStartOfInterval(toDateTime('2026-01-01 10:30:00'), INTERVAL 3600 SECOND)
+          AND metric_catalog.Hour <= '2026-01-03 14:15:00'
+        GROUP BY metricName, metricType, serviceName
+        ORDER BY lastSeen DESC, metricName ASC, metricType ASC, serviceName ASC
+        LIMIT 100
+        OFFSET 0
+        FORMAT JSON
+
 -- builder:metrics:metricDeclaredUnitsQuery:one service  [f76432c8]
 SELECT
           metric_catalog.MetricUnit AS metricUnit,
@@ -7856,6 +8046,39 @@ SELECT
         ORDER BY covered.coverRank ASC
         LIMIT 1500) AS kept
         ORDER BY value DESC
+
+-- builder:metrics:metricTemporalityRawQuery:histogram of one service  [71acbecb]
+SELECT
+          groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0))) AS temporalities
+        FROM metrics_histogram
+        WHERE metrics_histogram.OrgId = 'org_sql_catalog'
+          AND metrics_histogram.ServiceName = 'api'
+          AND metrics_histogram.MetricName = 'http.server.request.duration'
+          AND metrics_histogram.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_histogram.TimeUnix <= '2026-01-03 14:15:00'
+        FORMAT JSON
+
+-- builder:metrics:metricTemporalityRawQuery:sum  [2bd32107]
+SELECT
+          groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0))) AS temporalities
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName = 'http.server.request.duration'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+        FORMAT JSON
+
+-- builder:metrics:metricTemporalityRawQuery:sum, unknown hours only  [9f2dfebc]
+SELECT
+          groupBitOr(toUInt8(multiIf(AggregationTemporality = 1, 1, AggregationTemporality = 2, 2, 0))) AS temporalities
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND metrics_sum.MetricName = 'http.server.request.duration'
+          AND metrics_sum.TimeUnix >= '2026-01-01 10:30:00'
+          AND metrics_sum.TimeUnix <= '2026-01-03 14:15:00'
+          AND (metrics_sum.TimeUnix >= fromUnixTimestamp(1767265200))
+          AND (metrics_sum.TimeUnix < fromUnixTimestamp(1767272400))
+        FORMAT JSON
 
 -- builder:person-properties:personPropertyKeysQuery:user  [2e94188c]
 SELECT
@@ -9759,6 +9982,19 @@ SELECT
         LIMIT 10000
         FORMAT JSON
 
+-- builder:promql:promqlMetricResourceValuesQuery:default  [bd735d11]
+SELECT
+          metric_resources.ResourceAttributes['k8s.pod.name'] AS attributeValue
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toStartOfFiveMinutes(toDateTime(intDiv((1767263400000), 1000))))
+          AND (metric_resources.Bucket <= toDateTime(intDiv((1767449700000), 1000)))
+          AND metric_resources.ResourceAttributes['k8s.pod.name'] != ''
+        GROUP BY attributeValue
+        ORDER BY attributeValue ASC
+        LIMIT 10000
+        FORMAT JSON
+
 -- builder:promql:promqlPushdownGroupQuery:default  [2d87a209]
 SELECT
           ('') AS series,
@@ -10327,7 +10563,7 @@ SELECT
         LIMIT 1001
         FORMAT JSON
 
--- builder:promql:promqlSelectorQuery:target_info  [2e8cc18d]
+-- builder:promql:promqlSelectorQuery:target_info  [c3d731e8]
 SELECT
           (toString(buckets.sk)) AS series,
           any(buckets.MetricName) AS metricName,
@@ -10444,10 +10680,10 @@ SELECT
           scan.pair AS pair
         FROM (SELECT
           ('target_info') AS MetricName,
-          reports.service AS ServiceName,
-          reports.labels AS Attributes,
+          buckets.service AS ServiceName,
+          buckets.labels AS Attributes,
           (CAST(map(), 'Map(String, String)')) AS ResourceAttributes,
-          reports.at AS t,
+          (arrayJoin(arrayFilter(_t -> _t > (1767263400000) AND _t <= (1767449700000), arrayDistinct([buckets.first, buckets.last])))) AS t,
           (0) AS isDelta,
           (0) AS stale,
           ([toFloat64(0), toFloat64(1)]) AS pair,
@@ -10460,52 +10696,363 @@ SELECT
           (toFloat64(0)) AS highExp,
           (emptyArrayFloat64()) AS bounds,
           (emptyArrayFloat64()) AS seriesBounds
+        FROM (SELECT
+          reports.service AS service,
+          reports.labels AS labels,
+          reports.bucket AS bucket,
+          min(reports.first) AS first,
+          max(reports.last) AS last
+        FROM (SELECT
+          (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName)) AS service,
+          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), resources.ResourceAttributes))))), arrayConcat([(if(((map('job', resources.Job, 'instance', resources.Instance))['job']) != '', ((map('job', resources.Job, 'instance', resources.Instance))['job']), if((resources.ResourceAttributes['service.namespace']) != '', concat((resources.ResourceAttributes['service.namespace']), '/', (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName))), (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName))))), (if(((map('job', resources.Job, 'instance', resources.Instance))['instance']) != '', ((map('job', resources.Job, 'instance', resources.Instance))['instance']), resources.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), resources.ResourceAttributes))))))) AS labels,
+          resources.bucket AS bucket,
+          resources.first AS first,
+          resources.last AS last
         FROM (
 SELECT
-          (if(metrics_sum.ResourceAttributes['service.name'] != '', metrics_sum.ResourceAttributes['service.name'], metrics_sum.ServiceName)) AS service,
-          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_sum.ResourceAttributes))))), arrayConcat([(if((metrics_sum.Attributes['job']) != '', (metrics_sum.Attributes['job']), if((metrics_sum.ResourceAttributes['service.namespace']) != '', concat((metrics_sum.ResourceAttributes['service.namespace']), '/', (if(metrics_sum.ResourceAttributes['service.name'] != '', metrics_sum.ResourceAttributes['service.name'], metrics_sum.ServiceName))), (if(metrics_sum.ResourceAttributes['service.name'] != '', metrics_sum.ResourceAttributes['service.name'], metrics_sum.ServiceName))))), (if((metrics_sum.Attributes['instance']) != '', (metrics_sum.Attributes['instance']), metrics_sum.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_sum.ResourceAttributes))))))) AS labels,
-          (toUnixTimestamp64Milli(metrics_sum.TimeUnix)) AS at
+          metric_resources.ServiceName AS ServiceName,
+          metric_resources.Job AS Job,
+          metric_resources.Instance AS Instance,
+          metric_resources.ResourceAttributes AS ResourceAttributes,
+          (toInt64(toUnixTimestamp(metric_resources.Bucket)) * 1000) AS bucket,
+          (toUnixTimestamp64Milli(metric_resources.FirstSeen)) AS first,
+          (toUnixTimestamp64Milli(metric_resources.LastSeen)) AS last
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))
+          AND (metric_resources.Bucket >= (SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+UNION ALL
+SELECT
+          metrics_sum.ServiceName AS ServiceName,
+          (metrics_sum.Attributes['job']) AS Job,
+          (metrics_sum.Attributes['instance']) AS Instance,
+          metrics_sum.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_sum.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_sum.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_sum.TimeUnix))) AS last
         FROM metrics_sum
         WHERE metrics_sum.OrgId = 'org_sql_catalog'
-          AND (metrics_sum.TimeUnix > fromUnixTimestamp64Milli(toInt64((1767263400000))))
-          AND (metrics_sum.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000))))
+          AND (metrics_sum.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_sum.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (metrics_sum.TimeUnix < (SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
           AND (bitAnd(Flags, 1) = 0)
-          AND (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(metrics_sum.ResourceAttributes)))
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
 UNION ALL
 SELECT
-          (if(metrics_gauge.ResourceAttributes['service.name'] != '', metrics_gauge.ResourceAttributes['service.name'], metrics_gauge.ServiceName)) AS service,
-          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_gauge.ResourceAttributes))))), arrayConcat([(if((metrics_gauge.Attributes['job']) != '', (metrics_gauge.Attributes['job']), if((metrics_gauge.ResourceAttributes['service.namespace']) != '', concat((metrics_gauge.ResourceAttributes['service.namespace']), '/', (if(metrics_gauge.ResourceAttributes['service.name'] != '', metrics_gauge.ResourceAttributes['service.name'], metrics_gauge.ServiceName))), (if(metrics_gauge.ResourceAttributes['service.name'] != '', metrics_gauge.ResourceAttributes['service.name'], metrics_gauge.ServiceName))))), (if((metrics_gauge.Attributes['instance']) != '', (metrics_gauge.Attributes['instance']), metrics_gauge.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_gauge.ResourceAttributes))))))) AS labels,
-          (toUnixTimestamp64Milli(metrics_gauge.TimeUnix)) AS at
+          metrics_gauge.ServiceName AS ServiceName,
+          (metrics_gauge.Attributes['job']) AS Job,
+          (metrics_gauge.Attributes['instance']) AS Instance,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_gauge.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_gauge.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_gauge.TimeUnix))) AS last
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND (metrics_gauge.TimeUnix > fromUnixTimestamp64Milli(toInt64((1767263400000))))
-          AND (metrics_gauge.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000))))
+          AND (metrics_gauge.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_gauge.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (metrics_gauge.TimeUnix < (SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
           AND (bitAnd(Flags, 1) = 0)
-          AND (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(metrics_gauge.ResourceAttributes)))
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
 UNION ALL
 SELECT
-          (if(metrics_histogram.ResourceAttributes['service.name'] != '', metrics_histogram.ResourceAttributes['service.name'], metrics_histogram.ServiceName)) AS service,
-          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_histogram.ResourceAttributes))))), arrayConcat([(if((metrics_histogram.Attributes['job']) != '', (metrics_histogram.Attributes['job']), if((metrics_histogram.ResourceAttributes['service.namespace']) != '', concat((metrics_histogram.ResourceAttributes['service.namespace']), '/', (if(metrics_histogram.ResourceAttributes['service.name'] != '', metrics_histogram.ResourceAttributes['service.name'], metrics_histogram.ServiceName))), (if(metrics_histogram.ResourceAttributes['service.name'] != '', metrics_histogram.ResourceAttributes['service.name'], metrics_histogram.ServiceName))))), (if((metrics_histogram.Attributes['instance']) != '', (metrics_histogram.Attributes['instance']), metrics_histogram.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_histogram.ResourceAttributes))))))) AS labels,
-          (toUnixTimestamp64Milli(metrics_histogram.TimeUnix)) AS at
+          metrics_histogram.ServiceName AS ServiceName,
+          (metrics_histogram.Attributes['job']) AS Job,
+          (metrics_histogram.Attributes['instance']) AS Instance,
+          metrics_histogram.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_histogram.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_histogram.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_histogram.TimeUnix))) AS last
         FROM metrics_histogram
         WHERE metrics_histogram.OrgId = 'org_sql_catalog'
-          AND (metrics_histogram.TimeUnix > fromUnixTimestamp64Milli(toInt64((1767263400000))))
-          AND (metrics_histogram.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000))))
+          AND (metrics_histogram.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_histogram.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (metrics_histogram.TimeUnix < (SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
           AND (bitAnd(Flags, 1) = 0)
-          AND (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(metrics_histogram.ResourceAttributes)))
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
 UNION ALL
 SELECT
-          (if(metrics_exponential_histogram.ResourceAttributes['service.name'] != '', metrics_exponential_histogram.ResourceAttributes['service.name'], metrics_exponential_histogram.ServiceName)) AS service,
-          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_exponential_histogram.ResourceAttributes))))), arrayConcat([(if((metrics_exponential_histogram.Attributes['job']) != '', (metrics_exponential_histogram.Attributes['job']), if((metrics_exponential_histogram.ResourceAttributes['service.namespace']) != '', concat((metrics_exponential_histogram.ResourceAttributes['service.namespace']), '/', (if(metrics_exponential_histogram.ResourceAttributes['service.name'] != '', metrics_exponential_histogram.ResourceAttributes['service.name'], metrics_exponential_histogram.ServiceName))), (if(metrics_exponential_histogram.ResourceAttributes['service.name'] != '', metrics_exponential_histogram.ResourceAttributes['service.name'], metrics_exponential_histogram.ServiceName))))), (if((metrics_exponential_histogram.Attributes['instance']) != '', (metrics_exponential_histogram.Attributes['instance']), metrics_exponential_histogram.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), metrics_exponential_histogram.ResourceAttributes))))))) AS labels,
-          (toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix)) AS at
+          metrics_exponential_histogram.ServiceName AS ServiceName,
+          (metrics_exponential_histogram.Attributes['job']) AS Job,
+          (metrics_exponential_histogram.Attributes['instance']) AS Instance,
+          metrics_exponential_histogram.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix))) AS last
         FROM metrics_exponential_histogram
         WHERE metrics_exponential_histogram.OrgId = 'org_sql_catalog'
-          AND (metrics_exponential_histogram.TimeUnix > fromUnixTimestamp64Milli(toInt64((1767263400000))))
-          AND (metrics_exponential_histogram.TimeUnix <= fromUnixTimestamp64Milli(toInt64((1767449700000))))
+          AND (metrics_exponential_histogram.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_exponential_histogram.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (metrics_exponential_histogram.TimeUnix < (SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))))
+          AND ((SELECT
+          (if(count() = 0, toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)), toStartOfFiveMinutes(min(metric_resources.FirstInsertedAt)) + INTERVAL 300 SECOND)) AS coverage
+        FROM metric_resources
+        WHERE metric_resources.OrgId = 'org_sql_catalog'
+          AND (metric_resources.Bucket >= toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)) - INTERVAL 1 DAY)
+          AND (metric_resources.Bucket < toDateTime(intDiv(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000), 1000)))) > toDateTime(intDiv((intDiv(toInt64((1767263400000)), 300000) * 300000), 1000)))
           AND (bitAnd(Flags, 1) = 0)
-          AND (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(metrics_exponential_histogram.ResourceAttributes)))
-) AS reports
-        GROUP BY ServiceName, Attributes, t) AS scan) AS sampled) AS reported
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+) AS resources
+        WHERE (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(resources.ResourceAttributes)))) AS reports
+        GROUP BY service, labels, bucket) AS buckets) AS scan) AS sampled) AS reported
+        GROUP BY sk, t) AS keyed) AS windowed
+        WHERE windowed.stale = 0) AS placed
+        GROUP BY sk, end) AS buckets
+        GROUP BY series
+        LIMIT 1001
+        FORMAT JSON
+
+-- builder:promql:promqlSelectorQuery:target_info without the rollup  [3dc4636d]
+SELECT
+          (toString(buckets.sk)) AS series,
+          any(buckets.MetricName) AS metricName,
+          any(buckets.ServiceName) AS serviceName,
+          any(buckets.Attributes) AS attributes,
+          any(buckets.ResourceAttributes) AS resourceAttributes,
+          (toString(any(buckets.le))) AS le,
+          (groupArray(toFloat64(buckets.end))) AS end,
+          (groupArray(toFloat64(buckets.firstT))) AS firstT,
+          (groupArray(toString(toFloat64(buckets.firstV)))) AS firstV,
+          (groupArray(toFloat64(buckets.lastT))) AS lastT,
+          (groupArray(toString(toFloat64(buckets.lastV)))) AS lastV,
+          (groupArray(toFloat64(buckets.prevT))) AS prevT,
+          (groupArray(toString(toFloat64(buckets.prevV)))) AS prevV,
+          (groupArray(toFloat64(buckets.count))) AS count,
+          (groupArray(toString(toFloat64(buckets.sum)))) AS sum,
+          (groupArray(toString(toFloat64(buckets.min)))) AS min,
+          (groupArray(toString(toFloat64(buckets.max)))) AS max,
+          (groupArray(toString(toFloat64(buckets.sumSquares)))) AS sumSquares,
+          (groupArray(toString(toFloat64(buckets.resetSum)))) AS resetSum,
+          (groupArray(toFloat64(buckets.resets))) AS resets,
+          (groupArray(toFloat64(buckets.changes))) AS changes,
+          (groupArray(toFloat64(buckets.sumT))) AS sumT,
+          (groupArray(toFloat64(buckets.sumTT))) AS sumTT,
+          (groupArray(toString(toFloat64(buckets.sumTV)))) AS sumTV,
+          (groupArray(toFloat64(buckets.staleT))) AS staleT,
+          (groupArray(arrayMap(x -> toString(x), buckets.values))) AS values
+        FROM (SELECT
+          placed.sk AS sk,
+          placed.end AS end,
+          any(placed.MetricName) AS MetricName,
+          any(placed.ServiceName) AS ServiceName,
+          any(placed.Attributes) AS Attributes,
+          any(placed.ResourceAttributes) AS ResourceAttributes,
+          any(placed.le) AS le,
+          min(placed.t) AS firstT,
+          argMin(placed.v, placed.t) AS firstV,
+          max(placed.t) AS lastT,
+          argMax(placed.v, placed.t) AS lastV,
+          (if(count() >= 2, argMax(placed.pt, placed.t), max(placed.t))) AS prevT,
+          (if(count() >= 2, argMax(placed.pv, placed.t), argMax(placed.v, placed.t))) AS prevV,
+          count() AS count,
+          sum(placed.v) AS sum,
+          (if(countIf(NOT isNaN(placed.v)) = 0, nan, minIf(placed.v, NOT isNaN(placed.v)))) AS min,
+          (if(countIf(NOT isNaN(placed.v)) = 0, nan, maxIf(placed.v, NOT isNaN(placed.v)))) AS max,
+          (sum(placed.v * placed.v)) AS sumSquares,
+          (sumIf(placed.pv, placed.pairIn = 1 AND placed.v < placed.pv)) AS resetSum,
+          (countIf(placed.pairIn = 1 AND placed.v < placed.pv)) AS resets,
+          (countIf(placed.pairIn = 1 AND (NOT (placed.v = placed.pv OR (isNaN(placed.v) AND isNaN(placed.pv)))))) AS changes,
+          argMax(placed.staleT, placed.t) AS staleT,
+          (sum(placed.ts)) AS sumT,
+          (sum(placed.ts * placed.ts)) AS sumTT,
+          (sum(placed.ts * placed.v)) AS sumTV,
+          (emptyArrayFloat64()) AS values
+        FROM (SELECT
+          windowed.sk AS sk,
+          windowed.MetricName AS MetricName,
+          windowed.ServiceName AS ServiceName,
+          windowed.Attributes AS Attributes,
+          windowed.ResourceAttributes AS ResourceAttributes,
+          windowed.le AS le,
+          windowed.t AS t,
+          windowed.v AS v,
+          windowed.pv AS pv,
+          windowed.pt AS pt,
+          windowed.staleT AS staleT,
+          ((1767263400000) + toInt64(ceil((windowed.t - (1767263400000)) / 60000)) * 60000) AS end,
+          (windowed.n = 2 AND ((1767263400000) + toInt64(ceil((windowed.pt - (1767263400000)) / 60000)) * 60000) = ((1767263400000) + toInt64(ceil((windowed.t - (1767263400000)) / 60000)) * 60000)) AS pairIn,
+          ((windowed.t - (1767263400000)) / 1000) AS ts
+        FROM (SELECT
+          keyed.sk AS sk,
+          keyed.MetricName AS MetricName,
+          keyed.ServiceName AS ServiceName,
+          keyed.Attributes AS Attributes,
+          keyed.ResourceAttributes AS ResourceAttributes,
+          keyed.le AS le,
+          keyed.t AS t,
+          keyed.stale AS stale,
+          (if(lagInFrame(keyed.stale, 1, keyed.stale) OVER (PARTITION BY keyed.sk ORDER BY keyed.t DESC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) = 1, toFloat64(lagInFrame(keyed.t, 1, keyed.t) OVER (PARTITION BY keyed.sk ORDER BY keyed.t DESC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW)), 0)) AS staleT,
+          (if((0) = 1, (sum((if(keyed.stale = 1, 0, keyed.raw))) OVER (PARTITION BY keyed.sk ORDER BY keyed.t ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) + (2 * sum(abs((if(keyed.stale = 1, 0, keyed.raw)))) OVER (PARTITION BY keyed.sk))), keyed.raw)) AS v,
+          (if((0) = 1, (sum((if(keyed.stale = 1, 0, keyed.raw))) OVER (PARTITION BY keyed.sk ORDER BY keyed.t ASC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) + (2 * sum(abs((if(keyed.stale = 1, 0, keyed.raw)))) OVER (PARTITION BY keyed.sk))) - keyed.raw, lagInFrame(keyed.raw, 1, keyed.raw) OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW))) AS pv,
+          lagInFrame(keyed.t, 1, keyed.t) OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS pt,
+          count() OVER (PARTITION BY keyed.sk, keyed.stale ORDER BY keyed.t ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS n
+        FROM (SELECT
+          reported.sk AS sk,
+          any(reported.MetricName) AS MetricName,
+          any(reported.ServiceName) AS ServiceName,
+          any(reported.Attributes) AS Attributes,
+          any(reported.ResourceAttributes) AS ResourceAttributes,
+          reported.t AS t,
+          any(reported.isDelta) AS isDelta,
+          any(reported.stale) AS stale,
+          any(reported.le) AS le,
+          any(reported.raw) AS raw
+        FROM (SELECT
+          (cityHash64(sampled.MetricName, ((if((arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'job', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5), if((sampled.ResourceAttributes['service.namespace']) != '', concat((sampled.ResourceAttributes['service.namespace']), '/', (if(sampled.ResourceAttributes['service.name'] != '', sampled.ResourceAttributes['service.name'], sampled.ServiceName))), (if(sampled.ResourceAttributes['service.name'] != '', sampled.ResourceAttributes['service.name'], sampled.ServiceName))))), (if((arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5) != '', (arrayFirst(_t -> _t.1 = 'instance', (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))))))).5), sampled.ResourceAttributes['service.instance.id'])), arrayMap(_t -> (_t.1, _t.5), (arrayFilter((_t, _u) -> _u = 1 AND _t.1 NOT IN ('job', 'instance'), (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arrayFilter((_t, _u) -> _u = 1 AND _t.5 != '', (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))), arrayEnumerateUniq(arrayMap(_t -> _t.1, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))))))))))), arrayMap(_t -> _t.2, (arraySort(arrayFilter(_t -> NOT (_t.1 = '__name__' OR (_t.2 = 1 AND _t.1 IN ('job', 'instance'))), arrayConcat((arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(0)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys(sampled.Attributes)), mapKeys(sampled.Attributes), mapValues(sampled.Attributes), arrayEnumerate(mapKeys(sampled.Attributes)))), (arrayMap((_n, _k, _v, _i) -> (_n, (toUInt8(1)), _k != _n, _i, _v), arrayMap(_k -> if(match(_k, '^[a-zA-Z][a-zA-Z0-9]*([._][a-zA-Z0-9]+)*$'), replaceAll(_k, '.', '_'), concat(if(substring(_k, 1, 1) BETWEEN '0' AND '9', '_', ''), replaceRegexpAll(_k, '[^a-zA-Z0-9]+', '_'))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))), mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), mapValues((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes))), arrayEnumerate(mapKeys((mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR startsWith(_k, 'telemetry.') OR startsWith(_k, 'service.') OR startsWith(_k, 'process.command')), sampled.ResourceAttributes)))))))))))))))))))), sampled.pair[1])) AS sk,
+          sampled.MetricName AS MetricName,
+          sampled.ServiceName AS ServiceName,
+          sampled.Attributes AS Attributes,
+          sampled.ResourceAttributes AS ResourceAttributes,
+          sampled.t AS t,
+          sampled.isDelta AS isDelta,
+          sampled.stale AS stale,
+          (sampled.pair[1]) AS le,
+          (sampled.pair[2]) AS raw
+        FROM (SELECT
+          scan.MetricName AS MetricName,
+          scan.ServiceName AS ServiceName,
+          scan.Attributes AS Attributes,
+          scan.ResourceAttributes AS ResourceAttributes,
+          scan.t AS t,
+          scan.isDelta AS isDelta,
+          scan.stale AS stale,
+          scan.pair AS pair
+        FROM (SELECT
+          ('target_info') AS MetricName,
+          buckets.service AS ServiceName,
+          buckets.labels AS Attributes,
+          (CAST(map(), 'Map(String, String)')) AS ResourceAttributes,
+          (arrayJoin(arrayFilter(_t -> _t > (1767263400000) AND _t <= (1767449700000), arrayDistinct([buckets.first, buckets.last])))) AS t,
+          (0) AS isDelta,
+          (0) AS stale,
+          ([toFloat64(0), toFloat64(1)]) AS pair,
+          (toInt64(0)) AS scale,
+          (toInt64(0)) AS offset,
+          (emptyArrayFloat64()) AS counts,
+          (toFloat64(0)) AS below,
+          (toInt64(0)) AS m,
+          (toFloat64(0)) AS lowExp,
+          (toFloat64(0)) AS highExp,
+          (emptyArrayFloat64()) AS bounds,
+          (emptyArrayFloat64()) AS seriesBounds
+        FROM (SELECT
+          reports.service AS service,
+          reports.labels AS labels,
+          reports.bucket AS bucket,
+          min(reports.first) AS first,
+          max(reports.last) AS last
+        FROM (SELECT
+          (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName)) AS service,
+          (mapFromArrays(arrayConcat(['job', 'instance'], mapKeys((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), resources.ResourceAttributes))))), arrayConcat([(if(((map('job', resources.Job, 'instance', resources.Instance))['job']) != '', ((map('job', resources.Job, 'instance', resources.Instance))['job']), if((resources.ResourceAttributes['service.namespace']) != '', concat((resources.ResourceAttributes['service.namespace']), '/', (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName))), (if(resources.ResourceAttributes['service.name'] != '', resources.ResourceAttributes['service.name'], resources.ServiceName))))), (if(((map('job', resources.Job, 'instance', resources.Instance))['instance']) != '', ((map('job', resources.Job, 'instance', resources.Instance))['instance']), resources.ResourceAttributes['service.instance.id']))], mapValues((mapSort(mapFilter((_k, _v) -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), resources.ResourceAttributes))))))) AS labels,
+          resources.bucket AS bucket,
+          resources.first AS first,
+          resources.last AS last
+        FROM (
+SELECT
+          metrics_sum.ServiceName AS ServiceName,
+          (metrics_sum.Attributes['job']) AS Job,
+          (metrics_sum.Attributes['instance']) AS Instance,
+          metrics_sum.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_sum.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_sum.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_sum.TimeUnix))) AS last
+        FROM metrics_sum
+        WHERE metrics_sum.OrgId = 'org_sql_catalog'
+          AND (metrics_sum.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_sum.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+UNION ALL
+SELECT
+          metrics_gauge.ServiceName AS ServiceName,
+          (metrics_gauge.Attributes['job']) AS Job,
+          (metrics_gauge.Attributes['instance']) AS Instance,
+          metrics_gauge.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_gauge.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_gauge.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_gauge.TimeUnix))) AS last
+        FROM metrics_gauge
+        WHERE metrics_gauge.OrgId = 'org_sql_catalog'
+          AND (metrics_gauge.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_gauge.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+UNION ALL
+SELECT
+          metrics_histogram.ServiceName AS ServiceName,
+          (metrics_histogram.Attributes['job']) AS Job,
+          (metrics_histogram.Attributes['instance']) AS Instance,
+          metrics_histogram.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_histogram.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_histogram.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_histogram.TimeUnix))) AS last
+        FROM metrics_histogram
+        WHERE metrics_histogram.OrgId = 'org_sql_catalog'
+          AND (metrics_histogram.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_histogram.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+UNION ALL
+SELECT
+          metrics_exponential_histogram.ServiceName AS ServiceName,
+          (metrics_exponential_histogram.Attributes['job']) AS Job,
+          (metrics_exponential_histogram.Attributes['instance']) AS Instance,
+          metrics_exponential_histogram.ResourceAttributes AS ResourceAttributes,
+          (intDiv(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix), 300000) * 300000) AS bucket,
+          (min(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix))) AS first,
+          (max(toUnixTimestamp64Milli(metrics_exponential_histogram.TimeUnix))) AS last
+        FROM metrics_exponential_histogram
+        WHERE metrics_exponential_histogram.OrgId = 'org_sql_catalog'
+          AND (metrics_exponential_histogram.TimeUnix >= fromUnixTimestamp64Milli((intDiv(toInt64((1767263400000)), 300000) * 300000)))
+          AND (metrics_exponential_histogram.TimeUnix < fromUnixTimestamp64Milli(((intDiv(toInt64((1767449700000)), 300000) * 300000) + 300000)))
+          AND (bitAnd(Flags, 1) = 0)
+        GROUP BY ServiceName, Job, Instance, ResourceAttributes, bucket
+) AS resources
+        WHERE (arrayExists(_k -> NOT (startsWith(_k, 'maple_') OR startsWith(_k, 'maple.') OR _k IN ('service.name', 'service.namespace', 'service.instance.id', 'job', 'instance')), mapKeys(resources.ResourceAttributes)))) AS reports
+        GROUP BY service, labels, bucket) AS buckets) AS scan) AS sampled) AS reported
         GROUP BY sk, t) AS keyed) AS windowed
         WHERE windowed.stale = 0) AS placed
         GROUP BY sk, end) AS buckets
@@ -11119,6 +11666,309 @@ SELECT
         LIMIT 500
         FORMAT JSON
 
+-- builder:releases:serviceVersionsQuery:hourInterior  [9ed991b3]
+SELECT
+          ranked.serviceName AS serviceName,
+          ranked.environment AS environment,
+          ranked.commitSha AS commitSha,
+          ranked.firstSeen AS firstSeen,
+          ranked.lastSeen AS lastSeen,
+          ranked.spanCount AS spanCount,
+          ranked.errorCount AS errorCount,
+          ranked.p50LatencyMs AS p50LatencyMs,
+          ranked.p95LatencyMs AS p95LatencyMs,
+          ranked.serviceVersion AS serviceVersion,
+          ranked.live AS live,
+          ranked.comparisonIssue AS comparisonIssue
+        FROM (SELECT
+          versions.serviceName AS serviceName,
+          versions.environment AS environment,
+          versions.commitSha AS commitSha,
+          versions.firstSeen AS firstSeen,
+          versions.lastSeen AS lastSeen,
+          versions.spanCount AS spanCount,
+          versions.errorCount AS errorCount,
+          versions.p50LatencyMs AS p50LatencyMs,
+          versions.p95LatencyMs AS p95LatencyMs,
+          versions.serviceVersion AS serviceVersion,
+          lastSeen = max(lastSeen) OVER (PARTITION BY serviceName, environment) AS live,
+          multiIf(uniqExact(commitSha = '') OVER (PARTITION BY serviceName, environment) > 1, 'mixed_identifiers', retentionLimited, 'trace_retention', '') AS comparisonIssue,
+          row_number() OVER (PARTITION BY serviceName, environment ORDER BY lastSeen DESC, firstSeen DESC) AS versionRank
+        FROM (
+SELECT
+          commits.serviceName AS serviceName,
+          commits.environment AS environment,
+          commits.commitSha AS commitSha,
+          commits.firstSeen AS firstSeen,
+          commits.lastSeen AS lastSeen,
+          commits.spanCount AS spanCount,
+          commits.errorCount AS errorCount,
+          commits.p50LatencyMs AS p50LatencyMs,
+          commits.p95LatencyMs AS p95LatencyMs,
+          '' AS serviceVersion,
+          0 AS retentionLimited
+        FROM (SELECT
+          service_windows.bServiceName AS serviceName,
+          service_windows.bEnvironment AS environment,
+          service_windows.bCommitSha AS commitSha,
+          min(service_windows.bFirstSeen) AS firstSeen,
+          max(service_windows.bBucket) AS lastSeen,
+          sum(service_windows.bSpanCount) AS spanCount,
+          sum(service_windows.bErrorCount) AS errorCount,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 1) / 1000000 AS p50LatencyMs,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 2) / 1000000 AS p95LatencyMs,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 3) / 1000000 AS p99LatencyMs,
+          sum(service_windows.bApdexSatisfiedCount) AS apdexSatisfiedCount,
+          sum(service_windows.bApdexToleratingCount) AS apdexToleratingCount
+        FROM (
+SELECT
+          toStartOfMinute(service_overview_spans.Timestamp) AS bBucket,
+          service_overview_spans.ServiceName AS bServiceName,
+          service_overview_spans.ServiceNamespace AS bServiceNamespace,
+          service_overview_spans.DeploymentEnv AS bEnvironment,
+          service_overview_spans.CommitSha AS bCommitSha,
+          count() AS bSpanCount,
+          sum(service_overview_spans.SampleRate) AS bEstimatedSpanCount,
+          countIf(service_overview_spans.StatusCode = 'Error') AS bErrorCount,
+          sumIf(service_overview_spans.SampleRate, service_overview_spans.StatusCode = 'Error') AS bEstimatedErrorCount,
+          sum(toFloat64(Duration)) AS bDurationSum,
+          quantilesTDigestState(0.5, 0.95, 0.99)(Duration) AS bDurationQuantiles,
+          min(service_overview_spans.Timestamp) AS bFirstSeen,
+          countIf((service_overview_spans.StatusCode != 'Error' AND service_overview_spans.Duration < 500000000)) AS bApdexSatisfiedCount,
+          countIf(((service_overview_spans.StatusCode != 'Error' AND service_overview_spans.Duration >= 500000000) AND service_overview_spans.Duration < 2000000000)) AS bApdexToleratingCount
+        FROM service_overview_spans
+        WHERE service_overview_spans.OrgId = 'org_sql_catalog'
+          AND service_overview_spans.Timestamp >= '2026-01-01 10:30:00'
+          AND service_overview_spans.Timestamp <= '2026-01-03 14:15:00'
+          AND service_overview_spans.DeploymentEnv IN ('production')
+          AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 MINUTE) OR Timestamp >= toStartOfMinute(toDateTime('2026-01-03 14:15:00')))
+        GROUP BY bBucket, bServiceName, bServiceNamespace, bEnvironment, bCommitSha
+UNION ALL
+SELECT
+          service_overview_minutely.Minute AS bBucket,
+          service_overview_minutely.ServiceName AS bServiceName,
+          service_overview_minutely.ServiceNamespace AS bServiceNamespace,
+          service_overview_minutely.DeploymentEnv AS bEnvironment,
+          service_overview_minutely.CommitSha AS bCommitSha,
+          sum(service_overview_minutely.SpanCount) AS bSpanCount,
+          sum(service_overview_minutely.EstimatedSpanCount) AS bEstimatedSpanCount,
+          sum(service_overview_minutely.ErrorCount) AS bErrorCount,
+          sum(service_overview_minutely.EstimatedErrorCount) AS bEstimatedErrorCount,
+          sum(service_overview_minutely.DurationSum) AS bDurationSum,
+          quantilesTDigestMergeState(0.5, 0.95, 0.99)(DurationQuantiles) AS bDurationQuantiles,
+          min(service_overview_minutely.FirstSeen) AS bFirstSeen,
+          sum(service_overview_minutely.ApdexSatisfiedCount) AS bApdexSatisfiedCount,
+          sum(service_overview_minutely.ApdexToleratingCount) AS bApdexToleratingCount
+        FROM service_overview_minutely
+        WHERE service_overview_minutely.OrgId = 'org_sql_catalog'
+          AND service_overview_minutely.DeploymentEnv IN ('production')
+          AND service_overview_minutely.Minute >= if(toDateTime('2026-01-01 10:30:00') = toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 MINUTE)
+          AND service_overview_minutely.Minute < toStartOfMinute(toDateTime('2026-01-03 14:15:00'))
+          AND (Minute < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Minute >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+        GROUP BY bBucket, bServiceName, bServiceNamespace, bEnvironment, bCommitSha
+UNION ALL
+SELECT
+          service_overview_hourly.Hour AS bBucket,
+          service_overview_hourly.ServiceName AS bServiceName,
+          service_overview_hourly.ServiceNamespace AS bServiceNamespace,
+          service_overview_hourly.DeploymentEnv AS bEnvironment,
+          service_overview_hourly.CommitSha AS bCommitSha,
+          sum(service_overview_hourly.SpanCount) AS bSpanCount,
+          sum(service_overview_hourly.EstimatedSpanCount) AS bEstimatedSpanCount,
+          sum(service_overview_hourly.ErrorCount) AS bErrorCount,
+          sum(service_overview_hourly.EstimatedErrorCount) AS bEstimatedErrorCount,
+          sum(service_overview_hourly.DurationSum) AS bDurationSum,
+          quantilesTDigestMergeState(0.5, 0.95, 0.99)(DurationQuantiles) AS bDurationQuantiles,
+          min(service_overview_hourly.FirstSeen) AS bFirstSeen,
+          sum(service_overview_hourly.ApdexSatisfiedCount) AS bApdexSatisfiedCount,
+          sum(service_overview_hourly.ApdexToleratingCount) AS bApdexToleratingCount
+        FROM service_overview_hourly
+        WHERE service_overview_hourly.OrgId = 'org_sql_catalog'
+          AND service_overview_hourly.DeploymentEnv IN ('production')
+          AND service_overview_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND service_overview_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+        GROUP BY bBucket, bServiceName, bServiceNamespace, bEnvironment, bCommitSha
+) AS service_windows
+        WHERE service_windows.bCommitSha NOT IN ('', 'unknown', 'N/A')
+        GROUP BY serviceName, environment, commitSha) AS commits
+UNION ALL
+SELECT
+          traces.ServiceName AS serviceName,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS environment,
+          '' AS commitSha,
+          min(toDateTime(traces.Timestamp)) AS firstSeen,
+          max(if((Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00'))), toStartOfMinute(traces.Timestamp), toStartOfHour(traces.Timestamp))) AS lastSeen,
+          count() AS spanCount,
+          countIf(traces.StatusCode = 'Error') AS errorCount,
+          quantileTDigest(0.5)(Duration) / 1000000 AS p50LatencyMs,
+          quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs,
+          traces.ResourceAttributes['service.version'] AS serviceVersion,
+          toDate(min(Timestamp)) <= today() - toIntervalDay(argMin(RetentionDays, (Timestamp, -toInt32(RetentionDays)))) + INTERVAL 1 DAY AS retentionLimited
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
+          AND (toStartOfHour(toDateTime('2026-01-01 10:30:00')) < toDateTime(today() - INTERVAL 364 DAY) OR traces.ServiceName IN (SELECT
+          service_overview_hourly.ServiceName AS service
+        FROM service_overview_hourly
+        WHERE service_overview_hourly.OrgId = 'org_sql_catalog'
+          AND service_overview_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_overview_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_overview_hourly.DeploymentEnv IN ('production')
+          AND service_overview_hourly.CommitSha IN ('', 'unknown', 'N/A')
+        GROUP BY service))
+          AND has(mapKeys(traces.ResourceAttributes), 'service.version')
+          AND traces.ResourceAttributes['vcs.ref.head.revision'] IN ('', 'unknown', 'N/A')
+          AND traces.ResourceAttributes['service.version'] NOT IN ('', 'unknown', 'N/A')
+        GROUP BY serviceName, environment, serviceVersion
+) AS versions) AS ranked
+        WHERE ranked.versionRank <= 20
+        ORDER BY serviceName ASC, firstSeen DESC
+        LIMIT 500
+        FORMAT JSON
+
+-- builder:releases:serviceVersionsQuery:minutePrecision  [15a5ec3e]
+SELECT
+          ranked.serviceName AS serviceName,
+          ranked.environment AS environment,
+          ranked.commitSha AS commitSha,
+          ranked.firstSeen AS firstSeen,
+          ranked.lastSeen AS lastSeen,
+          ranked.spanCount AS spanCount,
+          ranked.errorCount AS errorCount,
+          ranked.p50LatencyMs AS p50LatencyMs,
+          ranked.p95LatencyMs AS p95LatencyMs,
+          ranked.serviceVersion AS serviceVersion,
+          ranked.live AS live,
+          ranked.comparisonIssue AS comparisonIssue
+        FROM (SELECT
+          versions.serviceName AS serviceName,
+          versions.environment AS environment,
+          versions.commitSha AS commitSha,
+          versions.firstSeen AS firstSeen,
+          versions.lastSeen AS lastSeen,
+          versions.spanCount AS spanCount,
+          versions.errorCount AS errorCount,
+          versions.p50LatencyMs AS p50LatencyMs,
+          versions.p95LatencyMs AS p95LatencyMs,
+          versions.serviceVersion AS serviceVersion,
+          lastSeen = max(lastSeen) OVER (PARTITION BY serviceName, environment) AS live,
+          multiIf(uniqExact(commitSha = '') OVER (PARTITION BY serviceName, environment) > 1, 'mixed_identifiers', retentionLimited, 'trace_retention', '') AS comparisonIssue,
+          row_number() OVER (PARTITION BY serviceName, environment ORDER BY lastSeen DESC, firstSeen DESC) AS versionRank
+        FROM (
+SELECT
+          commits.serviceName AS serviceName,
+          commits.environment AS environment,
+          commits.commitSha AS commitSha,
+          commits.firstSeen AS firstSeen,
+          commits.lastSeen AS lastSeen,
+          commits.spanCount AS spanCount,
+          commits.errorCount AS errorCount,
+          commits.p50LatencyMs AS p50LatencyMs,
+          commits.p95LatencyMs AS p95LatencyMs,
+          '' AS serviceVersion,
+          0 AS retentionLimited
+        FROM (SELECT
+          service_windows.bServiceName AS serviceName,
+          service_windows.bEnvironment AS environment,
+          service_windows.bCommitSha AS commitSha,
+          min(service_windows.bFirstSeen) AS firstSeen,
+          max(service_windows.bBucket) AS lastSeen,
+          sum(service_windows.bSpanCount) AS spanCount,
+          sum(service_windows.bErrorCount) AS errorCount,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 1) / 1000000 AS p50LatencyMs,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 2) / 1000000 AS p95LatencyMs,
+          arrayElement(quantilesTDigestMerge(0.5, 0.95, 0.99)(bDurationQuantiles), 3) / 1000000 AS p99LatencyMs,
+          sum(service_windows.bApdexSatisfiedCount) AS apdexSatisfiedCount,
+          sum(service_windows.bApdexToleratingCount) AS apdexToleratingCount
+        FROM (
+SELECT
+          toStartOfMinute(service_overview_spans.Timestamp) AS bBucket,
+          service_overview_spans.ServiceName AS bServiceName,
+          service_overview_spans.ServiceNamespace AS bServiceNamespace,
+          service_overview_spans.DeploymentEnv AS bEnvironment,
+          service_overview_spans.CommitSha AS bCommitSha,
+          count() AS bSpanCount,
+          sum(service_overview_spans.SampleRate) AS bEstimatedSpanCount,
+          countIf(service_overview_spans.StatusCode = 'Error') AS bErrorCount,
+          sumIf(service_overview_spans.SampleRate, service_overview_spans.StatusCode = 'Error') AS bEstimatedErrorCount,
+          sum(toFloat64(Duration)) AS bDurationSum,
+          quantilesTDigestState(0.5, 0.95, 0.99)(Duration) AS bDurationQuantiles,
+          min(service_overview_spans.Timestamp) AS bFirstSeen,
+          countIf((service_overview_spans.StatusCode != 'Error' AND service_overview_spans.Duration < 500000000)) AS bApdexSatisfiedCount,
+          countIf(((service_overview_spans.StatusCode != 'Error' AND service_overview_spans.Duration >= 500000000) AND service_overview_spans.Duration < 2000000000)) AS bApdexToleratingCount
+        FROM service_overview_spans
+        WHERE service_overview_spans.OrgId = 'org_sql_catalog'
+          AND service_overview_spans.Timestamp >= '2026-01-01 10:30:00'
+          AND service_overview_spans.Timestamp <= '2026-01-03 14:15:00'
+          AND service_overview_spans.ServiceName = 'api'
+          AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 MINUTE) OR Timestamp >= toStartOfMinute(toDateTime('2026-01-03 14:15:00')))
+        GROUP BY bBucket, bServiceName, bServiceNamespace, bEnvironment, bCommitSha
+UNION ALL
+SELECT
+          service_overview_minutely.Minute AS bBucket,
+          service_overview_minutely.ServiceName AS bServiceName,
+          service_overview_minutely.ServiceNamespace AS bServiceNamespace,
+          service_overview_minutely.DeploymentEnv AS bEnvironment,
+          service_overview_minutely.CommitSha AS bCommitSha,
+          sum(service_overview_minutely.SpanCount) AS bSpanCount,
+          sum(service_overview_minutely.EstimatedSpanCount) AS bEstimatedSpanCount,
+          sum(service_overview_minutely.ErrorCount) AS bErrorCount,
+          sum(service_overview_minutely.EstimatedErrorCount) AS bEstimatedErrorCount,
+          sum(service_overview_minutely.DurationSum) AS bDurationSum,
+          quantilesTDigestMergeState(0.5, 0.95, 0.99)(DurationQuantiles) AS bDurationQuantiles,
+          min(service_overview_minutely.FirstSeen) AS bFirstSeen,
+          sum(service_overview_minutely.ApdexSatisfiedCount) AS bApdexSatisfiedCount,
+          sum(service_overview_minutely.ApdexToleratingCount) AS bApdexToleratingCount
+        FROM service_overview_minutely
+        WHERE service_overview_minutely.OrgId = 'org_sql_catalog'
+          AND service_overview_minutely.ServiceName = 'api'
+          AND service_overview_minutely.Minute >= if(toDateTime('2026-01-01 10:30:00') = toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')), toStartOfMinute(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 MINUTE)
+          AND service_overview_minutely.Minute < toStartOfMinute(toDateTime('2026-01-03 14:15:00'))
+        GROUP BY bBucket, bServiceName, bServiceNamespace, bEnvironment, bCommitSha
+) AS service_windows
+        WHERE service_windows.bCommitSha NOT IN ('', 'unknown', 'N/A')
+        GROUP BY serviceName, environment, commitSha) AS commits
+UNION ALL
+SELECT
+          traces.ServiceName AS serviceName,
+          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS environment,
+          '' AS commitSha,
+          min(toDateTime(traces.Timestamp)) AS firstSeen,
+          max(toStartOfMinute(traces.Timestamp)) AS lastSeen,
+          count() AS spanCount,
+          countIf(traces.StatusCode = 'Error') AS errorCount,
+          quantileTDigest(0.5)(Duration) / 1000000 AS p50LatencyMs,
+          quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs,
+          traces.ResourceAttributes['service.version'] AS serviceVersion,
+          toDate(min(Timestamp)) <= today() - toIntervalDay(argMin(RetentionDays, (Timestamp, -toInt32(RetentionDays)))) + INTERVAL 1 DAY AS retentionLimited
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp <= '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND (toStartOfHour(toDateTime('2026-01-01 10:30:00')) < toDateTime(today() - INTERVAL 364 DAY) OR toStartOfHour(toStartOfFiveMinutes(traces.Timestamp)) IN (SELECT
+          service_overview_hourly.Hour AS hour
+        FROM service_overview_hourly
+        WHERE service_overview_hourly.OrgId = 'org_sql_catalog'
+          AND service_overview_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_overview_hourly.Hour <= toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_overview_hourly.ServiceName = 'api'
+          AND service_overview_hourly.CommitSha IN ('', 'unknown', 'N/A')
+        GROUP BY hour))
+          AND has(mapKeys(traces.ResourceAttributes), 'service.version')
+          AND traces.ResourceAttributes['vcs.ref.head.revision'] IN ('', 'unknown', 'N/A')
+          AND traces.ResourceAttributes['service.version'] NOT IN ('', 'unknown', 'N/A')
+        GROUP BY serviceName, environment, serviceVersion
+) AS versions) AS ranked
+        WHERE ranked.versionRank <= 20
+        ORDER BY serviceName ASC, firstSeen DESC
+        LIMIT 500
+        FORMAT JSON
+
 -- builder:search-console:searchConsoleLandingPagesQuery:default  [48bef313]
 SELECT
           latest.page AS page,
@@ -11437,6 +12287,23 @@ SELECT
         GROUP BY bucket
         ORDER BY bucket ASC
         LIMIT 2000
+        FORMAT JSON
+
+-- builder:security-telemetry:serviceProcessRuntimesQuery:default  [3d28b0cc]
+SELECT
+          service_runtimes_hourly.RuntimeName AS runtimeName,
+          service_runtimes_hourly.RuntimeVersion AS runtimeVersion,
+          service_runtimes_hourly.ExecutableName AS executableName,
+          service_runtimes_hourly.SdkLanguage AS sdkLanguage,
+          sum(service_runtimes_hourly.SpanCount) AS spans
+        FROM service_runtimes_hourly
+        WHERE service_runtimes_hourly.OrgId = 'org_sql_catalog'
+          AND service_runtimes_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_runtimes_hourly.Hour <= '2026-01-03 14:15:00'
+          AND service_runtimes_hourly.ServiceName = 'api'
+        GROUP BY runtimeName, runtimeVersion, executableName, sdkLanguage
+        ORDER BY spans DESC, runtimeName ASC, runtimeVersion ASC, executableName ASC, sdkLanguage ASC
+        LIMIT 20
         FORMAT JSON
 
 -- builder:service-api:serviceApiTimeseriesQuery:mergedSubHour  [d9a67a8b]
@@ -12205,7 +13072,7 @@ ORDER BY metricServiceName ASC, metricName ASC
 LIMIT 10000
 FORMAT JSON
 
--- builder:service-infra:serviceWorkloadsSQL:default  [94ff5702]
+-- builder:service-infra:serviceWorkloadsSQL:default  [b1398b84]
 SELECT
           swm.serviceName AS serviceName,
           swm.workloadKind AS workloadKind,
@@ -12232,17 +13099,17 @@ SELECT
           arrayElement(infra_points.ResourceAttributes, 'k8s.namespace.name') AS namespace,
           max(arrayElement(infra_points.ResourceAttributes, 'k8s.cluster.name')) AS clusterName,
           uniq(arrayElement(infra_points.ResourceAttributes, 'k8s.pod.uid')) AS podCount,
-          avgIf(infra_points.Value, infra_points.MetricName IN ('k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization')) AS avgCpuLimitPct,
+          avgIf(infra_points.Value, infra_points.MetricName = 'k8s.pod.cpu_limit_utilization') AS avgCpuLimitPct,
           avgIf(infra_points.Value, infra_points.MetricName IN ('k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')) AS avgMemoryLimitPct
         FROM (
 SELECT
           metrics_gauge.TimeUnix AS TimeUnix,
-          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu.request.utilization'], ['k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu_request_utilization'], metrics_gauge.MetricName) AS MetricName,
+          transform(metrics_gauge.MetricName, ['k8s.pod.cpu.limit.utilization'], ['k8s.pod.cpu_limit_utilization'], metrics_gauge.MetricName) AS MetricName,
           metrics_gauge.Value AS Value,
           metrics_gauge.ResourceAttributes AS ResourceAttributes
         FROM metrics_gauge
         WHERE metrics_gauge.OrgId = 'org_sql_catalog'
-          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.cpu_request_utilization', 'k8s.pod.cpu.request.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization', 'k8s.pod.memory_request_utilization', 'k8s.pod.memory.request.utilization')
+          AND metrics_gauge.MetricName IN ('k8s.pod.cpu.usage', 'k8s.pod.cpu_limit_utilization', 'k8s.pod.cpu.limit.utilization', 'k8s.pod.memory_limit_utilization', 'k8s.pod.memory.limit.utilization')
           AND metrics_gauge.TimeUnix >= '2026-01-01 10:30:00'
           AND metrics_gauge.TimeUnix <= '2026-01-03 14:15:00'
           AND metrics_gauge.ResourceAttributes['k8s.pod.uid'] != ''
@@ -12315,7 +13182,7 @@ SELECT
         GROUP BY hourTs
         FORMAT JSON
 
--- builder:service-map-rollup:serviceMapResolutionsRollupSQL:default  [0db269c7]
+-- builder:service-map-rollup:serviceMapResolutionsRollupSQL:default  [f5ce68fe]
 SELECT
           p.OrgId AS OrgId,
           toStartOfHour(p.Timestamp) AS Hour,
@@ -12329,14 +13196,29 @@ SELECT
           traces.TraceId AS TraceId,
           traces.SpanId AS SpanId,
           traces.ServiceName AS ServiceName,
-          traces.SpanAttributes['server.address'] AS ServerAddress,
+          multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              '') AS ServerAddress,
           coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS DeploymentEnv
         FROM traces
         WHERE traces.SpanKind IN ('Client', 'Producer')
           AND traces.Timestamp >= '2026-01-01 10:30:00'
           AND traces.Timestamp < '2026-01-03 14:15:00'
           AND traces.OrgId = 'org_sql_catalog'
-          AND traces.SpanAttributes['server.address'] != '') AS p
+          AND (SpanAttributes['server.address'] != '' OR SpanAttributes['net.peer.name'] != '' OR SpanAttributes['http.host'] != '' OR SpanAttributes['url.full'] != '' OR SpanAttributes['http.url'] != '' OR SpanAttributes['url.authority'] != '')
+          AND multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              '') != '') AS p
         INNER JOIN (SELECT
           traces.TraceId AS TraceId,
           traces.ParentSpanId AS ParentSpanId,
@@ -12350,7 +13232,7 @@ SELECT
         GROUP BY OrgId, Hour, SourceService, ParentServerAddress, ResolvedTargetService, DeploymentEnv
         FORMAT JSON
 
--- builder:service-map:dbQueryVolumeQuery:allDatabases  [b673faec]
+-- builder:service-map:dbQueryVolumeQuery:allDatabases  [8a77f824]
 SELECT
           shape.serviceName AS serviceName,
           shape.dbSystem AS dbSystem,
@@ -12378,7 +13260,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_query_shapes_hourly.ServiceName AS bService,
-          service_map_db_query_shapes_hourly.DbSystem AS bSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(service_map_db_query_shapes_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_query_shapes_hourly.DbNamespace) AS bNamespace,
           service_map_db_query_shapes_hourly.QueryKey AS queryKey,
           any(service_map_db_query_shapes_hourly.QueryLabel) AS bLabel,
@@ -12397,7 +13279,7 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS bService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS bSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS bNamespace,
           coalesce(
   nullIf(SpanAttributes['db.query.fingerprint'], ''),
@@ -12444,7 +13326,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- builder:service-map:dbQueryVolumeQuery:scoped  [44d613e3]
+-- builder:service-map:dbQueryVolumeQuery:scoped  [da262ea6]
 SELECT
           shape.serviceName AS serviceName,
           shape.dbSystem AS dbSystem,
@@ -12472,7 +13354,7 @@ SELECT
         FROM (
 SELECT
           service_map_db_query_shapes_hourly.ServiceName AS bService,
-          service_map_db_query_shapes_hourly.DbSystem AS bSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(service_map_db_query_shapes_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_query_shapes_hourly.DbNamespace) AS bNamespace,
           service_map_db_query_shapes_hourly.QueryKey AS queryKey,
           any(service_map_db_query_shapes_hourly.QueryLabel) AS bLabel,
@@ -12487,14 +13369,14 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
           AND service_map_db_query_shapes_hourly.ServiceName = 'api'
           AND service_map_db_query_shapes_hourly.DeploymentEnv = 'production'
         GROUP BY bService, bSystem, bNamespace, queryKey
 UNION ALL
 SELECT
           traces.ServiceName AS bService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS bSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS bSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS bNamespace,
           coalesce(
   nullIf(SpanAttributes['db.query.fingerprint'], ''),
@@ -12533,7 +13415,7 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
           AND traces.ServiceName = 'api'
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
         GROUP BY bService, bSystem, bNamespace, queryKey
@@ -12543,12 +13425,11 @@ SELECT
         LIMIT 20
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesForServiceQuery:default  [76881026]
+-- builder:service-map:serviceDbEdgesForServiceQuery:default  [4135be41]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
           edges.dbNamespace AS dbNamespace,
-          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -12558,9 +13439,8 @@ SELECT
         FROM (
 SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
-          service_map_db_edges_hourly.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
-          service_map_db_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -12573,13 +13453,12 @@ SELECT
           AND service_map_db_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_db_edges_hourly.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
-          service_map_db_edges_minutely.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
-          service_map_db_edges_minutely.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_minutely.DurationSumMs) AS bucketDurationSumMs,
@@ -12599,13 +13478,12 @@ SELECT
           AND service_map_db_edges_minutely.Minute >= toStartOfMinute(toDateTime('2026-01-01 10:30:00')) - INTERVAL 1 DAY
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00')))
           AND service_map_db_edges_minutely.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
-          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -12626,19 +13504,18 @@ SELECT
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00'))))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) != ''
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
 ) AS edges
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesSQL:default  [63d1ebd9]
+-- builder:service-map:serviceDbEdgesSQL:default  [72bc72d6]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
           edges.dbNamespace AS dbNamespace,
-          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -12648,9 +13525,8 @@ SELECT
         FROM (
 SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
-          service_map_db_edges_hourly.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
-          service_map_db_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -12662,13 +13538,12 @@ SELECT
           AND service_map_db_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_db_edges_hourly.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
-          service_map_db_edges_minutely.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
-          service_map_db_edges_minutely.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_minutely.DurationSumMs) AS bucketDurationSumMs,
@@ -12687,13 +13562,12 @@ SELECT
           AND service_map_db_edges_minutely.Minute >= toStartOfMinute(toDateTime('2026-01-01 10:30:00')) - INTERVAL 1 DAY
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00')))
           AND service_map_db_edges_minutely.DbSystem != ''
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
-          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -12714,19 +13588,18 @@ SELECT
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00'))))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) != ''
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
 ) AS edges
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbEdgesSQL:env-scoped  [d5751714]
+-- builder:service-map:serviceDbEdgesSQL:env-scoped  [c2c5e7f9]
 SELECT
           edges.sourceService AS sourceService,
           edges.dbSystem AS dbSystem,
           edges.dbNamespace AS dbNamespace,
-          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -12736,9 +13609,8 @@ SELECT
         FROM (
 SELECT
           service_map_db_edges_hourly.ServiceName AS sourceService,
-          service_map_db_edges_hourly.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(service_map_db_edges_hourly.DbNamespace, '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', service_map_db_edges_hourly.DbNamespace) AS dbNamespace,
-          service_map_db_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -12751,13 +13623,12 @@ SELECT
           AND service_map_db_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_db_edges_hourly.DbSystem != ''
           AND service_map_db_edges_hourly.DeploymentEnv = 'production'
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
 UNION ALL
 SELECT
           service_map_db_edges_minutely.ServiceName AS sourceService,
-          service_map_db_edges_minutely.DbSystem AS dbSystem,
+          transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           service_map_db_edges_minutely.DbNamespace AS dbNamespace,
-          service_map_db_edges_minutely.DeploymentEnv AS deploymentEnv,
           sum(service_map_db_edges_minutely.CallCount) AS bucketCallCount,
           sum(service_map_db_edges_minutely.ErrorCount) AS bucketErrorCount,
           sum(service_map_db_edges_minutely.DurationSumMs) AS bucketDurationSumMs,
@@ -12777,13 +13648,12 @@ SELECT
           AND service_map_db_edges_minutely.Minute <= toDateTime('2026-01-03 14:15:00')))
           AND service_map_db_edges_minutely.DbSystem != ''
           AND service_map_db_edges_minutely.DeploymentEnv = 'production'
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) AS dbSystem,
+          transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) AS dbSystem,
           if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) AS dbNamespace,
-          coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -12805,14 +13675,14 @@ SELECT
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) != ''
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
 ) AS edges
-        GROUP BY sourceService, dbSystem, dbNamespace, deploymentEnv
+        GROUP BY sourceService, dbSystem, dbNamespace
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDbQuerySpansQuery:default  [274db5ff]
+-- builder:service-map:serviceDbQuerySpansQuery:default  [b1042160]
 SELECT
           traces.TraceId AS traceId,
           traces.SpanId AS spanId,
@@ -12825,7 +13695,7 @@ SELECT
           AND traces.Timestamp <= toDateTime('2026-01-03 14:15:00')
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
           AND if(match(coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name']), '^([0-9a-fA-F]{32}|.*[.]hyperdrive[.]local)$'), 'hyperdrive', coalesce(nullIf(traces.SpanAttributes['db.namespace'], ''), nullIf(traces.SpanAttributes['db.name'], ''), nullIf(traces.SpanAttributes['server.address'], ''), traces.SpanAttributes['net.peer.name'])) IN ('orders')
           AND multiIf(
   SpanAttributes['db.query.fingerprint'] != '', SpanAttributes['db.query.fingerprint'],
@@ -12845,7 +13715,7 @@ SELECT
         LIMIT 5
         FORMAT JSON
 
--- builder:service-map:serviceDbQuerySummarySQL:default  [6c2cc268]
+-- builder:service-map:serviceDbQuerySummarySQL:default  [c8fd1f67]
 SELECT
           sum(branches.bCount) AS queryCount,
           sum(branches.bEst) AS estimatedQueryCount,
@@ -12869,7 +13739,7 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
 UNION ALL
 SELECT
           count() AS bCount,
@@ -12886,11 +13756,11 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
 ) AS branches
         FORMAT JSON
 
--- builder:service-map:serviceDbQueryTimeseriesSQL:hourly-buckets  [f4a3fb65]
+-- builder:service-map:serviceDbQueryTimeseriesSQL:hourly-buckets  [1f03681e]
 SELECT
           buckets.bucket AS bucket,
           sum(buckets.bCount) AS queryCount,
@@ -12913,7 +13783,7 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY bucket
 UNION ALL
 SELECT
@@ -12931,7 +13801,7 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY bucket
 ) AS buckets
         GROUP BY bucket
@@ -12939,7 +13809,7 @@ SELECT
         LIMIT 2000
         FORMAT JSON
 
--- builder:service-map:serviceDbQueryTimeseriesSQL:sub-hour-buckets  [c38631df]
+-- builder:service-map:serviceDbQueryTimeseriesSQL:sub-hour-buckets  [8efdf1e0]
 SELECT
           toStartOfInterval(toDateTime(traces.Timestamp), INTERVAL 300 SECOND) AS bucket,
           count() AS queryCount,
@@ -12955,13 +13825,13 @@ SELECT
           AND traces.Timestamp <= toDateTime('2026-01-03 14:15:00')
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY bucket
         ORDER BY bucket ASC
         LIMIT 2000
         FORMAT JSON
 
--- builder:service-map:serviceDbTopQueriesSQL:default  [eaaad583]
+-- builder:service-map:serviceDbTopQueriesSQL:default  [e3ef11d2]
 SELECT
           shape.queryKey AS queryKey,
           if(sampleStatement != '', substring(trimBoth(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(replaceRegexpAll(sampleStatement, '\'[^\']*\'', '?'), '(?i)\\bin\\s*\\([^)]*\\)', 'IN (?)'), '[0-9]+(\\.[0-9]+)?', '?'), '\\s+', ' ')), 1, 220), fallbackLabel) AS queryLabel,
@@ -13008,7 +13878,7 @@ SELECT
         WHERE service_map_db_query_shapes_hourly.OrgId = 'org_sql_catalog'
           AND service_map_db_query_shapes_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_db_query_shapes_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-          AND service_map_db_query_shapes_hourly.DbSystem = 'postgresql'
+          AND transform(lower(DbSystem), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY queryKey
 UNION ALL
 SELECT
@@ -13052,7 +13922,7 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND traces.ServiceName != ''
-          AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = 'postgresql'
+          AND transform(lower(coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system'])), ['postgres', 'mssql', 'sqlserver', 'oracle', 'db2', 'informix', 'netezza', 'hanadb', 'maxdb', 'dynamodb', 'redshift', 'cosmosdb', 'spanner', 'intersystems_cache', 'adabas', 'ingres', 'firebird', 'h2'], ['postgresql', 'microsoft.sql_server', 'microsoft.sql_server', 'oracle.db', 'ibm.db2', 'ibm.informix', 'ibm.netezza', 'sap.hana', 'sap.maxdb', 'aws.dynamodb', 'aws.redshift', 'azure.cosmosdb', 'gcp.spanner', 'intersystems.cache', 'softwareag.adabas', 'actian.ingres', 'firebirdsql', 'h2database']) = 'postgresql'
         GROUP BY queryKey
 ) AS shapes
         GROUP BY queryKey) AS shape
@@ -13060,11 +13930,10 @@ SELECT
         LIMIT 10
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesForServiceQuery:default  [322a9bb8]
+-- builder:service-map:serviceDependenciesCallingServiceQuery:default  [d5c47f34]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
-          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -13074,7 +13943,75 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
-          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
+          sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
+          sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
+          sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
+          max(service_map_edges_hourly.MaxDurationMs) AS bucketMaxDurationMs,
+          sum(if(service_map_edges_hourly.SampleRateSum > 0, service_map_edges_hourly.SampleRateSum, toFloat64(service_map_edges_hourly.CallCount))) AS bucketEstimatedSpanCount
+        FROM service_map_edges_hourly
+        WHERE service_map_edges_hourly.OrgId = 'org_sql_catalog'
+          AND service_map_edges_hourly.SourceService NOT IN ('maple-uptime')
+          AND service_map_edges_hourly.TargetService = 'web'
+          AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
+          AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+        GROUP BY sourceService, targetService
+UNION ALL
+SELECT
+          p.ServiceName AS sourceService,
+          c.ServiceName AS targetService,
+          count() AS bucketCallCount,
+          countIf(c.StatusCode = 'Error') AS bucketErrorCount,
+          sum(c.Duration / 1000000) AS bucketDurationSumMs,
+          max(c.Duration / 1000000) AS bucketMaxDurationMs,
+          sum(multiIf(match(c.TraceState, 'th:[0-9a-f]+'), 1.0 / greatest(1.0 - reinterpretAsUInt64(reverse(unhex(rightPad(extract(c.TraceState, 'th:([0-9a-f]+)'), 16, '0')))) / pow(2.0, 64), 0.0001), 1.0)) AS bucketEstimatedSpanCount
+        FROM (SELECT
+          service_map_spans.OrgId AS OrgId,
+          service_map_spans.Timestamp AS Timestamp,
+          service_map_spans.TraceId AS TraceId,
+          service_map_spans.SpanId AS SpanId,
+          service_map_spans.ServiceName AS ServiceName,
+          service_map_spans.DeploymentEnv AS DeploymentEnv
+        FROM service_map_spans
+        WHERE (service_map_spans.SpanKind IN ('Client', 'Producer') OR (service_map_spans.SpanKind = 'Server' AND service_map_spans.ServiceName IN ('vercel.edge-network')))
+          AND service_map_spans.Timestamp >= toDateTime('2026-01-01 10:30:00')
+          AND service_map_spans.Timestamp < toDateTime('2026-01-03 14:15:00')
+          AND service_map_spans.OrgId = 'org_sql_catalog'
+          AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
+          AND service_map_spans.ServiceName NOT IN ('maple-uptime')) AS p
+        INNER JOIN (SELECT
+          service_map_children.TraceId AS TraceId,
+          service_map_children.ParentSpanId AS ParentSpanId,
+          service_map_children.ServiceName AS ServiceName,
+          service_map_children.Duration AS Duration,
+          service_map_children.StatusCode AS StatusCode,
+          service_map_children.TraceState AS TraceState
+        FROM service_map_children
+        WHERE service_map_children.Timestamp >= toDateTime('2026-01-01 10:30:00')
+          AND service_map_children.Timestamp < toDateTime('2026-01-03 14:15:00')
+          AND service_map_children.OrgId = 'org_sql_catalog'
+          AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
+        WHERE p.ServiceName != c.ServiceName
+          AND c.ServiceName = 'web'
+        GROUP BY sourceService, targetService
+) AS edges
+        GROUP BY sourceService, targetService
+        ORDER BY callCount DESC
+        LIMIT 200
+        FORMAT JSON
+
+-- builder:service-map:serviceDependenciesForServiceQuery:default  [752efbf9]
+SELECT
+          edges.sourceService AS sourceService,
+          edges.targetService AS targetService,
+          sum(edges.bucketCallCount) AS callCount,
+          sum(edges.bucketErrorCount) AS errorCount,
+          ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
+          max(edges.bucketMaxDurationMs) AS maxDurationMs,
+          sum(edges.bucketEstimatedSpanCount) AS estimatedSpanCount
+        FROM (
+SELECT
+          service_map_edges_hourly.SourceService AS sourceService,
+          service_map_edges_hourly.TargetService AS targetService,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -13086,12 +14023,11 @@ SELECT
           AND service_map_edges_hourly.SourceService NOT IN ('maple-uptime')
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
-          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -13125,18 +14061,17 @@ SELECT
           AND service_map_children.OrgId = 'org_sql_catalog'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
 ) AS edges
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesInvolvingServiceQuery:default  [7feaa69c]
+-- builder:service-map:serviceDependenciesInvolvingServiceQuery:default  [c67e0d85]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
-          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -13146,7 +14081,6 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
-          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -13158,12 +14092,11 @@ SELECT
           AND (service_map_edges_hourly.SourceService = 'web' OR service_map_edges_hourly.TargetService = 'web')
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
-          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -13197,18 +14130,17 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
           AND (p.ServiceName = 'web' OR c.ServiceName = 'web')
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
 ) AS edges
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesSQL:default  [42045ec3]
+-- builder:service-map:serviceDependenciesSQL:default  [a3800538]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
-          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -13218,7 +14150,6 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
-          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -13229,12 +14160,11 @@ SELECT
           AND service_map_edges_hourly.SourceService NOT IN ('maple-uptime')
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
-          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -13267,18 +14197,17 @@ SELECT
           AND service_map_children.OrgId = 'org_sql_catalog'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
 ) AS edges
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceDependenciesSQL:env-scoped  [4843d4f1]
+-- builder:service-map:serviceDependenciesSQL:env-scoped  [0f1a4626]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
-          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -13288,7 +14217,6 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
-          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -13300,12 +14228,11 @@ SELECT
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_edges_hourly.DeploymentEnv = 'production'
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
-          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -13340,14 +14267,14 @@ SELECT
           AND service_map_children.DeploymentEnv = 'production'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
 ) AS edges
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceExternalEdgesSQL:default  [5eb951e4]
+-- builder:service-map:serviceExternalEdgesSQL:default  [dee49017]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetType AS targetType,
@@ -13363,7 +14290,7 @@ SELECT
 SELECT
           service_external_edges_hourly.ServiceName AS sourceService,
           service_external_edges_hourly.TargetType AS targetType,
-          service_external_edges_hourly.TargetSystem AS targetSystem,
+          transform(TargetSystem, ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']) AS targetSystem,
           service_external_edges_hourly.TargetName AS targetName,
           sum(service_external_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_external_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -13381,9 +14308,33 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), 'messaging', (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), 'rpc', 'http') AS targetType,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), traces.SpanAttributes['messaging.system'], (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), traces.SpanAttributes['rpc.system'], '') AS targetSystem,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), if(coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '', coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']), traces.SpanAttributes['messaging.system']), (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), if(traces.SpanAttributes['rpc.service'] != '', traces.SpanAttributes['rpc.service'], traces.SpanAttributes['rpc.system']), if(traces.SpanAttributes['server.address'] != '', traces.SpanAttributes['server.address'], if(traces.SpanAttributes['http.host'] != '', traces.SpanAttributes['http.host'], traces.SpanAttributes['url.authority']))) AS targetName,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), 'messaging',
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), 'rpc',
+            'http'
+          ) AS targetType,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), SpanAttributes['messaging.system'],
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']),
+            ''
+          ) AS targetSystem,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''),
+              if(coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '', coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']), SpanAttributes['messaging.system']),
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''),
+              multiIf(
+                SpanAttributes['rpc.service'] != '', SpanAttributes['rpc.service'],
+                if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')) != '', if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')),
+                transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc'])),
+            multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              trimBoth(SpanAttributes['peer.service']))
+          ) AS targetName,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -13398,25 +14349,45 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = ''
-          AND ((((((traces.SpanAttributes['server.address'] != '' OR traces.SpanAttributes['http.host'] != '') OR traces.SpanAttributes['url.authority'] != '') OR coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '') OR traces.SpanAttributes['messaging.system'] != '') OR traces.SpanAttributes['rpc.service'] != '') OR traces.SpanAttributes['rpc.system'] != '')
+          AND (
+               SpanAttributes['server.address'] != ''
+            OR SpanAttributes['net.peer.name'] != ''
+            OR SpanAttributes['http.host'] != ''
+            OR SpanAttributes['url.full'] != ''
+            OR SpanAttributes['http.url'] != ''
+            OR SpanAttributes['url.authority'] != ''
+            OR SpanAttributes['peer.service'] != ''
+            OR SpanAttributes['messaging.system'] != ''
+            OR SpanAttributes['rpc.service'] != ''
+            OR SpanAttributes['rpc.system.name'] != ''
+            OR SpanAttributes['rpc.system'] != ''
+            OR coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != ''
+          )
         GROUP BY sourceService, targetType, targetSystem, targetName
         HAVING targetName != ''
 ) AS edges
-        WHERE NOT ((edges.targetType = 'http' AND edges.targetName IN (SELECT
+        WHERE NOT ((edges.targetType = 'http' AND (edges.targetName IN (SELECT
           service_address_resolutions_hourly.ParentServerAddress AS ParentServerAddress
         FROM service_address_resolutions_hourly
         WHERE service_address_resolutions_hourly.OrgId = 'org_sql_catalog'
           AND service_address_resolutions_hourly.SourceService = 'web'
           AND service_address_resolutions_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND service_address_resolutions_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_address_resolutions_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
           AND service_address_resolutions_hourly.ParentServerAddress != ''
-        GROUP BY ParentServerAddress)))
+        GROUP BY ParentServerAddress) OR edges.targetName IN (SELECT
+          service_map_edges_hourly.TargetService AS TargetService
+        FROM service_map_edges_hourly
+        WHERE service_map_edges_hourly.OrgId = 'org_sql_catalog'
+          AND service_map_edges_hourly.SourceService = 'web'
+          AND service_map_edges_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_map_edges_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
+        GROUP BY TargetService))))
         GROUP BY sourceService, targetType, targetSystem, targetName
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
 
--- builder:service-map:serviceExternalEdgesSQL:env-scoped  [29394199]
+-- builder:service-map:serviceExternalEdgesSQL:env-scoped  [71c7f87e]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetType AS targetType,
@@ -13432,7 +14403,7 @@ SELECT
 SELECT
           service_external_edges_hourly.ServiceName AS sourceService,
           service_external_edges_hourly.TargetType AS targetType,
-          service_external_edges_hourly.TargetSystem AS targetSystem,
+          transform(TargetSystem, ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']) AS targetSystem,
           service_external_edges_hourly.TargetName AS targetName,
           sum(service_external_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_external_edges_hourly.ErrorCount) AS bucketErrorCount,
@@ -13451,9 +14422,33 @@ SELECT
 UNION ALL
 SELECT
           traces.ServiceName AS sourceService,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), 'messaging', (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), 'rpc', 'http') AS targetType,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), traces.SpanAttributes['messaging.system'], (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), traces.SpanAttributes['rpc.system'], '') AS targetSystem,
-          multiIf((coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '' OR traces.SpanAttributes['messaging.system'] != ''), if(coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '', coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']), traces.SpanAttributes['messaging.system']), (traces.SpanAttributes['rpc.service'] != '' OR traces.SpanAttributes['rpc.system'] != ''), if(traces.SpanAttributes['rpc.service'] != '', traces.SpanAttributes['rpc.service'], traces.SpanAttributes['rpc.system']), if(traces.SpanAttributes['server.address'] != '', traces.SpanAttributes['server.address'], if(traces.SpanAttributes['http.host'] != '', traces.SpanAttributes['http.host'], traces.SpanAttributes['url.authority']))) AS targetName,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), 'messaging',
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), 'rpc',
+            'http'
+          ) AS targetType,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''), SpanAttributes['messaging.system'],
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''), transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc']),
+            ''
+          ) AS targetSystem,
+          multiIf(
+            (coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '' OR SpanAttributes['messaging.system'] != ''),
+              if(coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != '', coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']), SpanAttributes['messaging.system']),
+            (SpanAttributes['rpc.service'] != '' OR coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']) != ''),
+              multiIf(
+                SpanAttributes['rpc.service'] != '', SpanAttributes['rpc.service'],
+                if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')) != '', if(lower(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system'])) = 'jsonrpc', '', extract(SpanAttributes['rpc.method'], '^/?(.+)/[^/]*$')),
+                transform(coalesce(nullIf(SpanAttributes['rpc.system.name'], ''), SpanAttributes['rpc.system']), ['apache_dubbo', 'connect_rpc'], ['dubbo', 'connectrpc'])),
+            multiIf(
+              SpanAttributes['server.address'] != '', SpanAttributes['server.address'],
+              SpanAttributes['net.peer.name'] != '', SpanAttributes['net.peer.name'],
+              replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['http.host'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['url.full'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(extract(SpanAttributes['http.url'], '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/?#]*)'), '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2') != '', replaceRegexpOne(SpanAttributes['url.authority'], '^(?:[^@]*@)?(?:\\[([^\\]]*)\\]|([^:\\[\\]]*))(?::[0-9]*)?$', '\\1\\2'),
+              trimBoth(SpanAttributes['peer.service']))
+          ) AS targetName,
           count() AS bucketCallCount,
           countIf(traces.StatusCode = 'Error') AS bucketErrorCount,
           sum(traces.Duration / 1000000) AS bucketDurationSumMs,
@@ -13468,21 +14463,42 @@ SELECT
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))
           AND traces.SpanKind IN ('Client', 'Producer')
           AND coalesce(nullIf(traces.SpanAttributes['db.system.name'], ''), traces.SpanAttributes['db.system']) = ''
-          AND ((((((traces.SpanAttributes['server.address'] != '' OR traces.SpanAttributes['http.host'] != '') OR traces.SpanAttributes['url.authority'] != '') OR coalesce(nullIf(traces.SpanAttributes['messaging.destination.name'], ''), traces.SpanAttributes['messaging.destination']) != '') OR traces.SpanAttributes['messaging.system'] != '') OR traces.SpanAttributes['rpc.service'] != '') OR traces.SpanAttributes['rpc.system'] != '')
+          AND (
+               SpanAttributes['server.address'] != ''
+            OR SpanAttributes['net.peer.name'] != ''
+            OR SpanAttributes['http.host'] != ''
+            OR SpanAttributes['url.full'] != ''
+            OR SpanAttributes['http.url'] != ''
+            OR SpanAttributes['url.authority'] != ''
+            OR SpanAttributes['peer.service'] != ''
+            OR SpanAttributes['messaging.system'] != ''
+            OR SpanAttributes['rpc.service'] != ''
+            OR SpanAttributes['rpc.system.name'] != ''
+            OR SpanAttributes['rpc.system'] != ''
+            OR coalesce(nullIf(SpanAttributes['messaging.destination.name'], ''), SpanAttributes['messaging.destination']) != ''
+          )
           AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) = 'production'
         GROUP BY sourceService, targetType, targetSystem, targetName
         HAVING targetName != ''
 ) AS edges
-        WHERE NOT ((edges.targetType = 'http' AND edges.targetName IN (SELECT
+        WHERE NOT ((edges.targetType = 'http' AND (edges.targetName IN (SELECT
           service_address_resolutions_hourly.ParentServerAddress AS ParentServerAddress
         FROM service_address_resolutions_hourly
         WHERE service_address_resolutions_hourly.OrgId = 'org_sql_catalog'
           AND service_address_resolutions_hourly.SourceService = 'web'
           AND service_address_resolutions_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
-          AND service_address_resolutions_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
+          AND service_address_resolutions_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
           AND service_address_resolutions_hourly.ParentServerAddress != ''
           AND service_address_resolutions_hourly.DeploymentEnv = 'production'
-        GROUP BY ParentServerAddress)))
+        GROUP BY ParentServerAddress) OR edges.targetName IN (SELECT
+          service_map_edges_hourly.TargetService AS TargetService
+        FROM service_map_edges_hourly
+        WHERE service_map_edges_hourly.OrgId = 'org_sql_catalog'
+          AND service_map_edges_hourly.SourceService = 'web'
+          AND service_map_edges_hourly.Hour >= toStartOfHour(toDateTime('2026-01-01 10:30:00'))
+          AND service_map_edges_hourly.Hour < toStartOfHour(addSeconds(toDateTime('2026-01-03 14:15:00'), 3599))
+          AND service_map_edges_hourly.DeploymentEnv = 'production'
+        GROUP BY TargetService))))
         GROUP BY sourceService, targetType, targetSystem, targetName
         ORDER BY callCount DESC
         LIMIT 200
@@ -14262,6 +15278,46 @@ SELECT
         ORDER BY requestCount DESC, serviceName ASC
         LIMIT 500
         FORMAT JSON
+
+-- builder:services:servicePeriodQuery:comparePeriods  [f1a8c11e]
+SELECT 'current' AS period, * FROM (
+SELECT
+          traces.ServiceName AS serviceName,
+          count() AS spanCount,
+          countIf(traces.StatusCode = 'Error') AS errorCount,
+          sum(traces.SampleRate) AS estimatedSpanCount,
+          sumIf(traces.SampleRate, (traces.SpanKind = 'Server' AND if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) != '')) AS httpRequests,
+          quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2026-01-01 10:30:00'
+          AND traces.Timestamp < '2026-01-03 14:15:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
+        GROUP BY serviceName
+        ORDER BY serviceName ASC
+)
+UNION ALL
+SELECT 'previous' AS period, * FROM (
+SELECT
+          traces.ServiceName AS serviceName,
+          count() AS spanCount,
+          countIf(traces.StatusCode = 'Error') AS errorCount,
+          sum(traces.SampleRate) AS estimatedSpanCount,
+          sumIf(traces.SampleRate, (traces.SpanKind = 'Server' AND if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']) != '')) AS httpRequests,
+          quantileTDigest(0.95)(Duration) / 1000000 AS p95LatencyMs
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= '2025-12-30 06:45:00'
+          AND traces.Timestamp < '2026-01-01 10:30:00'
+          AND traces.ServiceName = 'api'
+          AND (traces.SpanKind IN ('Server', 'Consumer') OR traces.ParentSpanId = '')
+          AND coalesce(nullIf(traces.ResourceAttributes['deployment.environment.name'], ''), traces.ResourceAttributes['deployment.environment']) IN ('production')
+        GROUP BY serviceName
+        ORDER BY serviceName ASC
+)
+FORMAT JSON
 
 -- builder:services:servicePresenceQuery:default  [3abd8978]
 SELECT
@@ -16092,7 +17148,70 @@ SELECT
         ORDER BY bytes DESC
         FORMAT JSON
 
--- builder:traces:traceListQuery:grouped  [647906ff]
+-- builder:trace-genai:traceGenAiMeasuresQuery:page-enrichment  [7acbb2b2]
+SELECT
+          netted_traces.traceId AS traceId,
+          netted_traces.models AS models,
+          toFloat64(arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 2)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, toFloat64(n.2)), arrayFilter(n -> n.1 != '', netted)))))) AS llmCalls,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 5)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.5), arrayFilter(n -> n.1 != '', netted))))) AS inputTokens,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 8)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.8), arrayFilter(n -> n.1 != '', netted))))) AS outputTokens,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 3)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.3), arrayFilter(n -> n.1 != '', netted))))) AS totalTokens,
+          arraySum(tupleElement(arrayFilter(n -> n.1 = '', netted), 4)) + arraySum(mapValues(arrayReduce('maxMap', arrayMap(n -> map(n.1, n.4), arrayFilter(n -> n.1 != '', netted))))) AS cost
+        FROM (SELECT
+          genai_traces.traceId AS traceId,
+          genai_traces.models AS models,
+          arrayMap(charged -> arrayMap((r, own, tokenAncestor, costAncestor, parent) -> tuple(r.5, r.6 = 1 AND if((r.3 > 0 OR r.4 > 0), greatest(0., r.3 - own.1) > 0 OR greatest(0., r.4 - own.2) > 0, tokenAncestor.8 = 0 AND costAncestor.8 = 0 AND parent.8 = 0), greatest(0., r.3 - own.1), greatest(0., r.4 - own.2), greatest(0., r.7 - own.3), greatest(0., r.8 - own.4), greatest(0., r.9 - own.5), greatest(0., r.10 - own.6), greatest(0., r.11 - own.7)), usageReporters, arraySlice(charged, 0 * length(usageReporters) + 1, length(usageReporters)), arraySlice(charged, 1 * length(usageReporters) + 1, length(usageReporters)), arraySlice(charged, 2 * length(usageReporters) + 1, length(usageReporters)), arraySlice(charged, 3 * length(usageReporters) + 1, length(usageReporters))), [arrayMap(entries -> arrayMap(sorted -> tupleElement(arraySort(f -> f.3, arrayFilter(f -> f.2 = 1, arrayZip(arrayFill((v, first) -> first = 1, tupleElement(tupleElement(sorted, 1), 3), arrayEnumerateUniq(tupleElement(tupleElement(sorted, 1), 1))), tupleElement(tupleElement(sorted, 1), 2), tupleElement(sorted, 2)))), 1), [arraySort(e -> (e.1.1, e.1.2), arrayZip(entries, arrayEnumerate(entries)))])[1], [arrayConcat(arrayMap(t -> (t.1, 0, t.2), arrayMap(claims -> arrayZip(claims.1, arrayZip(claims.2, claims.3, claims.4, claims.5, claims.6, claims.7, claims.8, claims.9)), [arrayReduce('sumMap', arrayMap(r -> [r.12, r.13, r.1], usageReporters), arrayMap(r -> [r.3, 0., 0.], usageReporters), arrayMap(r -> [0., r.4, 0.], usageReporters), arrayMap(r -> [r.7, 0., 0.], usageReporters), arrayMap(r -> [r.8, 0., 0.], usageReporters), arrayMap(r -> [r.9, 0., 0.], usageReporters), arrayMap(r -> [r.10, 0., 0.], usageReporters), arrayMap(r -> [r.11, 0., 0.], usageReporters), arrayMap(r -> [0., 0., 1.], usageReporters))])[1]), arrayMap(k -> (k, 1, (0., 0., 0., 0., 0., 0., 0., 0.)), arrayConcat(tupleElement(usageReporters, 1), tupleElement(usageReporters, 12), tupleElement(usageReporters, 13), tupleElement(usageReporters, 2))))])[1]])[1] AS netted
+        FROM (SELECT
+          ai_trace_index.TraceId AS traceId,
+          groupUniqArrayIf(20)(ai_trace_index.Model, ai_trace_index.Model != '') AS models,
+          groupArrayIf(2000)(tuple(if(ai_trace_index.SpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.SpanId), 1)), if(ai_trace_index.ParentSpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.ParentSpanId), 1)), ai_trace_index.Tokens, ai_trace_index.Cost, ai_trace_index.ResponseId, ai_trace_index.IsLlmCall, ai_trace_index.InputTokens, ai_trace_index.CacheReadTokens, ai_trace_index.CacheWriteTokens, ai_trace_index.OutputTokens, ai_trace_index.ReasoningTokens), ((ai_trace_index.Tokens > 0 OR ai_trace_index.Cost > 0) OR ai_trace_index.IsLlmCall = 1)) AS usageSpans,
+          groupArrayArray(4000)([tuple(if(ai_trace_index.SpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.SpanId), 1)) * 2 + 0, if(ai_trace_index.Tokens > 0, if(ai_trace_index.SpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.SpanId), 1)), if(ai_trace_index.ParentSpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.ParentSpanId), 1))) * 2 + 0), tuple(if(ai_trace_index.SpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.SpanId), 1)) * 2 + 1, if(ai_trace_index.Cost > 0, if(ai_trace_index.SpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.SpanId), 1)), if(ai_trace_index.ParentSpanId = '', 0, bitShiftRight(cityHash64(ai_trace_index.ParentSpanId), 1))) * 2 + 1)]) AS usageLinks,
+          arrayMap(ancestors -> arrayMap((r, t, c) -> tupleConcat(r, (intDiv(t, 2), intDiv(c, 2))), usageSpans, arraySlice(ancestors, 1, length(usageSpans)), arraySlice(ancestors, length(usageSpans) + 1)), [arrayMap(entries -> arrayMap(sorted -> tupleElement(arraySort(f -> f.3, arrayFilter(f -> f.2 = 1, arrayZip(arrayFill((v, first) -> first = 1, tupleElement(tupleElement(sorted, 1), 3), arrayEnumerateUniq(tupleElement(tupleElement(sorted, 1), 1))), tupleElement(tupleElement(sorted, 1), 2), tupleElement(sorted, 2)))), 1), [arraySort(e -> (e.1.1, e.1.2), arrayZip(entries, arrayEnumerate(entries)))])[1], [arrayConcat(arrayMap(t -> (t.1, 0, t.2), usageLinks), arrayMap(k -> (k, 1, toUInt64(0)), arrayMap(entries -> arrayMap(sorted -> tupleElement(arraySort(f -> f.3, arrayFilter(f -> f.2 = 1, arrayZip(arrayFill((v, first) -> first = 1, tupleElement(tupleElement(sorted, 1), 3), arrayEnumerateUniq(tupleElement(tupleElement(sorted, 1), 1))), tupleElement(tupleElement(sorted, 1), 2), tupleElement(sorted, 2)))), 1), [arraySort(e -> (e.1.1, e.1.2), arrayZip(entries, arrayEnumerate(entries)))])[1], [arrayConcat(arrayMap(t -> (t.1, 0, t.2), usageLinks), arrayMap(k -> (k, 1, toUInt64(0)), arrayMap(entries -> arrayMap(sorted -> tupleElement(arraySort(f -> f.3, arrayFilter(f -> f.2 = 1, arrayZip(arrayFill((v, first) -> first = 1, tupleElement(tupleElement(sorted, 1), 3), arrayEnumerateUniq(tupleElement(tupleElement(sorted, 1), 1))), tupleElement(tupleElement(sorted, 1), 2), tupleElement(sorted, 2)))), 1), [arraySort(e -> (e.1.1, e.1.2), arrayZip(entries, arrayEnumerate(entries)))])[1], [arrayConcat(arrayMap(t -> (t.1, 0, t.2), usageLinks), arrayMap(k -> (k, 1, toUInt64(0)), arrayMap(entries -> arrayMap(sorted -> tupleElement(arraySort(f -> f.3, arrayFilter(f -> f.2 = 1, arrayZip(arrayFill((v, first) -> first = 1, tupleElement(tupleElement(sorted, 1), 3), arrayEnumerateUniq(tupleElement(tupleElement(sorted, 1), 1))), tupleElement(tupleElement(sorted, 1), 2), tupleElement(sorted, 2)))), 1), [arraySort(e -> (e.1.1, e.1.2), arrayZip(entries, arrayEnumerate(entries)))])[1], [arrayConcat(arrayMap(t -> (t.1, 0, t.2), usageLinks), arrayMap(k -> (k, 1, toUInt64(0)), arrayConcat(arrayMap(r -> r.2 * 2, usageSpans), arrayMap(r -> r.2 * 2 + 1, usageSpans))))])[1]))])[1]))])[1]))])[1]])[1] AS usageReporters
+        FROM ai_trace_index
+        WHERE ai_trace_index.OrgId = 'org_sql_catalog'
+          AND ai_trace_index.Timestamp >= '2026-01-01 10:30:00'
+          AND ai_trace_index.Timestamp <= '2026-01-03 14:15:00'
+          AND ai_trace_index.TraceId IN ('0af7651916cd43dd8448eb211c80319c', 'trace-b')
+        GROUP BY traceId) AS genai_traces) AS netted_traces
+        LIMIT 2
+        FORMAT JSON
+
+-- builder:traces:spanLinkedFromQuery:one-span  [da8680f8]
+SELECT
+          span_links.TraceId AS traceId,
+          span_links.SpanId AS spanId,
+          any(span_links.ServiceName) AS serviceName,
+          any(span_links.SpanName) AS spanName,
+          any(span_links.SpanKind) AS spanKind,
+          min(span_links.Timestamp) AS timestamp,
+          min(span_links.LinkedSpanId) AS linkedSpanId
+        FROM span_links
+        WHERE span_links.OrgId = 'org_sql_catalog'
+          AND span_links.LinkedTraceId = '0af7651916cd43dd8448eb211c80319c'
+          AND span_links.LinkedSpanId = '00f067aa0ba902b7'
+          AND span_links.Timestamp >= '2026-01-01 10:30:00'
+          AND span_links.Timestamp <= '2026-01-03 14:15:00'
+        GROUP BY traceId, spanId
+        ORDER BY timestamp DESC, traceId ASC, spanId ASC
+        LIMIT 51
+        FORMAT JSON
+
+-- builder:traces:traceIndexMeasuresQuery:page-enrichment  [47859968]
+SELECT
+          trace_index.TraceId AS traceId,
+          sum(trace_index.SpanCount) AS spanCount,
+          max(trace_index.HasRoot) AS hasRoot,
+          min(trace_index.AllSpansCounted) AS counted
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN ('0af7651916cd43dd8448eb211c80319c', 'trace-b')
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+        GROUP BY traceId
+        LIMIT 2
+        FORMAT JSON
+
+-- builder:traces:traceListQuery:grouped  [f3ad125c]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -16109,7 +17228,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -16136,6 +17256,140 @@ SELECT
         GROUP BY traceId
         ORDER BY startSecond DESC, traceId DESC
         LIMIT 25
+        FORMAT JSON
+
+-- builder:traces:traceListQuery:index-missing-root  [d0c33ead]
+SELECT
+          traces.TraceId AS traceId,
+          min(traces.Timestamp) AS startTime,
+          toDateTime(min(traces.Timestamp)) AS startSecond,
+          fromUnixTimestamp64Nano(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration))) AS endTime,
+          intDiv(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) - min(toUnixTimestamp64Nano(traces.Timestamp)), 1000) AS durationMicros,
+          intDiv(argMin(traces.Duration, (if(ParentSpanId = '', 0, 1), Timestamp)), 1000) AS rootDurationMicros,
+          count() AS spanCount,
+          arrayDistinct(arrayPushFront(arraySort(groupUniqArray(traces.ServiceName)), argMin(traces.ServiceName, (if(ParentSpanId = '', 0, 1), Timestamp)))) AS services,
+          argMin(traces.SpanName, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanName,
+          argMin(traces.SpanKind, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanKind,
+          argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanStatusCode,
+          argMin(if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpMethod,
+          argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
+          argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
+          argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN (SELECT traceId FROM (SELECT
+          trace_index.TraceId AS traceId,
+          min(trace_index.MinTimestamp) AS ts,
+          sum(trace_index.SpanCount) AS spans
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND min(trace_index.AllSpansCounted) = 1
+          AND max(trace_index.HasRoot) = 0
+          AND countIf(trace_index.ServiceName = 'api') > 0
+        ORDER BY ts DESC, traceId DESC
+        LIMIT 25))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9))
+        GROUP BY traceId
+        ORDER BY startTime DESC, traceId DESC
+        LIMIT 25
+        FORMAT JSON
+
+-- builder:traces:traceListQuery:index-span-count  [243c65fa]
+SELECT
+          traces.TraceId AS traceId,
+          min(traces.Timestamp) AS startTime,
+          toDateTime(min(traces.Timestamp)) AS startSecond,
+          fromUnixTimestamp64Nano(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration))) AS endTime,
+          intDiv(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) - min(toUnixTimestamp64Nano(traces.Timestamp)), 1000) AS durationMicros,
+          intDiv(argMin(traces.Duration, (if(ParentSpanId = '', 0, 1), Timestamp)), 1000) AS rootDurationMicros,
+          count() AS spanCount,
+          arrayDistinct(arrayPushFront(arraySort(groupUniqArray(traces.ServiceName)), argMin(traces.ServiceName, (if(ParentSpanId = '', 0, 1), Timestamp)))) AS services,
+          argMin(traces.SpanName, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanName,
+          argMin(traces.SpanKind, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanKind,
+          argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanStatusCode,
+          argMin(if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpMethod,
+          argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
+          argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
+          argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN (SELECT traceId FROM (SELECT
+          trace_index.TraceId AS traceId,
+          min(trace_index.MinTimestamp) AS ts,
+          sum(trace_index.SpanCount) AS spans
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+          AND TraceId IN (SELECT traceId FROM (SELECT
+          trace_list_mv.TraceId AS traceId,
+          trace_list_mv.Timestamp AS ts,
+          trace_list_mv.Duration AS d
+        FROM trace_list_mv
+        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
+          AND trace_list_mv.Timestamp >= '2026-01-01 10:30:00'
+          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+          AND trace_list_mv.ServiceName = 'api'))
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND min(trace_index.AllSpansCounted) = 1
+          AND max(trace_index.HasRoot) = 1
+          AND sum(trace_index.SpanCount) >= 20
+          AND sum(trace_index.SpanCount) <= 5000
+        ORDER BY spans DESC, ts DESC, traceId DESC
+        LIMIT 25
+        OFFSET 25))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9))
+        GROUP BY traceId
+        ORDER BY spanCount DESC, startTime DESC, traceId DESC
+        LIMIT 25
+        FORMAT JSON
+
+-- builder:traces:traceRootFacetQuery:default  [f50d23f3]
+SELECT
+          trace_roots.root AS name,
+          count() AS count
+        FROM (SELECT
+          trace_index.TraceId AS traceId,
+          multiIf(min(trace_index.AllSpansCounted) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-01 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-01 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND countIf(trace_index.ServiceName = 'api') > 0) AS trace_roots
+        GROUP BY name
+        ORDER BY count DESC, name ASC
         FORMAT JSON
 
 -- builder:traces:traceServicesByTraceIdsQuery:page-enrichment  [f148fef7]
@@ -29542,11 +30796,10 @@ SELECT
         ORDER BY bucket ASC
         FORMAT JSON
 
--- pipe:service_dependencies:default:baseline  [4843d4f1]
+-- pipe:service_dependencies:default:baseline  [0f1a4626]
 SELECT
           edges.sourceService AS sourceService,
           edges.targetService AS targetService,
-          edges.deploymentEnv AS deploymentEnv,
           sum(edges.bucketCallCount) AS callCount,
           sum(edges.bucketErrorCount) AS errorCount,
           ifNull(ifNotFinite(sum(edges.bucketDurationSumMs) / nullIf(sum(edges.bucketCallCount), 0), 0), 0) AS avgDurationMs,
@@ -29556,7 +30809,6 @@ SELECT
 SELECT
           service_map_edges_hourly.SourceService AS sourceService,
           service_map_edges_hourly.TargetService AS targetService,
-          service_map_edges_hourly.DeploymentEnv AS deploymentEnv,
           sum(service_map_edges_hourly.CallCount) AS bucketCallCount,
           sum(service_map_edges_hourly.ErrorCount) AS bucketErrorCount,
           sum(service_map_edges_hourly.DurationSumMs) AS bucketDurationSumMs,
@@ -29568,12 +30820,11 @@ SELECT
           AND service_map_edges_hourly.Hour >= if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR)
           AND service_map_edges_hourly.Hour < toStartOfHour(toDateTime('2026-01-03 14:15:00'))
           AND service_map_edges_hourly.DeploymentEnv = 'production'
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
 UNION ALL
 SELECT
           p.ServiceName AS sourceService,
           c.ServiceName AS targetService,
-          p.DeploymentEnv AS deploymentEnv,
           count() AS bucketCallCount,
           countIf(c.StatusCode = 'Error') AS bucketErrorCount,
           sum(c.Duration / 1000000) AS bucketDurationSumMs,
@@ -29608,9 +30859,9 @@ SELECT
           AND service_map_children.DeploymentEnv = 'production'
           AND (Timestamp < if(toDateTime('2026-01-01 10:30:00') = toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')), toStartOfHour(toDateTime('2026-01-01 10:30:00')) + INTERVAL 1 HOUR) OR Timestamp >= toStartOfHour(toDateTime('2026-01-03 14:15:00')))) AS c ON (p.SpanId = c.ParentSpanId AND p.TraceId = c.TraceId)
         WHERE p.ServiceName != c.ServiceName
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
 ) AS edges
-        GROUP BY sourceService, targetService, deploymentEnv
+        GROUP BY sourceService, targetService
         ORDER BY callCount DESC
         LIMIT 200
         FORMAT JSON
@@ -31656,6 +32907,18 @@ SELECT
         LIMIT 10
         FORMAT JSON
 
+-- spec:logs-count-by-event-name:baseline  [9548e7a3]
+SELECT
+          count() AS total
+        FROM logs
+        WHERE logs.OrgId = 'org_sql_catalog'
+          AND logs.TimestampTime >= '2026-01-01 10:30:00'
+          AND logs.TimestampTime <= '2026-01-03 14:15:00'
+          AND logs.Timestamp >= '2026-01-01 10:30:00'
+          AND logs.Timestamp <= '2026-01-03 14:15:00'
+          AND LogAttributes['event.name'] IN ('checkout.failed', 'cart.add')
+        FORMAT JSON
+
 -- spec:logs-count:baseline  [e13a81fc]
 SELECT
           sum(counts.total) AS total
@@ -33115,6 +34378,25 @@ SELECT
         LIMIT 10
         FORMAT JSON
 
+-- spec:traces-facets-root:baseline  [f50d23f3]
+SELECT
+          trace_roots.root AS name,
+          count() AS count
+        FROM (SELECT
+          trace_index.TraceId AS traceId,
+          multiIf(min(trace_index.AllSpansCounted) = 0, 'unknown', max(trace_index.HasRoot) = 1, 'stored', 'missing') AS root
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-03 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND countIf(trace_index.ServiceName = 'api') > 0) AS trace_roots
+        GROUP BY name
+        ORDER BY count DESC, name ASC
+        FORMAT JSON
+
 -- spec:traces-facets-single-dimension:baseline  [3729296f]
 SELECT
           spanName_tiers.name AS name,
@@ -33844,7 +35126,57 @@ SELECT
 ) AS errorCount_tiers
 FORMAT JSON
 
--- spec:traces-list-grouped-attr-fallback:baseline  [47544c74]
+-- spec:traces-list-grouped-any-root:baseline  [152f4ad5]
+SELECT
+          traces.TraceId AS traceId,
+          min(traces.Timestamp) AS startTime,
+          toDateTime(min(traces.Timestamp)) AS startSecond,
+          fromUnixTimestamp64Nano(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration))) AS endTime,
+          intDiv(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) - min(toUnixTimestamp64Nano(traces.Timestamp)), 1000) AS durationMicros,
+          intDiv(argMin(traces.Duration, (if(ParentSpanId = '', 0, 1), Timestamp)), 1000) AS rootDurationMicros,
+          count() AS spanCount,
+          arrayDistinct(arrayPushFront(arraySort(groupUniqArray(traces.ServiceName)), argMin(traces.ServiceName, (if(ParentSpanId = '', 0, 1), Timestamp)))) AS services,
+          argMin(traces.SpanName, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanName,
+          argMin(traces.SpanKind, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanKind,
+          argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanStatusCode,
+          argMin(if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpMethod,
+          argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
+          argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
+          argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-03 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN (SELECT traceId FROM (SELECT
+          trace_index.TraceId AS traceId,
+          min(trace_index.MinTimestamp) AS ts,
+          sum(trace_index.SpanCount) AS spans
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-03 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND countIf(trace_index.ServiceName = 'api') > 0
+        ORDER BY ts DESC, traceId DESC
+        LIMIT 50))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9))
+        GROUP BY traceId
+        ORDER BY startTime DESC, traceId DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- spec:traces-list-grouped-attr-fallback:baseline  [1fe23dcf]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -33861,7 +35193,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -33893,7 +35226,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped-attr-fallback:bloom  [1fd68786]
+-- spec:traces-list-grouped-attr-fallback:bloom  [39ba5d4b]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -33910,7 +35243,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -33942,7 +35276,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped-attr-fallback:text  [8c287b9a]
+-- spec:traces-list-grouped-attr-fallback:text  [b7e17203]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -33959,7 +35293,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -33991,7 +35326,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped-duration-sort:baseline  [29842b0d]
+-- spec:traces-list-grouped-duration-sort:baseline  [6804a53e]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -34008,7 +35343,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -34039,7 +35375,69 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped:baseline  [6cfe44b8]
+-- spec:traces-list-grouped-span-count:baseline  [15ed37ff]
+SELECT
+          traces.TraceId AS traceId,
+          min(traces.Timestamp) AS startTime,
+          toDateTime(min(traces.Timestamp)) AS startSecond,
+          fromUnixTimestamp64Nano(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration))) AS endTime,
+          intDiv(max(toUnixTimestamp64Nano(traces.Timestamp) + toInt64(traces.Duration)) - min(toUnixTimestamp64Nano(traces.Timestamp)), 1000) AS durationMicros,
+          intDiv(argMin(traces.Duration, (if(ParentSpanId = '', 0, 1), Timestamp)), 1000) AS rootDurationMicros,
+          count() AS spanCount,
+          arrayDistinct(arrayPushFront(arraySort(groupUniqArray(traces.ServiceName)), argMin(traces.ServiceName, (if(ParentSpanId = '', 0, 1), Timestamp)))) AS services,
+          argMin(traces.SpanName, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanName,
+          argMin(traces.SpanKind, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanKind,
+          argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanStatusCode,
+          argMin(if(traces.SpanAttributes['http.method'] != '', traces.SpanAttributes['http.method'], traces.SpanAttributes['http.request.method']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpMethod,
+          argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
+          argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
+          argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
+        FROM traces
+        WHERE traces.OrgId = 'org_sql_catalog'
+          AND traces.Timestamp >= subtractHours(toDateTime('2026-01-03 10:30:00'), 1)
+          AND traces.Timestamp <= addHours(toDateTime('2026-01-03 14:15:00'), 1)
+          AND (traces.ServiceName, toStartOfFiveMinutes(traces.Timestamp), traces.TraceId) IN (SELECT
+          trace_index.ServiceName AS ServiceName,
+          trace_index.Bucket AS Bucket,
+          trace_index.TraceId AS TraceId
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.TraceId IN (SELECT traceId FROM (SELECT
+          trace_index.TraceId AS traceId,
+          min(trace_index.MinTimestamp) AS ts,
+          sum(trace_index.SpanCount) AS spans
+        FROM trace_index
+        WHERE trace_index.OrgId = 'org_sql_catalog'
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9)
+          AND TraceId IN (SELECT traceId FROM (SELECT
+          trace_list_mv.TraceId AS traceId,
+          trace_list_mv.Timestamp AS ts,
+          trace_list_mv.Duration AS d
+        FROM trace_list_mv
+        WHERE trace_list_mv.OrgId = 'org_sql_catalog'
+          AND trace_list_mv.Timestamp >= '2026-01-03 10:30:00'
+          AND trace_list_mv.Timestamp <= '2026-01-03 14:15:00'
+          AND trace_list_mv.ServiceName = 'api'
+          AND trace_list_mv.DeploymentEnv = 'production'))
+        GROUP BY traceId
+        HAVING min(trace_index.MinTimestamp) >= '2026-01-03 10:30:00'
+          AND min(trace_index.MinTimestamp) <= '2026-01-03 14:15:00'
+          AND min(trace_index.AllSpansCounted) = 1
+          AND max(trace_index.HasRoot) = 1
+          AND sum(trace_index.SpanCount) >= 20
+        ORDER BY spans DESC, ts DESC, traceId DESC
+        LIMIT 50))
+          AND trace_index.Bucket >= toStartOfFiveMinutes(toDateTime64(subtractHours(toDateTime('2026-01-03 10:30:00'), 1), 9))
+          AND trace_index.Bucket <= toDateTime64(addHours(toDateTime('2026-01-03 14:15:00'), 1), 9))
+        GROUP BY traceId
+        ORDER BY spanCount DESC, startTime DESC, traceId DESC
+        LIMIT 50
+        FORMAT JSON
+
+-- spec:traces-list-grouped:baseline  [64e50b23]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -34056,7 +35454,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -34086,7 +35485,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped:bloom  [6cfe44b8]
+-- spec:traces-list-grouped:bloom  [64e50b23]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -34103,7 +35502,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)
@@ -34133,7 +35533,7 @@ SELECT
         LIMIT 50
         FORMAT JSON
 
--- spec:traces-list-grouped:text  [6cfe44b8]
+-- spec:traces-list-grouped:text  [64e50b23]
 SELECT
           traces.TraceId AS traceId,
           argMin(traces.Timestamp, (if(ParentSpanId = '', 0, 1), Timestamp)) AS startTime,
@@ -34150,7 +35550,8 @@ SELECT
           argMin(traces.SpanAttributes['http.route'], (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpRoute,
           argMin(if(traces.SpanAttributes['http.status_code'] != '', traces.SpanAttributes['http.status_code'], traces.SpanAttributes['http.response.status_code']), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootHttpStatusCode,
           argMin(toJSONString(map('http.method', SpanAttributes['http.method'], 'http.request.method', SpanAttributes['http.request.method'], 'http.route', SpanAttributes['http.route'], 'http.target', SpanAttributes['http.target'], 'http.status_code', SpanAttributes['http.status_code'], 'http.response.status_code', SpanAttributes['http.response.status_code'], 'http.url', SpanAttributes['http.url'], 'url.full', SpanAttributes['url.full'], 'url.path', SpanAttributes['url.path'], 'url.template', SpanAttributes['url.template'], 'maple.redacted.keys', SpanAttributes['maple.redacted.keys'], 'server.address', SpanAttributes['server.address'], 'net.peer.name', SpanAttributes['net.peer.name'], 'screen.name', SpanAttributes['screen.name'])), (if(ParentSpanId = '', 0, 1), Timestamp)) AS rootSpanAttributes,
-          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError
+          if(argMin(traces.StatusCode, (if(ParentSpanId = '', 0, 1), Timestamp)) = 'Error', 1, 0) AS hasError,
+          if(countIf(traces.ParentSpanId = '') = 0, 1, 0) AS rootless
         FROM traces
         WHERE traces.OrgId = 'org_sql_catalog'
           AND traces.Timestamp >= subtractHours(toDateTime('2026-01-01 10:30:00'), 1)

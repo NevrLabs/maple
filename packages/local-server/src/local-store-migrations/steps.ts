@@ -40,6 +40,18 @@ const TRACE_INDEX_BACKFILL = [
 	"INSERT INTO trace_index (OrgId, TraceId, ServiceName, Bucket, MinTimestamp, MaxTimestamp) SELECT OrgId, TraceId, ServiceName, toStartOfFiveMinutes(Timestamp) AS Bucket, min(Timestamp) AS MinTimestamp, max(Timestamp) AS MaxTimestamp FROM traces GROUP BY OrgId, TraceId, ServiceName, Bucket",
 ] as const
 
+/** v74: re-indexes every retained span with its measures, all counted; the truncate makes a resumed step converge. */
+const TRACE_INDEX_SPAN_COUNT_BACKFILL = [
+	"TRUNCATE TABLE IF EXISTS trace_index",
+	"INSERT INTO trace_index (OrgId, TraceId, ServiceName, Bucket, MinTimestamp, MaxTimestamp, RetentionDays, SpanCount, HasRoot, AllSpansCounted) SELECT OrgId, TraceId, ServiceName, toStartOfFiveMinutes(Timestamp) AS Bucket, min(Timestamp) AS MinTimestamp, max(Timestamp) AS MaxTimestamp, RetentionDays, count() AS SpanCount, max(ParentSpanId = '') AS HasRoot, toUInt8(1) AS AllSpansCounted FROM traces GROUP BY OrgId, TraceId, ServiceName, Bucket, RetentionDays",
+] as const
+
+/** v74: one row per link of every retained span; the truncate makes a resumed step converge. */
+const SPAN_LINKS_BACKFILL = [
+	"TRUNCATE TABLE IF EXISTS span_links",
+	"INSERT INTO span_links (OrgId, LinkedTraceId, LinkedSpanId, Timestamp, TraceId, SpanId, ServiceName, SpanName, SpanKind, RetentionDays) SELECT OrgId, tupleElement(Link, 1) AS LinkedTraceId, tupleElement(Link, 2) AS LinkedSpanId, Timestamp, TraceId, SpanId, ServiceName, SpanName, SpanKind, RetentionDays FROM traces ARRAY JOIN arraySlice(arrayZip(LinksTraceId, arrayResize(LinksSpanId, length(LinksTraceId))), 1, 128) AS Link WHERE notEmpty(LinksTraceId) AND tupleElement(Link, 1) != ''",
+] as const
+
 /** Existing rollup rows keep what the old view bodies wrote and age out with their TTL. */
 const ERROR_RETENTION = {
 	preservationInterval: "error retention horizon",
@@ -2587,6 +2599,261 @@ const STEP_ROWS: ReadonlyArray<StepRow> = [
 				disposition: "preserve-exact",
 				guarantee:
 					"Only the view definitions change; every existing row is kept and the total of their samples is verified unchanged.",
+			},
+		],
+	},
+	{
+		// The index is rebuilt, not altered in place: a local store is small, so every retained
+		// trace gets its measures with AllSpansCounted = 1 and no row reads "unknown" here.
+		slug: "trace-index-rootless-span-count-links",
+		description:
+			"Count spans and mark a stored root per trace_index row, and add span_links, the linked-from locator",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [
+			addColumns("trace_index", [
+				["SpanCount", "SimpleAggregateFunction(sum, UInt64)"],
+				["HasRoot", "SimpleAggregateFunction(max, UInt8)"],
+				["AllSpansCounted", "SimpleAggregateFunction(min, UInt8)"],
+			]),
+			dropViews("trace_index_mv"),
+		],
+		afterBootstrap: [backfill(...TRACE_INDEX_SPAN_COUNT_BACKFILL), backfill(...SPAN_LINKS_BACKFILL)],
+		plan: [
+			[
+				"add-trace-index-span-count",
+				"Add SpanCount, HasRoot and AllSpansCounted to trace_index, recreate trace_index_mv and re-index every retained span from traces",
+			],
+			[
+				"create-span-links",
+				"Create span_links and span_links_mv via the v74 bootstrap and fill it from the links of every retained span",
+			],
+		],
+		dispositions: [
+			{
+				name: "trace_index",
+				classification: "derived",
+				disposition: "rebuild-within-retention-horizon",
+				guarantee:
+					"Rebuilt from every span traces retains, now with each row's span count, root marker and counted marker; both keep 30 days.",
+				preservationInterval: "source retention horizon",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 30,
+			},
+			{
+				name: "span_links",
+				classification: "derived",
+				disposition: "rebuild-within-retention-horizon",
+				guarantee:
+					"Built from the links of every span traces retains, then filled forward by its view; both keep 30 days.",
+				preservationInterval: "source retention horizon",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 30,
+			},
+			{
+				name: "traces",
+				classification: "authoritative",
+				disposition: "preserve-exact",
+				guarantee:
+					"Read-only source of both backfills, which scan every retained span; the row count is verified unchanged alongside every other raw telemetry table.",
+			},
+		],
+	},
+	{
+		// The four dependency edge views name their targets from more of a span. No column
+		// change; nothing is backfilled. The reads map a stored database system again, so
+		// rows written under an alias merge with new ones.
+		slug: "dependency-edges-peer-service-rpc",
+		description:
+			"Recreate the dependency edge views: peer.service, rpc.system.name and URL hosts name external targets, db.system values are aliased to one",
+		clonedBefore: "the views are replaced",
+		beforeBootstrap: [
+			dropViews(
+				"service_map_db_edges_hourly_mv",
+				"service_map_db_edges_minutely_mv",
+				"service_map_db_query_shapes_hourly_mv",
+				"service_external_edges_hourly_mv",
+			),
+		],
+		plan: [
+			[
+				"rebuild-dependency-edge-views",
+				"Drop and recreate the three database edge views and the external edge view so new spans are keyed on the canonical db.system and on peer.service, rpc.system.name and URL hosts",
+			],
+		],
+		dispositions: [
+			TRACES_UNDER_REPLACED_VIEWS,
+			{
+				name: "service_map_db_edges_hourly",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched and keep the db.system spelling their span sent; the read maps it to the canonical value, so they merge with rows the rebuilt view writes.",
+				preservationInterval: "from the migration forward",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 365,
+			},
+			{
+				name: "service_map_db_edges_minutely",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched, FirstInsertedAt included, so the minute tier's coverage start does not move; the read maps a stored db.system to the canonical value.",
+				preservationInterval: "from the migration forward",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 30,
+			},
+			{
+				name: "service_map_db_query_shapes_hourly",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched and keep the db.system spelling their span sent; the database panel filters on the canonical value of a stored row.",
+				preservationInterval: "from the migration forward",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 365,
+			},
+			{
+				name: "service_external_edges_hourly",
+				classification: "derived",
+				disposition: "rebuild-within-retention-horizon",
+				guarantee:
+					"Existing rows are untouched: hours materialized before the migration hold no peer.service, URL-host or net.peer.name targets and type rpc.system.name spans as http. The rebuilt view writes them from the migration forward, and the old rows age out with the table's TTL.",
+				preservationInterval: "from the migration forward",
+				sourceRetentionDays: 30,
+				targetRetentionDays: 365,
+			},
+		],
+	},
+	{
+		// metric_catalog's four views are dropped so the bootstrap recreates them writing Temporalities;
+		// it also creates metric_resources, its views and the ten new attribute rollup views.
+		// Nothing is backfilled: each read falls back for the hours before.
+		slug: "metric-catalog-key-rollups",
+		description:
+			"Metric temporality in the catalog, label and resource key rollups for every signal, and metric_resources",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [
+			addColumns("metric_catalog", [["Temporalities", "SimpleAggregateFunction(groupBitOr, UInt8)"]]),
+			dropViews(
+				"metric_catalog_sum_mv",
+				"metric_catalog_gauge_mv",
+				"metric_catalog_histogram_mv",
+				"metric_catalog_exp_histogram_mv",
+			),
+		],
+		plan: [
+			[
+				"add-metric-catalog-temporalities",
+				"Add Temporalities to metric_catalog and recreate its four views via the v76 bootstrap",
+			],
+			[
+				"create-metric-resources-and-key-views",
+				"Create metric_resources with its four views, and the views that feed gauge, histogram and exponential histogram labels and log and metric resource keys into the attribute rollups, via the v72 bootstrap",
+			],
+		],
+		dispositions: [
+			{
+				name: "metric_catalog",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Temporalities is added with a 0 default; existing hours keep every value and name no temporality, which the read answers from the metric's raw points.",
+			},
+			{
+				name: "metric_resources",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Created empty; no existing table is read or rewritten. target_info reads raw points until its views write their first row.",
+			},
+			{
+				name: "attribute_keys_hourly",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched; the new views add gauge, histogram and exponential histogram labels and log and metric resource keys from the rows ingested after them.",
+			},
+			{
+				name: "attribute_values_hourly",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Existing rows are untouched; the new views add their values from the rows ingested after them, under the same cardinality bound; the log and metric resource scopes also leave out per-instance keys.",
+			},
+		],
+	},
+	{
+		// Metadata-only column adds on the two raw tables. Nothing is backfilled: a row from before
+		// reads NULL (unknown) for the counts, the flags and the observed time, and computes its
+		// EventName from the `event.name` attribute it already stores.
+		slug: "span-log-fidelity",
+		description:
+			"Span flags and dropped counts on traces; the observed time, event name and dropped attribute count on logs",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [
+			addColumns("traces", [
+				["Flags", "Nullable(UInt32)"],
+				["DroppedAttributesCount", "Nullable(UInt32)"],
+				["DroppedEventsCount", "Nullable(UInt32)"],
+				["DroppedLinksCount", "Nullable(UInt32)"],
+			]),
+			addColumns("logs", [
+				["ObservedTimestamp", "Nullable(DateTime64(9))"],
+				["EventName", "LowCardinality(String) DEFAULT LogAttributes['event.name']"],
+				["DroppedAttributesCount", "Nullable(UInt32)"],
+			]),
+		],
+		plan: [
+			[
+				"add-span-log-fidelity-columns",
+				"Add Flags and the three dropped counts to traces, and ObservedTimestamp, EventName and DroppedAttributesCount to logs",
+			],
+		],
+		verifies: "Verify the v77 physical schema and retained raw telemetry counts",
+		dispositions: [
+			{
+				name: "traces",
+				classification: "authoritative",
+				disposition: "preserve-exact",
+				guarantee:
+					"Four nullable columns are added as metadata only; no part is rewritten and the row count is verified unchanged. A span stored before reads NULL for each: what its SDK dropped is not known.",
+			},
+			{
+				name: "logs",
+				classification: "authoritative",
+				disposition: "preserve-exact",
+				guarantee:
+					"Three columns are added as metadata only; no part is rewritten and the row count is verified unchanged. A record stored before reads NULL for its observed time and dropped count, and its EventName from the event.name attribute it holds.",
+			},
+		],
+	},
+	{
+		// Two columns on the GenAI span index and its view recreated to fill them. Nothing is
+		// backfilled: a row from before reads '' for both, which the facets drop and no filter matches.
+		slug: "ai-trace-index-provider-operation",
+		description: "Add the GenAI provider and operation to ai_trace_index",
+		clonedBefore: "any DDL runs",
+		beforeBootstrap: [
+			addColumns("ai_trace_index", [
+				["Provider", "LowCardinality(String)"],
+				["Operation", "LowCardinality(String)"],
+			]),
+			dropViews("ai_trace_index_mv"),
+		],
+		plan: [
+			[
+				"add-ai-trace-index-provider-operation",
+				"Add Provider and Operation to ai_trace_index and recreate ai_trace_index_mv so new GenAI spans carry both",
+			],
+		],
+		verifies: "Verify the v78 physical schema and retained raw telemetry counts",
+		dispositions: [
+			{
+				name: "ai_trace_index",
+				classification: "derived",
+				disposition: "preserve-exact",
+				guarantee:
+					"Two columns are added as metadata only and the view is recreated; every existing row is kept and reads '' for the provider and the operation, so it is in no such facet and matches no such filter.",
 			},
 		],
 	},

@@ -1,21 +1,21 @@
 {
-	"version": "0.5.0",
+	"version": "0.7.1",
 	"assets": {
 		"x86_64-linux": {
 			"target": "x86_64-unknown-linux-gnu",
-			"sha256": "2106fa918297745d1eb6446546c76e9c0343ce8c861fc51cdf689ee9a49bbd85"
+			"sha256": "cb896f3bf18633dfb760a4e1aa869e1b861229df9ce84fb6985a678f8fccb870"
 		},
 		"aarch64-linux": {
 			"target": "aarch64-unknown-linux-gnu",
-			"sha256": "9a463f02e32f4dbfd59967f5fd11c41007d8d45705415cc5fe71f29d19cf2dbd"
+			"sha256": "814df6501aeb01a937e57667df0f14da49a4be2bc51b515baaf72cf62eeff3f5"
 		},
 		"x86_64-darwin": {
 			"target": "x86_64-apple-darwin",
-			"sha256": "053cd8510175c2d749870a9ac4581fa037b003d1fb05592b2cf0250f5f3965c8"
+			"sha256": "e3227aed5373ef2907313192465dd4cf28b9e13917f553fe2676ac936d801466"
 		},
 		"aarch64-darwin": {
 			"target": "aarch64-apple-darwin",
-			"sha256": "b429010c1428c971907968105ac9df62939ce84fcce3ebd107d685115c5e0a3d"
+			"sha256": "409a97b5ff7c63ac471d8b4a46f33e563e4deb6a52b8a80d35164ac0cbed9ad2"
 		}
 	}
 }

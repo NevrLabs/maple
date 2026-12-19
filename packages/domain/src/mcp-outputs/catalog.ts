@@ -88,6 +88,7 @@ import {
 import {
 	AddDashboardWidgetOutput,
 	CreateDashboardOutput,
+	PreviewDashboardOutput,
 	DescribeDashboardSchemaOutput,
 	GetDashboardOutput,
 	InspectChartDataOutput,
@@ -135,6 +136,7 @@ import {
 	ListServicesOutput,
 	QueryDataOutput,
 	RunSqlOutput,
+	ServiceDependenciesOutput,
 	ServiceMapOutput,
 } from "./services"
 import {
@@ -312,6 +314,7 @@ export const McpToolOutputs = {
 	list_evaluations: ListEvaluationsOutput,
 	list_ingest_rules: ListIngestRulesOutput,
 	preview_alert_rule: PreviewAlertRuleOutput,
+	preview_dashboard: PreviewDashboardOutput,
 	list_alert_destinations: ListAlertDestinationsOutput,
 	list_alert_incidents: ListAlertIncidentsOutput,
 	list_alert_rules: ListAlertRulesOutput,
@@ -378,6 +381,7 @@ export const McpToolOutputs = {
 	search_traces: SearchTracesOutput,
 	send_maple_feedback: SendMapleFeedbackOutput,
 	list_maple_feedback: ListMapleFeedbackOutput,
+	service_dependencies: ServiceDependenciesOutput,
 	service_deployments: ServiceDeploymentsOutput,
 	service_map: ServiceMapOutput,
 	sync_railway: SyncRailwayOutput,

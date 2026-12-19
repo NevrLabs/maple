@@ -1,9 +1,10 @@
-// A grid, not a flex row: the head shrinks to one character and its ellipsis (2ch, never a sliver of a
-// glyph) and the box never gets narrower than its tail.
-export const middleTruncateStyles = "grid max-w-full grid-cols-[minmax(2ch,auto)_auto] justify-start"
+// Inline flex so short heads hug their tail without a forced minimum gap, while long names shrink
+// and ellipsize the head and keep the last `tail` characters intact.
+export const middleTruncateStyles = "inline-flex max-w-full min-w-0 items-baseline"
 
 export const middleTruncateMonoStyles = "font-mono"
 
-export const middleTruncateHeadStyles = "truncate"
+// `whitespace-pre`, not `truncate`'s `nowrap`: a space at the end of the head would collapse and join two words.
+export const middleTruncateHeadStyles = "min-w-0 shrink overflow-hidden text-ellipsis whitespace-pre"
 
 export const middleTruncateTailStyles = "shrink-0 whitespace-pre"

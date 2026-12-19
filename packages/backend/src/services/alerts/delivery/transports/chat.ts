@@ -2,7 +2,7 @@ import type { ChatAlertBlock, ChatBlock } from "@maple/chat-platform"
 import { Effect } from "effect"
 import { alertsSignatureOf, buildSummaryLine } from "../../AlertDeliveryDispatch"
 import {
-	displayGroup,
+	groupFieldOf,
 	eventTypeEmoji,
 	formatAlertHeadline,
 	formatSeverityLabel,
@@ -71,7 +71,7 @@ const ackControl = (context: ChatAlertCardInput["context"]): Pick<ChatAlertBlock
 
 export const buildChatAlertBlocks = (input: ChatAlertCardInput): ReadonlyArray<ChatBlock> => {
 	const { context, templated, linkUrl, productName = "Maple" } = input
-	const group = displayGroup(context)
+	const group = groupFieldOf(context)
 	const card: Omit<ChatAlertBlock, "title" | "summary" | "fields"> = {
 		...ackControl(context),
 		kind: "alert",
@@ -141,6 +141,7 @@ export const chatTransport: EffectTransport<Config> = {
 							: `Delivered to ${posted.connectorName} #${input.config.channelName}`,
 					providerReference: posted.messageId,
 					responseCode: null,
+					...(posted.messageId === null ? { skipped: true as const } : undefined),
 				})),
 			),
 }

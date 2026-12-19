@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { parseSpanDetailFields, parseSpanLinks } from "./span-detail"
+import { Option } from "effect"
+import { parseSpanDetailFields, parseSpanLinks, spanFlagBits, spanFlagsHex } from "./span-detail"
 
 const LINKED_TRACE = "ffffffffffffffffffffffffffffffff"
 
@@ -66,7 +67,18 @@ describe("parseSpanDetailFields", () => {
 			scopeName: "@maple/http",
 			scopeVersion: "1.2.0",
 			scopeAttributes: JSON.stringify({ "scope.kind": "server" }),
+			flags: 0x301,
+			droppedAttributesCount: 3,
+			droppedEventsCount: 0,
+			droppedLinksCount: null,
 		})
+		// A stored 0 is "none dropped"; NULL, a row from before the column, stays unknown.
+		expect([
+			fields.flags,
+			fields.droppedAttributesCount,
+			fields.droppedEventsCount,
+			fields.droppedLinksCount,
+		]).toEqual([0x301, 3, 0, null])
 		expect(fields.events).toEqual([
 			{
 				name: "exception",
@@ -103,5 +115,44 @@ describe("parseSpanDetailFields", () => {
 			scopeAttributes: JSON.stringify({ "scope.label": "", "scope.kind": "server" }),
 		})
 		expect(fields.scope.attributes).toEqual({ "scope.label": "", "scope.kind": "server" })
+		// A row read before the flags and dropped counts were selected: unknown, not 0.
+		expect([
+			fields.flags,
+			fields.droppedAttributesCount,
+			fields.droppedEventsCount,
+			fields.droppedLinksCount,
+		]).toEqual([null, null, null, null])
+	})
+})
+
+describe("spanFlagBits", () => {
+	const plain = (flags: number | null | undefined) => {
+		const bits = spanFlagBits(flags)
+		return {
+			sampled: Option.getOrUndefined(bits.sampled),
+			parentIsRemote: Option.getOrUndefined(bits.parentIsRemote),
+		}
+	}
+
+	it("reads the sampled bit and the parent's remoteness", () => {
+		expect(plain(0x301)).toEqual({ sampled: true, parentIsRemote: true })
+		expect(plain(0x101)).toEqual({ sampled: true, parentIsRemote: false })
+		expect(plain(0x300)).toEqual({ sampled: false, parentIsRemote: true })
+	})
+
+	it("says nothing about the parent unless the SDK set the known bit", () => {
+		// Bit 9 alone is not a claim: bit 8 is what makes it one.
+		expect(plain(0x201)).toEqual({ sampled: true, parentIsRemote: undefined })
+		expect(plain(0x01)).toEqual({ sampled: true, parentIsRemote: undefined })
+	})
+
+	it("says nothing for 0, which is an SDK that reports no flags, and for unknown", () => {
+		expect(plain(0)).toEqual({ sampled: undefined, parentIsRemote: undefined })
+		expect(plain(null)).toEqual({ sampled: undefined, parentIsRemote: undefined })
+		expect(plain(undefined)).toEqual({ sampled: undefined, parentIsRemote: undefined })
+	})
+
+	it("spells the flags as the wire does", () => {
+		expect([spanFlagsHex(0x301), spanFlagsHex(1)]).toEqual(["0x301", "0x01"])
 	})
 })

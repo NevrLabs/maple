@@ -209,6 +209,11 @@ export const LogsFilters = Schema.Struct({
 	traceId: Schema.optional(TraceId),
 	spanId: Schema.optional(Schema.String),
 	search: Schema.optional(Schema.String),
+	/**
+	 * Exact OTel event names (`logs.EventName`): a record matches when its name is one of these.
+	 * The name is the OTLP `EventName`, or the `event.name` attribute where the emitter set one.
+	 */
+	eventNames: Schema.optional(Schema.Array(Schema.String)),
 	environments: Schema.optional(Schema.Array(DeploymentEnvironment)),
 	deploymentEnvMatchMode: Schema.optional(Schema.Literal("contains")),
 	namespaces: Schema.optional(Schema.Array(ServiceNamespace)),
@@ -504,6 +509,9 @@ export type MetricsSparklinesQuery = typeof MetricsSparklinesQuery.Type
  */
 export const MAX_TRACES_LIST_OFFSET = 2_000
 
+export const TracesListRoot = Schema.Literals(["stored", "missing", "any"])
+export type TracesListRoot = typeof TracesListRoot.Type
+
 export const TracesListQuery = Schema.Struct({
 	kind: Schema.Literal("list"),
 	source: Schema.Literal("traces"),
@@ -527,8 +535,18 @@ export const TracesListQuery = Schema.Struct({
 		),
 	),
 	cursor: Schema.optional(Schema.String),
-	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs"])),
+	/** `spanCount` needs `groupByTrace` and reads the trace index (see `root`). */
+	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs", "spanCount"])),
 	sortDir: Schema.optional(Schema.Literals(["asc", "desc"])),
+	/**
+	 * Grouped list only: `stored` (the default), `missing` for traces with no stored root, `any`.
+	 * `missing`, `any`, a span count bound and the `spanCount` sort read the trace index: a window
+	 * of a day at most, no `durationMs` sort, and with `missing` or `any` only service filters.
+	 */
+	root: Schema.optional(TracesListRoot),
+	/** Grouped list only: traces with at least / at most this many spans. */
+	minSpanCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+	maxSpanCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 })
 export type TracesListQuery = typeof TracesListQuery.Type
 
@@ -578,6 +596,9 @@ export const TracesFacetDimension = Schema.Literals([
 	"httpStatus",
 	"deploymentEnv",
 	"serviceNamespace",
+	// Traces by whether their root span is stored (`stored`, `missing`, `unknown`). Read from the
+	// trace index only when asked for by name, under service filters, over a day at most.
+	"root",
 ])
 export type TracesFacetDimension = typeof TracesFacetDimension.Type
 

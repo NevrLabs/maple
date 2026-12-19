@@ -13,6 +13,7 @@ import {
 	RouteUsageOutput,
 	ServiceDeploymentsOutput,
 } from "@maple/domain/mcp-outputs"
+import { canonicalDbSystemSql, DB_SYSTEM_ATTR_SQL } from "@maple/domain/tinybird/db-query-shape-sql"
 import { freshnessRow } from "@maple/query-engine/observability"
 import type { McpToolResult } from "../types"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"
@@ -80,36 +81,46 @@ const fixtures: FixtureRule[] = [
 	},
 	{
 		match: (sql) => (Str.includes("AS commitSha")(sql) ? (sqlSeen.push(sql), true) : false),
-		rows: [
-			{
-				serviceName: "api",
-				environment: "production",
-				commitSha: "bbbbbbbbbbbbbbbbbbbb",
-				firstSeen: "2026-10-01 09:00:00",
-				lastSeen: "2026-10-01 11:59:00",
-				spanCount: "1000",
-				errorCount: "50",
-				p50LatencyMs: 10,
-				p95LatencyMs: 120,
-				p99LatencyMs: 300,
-				apdexSatisfiedCount: 900,
-				apdexToleratingCount: 50,
-			},
-			{
-				serviceName: "api",
-				environment: "production",
-				commitSha: "aaaaaaaaaaaaaaaaaaaa",
-				firstSeen: "2026-09-28 09:00:00",
-				lastSeen: "2026-10-01 09:05:00",
-				spanCount: 4000,
-				errorCount: 40,
-				p50LatencyMs: 9,
-				p95LatencyMs: 80,
-				p99LatencyMs: 200,
-				apdexSatisfiedCount: 3900,
-				apdexToleratingCount: 50,
-			},
-		],
+		rows: (sql) => {
+			const isPayment = Str.includes("'payment'")(sql)
+			const serviceName = isPayment ? "payment" : "api"
+			return [
+				{
+					serviceName,
+					environment: "production",
+					serviceVersion: isPayment ? "3.2.0" : "",
+					live: 1,
+					comparisonIssue: "",
+					commitSha: isPayment ? "" : "bbbbbbbbbbbbbbbbbbbb",
+					firstSeen: "2026-10-01 09:00:00",
+					lastSeen: "2026-10-01 11:59:00",
+					spanCount: "1000",
+					errorCount: "50",
+					p50LatencyMs: 10,
+					p95LatencyMs: 120,
+					p99LatencyMs: 300,
+					apdexSatisfiedCount: 900,
+					apdexToleratingCount: 50,
+				},
+				{
+					serviceName,
+					environment: "production",
+					serviceVersion: isPayment ? "3.1.0" : "",
+					live: 0,
+					comparisonIssue: "",
+					commitSha: isPayment ? "" : "aaaaaaaaaaaaaaaaaaaa",
+					firstSeen: "2026-09-28 09:00:00",
+					lastSeen: "2026-10-01 09:05:00",
+					spanCount: 4000,
+					errorCount: 40,
+					p50LatencyMs: 9,
+					p95LatencyMs: 80,
+					p99LatencyMs: 200,
+					apdexSatisfiedCount: 3900,
+					apdexToleratingCount: 50,
+				},
+			]
+		},
 	},
 	{
 		match: (sql) => (Str.includes("route_windows")(sql) ? (sqlSeen.push(sql), true) : false),
@@ -407,14 +418,31 @@ describe("service_deployments", () => {
 		expect(text).toContain("+4.00 pp")
 		expect(text).toContain('`compare_periods around_time="2026-10-01T09:00:00.000Z"')
 		expect(sqlSeen.at(-1)).toContain("service_overview_minutely")
-		expect(sqlSeen.at(-1)).not.toContain("service_overview_hourly")
+		expect(sqlSeen.at(-1)).not.toContain("service_overview_hourly.Hour AS bBucket")
+	})
+
+	it("reports service.version when the service provides no revision", async () => {
+		const result = await call("service_deployments", {
+			service: "payment",
+			environment: "production",
+			end_time: END,
+		})
+		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
+		expect(output.versions[0]).toMatchObject({ serviceVersion: "3.2.0", commitSha: "", live: true })
+		expect(markdown(result)).toContain("3.2.0 | 3.1.0")
+		expect(markdown(result)).toContain("3.2.0 rollout")
+		const sql = sqlSeen.at(-1)
+		expect(sql).toContain("ResourceAttributes['service.version'] NOT IN")
+		expect(sql).toContain("ResourceAttributes['vcs.ref.head.revision'] IN ('', 'unknown', 'N/A')")
+		expect(sql).toContain("traces.ServiceName = 'payment'")
+		expect(sql).toContain("traces.ResourceAttributes['deployment.environment.name']")
 	})
 
 	it("adds the hourly tier past seven days", async () => {
 		const result = await call("service_deployments", { start_time: "2026-09-10 12:00:00", end_time: END })
 		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
 		expect(output.lastSeenPrecision).toBe("hour")
-		expect(sqlSeen.at(-1)).toContain("service_overview_hourly")
+		expect(sqlSeen.at(-1)).toContain("service_overview_hourly.Hour AS bBucket")
 	})
 
 	it("reads the hourly tier for a short window older than the minutely retention", async () => {
@@ -424,7 +452,7 @@ describe("service_deployments", () => {
 		})
 		const output = Schema.decodeUnknownSync(ServiceDeploymentsOutput)(result.structuredContent)
 		expect(output.lastSeenPrecision).toBe("hour")
-		expect(sqlSeen.at(-1)).toContain("service_overview_hourly")
+		expect(sqlSeen.at(-1)).toContain("service_overview_hourly.Hour AS bBucket")
 	})
 
 	it("caps versions per service and environment instead of only globally", async () => {
@@ -597,8 +625,21 @@ describe("db_query_volume", () => {
 			end_time: END,
 		})
 		const sql = sqlSeen.at(-1) ?? ""
-		expect(sql).toContain("DbSystem = 'redis'")
+		// Both tiers compare the folded system: a row sealed under an older spelling still matches.
+		expect(sql).toContain(`${canonicalDbSystemSql("DbSystem")} = 'redis'`)
+		expect(sql).toContain(`${DB_SYSTEM_ATTR_SQL} = 'redis'`)
 		expect(sql).toContain("traces.ServiceName = 'api'")
+	})
+
+	it("folds an older db_system spelling to the current name before it reaches the SQL", async () => {
+		await call("db_query_volume", {
+			db_system: "Postgres",
+			start_time: "2026-09-30 12:00:00",
+			end_time: END,
+		})
+		const sql = sqlSeen.at(-1) ?? ""
+		expect(sql).toContain(`${canonicalDbSystemSql("DbSystem")} = 'postgresql'`)
+		expect(sql).not.toContain("'Postgres'")
 	})
 })
 

@@ -63,6 +63,15 @@ const rowRetentionStorage = (timeColumn: string) => ({
 })
 
 /**
+ * An OTLP `dropped_*_count`. Nullable, so a row from before the column reads as unknown: a default
+ * of 0 would claim nothing was dropped. Parts without the column store nothing for it.
+ */
+const droppedCountColumn = (jsonPath: string) => column(t.uint32().nullable(), { jsonPath })
+
+/** `logs.EventName`: the `event.name` attribute the gateway stores the record's event name in. */
+export const LOG_EVENT_NAME_EXPR = "LogAttributes['event.name']"
+
+/**
  * OpenTelemetry logs datasource
  * Matches the official OpenTelemetry Collector Tinybird exporter format
  */
@@ -102,6 +111,20 @@ export const logs = defineDatasource("logs", {
 			jsonPath: "$.log_attributes",
 		}),
 		RetentionDays: retentionDaysColumn("logs"),
+		/**
+		 * When an OpenTelemetry component first saw the record: the sender's `ObservedTimestamp`, or
+		 * the gateway's receive time when the sender set none. NULL on a row written before the column.
+		 * `Timestamp` is the record's own time, else this one (`docs/otel-coverage-roadmap.md`, L8).
+		 */
+		ObservedTimestamp: column(utcDateTime64(9).nullable(), { jsonPath: "$.observed_timestamp" }),
+		/**
+		 * The record's event name as stored: its OTLP `EventName`, unless the emitter set an
+		 * `event.name` attribute of its own. Computed from the attribute, so every writer and every
+		 * row from before the column reads the same value.
+		 */
+		EventName: t.string().lowCardinality().defaultExpr(LOG_EVENT_NAME_EXPR),
+		/** Attributes the SDK dropped from the record. NULL (unknown) before the column, never 0. */
+		DroppedAttributesCount: droppedCountColumn("$.dropped_attributes_count"),
 		// The `*AttributeItems` search arrays are ClickHouse-only: see
 		// `clickhouse/clickhouse-only-columns.ts`.
 	},
@@ -267,6 +290,15 @@ export const traces = defineDatasource("traces", {
 		IsEntryPoint: t.uint8().defaultExpr(IS_ENTRY_POINT_EXPR),
 		RetentionDays: retentionDaysColumn("traces"),
 		EventsRetentionDays: eventsRetentionDaysColumn(),
+		/**
+		 * OTLP span flags: the W3C trace flags in bits 0-7, then whether the parent is known to be
+		 * remote (bit 8) and is remote (bit 9). NULL (unknown) on a row written before the column.
+		 */
+		Flags: column(t.uint32().nullable(), { jsonPath: "$.flags" }),
+		/** What the SDK dropped at its limits. NULL (unknown) before the columns, never 0. */
+		DroppedAttributesCount: droppedCountColumn("$.dropped_attributes_count"),
+		DroppedEventsCount: droppedCountColumn("$.dropped_events_count"),
+		DroppedLinksCount: droppedCountColumn("$.dropped_links_count"),
 		// The `*AttributeItems` search arrays are ClickHouse-only: see
 		// `clickhouse/clickhouse-only-columns.ts`.
 	},
@@ -718,9 +750,12 @@ export type ServiceMapDbQuerySignaturesHourlyRow = InferRow<typeof serviceMapDbQ
  * DeploymentEnv) — captures Client/Producer spans WITHOUT `db.system.name`
  * (those are in `service_map_db_edges_hourly`), keyed by what they're talking to:
  *
- *   - http       — `server.address` / `http.host` / `url.authority`
- *   - messaging  — `messaging.system` + `messaging.destination.name` (legacy `messaging.destination`)
- *   - rpc        — `rpc.system` + `rpc.service`
+ *   - messaging: `messaging.system` + `messaging.destination.name` (legacy `messaging.destination`)
+ *   - rpc: `rpc.system.name` (legacy `rpc.system`) + `rpc.service` or the service part of `rpc.method`
+ *   - http: `server.address` / `net.peer.name` / `http.host` / host of `url.full` or `http.url` /
+ *     `url.authority`, and `peer.service` when the span has no host
+ *
+ * First match wins in that order; the SQL is in `external-edge-sql.ts`.
  *
  * `TargetType` is LowCardinality(String) — not Enum8 — to match the
  * `alert_checks` pattern (forward-compat with potential direct ingestion paths
@@ -1326,11 +1361,15 @@ export type TraceFacetsHourlyRow = InferRow<typeof traceFacetsHourly>
  * 5-minute bucket), the sort-key prefix a trace-id read seeks with
  * `(ServiceName, TRACE_BUCKET_EXPR, TraceId) IN (...)`. Replaced the full
  * TraceId-sorted copy of `traces` (`trace_detail_spans`) at ~9% of its size.
+ *
+ * Each row also counts its spans and says whether one of them is the trace's root, so a
+ * trace's span count and "no stored root" are sums over its rows. `AllSpansCounted` is 1 on a
+ * row whose every insert was counted: 0 on any row of a trace means unknown, also after a merge.
  */
 export const traceIndex = defineDatasource("trace_index", {
 	tenantColumn: "OrgId",
 	description:
-		"Where each trace's spans live in traces: one row per (trace, service, 5-minute bucket) with the bucket's first and last span start. Populated by materialized view.",
+		"Where each trace's spans live in traces: one row per (trace, service, 5-minute bucket) with the bucket's first and last span start, its span count, whether it holds the trace's root span, and whether every span of the row was counted. Populated by materialized view.",
 	jsonPaths: false,
 	schema: {
 		OrgId: t.string().lowCardinality().brand(OrgId),
@@ -1340,6 +1379,11 @@ export const traceIndex = defineDatasource("trace_index", {
 		MinTimestamp: t.simpleAggregateFunction("min", utcDateTime64(9)),
 		MaxTimestamp: t.simpleAggregateFunction("max", utcDateTime64(9)),
 		RetentionDays: spanRetentionDaysColumn(),
+		// Appended after RetentionDays so the managed warehouse adds them in place.
+		SpanCount: t.simpleAggregateFunction("sum", t.uint64()),
+		HasRoot: t.simpleAggregateFunction("max", t.uint8()),
+		// `min`, so a row written before the measures existed (it reads 0) keeps a merged row at 0.
+		AllSpansCounted: t.simpleAggregateFunction("min", t.uint8()),
 	},
 	...RETENTION_COLUMN_FORWARD,
 	engine: engine.aggregatingMergeTree({
@@ -1354,6 +1398,40 @@ export const traceIndex = defineDatasource("trace_index", {
 })
 
 export type TraceIndexRow = InferRow<typeof traceIndex>
+
+/** The most links one span adds to `span_links`: the OpenTelemetry SDKs' default link limit. */
+export const SPAN_LINKS_MAX_PER_SPAN = 128
+
+/**
+ * Which spans link to a trace: one row per span link, keyed by the trace the link points at.
+ * `traces` keeps a span's links on the span, so "what links to this trace" would scan every
+ * span's link arrays; this locator answers it with a key seek (`spanLinkedFromQuery`).
+ * About one span in a thousand carries a link, so the table stays a sliver of `traces`.
+ */
+export const spanLinks = defineDatasource("span_links", {
+	tenantColumn: "OrgId",
+	description:
+		"One row per span link, keyed by the linked trace and span: the linking span's trace, id, service, name, kind and start. Answers which spans link to a trace. Populated by materialized view.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		LinkedTraceId: t.string(),
+		LinkedSpanId: t.string(),
+		Timestamp: utcDateTime64(9),
+		TraceId: t.string(),
+		SpanId: t.string(),
+		ServiceName: t.string().lowCardinality(),
+		SpanName: t.string().lowCardinality(),
+		SpanKind: t.string().lowCardinality(),
+		RetentionDays: spanRetentionDaysColumn(),
+	},
+	engine: engine.mergeTree({
+		...rowRetentionStorage("Timestamp"),
+		sortingKey: ["OrgId", "LinkedTraceId", "LinkedSpanId", "Timestamp"],
+	}),
+})
+
+export type SpanLinksRow = InferRow<typeof spanLinks>
 
 /**
  * Filtered projection of GenAI agent spans — every span the ingest gateway
@@ -1456,6 +1534,12 @@ export const aiTraceIndex = defineDatasource("ai_trace_index", {
 		FailedToolCallResult: t.string(),
 		ErrorFingerprint: t.uint64(),
 		RetentionDays: spanRetentionDaysColumn(),
+		// Migration 0086: who served the call (`gen_ai.provider.name`, else the older
+		// `gen_ai.system`) and what kind of call it was (`gen_ai.operation.name`), so both
+		// are facets and filters like `Model`. Appended after RetentionDays so the managed
+		// warehouse adds them in place. '' on rows materialized before it.
+		Provider: t.string().lowCardinality(),
+		Operation: t.string().lowCardinality(),
 	},
 	...RETENTION_COLUMN_FORWARD,
 	engine: engine.mergeTree({
@@ -2153,7 +2237,7 @@ export type MetricsExponentialHistogramRow = InferRow<typeof metricsExponentialH
 export const metricCatalog = defineDatasource("metric_catalog", {
 	tenantColumn: "OrgId",
 	description:
-		"Hourly catalog of distinct metrics (name/type/service) with datapoint counts and first/last-seen. AggregatingMergeTree MV target; powers the Metrics page discovery queries.",
+		"Hourly catalog of distinct metrics (name/type/service) with datapoint counts, first/last-seen and the temporalities reported (Temporalities bits: 1 delta, 2 cumulative). AggregatingMergeTree MV target; powers the Metrics page discovery queries.",
 	jsonPaths: false,
 	schema: {
 		OrgId: t.string().lowCardinality().brand(OrgId),
@@ -2167,6 +2251,9 @@ export const metricCatalog = defineDatasource("metric_catalog", {
 		DataPointCount: t.simpleAggregateFunction("sum", t.uint64()),
 		FirstSeen: t.simpleAggregateFunction("min", utcDateTime()),
 		LastSeen: t.simpleAggregateFunction("max", utcDateTime()),
+		// The OTLP temporalities the hour's points carried, as bits: 1 delta, 2 cumulative, 3 both.
+		// 0: none (a gauge, an unspecified temporality, or an hour written before the column).
+		Temporalities: t.simpleAggregateFunction("groupBitOr", t.uint8()),
 	},
 	...RETENTION_REPARTITION_FORWARD,
 	engine: engine.aggregatingMergeTree({
@@ -2177,6 +2264,57 @@ export const metricCatalog = defineDatasource("metric_catalog", {
 })
 
 export type MetricCatalogRow = InferRow<typeof metricCatalog>
+
+/** A `metric_resources` bucket (`toStartOfFiveMinutes` in its views): PromQL's lookback at most. */
+export const METRIC_RESOURCES_BUCKET_SECONDS = 300
+
+/**
+ * The resources that reported metrics per 5 minutes, with their first and last report: PromQL's
+ * `target_info` reads it, and two views fold it into the attribute rollups (`metric_resource`).
+ * Created empty: a read takes raw points before `FirstInsertedAt`. Bound: resources x 288 a day.
+ */
+export const metricResources = defineDatasource("metric_resources", {
+	tenantColumn: "OrgId",
+	description:
+		"Resources that reported metrics per 5-minute bucket (service, the job and instance datapoint attributes, resource attributes): datapoint count, first and last report. Populated by materialized views from the four raw metric tables; holds no rows from before it was created.",
+	jsonPaths: false,
+	schema: {
+		OrgId: t.string().lowCardinality().brand(OrgId),
+		Bucket: utcDateTime(),
+		ServiceName: t.string().lowCardinality(),
+		// The datapoint attributes `job` and `instance`, which override the resource's in PromQL labels.
+		Job: t.string(),
+		Instance: t.string(),
+		ResourceAttributes: t.map(t.string().lowCardinality(), t.string()),
+		Samples: t.simpleAggregateFunction("sum", t.uint64()),
+		FirstSeen: t.simpleAggregateFunction("min", utcDateTime64(9)),
+		LastSeen: t.simpleAggregateFunction("max", utcDateTime64(9)),
+		// When a view first wrote the row: coverage starts the bucket after an org's earliest one.
+		// Insert time, not `Bucket`: a late point lands in a bucket whose earlier points predate the views.
+		FirstInsertedAt: t.simpleAggregateFunction("min", utcDateTime()),
+		// The raw points' period, so a bucket of a short-period source expires with its points.
+		RetentionDays: t.uint16().default(DEFAULT_RETENTION_DAYS.metrics),
+	},
+	engine: engine.aggregatingMergeTree({
+		...rowRetentionStorage("Bucket"),
+		// The hour leads the bucket so a resource's twelve rows of an hour sit together and its map
+		// compresses to about one copy.
+		sortingKey: [
+			"OrgId",
+			"toStartOfHour(Bucket)",
+			"ServiceName",
+			"Job",
+			"Instance",
+			"ResourceAttributes",
+			"Bucket",
+			"RetentionDays",
+		],
+		// Reads seek on the org and the hour: the whole resource map stays out of the index.
+		primaryKey: ["OrgId", "toStartOfHour(Bucket)", "ServiceName"],
+	}),
+})
+
+export type MetricResourcesRow = InferRow<typeof metricResources>
 
 /**
  * The CloudWatch stream's `aws.*` points per series and hour, from `metrics_sum` and
@@ -2269,12 +2407,14 @@ export const infraMetricsHourly = defineDatasource("infra_metrics_hourly", {
 export type InfraMetricsHourlyRow = InferRow<typeof infraMetricsHourly>
 
 /**
- * Pre-aggregated attribute keys with hourly usage counts.
- * Fed by MVs from traces (span + resource), logs, and metrics tables.
+ * Pre-aggregated attribute keys with hourly usage counts, one `AttributeScope` per signal and map
+ * (`ATTRIBUTE_SCOPES`): `span`, `resource` (traces), `log`, `log_resource`, `metric` (datapoint
+ * attributes of every metric type) and `metric_resource` (from `metric_resources`).
  */
 export const attributeKeysHourly = defineDatasource("attribute_keys_hourly", {
 	tenantColumn: "OrgId",
-	description: "Pre-aggregated attribute keys with hourly usage counts from traces, logs, and metrics.",
+	description:
+		"Pre-aggregated attribute keys with hourly usage counts. AttributeScope: span and resource (traces), log and log_resource (logs), metric and metric_resource (metrics).",
 	jsonPaths: false,
 	schema: {
 		OrgId: t.string().lowCardinality().brand(OrgId),
@@ -2296,13 +2436,14 @@ export const attributeKeysHourly = defineDatasource("attribute_keys_hourly", {
 export type AttributeKeysHourlyRow = InferRow<typeof attributeKeysHourly>
 
 /**
- * Pre-aggregated attribute values with hourly usage counts.
- * Fed by MVs from traces for span and resource attribute values.
+ * Pre-aggregated attribute values with hourly usage counts, in the scopes of `attribute_keys_hourly`.
+ * Every view applies `attributeValueCardinalityBound`; the two per-signal resource scopes also leave
+ * out `PER_INSTANCE_RESOURCE_KEYS`.
  */
 export const attributeValuesHourly = defineDatasource("attribute_values_hourly", {
 	tenantColumn: "OrgId",
 	description:
-		"Pre-aggregated attribute values with hourly usage counts from trace span and resource attributes.",
+		"Pre-aggregated attribute values with hourly usage counts. AttributeScope: span and resource (traces), log and log_resource (logs), metric and metric_resource (metrics).",
 	jsonPaths: false,
 	schema: {
 		OrgId: t.string().lowCardinality().brand(OrgId),

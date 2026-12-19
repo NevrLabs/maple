@@ -1,13 +1,20 @@
 {
 	"$schema": "https://unpkg.com/knip@6/schema.json",
 	"ignoreWorkspaces": ["apps/ingest", "apps/ios", "examples/*"],
-	"ignore": ["**/*.type-test.ts"],
+	"ignore": ["**/*.type-test.ts", ".effect-audit-*/**"],
 	"ignoreExportsUsedInFile": true,
 	// The tsconfig plugin name @effect/tsgo reads its options from; no package is loaded.
 	"ignoreDependencies": ["@effect/language-service"],
 	"workspaces": {
 		".": {
-			"entry": ["alchemy.run.ts", "scripts/**/*.ts", "scripts/oxlint-plugins/*.mjs"],
+			// effect-audit.ts embeds both browser scripts into the dashboard HTML at runtime.
+			"entry": [
+				"alchemy.run.ts",
+				"scripts/**/*.ts",
+				"scripts/oxlint-plugins/*.mjs",
+				"scripts/lib/effect-nodes.js",
+				"scripts/lib/effect-overview.js"
+			],
 			// These two fixtures run in a temporary project with its own dependencies (see the adjacent README).
 			"ignore": [
 				"docs/research/effect-cluster-cloudflare/smoke.mjs",
@@ -58,6 +65,8 @@
 		"apps/ai": {
 			"entry": [
 				"src/worker.ts",
+				"mcp-app/host.ts",
+				"mcp-app/demo.ts",
 				"vitest.playground.config.ts",
 				"src/evals/playground/*.playground.ts",
 				"scripts/cold-path/*.{ts,mjs}",

@@ -1,6 +1,6 @@
 {
 	"name": "@maple-dev/effect-sdk",
-	"version": "0.19.0",
+	"version": "0.19.1",
 	"description": "Maple observability SDK for Effect applications",
 	"keywords": [
 		"effect",
@@ -74,7 +74,7 @@
 		"@maple/sdk-core": "workspace:*",
 		"@types/node": "catalog:tooling",
 		"effect": "catalog:effect",
-		"tsdown": "^0.23.8",
+		"tsdown": "^0.23.10",
 		"typescript": "catalog:tooling",
 		"vitest": "catalog:"
 	},

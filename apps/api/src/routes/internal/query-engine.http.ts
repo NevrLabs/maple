@@ -14,6 +14,8 @@ import {
 	ProfileSampleTypesResponse,
 	ProfileStacksResponse,
 	SpanDetailResponse,
+	SpanLinkedFromResponse,
+	SPAN_LINKED_FROM_LIMIT,
 	TraceSpanEventsResponse,
 	ErrorsByTypeResponse,
 	ErrorsSparkResponse,
@@ -116,6 +118,7 @@ import {
 	WebAnalyticsAiCrawlersResponse,
 	SecurityExposureResponse,
 	SecurityRuntimesResponse,
+	ServiceProcessRuntimesResponse,
 	ProductEventsFunnelResponse,
 	ProductEventsFunnelBreakdownResponse,
 	ProductEventsFunnelTimingResponse,
@@ -158,10 +161,14 @@ import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngin
 import {
 	isMissingAwsMetricsHourly,
 	isMissingInfraMetricsHourly,
+	isMissingLogFidelityColumns,
+	isMissingMetricCatalogTemporalities,
 	isMissingProductEvents,
 	isMissingServiceEndpointDetails,
 	isMissingServiceIdentityColumns,
 	isMissingServiceMapDbEdgesMinutely,
+	isMissingSpanFidelityColumns,
+	isMissingSpanLinks,
 } from "@maple/backend/services/warehouse/missing-table"
 import type { QueryEngineDirectError } from "@maple/query-engine/runtime"
 import { makeRunAuditedRawSql } from "@maple/backend/services/warehouse/audited-raw-sql"
@@ -226,9 +233,24 @@ const withInfraMetricsHourlyFallback = makeRollupFallback(
 	"infra_metrics_hourly is absent on this cluster; reading raw infra metric points. Apply ClickHouse schema to restore the fast path.",
 )
 
+const withMetricTemporalityFallback = makeRollupFallback(
+	isMissingMetricCatalogTemporalities,
+	"metric_catalog has no Temporalities column on this cluster; listing metrics without their temporality. Apply ClickHouse schema to restore it.",
+)
+
 const withServiceIdentityFallback = makeRollupFallback(
 	isMissingServiceIdentityColumns,
 	"service_platforms_hourly predates its service-identity columns on this cluster; the map shows platforms without identities. Apply ClickHouse schema to restore them.",
+)
+
+const withSpanFidelityFallback = makeRollupFallback(
+	isMissingSpanFidelityColumns,
+	"traces predates its flags and dropped-count columns on this cluster; the span reads them as unknown. Apply ClickHouse schema to restore them.",
+)
+
+const withLogFidelityFallback = makeRollupFallback(
+	isMissingLogFidelityColumns,
+	"logs predates its observed time, event name and dropped-count columns on this cluster; the log reads its event name from the attribute and the rest as unknown. Apply ClickHouse schema to restore them.",
 )
 
 const withDbEdgesMinutelyFallback = makeRollupFallback(
@@ -475,7 +497,14 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 				.handle("spanDetail", ({ payload }) =>
 					Effect.gen(function* () {
 						const tenant = yield* CurrentTenant.Context
-						const row = yield* runQueryFirst(Queries.spanDetail, tenant, payload)
+						// A cluster below migration 0085 answers the same span without flags or dropped counts.
+						const row = yield* withSpanFidelityFallback(
+							(t, pl: typeof payload) => runQueryFirst(Queries.spanDetail, t, pl),
+							(t, pl: typeof payload) =>
+								runQueryFirst(Queries.spanDetailWithoutFidelity, t, pl),
+							tenant,
+							payload,
+						)
 						if (!row) return new SpanDetailResponse({ data: null })
 						return new SpanDetailResponse({
 							data: {
@@ -486,6 +515,26 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 								// Events, links, scope and sampling ride the same row as the maps.
 								...parseSpanDetailFields(row),
 							},
+						})
+					}),
+				)
+				.handle("spanLinkedFrom", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						// A store without `span_links` yet has no links to show, not an error.
+						const rows = yield* runQuery(Queries.spanLinkedFrom, tenant, payload).pipe(
+							Effect.catchIf(isMissingSpanLinks, () => Effect.succeed([])),
+						)
+						return new SpanLinkedFromResponse({
+							data: Arr.map(Arr.take(rows, SPAN_LINKED_FROM_LIMIT), (row) => ({
+								traceId: row.traceId,
+								spanId: row.spanId,
+								serviceName: row.serviceName,
+								spanName: row.spanName,
+								spanKind: row.spanKind,
+								startTime: DateTime.formatIso(row.timestamp),
+							})),
+							truncated: rows.length > SPAN_LINKED_FROM_LIMIT,
 						})
 					}),
 				)
@@ -1376,6 +1425,13 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 						})
 					}),
 				)
+				.handle("serviceProcessRuntimes", ({ payload }) =>
+					Effect.gen(function* () {
+						const tenant = yield* CurrentTenant.Context
+						const rows = yield* runQuery(Queries.serviceProcessRuntimes, tenant, payload)
+						return new ServiceProcessRuntimesResponse({ data: rows })
+					}),
+				)
 				.handle("profileSampleTypes", serveData(profiles.sampleTypes, ProfileSampleTypesResponse))
 				.handle("profileDimensions", ({ payload }) =>
 					Effect.gen(function* () {
@@ -1562,8 +1618,24 @@ export const HttpQueryEngineLive = HttpApiBuilder.group(MapleInternalApi, "query
 					}),
 				)
 				.handle("listLogs", serve.rows(Queries.listLogs, ListLogsResponse))
-				.handle("getLog", serve.rows(Queries.getLog, GetLogResponse))
-				.handle("listMetrics", serve.rows(Queries.listMetrics, ListMetricsResponse))
+				.handle(
+					"getLog",
+					serve.fallbackRows(
+						withLogFidelityFallback,
+						Queries.getLog,
+						Queries.getLogWithoutFidelity,
+						GetLogResponse,
+					),
+				)
+				.handle(
+					"listMetrics",
+					serve.fallbackRows(
+						withMetricTemporalityFallback,
+						Queries.listMetricsWithTemporality,
+						Queries.listMetrics,
+						ListMetricsResponse,
+					),
+				)
 				.handle("metricsSummary", serve.rows(Queries.metricsSummary, MetricsSummaryResponse))
 				.handle(
 					"metricDistribution",

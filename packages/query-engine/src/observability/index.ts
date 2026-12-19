@@ -24,6 +24,16 @@ export { MAX_ANY_SPAN_FILTERS, TRACE_WINDOW_PAD_HOURS } from "../ch/queries/trac
 export { MIN_SAMPLED_RATE, inspectTrace, isRedundantTreeAttribute } from "./inspect-trace"
 export { locateTrace } from "./locate-trace"
 export { spanDetail, type SpanDetailInput, type SpanDetailResult } from "./span-detail"
+// The agent tools decode a span's flags the way the span panel does.
+export { genAiModelLabel, spanFidelity, spanFlagBits, spanFlagsHex } from "@maple/query-client"
+export { linkedFrom, type LinkedFromInput, type LinkedFromResult, type LinkingSpan } from "./linked-from"
+export {
+	traceIndexMeasures,
+	type TraceIndexMeasure,
+	type TraceIndexMeasuresInput,
+} from "./trace-index-measures"
+export { traceGenAiMeasures, type TraceGenAiMeasuresInput } from "./trace-genai-measures"
+export type { TraceGenAiMeasure } from "../ch/queries/trace-genai"
 export {
 	freshnessRow,
 	INGEST_FRESHNESS_MAX_HOURS,
@@ -58,6 +68,16 @@ export { compareLogPatterns, diffLogPatterns } from "./compare-log-patterns"
 export { compareOperations, diffOperations } from "./compare-operations"
 export { exploreAttributeKeys, exploreAttributeValues } from "./explore-attributes"
 export { serviceMap } from "./service-map"
+export {
+	foldServiceDependencies,
+	serviceDependencies,
+	type DependencyDirection,
+	type DependencyEdgeRows,
+	type DependencyKind,
+	type ServiceDependenciesInput,
+	type ServiceDependenciesResult,
+	type ServiceDependency,
+} from "./service-dependencies"
 export { findSlowTraces } from "./find-slow-traces"
 export {
 	metricDistribution,
@@ -74,6 +94,14 @@ export {
 	type MetricExemplarsResult,
 } from "./metric-exemplars"
 export { metricDeclaredUnit, type MetricDeclaredUnit, type MetricDeclaredUnitInput } from "./metric-unit"
+export {
+	listMetricsWithTemporality,
+	type ListMetricsWithTemporalityInput,
+	type MetricCatalogEntry,
+	metricTemporality,
+	type MetricTemporalityInput,
+	type MetricTemporalityResult,
+} from "./metric-temporality"
 export { topOperations, type TopOperation } from "./top-operations"
 export {
 	searchSessions,

@@ -19,6 +19,12 @@ import { migration_0038_external_edges_legacy_db_system } from "./0038_external_
 import { migration_0045_ttl_only_drop_parts } from "./0045_ttl_only_drop_parts"
 import { migration_0068_service_usage_profiles } from "./0068_service_usage_profiles"
 import { migration_0077_retention_storage } from "./0077_retention_storage"
+import { migration_0082_trace_index_span_count_and_links } from "./0082_trace_index_span_count_and_links"
+import { migration_0083_dependency_edge_targets } from "./0083_dependency_edge_targets"
+import { migration_0084_metric_catalog_key_rollups } from "./0084_metric_catalog_key_rollups"
+import { migration_0085_span_log_fidelity } from "./0085_span_log_fidelity"
+import { migration_0086_ai_trace_index_provider_operation } from "./0086_ai_trace_index_provider_operation"
+import { gatewaySelfManagedOmittedColumns } from "../../tinybird/ingest-token"
 import { latestSnapshotStatements } from "../../generated/clickhouse-schema"
 import { migrationFailureIsSkippable, migrations } from "./index"
 
@@ -404,7 +410,10 @@ describe("migration 0077: span projections and product events carry their retent
 			)
 			expect(between, name).toContain(`SYSTEM START MERGES ${table}`)
 		}
-		for (const create of creates) {
+		// Migration 0082 rebuilt trace_index_mv with two more columns and 0086 ai_trace_index_mv, so
+		// the schema ships those.
+		const rebuiltSince = ["trace_index_mv", "ai_trace_index_mv"]
+		for (const create of Arr.filter(creates, (stmt) => !Arr.contains(rebuiltSince, viewName(stmt)))) {
 			expect(latestSnapshotStatements, viewName(create)).toContain(create)
 		}
 	})
@@ -471,21 +480,118 @@ describe("migration 0077: span projections and product events carry their retent
 	})
 })
 
+describe("migration 0082: trace_index counts spans and marks a root, span_links locates links", () => {
+	const statements = migration_0082_trace_index_span_count_and_links.statements
+	const snapshot = (needle: string) =>
+		Option.getOrUndefined(Arr.findFirst(latestSnapshotStatements, (stmt) => Str.includes(needle)(stmt)))
+
+	it("adds the columns before rebuilding the view that fills them, as the schema ships it", () => {
+		expect(statements.slice(0, 5)).toEqual([
+			"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS SpanCount SimpleAggregateFunction(sum, UInt64)",
+			"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS HasRoot SimpleAggregateFunction(max, UInt8)",
+			"ALTER TABLE trace_index ADD COLUMN IF NOT EXISTS AllSpansCounted SimpleAggregateFunction(min, UInt8)",
+			"DROP VIEW IF EXISTS trace_index_mv",
+			snapshot("trace_index_mv TO trace_index AS"),
+		])
+		expect(statements[4]).toContain("count() AS SpanCount")
+		expect(statements[4]).toContain("max(ParentSpanId = '') AS HasRoot")
+		// Every new row says its spans were counted; a row from before reads the column's 0.
+		expect(statements[4]).toContain("toUInt8(1) AS AllSpansCounted")
+		// The locator every trace-id read seeks through is never emptied to refill it.
+		expect(Arr.some(statements, (stmt) => /TRUNCATE|INSERT INTO/.test(stmt))).toBe(false)
+	})
+
+	it("creates span_links with its whole-part TTL setting, then its view, outside the ingest gate", () => {
+		expect(statements.slice(5)).toEqual([
+			"DROP VIEW IF EXISTS span_links_mv",
+			snapshot("CREATE TABLE IF NOT EXISTS span_links "),
+			"ALTER TABLE span_links MODIFY SETTING ttl_only_drop_parts = 1",
+			snapshot("span_links_mv TO span_links AS"),
+		])
+		expect(statements[6]).toContain("ORDER BY (OrgId, LinkedTraceId, LinkedSpanId, Timestamp)")
+		// Bounded fan-out, and uneven link arrays cannot fail the insert into traces.
+		expect(statements[8]).toContain(
+			"arraySlice(arrayZip(LinksTraceId, arrayResize(LinksSpanId, length(LinksTraceId))), 1, 128)",
+		)
+		expect(migration_0082_trace_index_span_count_and_links.requiredForIngest).toBe(false)
+	})
+})
+
+describe("a migration that drops a view feeding an older table", () => {
+	// The rule dates from 0077; the earlier migrations that predate it are applied history.
+	const FIRST_ENFORCED_VERSION = 77
+	const named = (pattern: RegExp) => (stmt: string) => Option.fromNullishOr(pattern.exec(stmt)?.[1])
+	/** The views `migration` drops whose target table it does not create: they fed it before. */
+	const droppedFeeders = (migration: (typeof migrations)[number]): ReadonlyArray<string> => {
+		const sql = Arr.filter(migration.statements, Predicate.isString)
+		const created = Arr.getSomes(Arr.map(sql, named(/^CREATE TABLE (?:IF NOT EXISTS )?(\w+)/)))
+		const targetOf = (view: string) =>
+			Arr.findFirst(
+				sql,
+				named(new RegExp(`^CREATE MATERIALIZED VIEW (?:IF NOT EXISTS )?${view} TO (\\w+)`)),
+			)
+		return Arr.filter(
+			Arr.getSomes(Arr.map(sql, named(/^DROP VIEW (?:IF EXISTS )?(\w+)/))),
+			(view) => !Option.exists(targetOf(view), (table) => created.includes(table)),
+		)
+	}
+
+	it("fails the apply on a failed statement, so the view is never left missing", () => {
+		const enforced = Arr.filter(migrations, (migration) => migration.version >= FIRST_ENFORCED_VERSION)
+		const dropping = Arr.filter(enforced, (migration) => droppedFeeders(migration).length > 0)
+		// 0077 and 0082 both rebuild trace_index_mv; with none found the patterns stopped matching.
+		expect(Arr.map(dropping, (migration) => migration.version)).toEqual(expect.arrayContaining([77, 80]))
+		const skippable = Arr.filter(dropping, migrationFailureIsSkippable)
+		expect(
+			Arr.map(
+				skippable,
+				(migration) =>
+					`migration ${migration.version} drops ${Arr.join(droppedFeeders(migration), ", ")}: set failureIsFatal`,
+			),
+		).toEqual([])
+	})
+
+	it("leaves a migration that only creates a table and its views skippable", () => {
+		expect(droppedFeeders(migration_0082_trace_index_span_count_and_links)).toEqual(["trace_index_mv"])
+		expect(migrationFailureIsSkippable(migration_0068_service_usage_profiles)).toBe(true)
+	})
+})
+
 describe("migration 0038: legacy db.system spans stay off the external edges", () => {
 	it("recreates the view excluding on the db.system.name -> db.system coalesce", () => {
 		const [drop, create, ...rest] = migration_0038_external_edges_legacy_db_system.statements
 		expect(rest).toEqual([])
 		expect(drop).toBe("DROP VIEW IF EXISTS service_external_edges_hourly_mv")
-		expect(create).toBe(
-			Option.getOrUndefined(
-				Arr.findFirst(latestSnapshotStatements, (stmt) =>
-					Str.includes("service_external_edges_hourly_mv TO")(stmt),
-				),
-			),
-		)
+		// Frozen v38 DDL: migration 0083 recreates the view as the schema ships it today.
+		expect(create).toContain("CREATE MATERIALIZED VIEW IF NOT EXISTS service_external_edges_hourly_mv TO")
 		expect(create).toContain(
 			"AND coalesce(nullIf(SpanAttributes['db.system.name'], ''), SpanAttributes['db.system']) = ''",
 		)
+	})
+})
+
+describe("migration 0083: dependency edge targets", () => {
+	it("drops each edge view right before recreating it as the schema ships it, outside the ingest gate", () => {
+		const views = [
+			"service_map_db_edges_hourly_mv",
+			"service_map_db_edges_minutely_mv",
+			"service_map_db_query_shapes_hourly_mv",
+			"service_external_edges_hourly_mv",
+		]
+		expect(migration_0083_dependency_edge_targets.statements).toEqual(
+			Arr.flatMap(views, (view) => [
+				`DROP VIEW IF EXISTS ${view}`,
+				Option.getOrThrow(
+					Arr.findFirst(
+						latestSnapshotStatements,
+						Str.startsWith(`CREATE MATERIALIZED VIEW IF NOT EXISTS ${view} TO `),
+					),
+				),
+			]),
+		)
+		expect(migration_0083_dependency_edge_targets.requiredForIngest).toBe(false)
+		// A view is dropped before it is recreated: a failure must not be skipped.
+		expect(migrationFailureIsSkippable(migration_0083_dependency_edge_targets)).toBe(false)
 	})
 })
 
@@ -507,6 +613,133 @@ describe("migration 0068: service_usage counts profile rows", () => {
 		expect(statements).toEqual([...statements.slice(0, 2), ...drops, ...creates])
 		for (const view of creates) expect(view).toContain("AS ProfileRowCount")
 		expect(migration_0068_service_usage_profiles.requiredForIngest).toBe(false)
+	})
+})
+
+describe("migration 0084: catalog temporality, metric_resources and the discovery views", () => {
+	const statements = migration_0084_metric_catalog_key_rollups.statements
+	const viewName = (stmt: string) => Arr.getUnsafe(Str.split(" ")(stmt), 6)
+	const creates = Arr.filter(statements, (stmt) => Str.startsWith("CREATE MATERIALIZED VIEW")(stmt))
+
+	it("adds the column, then recreates every metric_catalog view from the snapshot, outside the ingest gate", () => {
+		expect(statements[0]).toBe(
+			"ALTER TABLE metric_catalog ADD COLUMN IF NOT EXISTS Temporalities SimpleAggregateFunction(groupBitOr, UInt8)",
+		)
+		const catalogViews = Arr.filter(latestSnapshotStatements, (stmt) =>
+			Str.includes(" TO metric_catalog AS")(stmt),
+		)
+		const recreated = Arr.filter(creates, (stmt) => Str.includes(" TO metric_catalog AS")(stmt))
+		// Every view writing metric_catalog must emit the new column, so all of them are replaced.
+		expect([...recreated].sort()).toEqual([...catalogViews].sort())
+		for (const view of recreated) expect(view).toContain("AS Temporalities")
+		expect(migration_0084_metric_catalog_key_rollups.requiredForIngest).toBe(false)
+	})
+
+	// Each statement is a durable step: a stall between a drop and its create leaves that view
+	// missing, and points ingested meanwhile never reach its target.
+	it("recreates each view in the step right after its drop, and fails the apply when a step fails", () => {
+		const dropped = Arr.flatMap(statements, (stmt, index) =>
+			Str.startsWith("DROP VIEW IF EXISTS ")(stmt)
+				? [{ view: Str.replace("DROP VIEW IF EXISTS ", "")(stmt), next: statements[index + 1] ?? "" }]
+				: [],
+		)
+		expect(dropped).toHaveLength(18)
+		for (const { view, next } of dropped) {
+			expect(next, view).toMatch(new RegExp(`^CREATE MATERIALIZED VIEW IF NOT EXISTS ${view} TO `))
+		}
+		expect(migrationFailureIsSkippable(migration_0084_metric_catalog_key_rollups)).toBe(false)
+	})
+
+	it("drops each view it creates first, and creates metric_resources before the views that read or write it", () => {
+		const drops = Arr.map(
+			Arr.filter(statements, (stmt) => Str.startsWith("DROP VIEW IF EXISTS ")(stmt)),
+			(stmt) => Str.replace("DROP VIEW IF EXISTS ", "")(stmt),
+		)
+		expect([...drops].sort()).toEqual(Arr.map(creates, viewName).sort())
+		const table = indexWhere(statements, (stmt) =>
+			Str.startsWith("CREATE TABLE IF NOT EXISTS metric_resources (")(stmt),
+		)
+		expect(statements[table + 1]).toBe(
+			"ALTER TABLE metric_resources MODIFY SETTING ttl_only_drop_parts = 1",
+		)
+		const touching = Arr.filter(
+			Arr.map(statements, (stmt, index) => ({ stmt, index })),
+			({ stmt }) =>
+				Str.startsWith("CREATE MATERIALIZED VIEW")(stmt) && Str.includes("metric_resources")(stmt),
+		)
+		// Four views write it and two fold it into the attribute rollups.
+		expect(touching).toHaveLength(6)
+		for (const { index } of touching) expect(index).toBeGreaterThan(table)
+	})
+
+	it("creates every view as the schema ships it, and backfills nothing", () => {
+		for (const view of creates) expect(latestSnapshotStatements).toContain(view)
+		expect(Arr.filter(statements, isBackfill)).toEqual([])
+		// The sum label views are unchanged, so they are left alone.
+		expect(Arr.map(creates, viewName)).not.toContain("metric_attribute_keys_mv")
+	})
+})
+
+describe("migration 0085: span and log fidelity columns", () => {
+	const statements = migration_0085_span_log_fidelity.statements
+	const ADD_COLUMN = /^ALTER TABLE (traces|logs) ADD COLUMN IF NOT EXISTS (\w+) (.+)$/
+	const added = Arr.map(statements, (stmt) => {
+		const [, table = "", column = "", definition = ""] = ADD_COLUMN.exec(stmt) ?? []
+		return { table, column, definition }
+	})
+	const createTable = (table: string) =>
+		Option.getOrElse(
+			Arr.findFirst(latestSnapshotStatements, Str.startsWith(`CREATE TABLE IF NOT EXISTS ${table} (`)),
+			() => "",
+		)
+
+	it("only adds columns to traces and logs: no rewrite, key, view or TTL change", () => {
+		expect(Arr.map(added, ({ table, column }) => `${table}.${column}`)).toEqual([
+			"traces.Flags",
+			"traces.DroppedAttributesCount",
+			"traces.DroppedEventsCount",
+			"traces.DroppedLinksCount",
+			"logs.ObservedTimestamp",
+			"logs.EventName",
+			"logs.DroppedAttributesCount",
+		])
+		expect(Arr.filter(statements, isBackfill)).toEqual([])
+		expect(Arr.some(statements, (stmt) => /MATERIALIZE|MODIFY|DROP|CREATE|UPDATE/.test(stmt))).toBe(false)
+	})
+
+	it("adds each column as the schema ships it, outside the sorting key", () => {
+		for (const { table, column, definition } of added) {
+			const ddl = createTable(table)
+			expect(ddl, `${table}.${column}`).toContain(`    ${column} ${definition},\n`)
+			const sortingKey = firstGroup(/\nORDER BY \(([^\n]+)\)/)(ddl) ?? ""
+			expect(sortingKey, table).not.toBe("")
+			expect(sortingKey, `${table}.${column}`).not.toMatch(new RegExp(`\\b${column}\\b`))
+		}
+	})
+
+	it("reads a row from before as unknown: NULL, or the name its attribute holds, never 0", () => {
+		for (const { column, definition } of added) {
+			if (column === "EventName") {
+				expect(definition).toBe("LowCardinality(String) DEFAULT LogAttributes['event.name']")
+			} else {
+				expect(definition, column).toMatch(/^Nullable\((UInt32|DateTime64\(9\))\)$/)
+			}
+		}
+	})
+
+	it("stays outside the ingest gate: the gateway's self-managed insert names none of the columns", () => {
+		expect(migration_0085_span_log_fidelity.requiredForIngest).toBe(false)
+		// `EventName` has no JSON path: ClickHouse computes it on every insert.
+		const written = Arr.filter(added, ({ column }) => column !== "EventName")
+		for (const { table, column } of written) {
+			expect(gatewaySelfManagedOmittedColumns(table).has(column), `${table}.${column}`).toBe(true)
+		}
+	})
+
+	it("needs no view change: no materialized view selects every column of its source", () => {
+		const views = Arr.filter(latestSnapshotStatements, Str.startsWith("CREATE MATERIALIZED VIEW"))
+		expect(views.length).toBeGreaterThan(0)
+		for (const view of views) expect(view).not.toMatch(/(SELECT|,)\s*(\w+\.)?\*\s*(,|FROM|EXCEPT)/)
 	})
 })
 
@@ -557,5 +790,64 @@ describe("migration 0045: TTL eviction drops whole parts", () => {
 			Str.includes("MODIFY SETTING")(stmt) ? "setting" : "ttl",
 		)
 		expect(kinds.indexOf("ttl")).toBe(kinds.lastIndexOf("setting") + 1)
+	})
+})
+
+describe("migration 0086: provider and operation on ai_trace_index", () => {
+	const statements = migration_0086_ai_trace_index_provider_operation.statements
+
+	it("adds the two columns in place, then recreates the view that fills them", () => {
+		const [addProvider, addOperation, drop, create, ...rest] = statements
+		expect(rest).toEqual([])
+		expect(addProvider).toBe(
+			"ALTER TABLE ai_trace_index ADD COLUMN IF NOT EXISTS Provider LowCardinality(String)",
+		)
+		expect(addOperation).toBe(
+			"ALTER TABLE ai_trace_index ADD COLUMN IF NOT EXISTS Operation LowCardinality(String)",
+		)
+		expect(drop).toBe("DROP VIEW IF EXISTS ai_trace_index_mv")
+		expect(create).toMatch(
+			/^CREATE MATERIALIZED VIEW IF NOT EXISTS ai_trace_index_mv TO ai_trace_index AS/,
+		)
+		// No backfill: rows from before read '' and the raw table is never replayed.
+		expect(Arr.filter(statements, isBackfill)).toEqual([])
+		expect(Arr.some(statements, (stmt) => /\bMATERIALIZE\b|MODIFY|\bUPDATE\b|TRUNCATE/.test(stmt))).toBe(
+			false,
+		)
+	})
+
+	it("recreates the view as the schema ships it, so a fresh cluster and a migrated one agree", () => {
+		const shipped = Option.getOrElse(
+			Arr.findFirst(
+				latestSnapshotStatements,
+				Str.startsWith("CREATE MATERIALIZED VIEW IF NOT EXISTS ai_trace_index_mv "),
+			),
+			() => "",
+		)
+		expect(shipped).not.toBe("")
+		expect(statements[3]).toBe(shipped)
+		expect(shipped).toContain("AS Provider")
+		expect(shipped).toContain("SpanAttributes['gen_ai.operation.name'] AS Operation")
+		// The provider reads the current key first and an old `gen_ai.system` value under its new name.
+		expect(shipped).toContain("SpanAttributes['gen_ai.provider.name'] != ''")
+		expect(shipped).toContain("'vertex_ai'")
+		expect(shipped).toContain("'gcp.vertex_ai'")
+	})
+
+	it("ships the columns outside the sorting key, and fails loudly: a dropped view must come back", () => {
+		const table = Option.getOrElse(
+			Arr.findFirst(
+				latestSnapshotStatements,
+				Str.startsWith("CREATE TABLE IF NOT EXISTS ai_trace_index ("),
+			),
+			() => "",
+		)
+		expect(table).toContain("    Provider LowCardinality(String)")
+		expect(table).toContain("    Operation LowCardinality(String)")
+		const sortingKey = firstGroup(/\nORDER BY \(([^\n]+)\)/)(table) ?? ""
+		expect(sortingKey).not.toBe("")
+		expect(sortingKey).not.toMatch(/\b(Provider|Operation)\b/)
+		expect(migration_0086_ai_trace_index_provider_operation.failureIsFatal).toBe(true)
+		expect(migration_0086_ai_trace_index_provider_operation.requiredForIngest).toBe(false)
 	})
 })

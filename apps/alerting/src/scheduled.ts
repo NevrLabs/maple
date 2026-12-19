@@ -9,6 +9,7 @@ import { AlertsService, type AlertSchedulerLane } from "@maple/backend/services/
 import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
 import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
+import { withManagedReadCircuit } from "@maple/backend/services/warehouse/managed-read-circuit"
 import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
 import { Env } from "@maple/backend/platform/Env"
 import {
@@ -147,8 +148,7 @@ const laneLayerFactories = (
 		escalation: () =>
 			Layer.mergeAll(
 				EscalationService.layer,
-				// One AlertsService for the flow runner's actions.
-				AlertFlowRunner.layer.pipe(Layer.provideMerge(AlertsService.layer)),
+				AlertFlowRunner.layer,
 				// Read by `maybeEnqueueTriage` when present.
 				IncidentClassifier.layer,
 				statusPagesLayerIfBound(statusPages),
@@ -494,11 +494,13 @@ const runLane = (
 		layer: Layer.Layer<R | MapleDbConnection, E>,
 		ticks: { readonly [K in (typeof LANE_TICKS)[L][number]]: Effect.Effect<void, never, NoInfer<R>> },
 	) =>
-		withPgConnectionScope(withLaneDeadline(cron, l, deadline, laneProgram(l)(ticks))).pipe(
+		withPgConnectionScope(
+			withLaneDeadline(cron, l, deadline, withManagedReadCircuit(laneProgram(l)(ticks))),
+		).pipe(
 			// One lane is one application run: the layer is built here and released
 			// with it, as the async entry's ManagedRuntime was.
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide(layer),
+			Effect.provide(Layer.merge(layer, EdgeCacheServiceLive)),
 		)
 	const layers = laneLayerFactories(env, email, chatSessions, statusPages, symbolicator)
 	switch (lane) {

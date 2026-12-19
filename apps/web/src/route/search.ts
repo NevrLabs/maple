@@ -17,6 +17,7 @@ import {
 	PrReviewSeverity,
 	VcsRepositoryId,
 } from "@maple/domain/http"
+import { SmartAlertsShadowDecisionKind } from "@maple/domain/smart-alerts-shadow"
 import { PushSourcePlatform } from "@maple/primitives"
 import {
 	FunnelBreakdownBy,
@@ -425,6 +426,11 @@ export const AlertFlowNewSearch = Schema.Struct({
 	fromRule: StringParam,
 })
 
+/** `/alerts/smart`: `decision` keeps the list to one kind of shadow decision. */
+export const SmartAlertsSearch = Schema.Struct({
+	decision: Schema.optional(SmartAlertsShadowDecisionKind),
+})
+
 /** `/settings/ingestion/rules/new`: `template` prefills the editor from an empty-state template. */
 export const IngestRuleNewSearch = Schema.Struct({
 	template: StringParam,
@@ -590,6 +596,8 @@ export const AgentSessionsSearch = Schema.Struct({
 	models: OptionalStringArrayParam,
 	agents: OptionalStringArrayParam,
 	tools: OptionalStringArrayParam,
+	providers: OptionalStringArrayParam,
+	operations: OptionalStringArrayParam,
 	q: StringParam,
 	hasErrors: BooleanParam,
 	grouped: BooleanParam,
@@ -783,6 +791,9 @@ export const LogsSearch = Schema.Struct({
 	excludedNamespaces: OptionalStringArrayParam,
 	/** A severity floor: only logs whose severity number is this or above. */
 	minSeverity: NumberParam,
+	/** Exact OTel event names, and the events view (only records with an event name). */
+	eventNames: OptionalStringArrayParam,
+	eventsOnly: Schema.optional(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
 	attrs: OptionalStringArrayParam,
 	/** The advanced filter's clause; the facet params it sets are synced into their own params. */
 	whereClause: StringParam,
@@ -898,6 +909,9 @@ export const TracesSearch = Schema.Struct({
 	rootOnly: Schema.optional(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
 	hideNoise: Schema.optional(Schema.Union([Schema.Boolean, BooleanFromStringParam])),
 	minSpanCount: Schema.optional(Schema.Union([Schema.Number, Schema.NumberFromString])),
+	maxSpanCount: Schema.optional(Schema.Union([Schema.Number, Schema.NumberFromString])),
+	/** `missing`: only traces whose root span was never stored. `any`: those beside the rest. */
+	root: Schema.optional(Schema.Literals(["missing", "any"])),
 	whereClause: StringParam,
 	attributeFilters: Schema.optional(Schema.Array(AttributeFilterParam)),
 	resourceAttributeFilters: Schema.optional(Schema.Array(AttributeFilterParam)),
@@ -915,7 +929,7 @@ export const TracesSearch = Schema.Struct({
 	excludedNamespaces: OptionalStringArrayParam,
 	excludedHttpMethods: OptionalStringArrayParam,
 	excludedHttpStatusCodes: OptionalStringArrayParam,
-	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs"])),
+	sortBy: Schema.optional(Schema.Literals(["timestamp", "durationMs", "spanCount"])),
 	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })

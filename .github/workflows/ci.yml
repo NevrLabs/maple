@@ -42,6 +42,7 @@ jobs:
             ingest: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.ingest == 'true' }}
             collector: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.collector == 'true' }}
             browser-sdk: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.browser-sdk == 'true' }}
+            mcp-app: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.mcp-app == 'true' }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
               with:
@@ -252,8 +253,18 @@ jobs:
                         - 'packages/browser-session/**'
                         - 'packages/sdk-core/**'
                         - 'packages/tsconfig.browser.dts.json'
+                      mcp-app:
+                        - *base
+                        - 'apps/ai/mcp-app/**'
+                        - 'apps/ai/package.json'
+                        - 'apps/ai/tsconfig.json'
+                        - 'apps/ai/scripts/build-mcp-app.ts'
+                        - 'apps/ai/src/mcp/resources/**'
+                        - 'apps/ai/src/mcp/tools/trace-search-args.ts'
+                        - 'apps/landing/public/brand/logo/maple-mark-fired.svg'
+                        - 'lib/grid-engine/**'
 
-            - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+            - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
               with:
                   install_args: bun
 
@@ -402,6 +413,12 @@ jobs:
                     if: ${{ matrix.shard == 'quality' }}
                     run: bun run --cwd packages/alerting-core test src/protocols
 
+            # Runs after the parallel read-only checks above because its fixtures create temporary
+            # `.effect-audit-*` directories under the repo root to resolve workspace dependencies.
+            - name: Test Effect architecture audit and scoring CLI
+              if: ${{ matrix.shard == 'quality' }}
+              run: bun test scripts/effect-audit.test.ts
+
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
             - name: Build workspace libraries for type-aware Effect lint
@@ -498,7 +515,7 @@ jobs:
         timeout-minutes: 15
         services:
             postgres:
-                image: postgres:17-alpine
+                image: mirror.gcr.io/library/postgres:17-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428
                 env:
                     POSTGRES_USER: maple
                     POSTGRES_PASSWORD: maple
@@ -565,7 +582,7 @@ jobs:
             CLICKHOUSE_E2E_TEMPLATE_DB: __maple_e2e_schema_template__
         services:
             clickhouse:
-                image: clickhouse/clickhouse-server:26.2
+                image: mirror.gcr.io/clickhouse/clickhouse-server:26.2@sha256:c2f2605585899d5103a0447daadbc0005f362200d5f0fcca7f40db3ca0dd36dd
                 env:
                     CLICKHOUSE_USER: maple
                     CLICKHOUSE_PASSWORD: maple
@@ -629,6 +646,7 @@ jobs:
                         src/services/warehouse/aws-metrics-hourly-parity.clickhouse.e2e.test.ts
                         src/services/warehouse/security-telemetry.clickhouse.e2e.test.ts
                         src/services/warehouse/span-name-exact-match.clickhouse.e2e.test.ts
+                        src/services/warehouse/shadow-queries.clickhouse.e2e.test.ts
                         src/services/users/users-groups.clickhouse.e2e.test.ts
                         src/services/warehouse/error-fingerprint-v3.clickhouse.e2e.test.ts
                         src/services/warehouse/error-fingerprint-fuzz.clickhouse.e2e.test.ts
@@ -749,10 +767,13 @@ jobs:
                     ingest-rule-preview service-identity cost-service-links alert-preset-population
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
                     local-store-trace-index-retention self-managed-retention-sorting-key
-                    infra-metrics-hourly logs-attribute-group-by span-detail-fields
-                    trace-span-signals cookieless-visits
-                    metric-catalog-unit
+                    infra-metrics-hourly logs-attribute-group-by span-detail-fields span-log-fidelity
+                    trace-span-signals cookieless-visits trace-index-reads
+                    metric-catalog-unit metric-catalog-rollups
                     errors-spanless-readers
+                    dependency-edges
+                    local-store-dependency-edges
+                    service-dependencies
                   )
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"
@@ -988,7 +1009,7 @@ jobs:
                   install-filters: "@maple/ingest-rules"
                   turbo-cache: "false"
 
-            - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+            - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
               with:
                   workspaces: apps/ingest
 
@@ -1042,12 +1063,11 @@ jobs:
             - name: go test
               run: go test -race -count=1 ./...
 
-    # The built @maple-dev/browser in a real Chromium against a fake ingest: replay
-    # playback, privacy across every channel, unload delivery and consent.
-    browser-sdk-e2e:
-        name: Browser SDK e2e
+    # Share Chromium setup between the SDK's fake ingest and the MCP app's simulated host.
+    browser-e2e:
+        name: Browser e2e
         needs: changes
-        if: ${{ needs.changes.outputs.browser-sdk == 'true' }}
+        if: ${{ needs.changes.outputs.browser-sdk == 'true' || needs.changes.outputs.mcp-app == 'true' }}
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
@@ -1055,7 +1075,7 @@ jobs:
 
             - uses: ./.github/actions/setup
               with:
-                  install-filters: "@maple-dev/browser"
+                  install-filters: "@maple-dev/browser ${{ needs.changes.outputs.mcp-app == 'true' && '@maple/ai' || '' }}"
 
             - name: Read Playwright version
               id: playwright
@@ -1074,7 +1094,12 @@ jobs:
               working-directory: packages/browser
               run: bun run playwright install chromium
 
+            - name: Check the embedded MCP app bundle and exercise it in Chromium
+              if: ${{ needs.changes.outputs.mcp-app == 'true' }}
+              run: bun run --cwd apps/ai mcp:app:test
+
             - name: Build the SDK and run the e2e suite
+              if: ${{ needs.changes.outputs.browser-sdk == 'true' }}
               run: bun run --cwd packages/browser test:e2e
 
     # The single required check, and branch protection must require only this one:
@@ -1097,7 +1122,7 @@ jobs:
             - local-archive-native
             - ingest-rust
             - otel-collector
-            - browser-sdk-e2e
+            - browser-e2e
         steps:
             - name: Fail if any job failed or was cancelled
               if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}

@@ -47,6 +47,8 @@ import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSch
 import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
 import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
 import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
+import { SmartAlertsNotifier } from "@maple/backend/services/alerts/SmartAlertsNotifier"
+import { SmartAlertsShadowService } from "@maple/backend/services/alerts/SmartAlertsShadowService"
 
 import { PlanetScaleOAuthService } from "@maple/backend/services/auth/PlanetScaleOAuthService"
 import { AuthService } from "@maple/backend/services/auth/AuthService"
@@ -120,6 +122,7 @@ import { OrgModelProviderService } from "@maple/backend/services/org/OrgModelPro
 import { EnterpriseSsoService } from "@maple/backend/services/org/enterprise-sso/EnterpriseSsoService"
 import { ServiceMapWorldService } from "@maple/backend/services/service-map/ServiceMapWorldService"
 import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { ScrapeTargetRuntimeService } from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
 import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
 import { SlosService } from "@maple/backend/services/slos/SlosService"
 import { StatusPagesService } from "@maple/backend/services/status-pages/StatusPagesService"
@@ -181,6 +184,7 @@ import { WarehouseQueryService } from "@maple/backend/services/warehouse/Warehou
 import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
 import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
 import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
 import { OrgClickHouseSettingsService } from "@maple/backend/services/org/OrgClickHouseSettingsService"
 import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
 import { CiAnalyticsService } from "@maple/backend/services/pr-review/CiAnalyticsService"
@@ -242,17 +246,21 @@ export const HttpServicesLive = Layer.mergeAll(
 	// selfhost); the same layer object as the entry below, so both share one instance.
 	SourcesService.layer.pipe(Layer.provide(WarehouseQueryService.layer)),
 	SourceUsageService.layer,
+	OrgClickHouseRuntimeConfig.layer,
 	OrgClickHouseSettingsService.layer,
 	OrganizationService.layer,
 	OrganizationDeletionService.layer,
 	MobileDevicesService.layer,
 	AgentFeedbackService.layer,
+	SmartAlertsShadowService.layer,
+	SmartAlertsNotifier.layer.pipe(Layer.provide(SmartAlertsShadowService.layer)),
 	SavedViewsService.layer,
 	LiveActivitiesService.layer,
 	MobilePushService.layer,
 	PlanetScaleWebhookQueue.layer,
 	CancellationReviewQueue.layer,
 	ScrapeTargetsService.layer,
+	ScrapeTargetRuntimeService.layer,
 	UptimeMonitorsService.layer,
 	SlosService.layer,
 	StatusPagesService.layer,
@@ -341,9 +349,7 @@ export const HttpServicesLive = Layer.mergeAll(
 	AlertMaintenanceWindowsService.layer,
 	AlertsService.layer,
 	EscalationChainsService.layer,
-	AlertFlowsService.layer.pipe(
-		Layer.provide(Layer.mergeAll(OrganizationFeatureFlagsService.layer, AlertsService.layer)),
-	),
+	AlertFlowsService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
 	AlertFlowBacktestService.layer.pipe(Layer.provide(OrganizationFeatureFlagsService.layer)),
 	OnCallSchedulesService.layer,
 	AnomalyDetectionService.layer,

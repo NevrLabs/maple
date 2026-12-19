@@ -399,6 +399,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		session: "none",
 	},
 	{
+		path: "/lab/smart-alerts",
+		title: "Smart Alerts",
+		description:
+			"The Smart Alerts page (Effect UI) inside the real shell over fixture reads: populated with more to load, loading, waiting for a first report, warming up, scoring with nothing stored, filtered to one kind, a filter with no rows, stalled and a failed read (`?item=`); `data=worst` leads with a long service and reason.",
+		kind: "lab",
+		session: "none",
+	},
+	{
 		path: "/lab/escalation-editor",
 		title: "Escalation chain editor",
 		description:
@@ -944,7 +952,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/service-runtimes",
 		title: "Service runtimes",
 		description:
-			"The service page (Effect UI) for fleet-api, a Google Cloud Run service with no Kubernetes workloads, over one hour, with a deploy that raised errors; one state at a time (`?item=overview|operations|dependencies|deploy`): `deploy` opens that deploy's drawer.",
+			"The service page (Effect UI) for fleet-api, a Google Cloud Run service with no Kubernetes workloads, over one hour, with a deploy that raised errors; one state at a time (`?item=overview|operations|dependencies|dependencies-kinds|dependencies-empty|deploy|runtime-setup`): `deploy` opens that deploy's drawer, `dependencies-kinds` lists one dependency of every kind, `dependencies-empty` none, `runtime-setup` is the Runtime card before the Go runtime instrumentation sends anything.",
 		kind: "lab",
 		session: "none",
 	},

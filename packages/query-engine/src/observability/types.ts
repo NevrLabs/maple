@@ -63,8 +63,8 @@ export interface SearchTracesInput {
 	readonly service?: string
 	readonly spanName?: string
 	readonly spanNameMatchMode?: "exact" | "contains"
-	/** Deployment environment of the matched span (either semconv spelling). */
-	readonly environment?: string
+	/** Match any of these deployment environments (either semconv spelling). */
+	readonly environment?: string | ReadonlyArray<string>
 	readonly hasError?: boolean
 	readonly minDurationMs?: number
 	readonly maxDurationMs?: number
@@ -81,6 +81,8 @@ export interface SearchTracesInput {
 	 * traces no span of which matches. Root-level search only, at most `MAX_ANY_SPAN_FILTERS`.
 	 */
 	readonly anySpanFilters?: ReadonlyArray<AnySpanSearchFilter>
+	/** Search matching spans even without a span name. rootOnly takes precedence. */
+	readonly spanLevel?: boolean
 	readonly rootOnly?: boolean
 	readonly limit?: number
 	readonly offset?: number
@@ -216,6 +218,8 @@ export interface LogEntry {
 	readonly body: string
 	readonly traceId: string
 	readonly spanId: string
+	/** The record's OTel event name; only on a log search, and only when the record is an event. */
+	readonly eventName?: string
 	/** Every non-empty log attribute; only when the search asked for them. */
 	readonly attributes?: Readonly<Record<string, string>>
 	/** Every non-empty resource attribute, alongside `attributes`. */
@@ -377,8 +381,12 @@ export interface FindSlowTracesOutput {
 }
 
 export interface ExploreAttributesInput {
-	/** `logs` reads the log record attributes; a log's resource attributes are not catalogued. */
 	readonly source: "traces" | "logs" | "metrics" | "services"
+	/**
+	 * `resource` lists the resource attributes of the source's own rows. Absent or `span`: span
+	 * attributes for traces, log record attributes for logs, datapoint attributes for metrics.
+	 * Metrics narrowed to one metric name or one service list datapoint attributes whatever the scope.
+	 */
 	readonly scope?: "span" | "resource"
 	readonly key?: string
 	readonly service?: string
