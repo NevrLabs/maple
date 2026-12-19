@@ -5,6 +5,7 @@ import { Command, Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
 import * as Chart from "@maple/views/charts/chart"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
@@ -45,6 +46,7 @@ import type {
 import { activeFilterChips, applyBranchFilters, toggleFilterValue } from "../model/planetscale/filters"
 import { derivePlanetScaleSetup, metricsCollectionFailing } from "../model/planetscale/setup-steps"
 import { PROVIDERS } from "../../../kit/providers"
+import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { nextSort, type Sort, sortStateOf } from "../../../kit/table-sort"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraPlanetscaleDatabaseSearch } from "../../../route/search"
@@ -130,6 +132,7 @@ export const PlanetscaleDatabaseMessage = UiSchema.TaggedEnum({
 	ClickedResetTimeRange: {},
 	PickedTimeRange: { patch: TimeSearchPatch },
 	RejectedTimeRange: { maxRangeSeconds: Schema.Number },
+	GotLinkedCursor: { message: LinkedCursorMessage },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 	GotFilterSections: { message: FilterSectionsMessage },
 	ReadRememberedSections: { remembered: Schema.Record(Schema.String, Schema.Boolean) },
@@ -372,6 +375,7 @@ const DataSections = (h: H, inputs: SectionsInputs) => {
 					charts: model.charts,
 					initChart: INIT_CHART,
 					onChart: (chartId, message) => Msg.GotChartMessage({ chartId, message }),
+					onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
 					timeZone: clock.timeZone,
 				}),
 			),
@@ -494,6 +498,12 @@ export const PlanetscaleDatabasePageNoDeps = PlanetscaleDatabaseDef.make({
 					description: "",
 				}),
 			),
+		GotLinkedCursor: ($, { message }) =>
+			LinkedCursorMessage.match(message, {
+				CompletedMountLinkedCursor: () => $.model,
+				SelectedChartRange: (range) =>
+					$.run(navigate($.props.dbName, { ...$.props.search, ...zoomSearchPatch(range) })),
+			}),
 		GotChartMessage: ($, { chartId, message }) =>
 			$.evolve({
 				charts: {

@@ -4,6 +4,7 @@
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
+import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import { DateTime, Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { Navigate } from "../../../app-requests"
@@ -149,6 +150,37 @@ describe("planetscale database", () => {
 						isReplace: false,
 					})
 					s.expectExact(Navigate).resolve(Navigate, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it("dragging across the usage charts zooms the URL, keeping the branch filter and dropping the preset", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* Story.make(
+						PlanetscaleDatabasePageNoDeps,
+						databaseFixtureProps("org_acme", {}, { timePreset: "6h", branches: ["dev"] }),
+					)
+					s.resolve(ReadRememberedFilterSections, {})
+					Arr.forEach(ENTRY_READS, (name) => s.keepPending(name))
+					s.send(
+						PlanetscaleDatabaseMessage.GotLinkedCursor({
+							message: LinkedCursorMessage.SelectedChartRange({
+								startMs: Date.UTC(2026, 9, 23, 9),
+								endMs: Date.UTC(2026, 9, 23, 10),
+							}),
+						}),
+					)
+					s.expectExact(Navigate)
+					const args = s.pending[0]?.command.args
+					const url = typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
+					assert.include(url, `/infra/planetscale/${DB}?`)
+					assert.include(url, "branches=")
+					assert.include(url, "startTime=2026-10-23")
+					assert.include(url, "endTime=2026-10-23")
+					assert.notInclude(url, "timePreset=6h")
+					s.resolve(Navigate, Component.noop)
 				}),
 			),
 		).resolves.toBeUndefined())

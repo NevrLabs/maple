@@ -8,6 +8,7 @@ import type { Html } from "effect/ui/html"
 import { EMPTY_VALUE, formatPercent, formatStorageBytes } from "@maple/ui/lib/format"
 import type * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
+import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -103,6 +104,8 @@ export type UsageOptions<M> = Readonly<{
 	charts: Readonly<Record<string, Chart.Model>>
 	initChart: Chart.Model
 	onChart: (chartId: string, message: Chart.Message) => M
+	/** A finished drag across the charts, as the URL's absolute window (upstream #3503). */
+	onLinkedCursor: (message: LinkedCursorMessage) => M
 	timeZone: string
 }>
 
@@ -123,6 +126,7 @@ export const UsageSection = <M>(h: Html.H<M>, options: UsageOptions<M>) => {
 						models: options.charts,
 						initChart: options.initChart,
 						onChart: options.onChart,
+						onLinkedCursor: options.onLinkedCursor,
 						theme,
 						timeZone: options.timeZone,
 						isWaiting,
