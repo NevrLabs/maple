@@ -2491,3 +2491,25 @@ NOT deployed.
   opt-in worker's tables; a self-hosted page shows no shadow data until something writes them.
 - Leftovers: `selfhost-up-20261203` and `selfhost-homelab-up-20261209` are still on origin (the owner's to delete,
   as in run 25); the fork's lint lane was not re-measured after #3544's oxlint bump (outside the gate).
+
+## Deploy — 2026-12-19 — run 26 on CT130 and Noovoleum — decision of record, then a preflight hold on CT130
+
+Decision of record 06:58Z: Raisal, T3 Code (this Maple thread): "good, go for it.", answering the run 26 report's
+"Say the word and I'll run the CT130/Noovoleum rollout as for PR #53". Scope: `selfhost` @ gated head `3056e3a808`
+(tip `45e9174a90` = docs on top). CT130 api/alerting/scraper/electric-sync/migrate + web → `3056e3a8` (Actions images,
+`selfhost-images.yml` runs 50456887199 noovoleum / 50456889515 homelab, source `3056e3a808`; pulled from ghcr on the
+guest), PG 277 → 281 (four additive), CH 81 → 86 (ADD COLUMNs, `span_links` and `metric_resources`, MV recreations; no
+re-TTL), ~1 min writer stop; Noovoleum: infra-deploy-docker pin PR (selfhost x7 + web), merge = deploy. Ingest,
+collector and status keep their pins as in PR #53 — ingest's inputs changed in this range (`apps/ingest` encodes the
+span flags, dropped counts, observed time and event name; CT130 would jump from `up-593f6100`), so that is its own
+bump and its own question. Separate, not authorized: a destructive DB restore. Written to talos `STATUS.md`
+(`fork-deploy run26-3056e3a8 DECISION OF RECORD 2026-12-19T06:58Z`) and here.
+
+Hold 06:58Z (preflight, before anything was stopped or edited on CT130): Setup Health 35/11 at 06:53:36Z and
+06:54:23Z, same IDs and counts on both reads. **New STAT-01 (critical)**: `fresh-probe` sends span kind "Unspecified"
+(one span at 2026-12-18 09:30Z; `span-probe` sent one Internal span in the same minute — one-off probes). Growth over
+the accepted ceilings: STAT-04 3 (> 2: hermes-gateway + the two probes), RES-02 46 (> 45, unnamed: the item list caps
+at 20), LOG-02 3 (> 1: stellarc-gateway, jellyseerr, traefik; zitadel partial). Within ceilings: CFG-ATTR-01 2, ING-01 2,
+LOG-01 5, RES-04/05 51, STAT-02 1, TRC-01 1. CT130 pins read: selfhost `7c51b8eb` x5, web `7c51b8eb`, status
+`status-07818b05`, ingest/collector `up-593f6100`; PG 277, CH 81. Images dispatched 06:54Z; Noovoleum read-only prep:
+origin/main pins = PR #53's, no window in the ledger, SSO valid.
