@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { planetscaleBranchInfraTimeseriesSQL } from "./planetscale-infra"
 import { OrgId } from "@maple/domain"
+import { planetscaleInfraTimeseriesSQL } from "./planetscale-infra";
 
 describe("planetscaleBranchInfraTimeseriesSQL", () => {
 	it("scopes the same rollup to a single branch", () => {
@@ -24,9 +25,6 @@ describe("planetscaleBranchInfraTimeseriesSQL", () => {
 		expect(sql).toContain("ORDER BY bucket ASC")
 	})
 })
-import { describe, expect, it } from "vitest";
-import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse";
-import { planetscaleInfraTimeseriesSQL } from "./planetscale-infra";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 describe("planetscaleInfraTimeseriesSQL", () => {

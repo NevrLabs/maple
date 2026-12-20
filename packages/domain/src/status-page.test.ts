@@ -542,8 +542,6 @@ describe("incidentTransitionIssue", () => {
 		assert.isNull(incidentTransitionIssue("maintenance", "in_progress", "completed", ended))
 	})
 })
-import { describe, expect, it } from "vitest";
-import { StatusPageComponentId } from "@maple/primitives";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 describe("bars", () => {

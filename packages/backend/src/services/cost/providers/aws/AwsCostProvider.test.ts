@@ -12,6 +12,8 @@ import type { CostPullSource } from "../../CostProvider"
 import { AwsCostProvider } from "./AwsCostProvider"
 import { FIXTURE_ITEMS, FIXTURE_WINDOW } from "./cost-fixture"
 import { makeFakeCostExplorer } from "./fake-cost-explorer"
+import { afterEach } from "@effect/vitest";
+import { cleanupTestDbs, type TestDb } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -226,12 +228,6 @@ it.effect("AwsCostProvider", () =>
 		}
 	}),
 )
-import { afterEach, it } from "@effect/vitest";
-import { Effect } from "effect";
-import { cleanupTestDbs, executeSql, type TestDb } from "@maple/backend/testing/test-pglite";
-import { AwsConnectionService } from "../../../integrations/AwsConnectionService";
-import { AwsCostProvider } from "./AwsCostProvider";
-import { FIXTURE_WINDOW } from "./cost-fixture";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 const trackedDbs: TestDb[] = []

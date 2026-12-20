@@ -26,6 +26,9 @@ import {
 	adminGrants,
 	alertServices,
 } from "./alerts-service-test-support"
+import { Duration, Order, Schema } from "effect";
+import { executeSql } from "@maple/backend/testing/test-pglite";
+import { UPTIME_CERTIFICATE_GROUP_KEY } from "@maple/domain/uptime";
 
 const trackedDbs: TestDb[] = []
 
@@ -226,17 +229,6 @@ describe("AlertsService uptime rules", () => {
 		},
 	)
 })
-import { AlertValidationError } from "@maple/domain/http";
-import { afterEach, assert, describe, it } from "@effect/vitest";
-import { Clock, Duration, Effect, Order, Schema, Array as Arr } from "effect";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import { TestClock } from "effect/testing";
-import { AlertRuleUpsertRequest } from "@maple/domain/http";
-import { cleanupTestDbs, createTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend/testing/test-pglite";
-import { Database } from "@maple/backend/platform/DatabaseLive";
-import { AlertRules, UptimeMonitorStates, UptimeMonitors } from "@maple/db/tables";
-import { AlertRuleId as AlertRuleIdSchema, UptimeMonitorId as UptimeMonitorIdSchema } from "@maple/primitives";
-import { type UptimeCertificate, UPTIME_CERTIFICATE_GROUP_KEY } from "@maple/domain/uptime";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 // SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.

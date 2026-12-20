@@ -20,6 +20,7 @@ import { initFilterSections, ReadRememberedFilterSections } from "@maple/views/k
 import { MountServicesTable } from "./ListView"
 import { CompleteServicesReloadSpin, RefreshServices, ServicesListMessage as Msg } from "./list-messages"
 import { overviewInput, ServicesListPageNoDeps, type ServicesListModel } from "./ServicesListPage"
+import { Navigate } from "../../app-requests";
 
 type Search = typeof ServicesSearch.Type
 
@@ -250,17 +251,6 @@ describe("services list keys", () => {
 			),
 		).resolves.toBeUndefined())
 })
-import { Component } from "effect/ui";
-import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
-import { Locator, Story } from "effect/ui/testing";
-import { toLoadFailure } from "@maple/views/data/load-failure";
-import { Array as Arr, Effect, Option, Schema } from "effect";
-import { describe, expect, it } from "vitest";
-import { Navigate } from "../../app-requests";
-import { SERVICES_NOW, SERVICES_WINDOW, serviceRow } from "./list-fixture-data";
-import { servicesListFixtureProps } from "./list-fixtures";
-import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections";
-import { MountServicesTable } from "./ListView";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 // Effect UI is a public preview: every API is experimental by design here.

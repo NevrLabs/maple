@@ -19,6 +19,9 @@ import {
 import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { CostReads } from "./cost-reads"
+import { afterEach } from "@effect/vitest";
+import { Database } from "@maple/backend/platform/DatabaseLive";
+import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -638,14 +641,6 @@ describe("makeCostReads", () => {
 		}),
 	)
 })
-import { afterEach, describe, expect, it } from "@effect/vitest";
-import { Effect, Schema, Array as Arr, String as Str } from "effect";
-import { TestClock } from "effect/testing";
-import { CostBreakdownRequest, CostTimeseriesRequest, CostTotalsRequest } from "@maple/domain/http";
-import { Database } from "@maple/backend/platform/DatabaseLive";
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService";
-import { QueryEngineService, type QueryEngineServiceApi } from "@maple/backend/services/warehouse/QueryEngineService";
-import { cleanupTestDbs, createTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 const trackedDbs: TestDb[] = []

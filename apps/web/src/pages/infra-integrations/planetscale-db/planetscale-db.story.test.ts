@@ -15,6 +15,8 @@ import {
 	PlanetscaleDatabaseMessage,
 	PlanetscaleDatabasePageNoDeps,
 } from "./PlanetscaleDatabasePage"
+import { describe } from "vitest";
+import { Navigate } from "../../../app-requests";
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 
@@ -133,15 +135,6 @@ it("planetscale database", async () => {
 		),
 	).resolves.toBeUndefined()
 })
-import { Component } from "effect/ui";
-import { Story } from "effect/ui/testing";
-import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections";
-import { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor";
-import { Array as Arr, Effect, Option } from "effect";
-import { assert, describe, expect, it } from "vitest";
-import { Navigate } from "../../../app-requests";
-import { DB } from "./fixture-data";
-import { databaseFixtureProps } from "./fixtures";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 // Effect UI is a public preview: every API is experimental by design here.

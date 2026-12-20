@@ -13,6 +13,7 @@ import {
 	fileAbandonedReview,
 	type ReviewCheckpoint,
 } from "./checkpoint"
+import { type SubmitPrReviewRequest } from "@maple/domain/http";
 
 const file = (path: string): PullRequestFile => ({
 	path,
@@ -101,10 +102,6 @@ describe("fileAbandonedReview", () => {
 		}),
 	)
 })
-import { PrReviewFinding, type SubmitPrReviewRequest } from "@maple/domain/http";
-import { Array as Arr, Effect, Option } from "effect";
-import { assert, describe, it } from "@effect/vitest";
-import { renderFileDiffs } from "../../mcp/tools/pull-request";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 /**

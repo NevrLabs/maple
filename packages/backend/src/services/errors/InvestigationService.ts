@@ -30,7 +30,7 @@ import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event
 
 import type { MapleDb } from "@maple/db/client"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { Investigations, type InvestigationRow } from "@maple/db/tables"
+import { AnomalyIncidents, Investigations, type InvestigationRow } from "@maple/db/tables"
 import { DateTime, Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { setAnomalyTriageStatus } from "@maple/backend/services/alerts/anomaly/triage-status"
 import {

@@ -23,8 +23,8 @@ describe("duePollers", () => {
 		expect(duePollers([hourly], at(0))).toEqual([hourly])
 	})
 	test("cost sources ride */5 and Search Console */15", () => {
-		const cost = { _tag: "CostSource", orgId: "org", sourceId: "s" } as PollersClusterTrigger
-		const search = { _tag: "SearchConsoleSite", orgId: "org", siteId: "x" } as PollersClusterTrigger
+		const cost = { _tag: "CostSource", orgId: "org", sourceId: "s" } as unknown as PollersClusterTrigger
+		const search = { _tag: "SearchConsoleSite", orgId: "org", siteId: "x" } as unknown as PollersClusterTrigger
 		expect(duePollers([cost, search], at(5))).toEqual([cost])
 		expect(duePollers([cost, search], at(15))).toEqual([cost, search])
 	})
@@ -40,7 +40,7 @@ describe("duePollers", () => {
 			reviewId: "r",
 			commentAttempt: 0,
 			dueAt: NOW,
-		} as PollersClusterTrigger
+		} as unknown as PollersClusterTrigger
 		expect(duePollers([review], at(5))).toEqual([])
 	})
 })
@@ -48,15 +48,15 @@ describe("duePollers", () => {
 describe("dueAlerting", () => {
 	const flow = (extra: object = {}) => ({ _tag: "AlertFlowRun", orgId: "org", runId: "run", ...extra })
 	test("work is due once its own time has come, or now when it names none", () => {
-		const escalation = { _tag: "IssueEscalation", orgId: "org", escalationId: "e" } as AlertingClusterTrigger
-		const waiting = { ...escalation, dueAt: NOW + 60_000 } as AlertingClusterTrigger
+		const escalation = { _tag: "IssueEscalation", orgId: "org", escalationId: "e" } as unknown as AlertingClusterTrigger
+		const waiting = { ...escalation, dueAt: NOW + 60_000 } as unknown as AlertingClusterTrigger
 		const verification = {
 			_tag: "FixVerification",
 			orgId: "org",
 			verificationId: "v",
 			attempt: 1,
 			verifyAfter: NOW + 1,
-		} as AlertingClusterTrigger
+		} as unknown as AlertingClusterTrigger
 		expect(dueAlerting([escalation, waiting, verification], NOW)).toEqual([escalation])
 		expect(dueAlerting([verification, flow({ wakeAt: NOW + 1 })], NOW)).toEqual([])
 		expect(dueAlerting([verification, flow({ wakeAt: NOW + 1, immediate: true })], NOW)).toEqual([
@@ -91,10 +91,10 @@ describe("the seeds", () => {
 		await Effect.runPromise(
 			seed({
 				triggers: [
-					{ _tag: "CostSource", orgId: "org", sourceId: "s" } as PollersClusterTrigger,
+					{ _tag: "CostSource", orgId: "org", sourceId: "s" } as unknown as PollersClusterTrigger,
 					poller("supabase_logs"),
 					poller("vercel", { dueAt: NOW + 3_600_000 }),
-					{ _tag: "SearchConsoleSite", orgId: "org", siteId: "x", prime: true } as PollersClusterTrigger,
+					{ _tag: "SearchConsoleSite", orgId: "org", siteId: "x", prime: true } as unknown as PollersClusterTrigger,
 				],
 			}),
 		)
@@ -122,7 +122,7 @@ describe("the seeds", () => {
 				email: Option.none(),
 				statusPages: Option.none(),
 				clusterWake: Option.none(),
-			} as AlertingClusterEnvDeps,
+			} as unknown as AlertingClusterEnvDeps,
 			Promise.resolve(module),
 		)
 		await Effect.runPromise(

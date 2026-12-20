@@ -664,6 +664,17 @@ export class PlanetScaleMetricsService extends Context.Service<
 							Effect.as<OrgOutcome>({ _tag: "Polled", branches: 0, rows: 0, failed: true }),
 						),
 				}),
+			// PATCHES #33: the absolute-metrics read goes through the OAuth client and the database listing,
+			// whose refusals the per-org contract does not carry. Log and read again at the next wake, as the
+			// fleet poll does for a broken org.
+			Effect.catchIf(
+				(error) => error._tag !== "@maple/http/errors/IntegrationsPersistenceError",
+				(error) =>
+					Effect.logWarning("PlanetScale metrics poll failed").pipe(
+						Effect.annotateLogs({ orgId, error: error.message }),
+						Effect.as<OrgOutcome>({ _tag: "Polled", branches: 0, rows: 0, failed: true }),
+					),
+			),
 			)
 			if (outcome._tag === "Skipped" && TERMINAL_METRICS_SKIPS.has(outcome.reason)) {
 				return { active: false }

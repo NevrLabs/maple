@@ -37,14 +37,11 @@ const pollersModule = import("../../pollers/src/scheduled")
 const MINUTE = "* * * * *"
 const HOURLY = "0 * * * *"
 const everyMinute = { ...ALERTING_SCHEDULE[MINUTE], lanes: [...ALERTING_SCHEDULE[MINUTE].lanes, "cluster_reconcile"] }
-const withoutReconcile = (cron: string): Schedule => ({
-	...ALERTING_SCHEDULE[cron],
-	lanes: ALERTING_SCHEDULE[cron].lanes.filter((lane) => lane !== "cluster_reconcile"),
-})
+const hourlyAlerting = { ...ALERTING_SCHEDULE[HOURLY], lanes: ALERTING_SCHEDULE[HOURLY].lanes.filter((lane) => lane !== "cluster_reconcile") }
 /** Each Cloudflare worker whose crons this process stands in for; no email sender self-hosted. */
 const WORKERS: Readonly<Record<"alerting" | "pollers", Worker>> = {
 	alerting: {
-		schedule: { ...ALERTING_SCHEDULE, [MINUTE]: everyMinute, [HOURLY]: withoutReconcile(HOURLY) },
+		schedule: { ...ALERTING_SCHEDULE, [MINUTE]: everyMinute, [HOURLY]: hourlyAlerting },
 		run: async (cron, lane) =>
 			(await alertingModule).runScheduled(
 				cron === MINUTE ? HOURLY : cron,
@@ -55,7 +52,10 @@ const WORKERS: Readonly<Record<"alerting" | "pollers", Worker>> = {
 				statusPages,
 				undefined,
 				undefined,
-				alertingSeed({ env, email: Option.none(), statusPages }, alertingModule),
+				alertingSeed(
+					{ env, email: Option.none(), statusPages, clusterWake: Option.none() },
+					alertingModule,
+				),
 			) as any,
 	},
 	pollers: {

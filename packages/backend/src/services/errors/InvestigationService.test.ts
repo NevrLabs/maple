@@ -29,6 +29,9 @@ import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
 import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { InvestigationService } from "./InvestigationService"
 import { InvestigationStarter, START_FAILED_ERROR } from "./InvestigationStarter"
+import { afterEach } from "@effect/vitest";
+import { TestClock } from "effect/testing";
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -585,21 +588,6 @@ describe("InvestigationService", () => {
 		}).pipe(Effect.provide(harness.layer))
 	})
 })
-import { randomUUID } from "node:crypto";
-import { afterEach, assert, describe, it } from "@effect/vitest";
-import { ConfigProvider, Effect, Layer, Schema, Array as Arr, Clock } from "effect";
-import { TestClock } from "effect/testing";
-import { AiTriageEvidence, AiTriageResult, InvestigationCreateRequest, InvestigationFreeformSubject, InvestigationIncidentSubject, InvestigationSubjectSnapshot, InvestigationStartFailedError, InvestigationTransitionError, SubmitDiagnosisRequest } from "@maple/domain/http";
-import { AnomalyIncidentId } from "@maple/primitives";
-import type { ChatTurnOrigin } from "@maple/domain/chat-session";
-import { AnomalyIncidents, ErrorIssueEvents, ErrorIssues, Investigations } from "@maple/db/tables";
-import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake";
-import { envPorts } from "@maple/backend/platform/env-ports-worker";
-import { Env } from "@maple/backend/platform/Env";
-import { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive";
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite";
-import { InvestigationService } from "./InvestigationService";
-import { InvestigationStarter, START_FAILED_ERROR } from "./InvestigationStarter";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 const createdDbs: TestDb[] = []

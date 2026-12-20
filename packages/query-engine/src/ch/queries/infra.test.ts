@@ -27,6 +27,7 @@ import {
 	infraPresenceQuery,
 } from "./infra"
 import { OrgId } from "@maple/domain"
+import { DateTime } from "effect";
 
 const baseParams = {
 	orgId: OrgId.make("org_1"),
@@ -425,10 +426,6 @@ describe("infra rows decode timestamps to DateTime.Utc", () => {
 		)
 	}
 })
-import { describe, expect, it } from "@effect/vitest";
-import { DateTime } from "effect";
-import { compileUnionUnsafe } from "@maple-dev/effect-orm/clickhouse";
-import { podFacetsQuery } from "./infra";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 describe("podFacetsQuery", () => {

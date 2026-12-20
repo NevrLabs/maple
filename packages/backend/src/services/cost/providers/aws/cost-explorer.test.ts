@@ -312,10 +312,6 @@ describe("pullCostExplorer", () => {
 		}),
 	)
 })
-import { assert, describe, it } from "@effect/vitest";
-import { Effect, Order, Array as Arr } from "effect";
-import { FIXTURE_DETAILED, FIXTURE_ITEMS } from "./cost-fixture";
-import { pullCostExplorer } from "./cost-explorer";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 // What an assumed role signs with. The fake accepts any session key with a token.

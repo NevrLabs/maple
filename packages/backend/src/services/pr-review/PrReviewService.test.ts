@@ -71,6 +71,8 @@ import {
 	type PrReviewTelemetryServiceApi,
 } from "./telemetry/PrReviewTelemetryService"
 import { at } from "../../testing/indexed"
+import { afterEach } from "@effect/vitest";
+import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -3183,18 +3185,6 @@ describe("PrReviewService before-merge steps across pushes", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { prFiles: [secretFile("BILLING_TOKEN")], replies })))
 	})
 })
-import { afterEach, assert, describe, it } from "@effect/vitest";
-import { type PullRequestEventJob, PrReviewOrgSettings, PrReviewReport, PrReviewRepositoryConfig, SubmitPrReviewRequest } from "@maple/domain/http";
-import { PrReviewFindingEmbeddings, PrReviewFindings, PrReviews } from "@maple/db/tables";
-import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake";
-import { Effect, Option, Array as Arr, String as Str } from "effect";
-import { Database } from "@maple/backend/platform/DatabaseLive";
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite";
-import { upsertReposFor } from "@maple/backend/services/integrations/vcs/__tests__/harness";
-import { asUserId } from "@maple/backend/services/integrations/vcs/__tests__/harness";
-import { VcsProviderRegistry } from "@maple/backend/services/integrations/vcs/VcsProviderRegistry";
-import { VcsRepository } from "@maple/backend/services/integrations/vcs/VcsRepository";
-import { PrReviewService } from "./PrReviewService";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 /**

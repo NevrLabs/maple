@@ -658,9 +658,6 @@ describe("times", () => {
 		).toHaveLength(2)
 	})
 })
-import { Option, Schema, Array as Arr, String as Str } from "effect";
-import { describe, expect, it } from "vitest";
-import { FIXTURE_NOW, fixtureComponentId, makeComponent, makeDays, makeSnapshot } from "./fixtures";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 /** The text after the first `open`, up to the next `close`; "" when `open` is absent. */

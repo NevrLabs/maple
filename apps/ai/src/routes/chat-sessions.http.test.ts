@@ -24,6 +24,8 @@ import { Investigations } from "@maple/db/tables"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ChatConnectorId, ChatConversationKey } from "@maple/primitives"
 import { ChatSessionsRouter } from "./chat-sessions.http"
+import { afterEach } from "@effect/vitest";
+import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -579,16 +581,6 @@ describe("ChatSessionsRouter", () => {
 		})
 	})
 })
-import { afterEach, assert, describe, it } from "@effect/vitest";
-import { InvestigationFreeformSubject, InvestigationId, OrgId, RoleName } from "@maple/domain/http";
-import * as Policy from "@maple/domain/policy";
-import { Clock, Effect, Layer, Schema } from "effect";
-import { Env } from "@maple/backend/platform/Env";
-import { Database } from "@maple/backend/platform/DatabaseLive";
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite";
-import { AuthService } from "@maple/backend/services/auth/AuthService";
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService";
-import { Investigations } from "@maple/db/tables";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 const trackedDbs: TestDb[] = []

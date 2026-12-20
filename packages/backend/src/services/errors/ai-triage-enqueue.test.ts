@@ -11,6 +11,8 @@ import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { type MaybeEnqueueTriageInput, maybeEnqueueTriage as enqueueTriage } from "./ai-triage-enqueue"
 import { InvestigationStarter } from "./InvestigationStarter"
 import { IncidentClassifier } from "./IncidentClassifier"
+import { afterEach } from "@effect/vitest";
+import { cleanupTestDbs, type TestDb } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -395,14 +397,6 @@ describe("maybeEnqueueTriage", () => {
 		}),
 	)
 })
-import { afterEach, it } from "@effect/vitest";
-import { Clock, ConfigProvider, Effect, Layer } from "effect";
-import { IncidentTriageVerdict } from "@maple/domain/http";
-import { AiTriageSettings, ErrorIssues } from "@maple/db/tables";
-import { Database } from "@maple/backend/platform/DatabaseLive";
-import { ChatSessions } from "@maple/backend/platform/bindings";
-import { cleanupTestDbs, type TestDb } from "@maple/backend/testing/test-pglite";
-import { maybeEnqueueTriage as enqueueTriage } from "./ai-triage-enqueue";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 const createdDbs: TestDb[] = []

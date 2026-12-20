@@ -53,6 +53,8 @@ import {
 	AiCreditsExhausted,
 } from "@maple/backend/services/billing/AiCredits"
 import { admissionRefusal, auditWithAgents, toSandboxStepError } from "./workflow.run"
+import { afterEach } from "@effect/vitest";
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -2062,17 +2064,6 @@ const flakyStore = (method: "finishRun" | "setExecutionProfile") =>
 			},
 		}
 	})
-import { afterEach, assert, describe, it } from "@effect/vitest";
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver";
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite";
-import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService";
-import { ExecutorService } from "@maple/backend/services/sandbox/ExecutorService";
-import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore";
-import { UserId } from "@maple/primitives";
-import { AuditAgentError, AuditStoreError } from "@maple/security-audit";
-import { Number as Num, ConfigProvider, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect";
-import { HttpClient, HttpClientResponse } from "effect/http";
-import { AiCredits, AiCreditsExhausted } from "@maple/backend/services/billing/AiCredits";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 const trackedDbs: TestDb[] = []

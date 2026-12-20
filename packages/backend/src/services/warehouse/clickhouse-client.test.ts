@@ -132,8 +132,6 @@ describe("customer ClickHouse read-only raw SQL", () => {
 		}),
 	)
 })
-import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 describe("createClickHouseSqlClient.insert selfhost wire framing", () => {

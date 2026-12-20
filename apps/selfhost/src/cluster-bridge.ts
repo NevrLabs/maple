@@ -91,7 +91,7 @@ export const runEach = <A>(items: ReadonlyArray<A>, run: (item: A) => EffectOf<u
 				Effect.withSpan("selfhost.cluster_bridge.trigger"),
 				Effect.catchCause((cause) =>
 					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt()
+						? Effect.interrupt
 						: Effect.logError("Cluster bridge trigger failed", cause),
 				),
 			),
