@@ -2646,3 +2646,42 @@ the merge). Written 2026-12-19T23:1xZ.
   blocker forward without re-running the analysis unless the cluster-wake contract changes (compare
   `git diff 4fc1f572f5..upstream/main -- apps/{alerting,pollers}/src/{schedule,scheduled}.ts
   packages/backend/src/platform/cluster-wake.ts`) or the owner decides.
+## Run 28 — 2026-12-20 — IN PROGRESS: 89480bf567 → 9c9deafc32 staged; the cluster-wake bridge awaits the owner's choice
+
+Status: **IN PROGRESS (interactive thread). Not merged, not gated, nothing pushed but this entry.** Last completed run remains 26
+(`89480bf567`); run 27's block (upstream #3542) stands — `git diff 4fc1f572f5..upstream/main -- apps/{alerting,pollers}/src/schedule.ts
+apps/{alerting,pollers}/src/scheduled.ts packages/backend/src/platform/cluster-wake.ts
+packages/backend/src/services/integrations/poller-cluster.ts` is empty. Mirror `main` stays at `4fc1f572f5` (upstream/main is
+`9c9deafc32`: landing/docs twice and the Smart Alerts decision-sample web commit). Written 2026-12-20T06:20:31Z.
+
+- **Owner direction (chat, 2026-12-20, verbatim):** "keep our fork as close as upstream as possible" — the answer to run 27's A/B/C.
+  It reads two ways, so the thread asked one question in place (09:45 WIB, recommended first). **No answer yet.** The choices as put:
+  1. cron bridge (recommended): fork-only lanes over upstream's surviving sweeps, no upstream file modified, behaviour unchanged;
+  2. in-process cluster stand-in over upstream's entities;
+  3. take upstream as-is — cost sync, Cloudflare analytics, PlanetScale metrics, escalations, alert flows and fix verification
+     stop on CT130 and Noovoleum.
+  **No lane is added or dropped before the answer.** The merge is common to all three.
+- **One writer.** Staged in `~/.local/share/terminus/maple-sync/wt/sync28` (branch `selfhost-up-20261220`, local only; merge in
+  progress on `c4d8f9581`). A tick or another session must not start a parallel sync: adopt it through
+  `~/.local/share/terminus/maple-sync/sync28-HANDOFF.md` (state, tools, next steps).
+- Frozen: selfhost tip `c4d8f95818` (docs on gated `b75a297987`), upstream `9c9deafc329fc48c98e4673a1c386ba4467880ad`, base
+  `89480bf567`. Range 25 commits; `merge-tree` pre-list 49 conflicted paths (42 content, 7 modify/delete), the set run 27 listed.
+- Resolved and staged (22 of 49). All 9 source files:
+  - `apps/{alerting,pollers}/src/scheduled.ts`, `apps/{alerting,org-eraser}/src/worker.ts`, `apps/api/src/worker/bindings.ts`:
+    upstream's side plus the fork's `env-ports-worker` / `chat-sessions-worker` imports. Residual against upstream equals the fork's
+    delta; upstream left `env-ports.ts` and `chat-sessions.ts` unchanged. The four wake ports are `serviceOption`: nothing for `ports.ts`.
+  - `PlanetScaleMetricsService.ts`: upstream's import split plus `IntegrationsUpstreamError` (#33/#35).
+  - `uptime-monitors.http.ts`: upstream's `toCamelKeys(rest)` carries `tier`, so #13's two hand-written create/update lines are
+    superseded; the response `tier` line stays.
+  - `PlanetscaleDatabasePage.ts`: upstream's `FrameMessageFields` / `frameHandlers`; #33's `GotLinkedCursor` message and handler kept.
+  - `InvestigationService.ts`: `settleAnomalyTriage` rebuilt on upstream's shape (`first` / `rest`, hoisted `triageStatus`, the
+    `setAnomalyTriageStatus` helper) with #38's `FOR UPDATE` fence inside a transaction. Not typechecked yet.
+  - 11 suites whose fork changes sit only at base lines upstream left untouched, and the two SQL baselines (upstream #3553 retired
+    them: deleted).
+- Left unmerged (27): 22 suites where #3553's pruning meets the fork's tests (50 edit collisions; 27 relocated fork blocks, 15 of them
+  single fields such as `investigationPass: 1` inside upstream tests) and the 5 fork-touched suites #3553 deleted. Rule: upstream's
+  pruned file plus only the tests the fork added for its own behaviour; a fork line is never dropped or kept without reading it.
+- Two lessons: (1) the fork's lines can sit inside the fork's *side* of a hunk — "take upstream's side" deleted #33's handler with no
+  marker to show it, and only the residual against upstream (`git diff <upstream> -- <file>`) exposed it: that residual must equal the
+  fork's delta unless the difference is explained; (2) `merge-tree`'s conflict count is not the work: the text merge left
+  `settleAnomalyTriage` incoherent outside the marker as well as inside it.
