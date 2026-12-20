@@ -127,7 +127,9 @@ describe("pullCostExplorer", () => {
 				assert.lengthOf(fake.requests, 12)
 				assert.deepStrictEqual(
 					Arr.map(fake.requests, (request) => [
-						request.Filter?.Dimensions.Values[0] ?? "(all)",
+						request.Filter?.And?.[0]?.Dimensions?.Values[0] ??
+							request.Filter?.Dimensions?.Values[0] ??
+							"(all)",
 						request.NextPageToken ?? "(first)",
 					]),
 					[
@@ -142,7 +144,8 @@ describe("pullCostExplorer", () => {
 						["global", "(first)"],
 						["us-east-1", "(first)"],
 						["us-east-1", "page-4"],
-					],
+							["Credit", "(first)"],
+						],
 				)
 				assert.deepStrictEqual(paged.rows, whole.rows)
 			}

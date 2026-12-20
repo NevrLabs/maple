@@ -72,7 +72,7 @@ import {
 } from "./telemetry/PrReviewTelemetryService"
 import { at } from "../../testing/indexed"
 import { afterEach } from "@effect/vitest";
-import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite";
+import { cleanupTestDbs } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -1036,7 +1036,7 @@ describe("PrReviewService.onPullRequestEvent", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { begun, queued })))
 	})
 	it.effect("a partial filed for a review found running completes only one still running", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const comments: Array<string> = []
 		return Effect.gen(function* () {
 			yield* seed(true)
@@ -1067,7 +1067,7 @@ describe("PrReviewService.onPullRequestEvent", () => {
 	})
 
 	it.effect("`from` never widens to a finished review: one already completed stays as it is", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const comments: Array<string> = []
 		return Effect.gen(function* () {
 			yield* seed(true)

@@ -31,7 +31,8 @@ import { InvestigationService } from "./InvestigationService"
 import { InvestigationStarter, START_FAILED_ERROR } from "./InvestigationStarter"
 import { afterEach } from "@effect/vitest";
 import { TestClock } from "effect/testing";
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite";
+import { cleanupTestDbs, type TestDb } from "@maple/backend/testing/test-pglite";
+import { STALE_MS } from "./investigation-stale";
 
 const freshDb = useFreshTestDb()
 
@@ -739,7 +740,7 @@ describe("InvestigationService", () => {
 	it.effect("leaves the badge with the newer reservation when a failed start comes in late", () => {
 		const session = { onBegin: (): Promise<void> => Promise.reject(new Error("session unreachable")) }
 		const chat = chatSessionHarness(session)
-		const testDb = createTestDb(createdDbs)
+		const testDb = freshDb()
 		// Looks before every statement of the failing restart, and acts once its start has failed the row.
 		let calls = 0
 		let armed: { readonly at: number; readonly hook: Effect.Effect<void> } | undefined
@@ -852,7 +853,7 @@ describe("InvestigationService", () => {
 
 	it.effect("leaves a restarted badge pending when the stale sweep's failure reaches it late", () => {
 		const chat = chatSessionHarness()
-		const testDb = createTestDb(createdDbs)
+		const testDb = freshDb()
 		// Looks before every statement of the read that sweeps, and acts once the sweep has failed the row.
 		let calls = 0
 		let armed: { readonly at: number; readonly hook: Effect.Effect<void> } | undefined
@@ -964,7 +965,7 @@ describe("InvestigationService", () => {
 	it.effect("settles a swept anomaly's badge as skipped when nothing took the row", () => {
 		const chat = chatSessionHarness()
 		const layer = InvestigationService.layer.pipe(
-			Layer.provideMerge(createTestDb(createdDbs).layer),
+			Layer.provideMerge(freshDb().layer),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
@@ -1030,7 +1031,7 @@ describe("InvestigationService", () => {
 
 	it.effect("leaves a restarted badge pending when an older resolution reaches it late", () => {
 		const chat = chatSessionHarness()
-		const testDb = createTestDb(createdDbs)
+		const testDb = freshDb()
 		// Looks before every statement of the status change, and acts once it has resolved the row.
 		let calls = 0
 		let armed: { readonly at: number; readonly hook: Effect.Effect<void> } | undefined
@@ -1208,7 +1209,7 @@ describe("InvestigationService", () => {
 
 	it.effect("keeps the failure when the badge settlement fails", () => {
 		const chat = chatSessionHarness()
-		const testDb = createTestDb(createdDbs)
+		const testDb = freshDb()
 		// Looks before every statement of the read that sweeps, and drops the connection under the
 		// badge settlement, once the sweep has failed the row.
 		let calls = 0

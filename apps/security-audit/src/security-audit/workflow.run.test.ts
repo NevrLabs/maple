@@ -246,6 +246,77 @@ const Charge = Schema.Struct({
 const decodeCharge = Schema.decodeUnknownSync(Schema.fromJsonString(Charge))
 
 describe("auditWithAgents", () => {
+	const spentCredits = () => {
+		let asked = 0
+		const layer = Layer.succeed(AiCredits, {
+			ensure: () => {
+				asked++
+				return Effect.fail(
+					new AiCreditsExhausted({ message: "no credits", reason: "no_credits", resetsAt: null }),
+				)
+			},
+		})
+		return { layer, asked: () => asked }
+	}
+	const withoutCredits = (layer: Layer.Layer<AiCredits>) =>
+	const refusedForNoCredits = (
+		row: Option.Option<{ readonly incompleteReason: string | null } | undefined>,
+	) => Option.map(row, (r) => Str.includes("org_no_ai_credits")(r?.incompleteReason ?? ""))
+
+	const meteredCredits = () => {
+		let asked = 0
+		let exhausted = false
+		const layer = Layer.succeed(AiCredits, {
+			ensure: () => {
+				asked++
+				return exhausted
+					? Effect.fail(
+							new AiCreditsExhausted({
+								message: "no credits",
+								reason: "no_credits",
+								resetsAt: null,
+							}),
+						)
+					: Effect.void
+			},
+		})
+		return { layer, asked: () => asked, exhaust: () => void (exhausted = true) }
+	}
+	const withBilling = (credits: Layer.Layer<AiCredits>) => {
+		const charges: Array<{ readonly key: string | undefined; readonly body: typeof Charge.Type }> = []
+		const recording = HttpClient.make((request) =>
+			Effect.sync(() => {
+				const text =
+					request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "{}"
+				charges.push({ key: request.headers["idempotency-key"], body: decodeCharge(text) })
+				return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
+			}),
+		)
+		const layers = Effect.provide([
+			Layer.succeed(ExecutorService, unboundExecutor),
+			SecurityAuditStore.layer.pipe(Layer.provide(freshDb().layer)),
+			credits,
+			BillingCustomerResolver.standalone,
+			Layer.succeed(HttpClient.HttpClient, recording),
+			ConfigProvider.layer(
+				ConfigProvider.fromUnknown({
+					AUTUMN_SECRET_KEY: "am_sk_test",
+					SECURITY_AUDIT_SANDBOX_FEE_USD: "0.05",
+				}),
+			),
+		])
+		return { layers, charges }
+	}
+	const evictWhere = (recorded: Map<string, unknown>, gone: (name: string) => boolean) => {
+		for (const name of recorded.keys()) if (gone(name)) recorded.delete(name)
+	}
+	const evictFrom = (recorded: Map<string, unknown>, first: (name: string) => boolean, keep: boolean) => {
+		const at = Arr.findFirstIndex([...recorded.keys()], first)
+		assert.isTrue(Option.isSome(at))
+		const index = Option.getOrThrow(at) + (keep ? 1 : 0)
+		for (const name of [...recorded.keys()].slice(index)) recorded.delete(name)
+	}
+
 	it.effect("warns and still audits when the repository's directories cannot be listed", () =>
 		Effect.gen(function* () {
 			yield* Effect.gen(function* () {
@@ -2454,22 +2525,9 @@ describe("auditWithAgents", () => {
 			}).pipe(Effect.provide(testLayer())),
 	)
 	/** AI credits with none to spend, counting how often a run asks for them. */
-	const spentCredits = () => {
-		let asked = 0
-		const layer = Layer.succeed(AiCredits, {
-			ensure: () => {
-				asked++
-				return Effect.fail(
-					new AiCreditsExhausted({ message: "no credits", reason: "no_credits", resetsAt: null }),
-				)
-			},
-		})
-		return { layer, asked: () => asked }
-	}
-	const withoutCredits = (layer: Layer.Layer<AiCredits>) =>
 		Effect.provide([
 			Layer.succeed(ExecutorService, unboundExecutor),
-			SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+			SecurityAuditStore.layer.pipe(Layer.provide(freshDb().layer)),
 			layer,
 			BillingCustomerResolver.standalone,
 			Layer.succeed(
@@ -2477,64 +2535,8 @@ describe("auditWithAgents", () => {
 				HttpClient.make(() => Effect.die("no network in tests")),
 			),
 		])
-	const refusedForNoCredits = (
-		row: Option.Option<{ readonly incompleteReason: string | null } | undefined>,
-	) => Option.map(row, (r) => Str.includes("org_no_ai_credits")(r?.incompleteReason ?? ""))
 	/** AI credits that answer as a metered plan does, switching to exhausted when told, counting the asks. */
-	const meteredCredits = () => {
-		let asked = 0
-		let exhausted = false
-		const layer = Layer.succeed(AiCredits, {
-			ensure: () => {
-				asked++
-				return exhausted
-					? Effect.fail(
-							new AiCreditsExhausted({
-								message: "no credits",
-								reason: "no_credits",
-								resetsAt: null,
-							}),
-						)
-					: Effect.void
-			},
-		})
-		return { layer, asked: () => asked, exhaust: () => void (exhausted = true) }
-	}
 	/** A run with billing wired as in production: each charge recorded instead of sent. */
-	const withBilling = (credits: Layer.Layer<AiCredits>) => {
-		const charges: Array<{ readonly key: string | undefined; readonly body: typeof Charge.Type }> = []
-		const recording = HttpClient.make((request) =>
-			Effect.sync(() => {
-				const text =
-					request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "{}"
-				charges.push({ key: request.headers["idempotency-key"], body: decodeCharge(text) })
-				return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
-			}),
-		)
-		const layers = Effect.provide([
-			Layer.succeed(ExecutorService, unboundExecutor),
-			SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
-			credits,
-			BillingCustomerResolver.standalone,
-			Layer.succeed(HttpClient.HttpClient, recording),
-			ConfigProvider.layer(
-				ConfigProvider.fromUnknown({
-					AUTUMN_SECRET_KEY: "am_sk_test",
-					SECURITY_AUDIT_SANDBOX_FEE_USD: "0.05",
-				}),
-			),
-		])
-		return { layers, charges }
-	}
-	const evictWhere = (recorded: Map<string, unknown>, gone: (name: string) => boolean) => {
-		for (const name of recorded.keys()) if (gone(name)) recorded.delete(name)
-	}
-	const evictFrom = (recorded: Map<string, unknown>, first: (name: string) => boolean, keep: boolean) => {
-		const at = Arr.findFirstIndex([...recorded.keys()], first)
-		assert.isTrue(Option.isSome(at))
-		const index = Option.getOrThrow(at) + (keep ? 1 : 0)
-		for (const name of [...recorded.keys()].slice(index)) recorded.delete(name)
-	}
 	it.effect(
 		"a replay bills a recorded attempt on the account it ran on, asking Maple's credits for nothing",
 		() => {

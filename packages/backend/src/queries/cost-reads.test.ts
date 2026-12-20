@@ -20,7 +20,7 @@ import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { CostReads } from "./cost-reads"
 import { afterEach } from "@effect/vitest";
-import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite";
+import { cleanupTestDbs } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -640,7 +640,7 @@ describe("makeCostReads", () => {
 		}),
 	)
 	it.effect("keeps a large credit as a series of its own, below zero", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			yield* insertSources(testDb, [{ id: SOURCE_A }])
 			// What the warehouse answers when the top keys rank by size: the credit before the small charge.

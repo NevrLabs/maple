@@ -819,7 +819,7 @@ describe("UptimeMonitorsService backing alert rule", () => {
 
 	// Selfhost fork (PATCHES #13): severity follows the tier; info monitors never alert.
 	it.effect("backs a core monitor with a critical rule and keeps an info monitor's rule disabled", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		return Effect.gen(function* () {
 			const service = yield* UptimeMonitorsService
 			const core = yield* service.create(ORG, {

@@ -551,8 +551,6 @@ describe("ChatSessionsRouter", () => {
 		const readHistory = (stub: () => Partial<ChatSessionStub>) =>
 			Effect.gen(function* () {
 				const result = { status: 0, retryAfter: "", body: "" }
-				const testDb = createTestDb(trackedDbs)
-				yield* seedInvestigation(testDb)
 				yield* withHandler(
 					testDb,
 					[],
@@ -583,7 +581,7 @@ describe("ChatSessionsRouter", () => {
 	it.effect("answers 404 to an investigation nobody created, and starts no turn", () => {
 		// The blocker: a well-formed `<org>:inv-<uuid>` used to reach the session port, and the
 		// self-host shim opens (creates!) that session's SQLite file on its first method call.
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const turns: Array<BeginTurnInput> = []
 		const missing = Schema.decodeSync(InvestigationId)("00000000-0000-4000-8000-999999999999")
 		return Effect.gen(function* () {
@@ -608,7 +606,7 @@ describe("ChatSessionsRouter", () => {
 	})
 
 	it.effect("answers 404 to an inv- tab that is not an investigation id at all", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const turns: Array<BeginTurnInput> = []
 		return Effect.gen(function* () {
 			yield* seedInvestigation(testDb)
@@ -634,7 +632,7 @@ describe("ChatSessionsRouter", () => {
 	})
 
 	it.effect("never opens another org's investigation under the caller's own prefix", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		let opened = 0
 		return Effect.gen(function* () {
 			yield* seedInvestigation(testDb, Schema.decodeSync(OrgId)("org_other"))
@@ -702,7 +700,7 @@ describe("ChatSessionsRouter", () => {
 	it.effect(
 		"lets a custom role drive an investigation only when it may ask Maple AI and run investigations",
 		() => {
-			const testDb = createTestDb(trackedDbs)
+			const testDb = freshDb()
 			const turns: Array<BeginTurnInput> = []
 			const driver: Policy.Grants = ["telemetry:read", "ai:ask", "investigations:run"]
 			return Effect.gen(function* () {
@@ -761,7 +759,7 @@ describe("ChatSessionsRouter", () => {
 		const readHistory = (stub: () => Partial<ChatSessionStub>) =>
 			Effect.gen(function* () {
 				const result = { status: 0, retryAfter: "", body: "" }
-				const testDb = createTestDb(trackedDbs)
+				const testDb = freshDb()
 				yield* seedInvestigation(testDb)
 				yield* withHandler(
 					testDb,
