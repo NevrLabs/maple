@@ -1253,15 +1253,27 @@ live target with its due time and hands the list to its `seedCluster` parameter;
 through the same exported entry point its entity would have called (`runCostSourceWake`, `runIntegrationWake`,
 `runSearchConsoleWake`, and the alerting `run*Wake` functions). Each poller kind keeps the cron its lane rode before
 #3542 (`supabase_logs` every minute, the rest `*/5`, `*/15` or hourly); alerting work was minute-clocked before too.
-No upstream file is modified. Post-merge PR reviews are not bridged: they run in `apps/ai`, which the selfhost
-does not host.
+No upstream file is modified. Post-merge PR reviews need no bridge: upstream's `cluster_reconcile` lane advances
+due post-merge rows itself (`PrReviewPostMergeService.runTick`) before it calls the seed, so on the selfhost they
+run every minute instead of every five; the list handed to the seed holds integration pollers only.
+
+**Only the bridge lane changes crons.** Upstream's `runScheduled` takes a lane only when it belongs to the cron
+it is handed, and the bridge lane is an hourly lane upstream: it is handed that cron, every other lane keeps the
+one it fired on (`upstreamCron`). The first wiring handed the hourly cron to every lane of the minute schedule,
+which upstream would have skipped: no alert evaluation, error grouping or status-page publishing, on both
+deployments, behind green gates. The pre-deploy review caught it; `cluster-bridge.test.ts` now walks every lane
+of every cron the scheduler fires through upstream's own lane tables. The pollers' bridge fire takes the longest
+budget of the lanes it stands in for (15 minutes; they had 110 seconds to 15 minutes); alerting's keeps upstream's
+110 seconds, as every tick it absorbed had.
 
 **Difference from upstream's model, by design:** no per-entity alarm chain and no immediate wake from the process that
 created the item (the wake ports stay unbound); an item waits for the next minute's reconcile, as it waited for the
-next cron tick before #3542.
+next cron tick before #3542. One bridge lane per worker: a slow poller holds up the rest of that fire, where
+before each poller kind had a lane of its own.
 
 **Verify after rebase:** `bun test apps/selfhost/src/cluster-bridge.test.ts` (due-time rule, lane cadence, both seeds
-against fake modules; in the gate's `bun test apps/selfhost/src` step). Live: `POST /fire?cron=*+*+*+*+*&worker=pollers`
+against fake modules, and `the schedules the selfhost fires`: every lane accepted by upstream for the cron it is
+handed, the bridge lane's placement, the budgets; in the gate's `bun test apps/selfhost/src` step). Live: `POST /fire?cron=*+*+*+*+*&worker=pollers`
 then `/health` shows the lane; cost sync and Cloudflare analytics rows keep arriving.
 
 **Retire:** delete `cluster-bridge.ts`, its test and the two call sites in `alerting.ts` when upstream ships a

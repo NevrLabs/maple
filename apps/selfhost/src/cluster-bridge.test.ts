@@ -1,11 +1,26 @@
-// NevrLabs selfhost: the cron bridge's due-time rule and its two seeds, against fake upstream modules.
+// NevrLabs selfhost: the cron bridge's due-time rule, its two seeds and the schedules it is wired into,
+// against fake upstream modules and upstream's own schedule tables.
 import { describe, expect, setSystemTime, test } from "bun:test"
 import { Effect, Option } from "effect"
 import type { AlertingClusterTrigger, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import type { AlertingClusterEnvDeps } from "../../alerting/src/scheduled"
 import type * as AlertingModule from "../../alerting/src/scheduled"
 import type * as PollersModule from "../../pollers/src/scheduled"
-import { alertingSeed, dueAlerting, duePollers, pollersSeed, runEach } from "./cluster-bridge"
+import { ALERTING_SCHEDULE, isLaneOf as alertingLaneOf } from "../../alerting/src/schedule"
+import { POLLERS_SCHEDULE, isLaneOf as pollersLaneOf } from "../../pollers/src/schedule"
+import {
+	alertingSchedule,
+	alertingSeed,
+	BRIDGE_LANE,
+	dueAlerting,
+	duePollers,
+	HOURLY,
+	MINUTE,
+	pollersSchedule,
+	pollersSeed,
+	runEach,
+	upstreamCron,
+} from "./cluster-bridge"
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 20, 3, minute))
 const poller = (kind: string, extra: object = {}) =>
@@ -33,7 +48,7 @@ describe("duePollers", () => {
 		const now = poller("supabase_logs", { dueAt: NOW })
 		expect(duePollers([later, now], at(5))).toEqual([now])
 	})
-	test("a post-merge review needs apps/ai, which the selfhost does not host", () => {
+	test("a post-merge review is not the bridge's to run: upstream's reconcile lane advances those rows itself", () => {
 		const review = {
 			_tag: "PostMergeReview",
 			orgId: "org",
@@ -138,5 +153,40 @@ describe("the seeds", () => {
 			] as unknown as ReadonlyArray<AlertingClusterTrigger>),
 		)
 		expect(calls.sort()).toEqual(["delivery", "domain", "escalation", "fix", "flow", "member", "smart"])
+	})
+})
+
+describe("the schedules the selfhost fires", () => {
+	const workers = [
+		["alerting", alertingSchedule(), alertingLaneOf],
+		["pollers", pollersSchedule(), pollersLaneOf],
+	] as const
+
+	test("every lane is one upstream's scheduler accepts for the cron it is handed", () => {
+		const refused = workers.flatMap(([worker, schedule, laneOf]) =>
+			Object.entries(schedule).flatMap(([cron, { lanes }]) =>
+				lanes
+					.filter((lane) => !laneOf(upstreamCron(cron, lane), lane))
+					.map((lane) => `${worker} ${cron} ${lane}`),
+			),
+		)
+		expect(refused).toEqual([])
+	})
+
+	test("the bridge lane fires every minute here and no longer rides the hourly fire", () => {
+		for (const [, schedule] of workers) {
+			expect(schedule[MINUTE]!.lanes).toContain(BRIDGE_LANE)
+			expect(schedule[HOURLY]!.lanes).not.toContain(BRIDGE_LANE)
+		}
+		expect(upstreamCron(MINUTE, BRIDGE_LANE)).toBe(HOURLY)
+	})
+
+	test("a fire keeps upstream's budget; the pollers' bridge fire takes the hourly lane's, the longest", () => {
+		expect(alertingSchedule()[MINUTE]!.deadline).toBe(ALERTING_SCHEDULE[MINUTE].deadline)
+		for (const [cron, { deadline }] of Object.entries(POLLERS_SCHEDULE)) {
+			if (cron !== MINUTE) expect(pollersSchedule()[cron]!.deadline).toBe(deadline)
+		}
+		expect(pollersSchedule()[MINUTE]!.deadline).toBe("15 minutes")
+		expect(pollersSchedule()[MINUTE]!.lanes).toEqual([BRIDGE_LANE])
 	})
 })

@@ -4,6 +4,8 @@ import type { AlertingClusterTrigger, PollersClusterTrigger } from "@maple/backe
 import type { AlertingClusterEnvDeps } from "../../alerting/src/scheduled"
 import type { AlertingWorkerEnv } from "../../alerting/src/worker"
 import type { PollersWorkerEnv } from "../../pollers/src/worker"
+import { ALERTING_SCHEDULE } from "../../alerting/src/schedule"
+import { POLLERS_SCHEDULE } from "../../pollers/src/schedule"
 import { cronMatches } from "./cron"
 
 /**
@@ -16,6 +18,55 @@ import { cronMatches } from "./cron"
  * have called. No upstream file is modified; delete this file and its two call sites in
  * `alerting.ts` when upstream ships a non-Cloudflare runner. PATCHES #40.
  */
+
+/** The cron the bridge lane fires on here, and the one it belongs to upstream. */
+export const MINUTE = "* * * * *"
+export const HOURLY = "0 * * * *"
+export const BRIDGE_LANE = "cluster_reconcile"
+
+/**
+ * The cron to hand upstream's `runScheduled` for a fire of `cron`: it takes a lane only when that lane
+ * belongs to the cron it is given, so only the bridge lane (an hourly lane upstream, a stranger on the
+ * minute schedule) changes crons. Every other lane keeps the cron it fired on.
+ */
+export const upstreamCron = (cron: string, lane: string): string =>
+	cron === MINUTE && lane === BRIDGE_LANE ? HOURLY : cron
+
+export type Schedule = Readonly<
+	Record<string, { readonly lanes: ReadonlyArray<string>; readonly deadline: string }>
+>
+
+/**
+ * The pollers' bridge fire stands in for lanes that had 110 seconds, 270 seconds, 10 minutes and 15
+ * minutes (`POLLERS_SCHEDULE` at 89480bf567), so it takes the longest. Alerting's moved ticks all rode
+ * 110-second lanes, so its minute fire keeps upstream's own budget.
+ * ponytail: one bridge lane per worker, so a slow poller can hold up the rest of that fire; split it by
+ * poller kind if that starves one.
+ */
+export const BRIDGE_DEADLINE = POLLERS_SCHEDULE[HOURLY].deadline
+
+/** Alerting: upstream's minute lanes as they are, plus the bridge lane, which leaves the hourly fire. */
+export const alertingSchedule = (): Schedule => ({
+	...ALERTING_SCHEDULE,
+	[MINUTE]: {
+		...ALERTING_SCHEDULE[MINUTE],
+		lanes: [...ALERTING_SCHEDULE[MINUTE].lanes, BRIDGE_LANE],
+	},
+	[HOURLY]: {
+		...ALERTING_SCHEDULE[HOURLY],
+		lanes: ALERTING_SCHEDULE[HOURLY].lanes.filter((lane) => lane !== BRIDGE_LANE),
+	},
+})
+
+/** Pollers: the bridge lane alone on the minute (#3542 left that schedule without a minute lane). */
+export const pollersSchedule = (): Schedule => ({
+	...POLLERS_SCHEDULE,
+	[MINUTE]: { lanes: [BRIDGE_LANE], deadline: BRIDGE_DEADLINE },
+	[HOURLY]: {
+		...POLLERS_SCHEDULE[HOURLY],
+		lanes: POLLERS_SCHEDULE[HOURLY].lanes.filter((lane) => lane !== BRIDGE_LANE),
+	},
+})
 
 /** The cron each poller kind rode before #3542 (`POLLERS_SCHEDULE` at 89480bf567). */
 const POLLER_CRON = {
@@ -54,7 +105,10 @@ export const duePollers = (
 				return (
 					cronMatches(SOURCE_CRON.SearchConsoleSite, now) && (t.prime === true || due(t.dueAt, nowMs))
 				)
-			// A post-merge review runs in apps/ai, which the selfhost does not host.
+			// Nothing else is the bridge's to run. A post-merge review (the only other kind) needs no
+			// dispatch here: upstream's `cluster_reconcile` lane advances due post-merge rows itself
+			// (`PrReviewPostMergeService.runTick`) before it calls the seed, and the list it hands over
+			// holds integration pollers only.
 			default:
 				return false
 		}

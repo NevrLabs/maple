@@ -5,15 +5,21 @@
  * lane, lanes in parallel, each bounded by its schedule's deadline. A lane still running when its next
  * fire comes is skipped (no overlap). /health reports the last fire per worker and cron.
  * PATCHES #40: the per-target jobs upstream #3542 moved onto Effect Cluster ride `cluster_reconcile`
- * every minute here, seeded by `./cluster-bridge.ts`.
+ * every minute here, seeded by `./cluster-bridge.ts`; the schedules and the cron each lane is handed
+ * upstream live there too, where a test walks them.
  */
 import { Cause, Duration, Effect, Option } from "effect"
-import { ALERTING_SCHEDULE } from "../../alerting/src/schedule"
-import { POLLERS_SCHEDULE } from "../../pollers/src/schedule"
 import { selfhostEnv, selfhostStatusBindings } from "./ports"
 import { ensureStatusSchema, statusDb } from "./status-store"
 import { cronMatches } from "./cron"
-import { alertingSeed, pollersSeed } from "./cluster-bridge"
+import {
+	alertingSchedule,
+	alertingSeed,
+	pollersSchedule,
+	pollersSeed,
+	type Schedule,
+	upstreamCron,
+} from "./cluster-bridge"
 
 const env = selfhostEnv()
 // PATCHES #9: publish status pages into the Postgres store the status server reads.
@@ -23,7 +29,6 @@ const statusPages = statusBindings === null ? Option.none() : Option.some(status
 const running = new Set<string>()
 const lastFire: Record<string, { at: string; lanes: Record<string, string> }> = {}
 
-type Schedule = Readonly<Record<string, { readonly lanes: ReadonlyArray<string>; readonly deadline: string }>>
 type Worker = Readonly<{
 	schedule: Schedule
 	run: (cron: string, lane: string) => Promise<Effect.Effect<unknown, unknown, never>>
@@ -32,19 +37,13 @@ type Worker = Readonly<{
 const alertingModule = import("../../alerting/src/scheduled")
 const pollersModule = import("../../pollers/src/scheduled")
 
-// PATCHES #40: `cluster_reconcile` rides the minute tick here (seeded by the cron bridge), so it leaves
-// the hourly fire it has upstream.
-const MINUTE = "* * * * *"
-const HOURLY = "0 * * * *"
-const everyMinute = { ...ALERTING_SCHEDULE[MINUTE], lanes: [...ALERTING_SCHEDULE[MINUTE].lanes, "cluster_reconcile"] }
-const hourlyAlerting = { ...ALERTING_SCHEDULE[HOURLY], lanes: ALERTING_SCHEDULE[HOURLY].lanes.filter((lane) => lane !== "cluster_reconcile") }
 /** Each Cloudflare worker whose crons this process stands in for; no email sender self-hosted. */
 const WORKERS: Readonly<Record<"alerting" | "pollers", Worker>> = {
 	alerting: {
-		schedule: { ...ALERTING_SCHEDULE, [MINUTE]: everyMinute, [HOURLY]: hourlyAlerting },
+		schedule: alertingSchedule(),
 		run: async (cron, lane) =>
 			(await alertingModule).runScheduled(
-				cron === MINUTE ? HOURLY : cron,
+				upstreamCron(cron, lane),
 				lane,
 				env,
 				Option.none(),
@@ -59,14 +58,10 @@ const WORKERS: Readonly<Record<"alerting" | "pollers", Worker>> = {
 			) as any,
 	},
 	pollers: {
-		schedule: {
-			...POLLERS_SCHEDULE,
-			[MINUTE]: { lanes: ["cluster_reconcile"], deadline: "110 seconds" },
-			[HOURLY]: { ...POLLERS_SCHEDULE[HOURLY], lanes: POLLERS_SCHEDULE[HOURLY].lanes.filter((lane) => lane !== "cluster_reconcile") },
-		},
+		schedule: pollersSchedule(),
 		run: async (cron, lane) =>
 			(await pollersModule).runScheduled(
-				cron === MINUTE ? HOURLY : cron,
+				upstreamCron(cron, lane),
 				lane,
 				env,
 				Option.none(),
