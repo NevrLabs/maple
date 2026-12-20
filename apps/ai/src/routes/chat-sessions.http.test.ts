@@ -222,6 +222,7 @@ describe("ChatSessionsRouter", () => {
 			{
 				// starts a turn for a signed-in caller of the session's own org
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 
 				const key = yield* mintSession(testDb)
@@ -342,6 +343,7 @@ describe("ChatSessionsRouter", () => {
 			{
 				// answers 401, never 500, to a credential nobody issued
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 				yield* withHandler(
 					testDb,
