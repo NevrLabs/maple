@@ -20,6 +20,7 @@ import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { CostReads } from "./cost-reads"
 import { afterEach } from "@effect/vitest";
+import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -665,4 +666,24 @@ describe("makeCostReads", () => {
 			])
 		}).pipe(Effect.provide(testDb.layer))
 	})
+})
+
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
+// History reaches back to 2025-10-01 from here.
+// Three days, entered mid-day on both ends.
+/** The statements that read money: every one but the currency lookup each read starts with. */
+/** The currency each statement narrows its rows to, or null for one that reads them all. */
+/** A warehouse answering each kind of cost query from `rows`, recording every statement it ran. */
+/** The query engine as the reads see it: `cachedDirect` runs the compute. */
+/**
+ * A query engine that keeps every answer by its key, as the cache does inside its time to live,
+ * and the routes it had to compute.
+ */
+/** Rows are created a second apart in the order given, which is the order the reads list them. */
+/** The reads over `testDb` and a fake warehouse. */
+/** A day's row of every value outside the kept keys, as the query folds them. */
+const foldedRow = (date: string, cost: number, estimated = 0) => ({
+	...timeseriesRow(date, "__other__", cost, estimated),
+	other: 1,
 })

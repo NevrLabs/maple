@@ -228,3 +228,10 @@ it.effect("AwsCostProvider", () =>
 		}
 	}),
 )
+
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
+/** A fake STS and IAM, with a Cost Explorer for the fixture account in front of it. */
+/** What a role check would record as granted on the connection. */
+/** A connection of `orgId` that supplies cost, unless `options` take that away. */
+/** A pull without the SDK's backoff sleeps, which never end under the test clock. */

@@ -210,3 +210,16 @@ describe("enqueueFixVerification", () => {
 		}).pipe(Effect.provide(makeLayer())),
 	)
 })
+
+/** The real starter over the test database, holding the session port the input names (or none). */
+afterEach(async () => {
+	await cleanupTestDbs(createdDbs)
+})
+/** Stub `ChatSession` namespace: a start is one `beginTurn` on the investigation's session. */
+/** An issue with a merged PR and an open verification window, ready for a verdict. */
+/**
+ * These outcomes are not interchangeable to the caller. The tick reads
+ * `enqueued: false` as "no agent available" and can answer it with a terminal
+ * `verified` verdict that auto-closes the issue, so which branch produced it —
+ * and whether an investigation row was left behind — is load-bearing.
+ */

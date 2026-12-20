@@ -397,3 +397,26 @@ describe("maybeEnqueueTriage", () => {
 		}),
 	)
 })
+
+const createdDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(createdDbs))
+/** The real starter over the test database, holding the session port the input names (or none). */
+/**
+ * Three runs, not two: the runs ceiling carries the severity reserve, so an
+ * unclassified start is judged against `floor(3 * 0.7) = 2`. A ceiling of two
+ * would leave one ordinary slot and read like an off-by-one here.
+ */
+/** Every start needs the `ChatSession` binding; omitting it is the missing-binding failure. */
+/** Automation on, everything else default. */
+/**
+ * Both ceilings, explicitly. The reserve is a fraction of the pass ceiling, so a
+ * test about it has to pin that number rather than inherit a default whose whole
+ * point is to be large.
+ */
+/**
+ * Stub `ChatSession` namespace: the observable contract of a start is one
+ * `beginTurn` call on the investigation's session.
+ */
+/** A critical incident. Severity decides which slice of the pass budget it may spend. */
+/** An error incident under an issue, with the context the errors tick passes. */
+/** A classifier that answers from a queue and keeps what it was asked. */

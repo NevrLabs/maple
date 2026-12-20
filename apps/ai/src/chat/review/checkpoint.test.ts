@@ -13,6 +13,7 @@ import {
 	fileAbandonedReview,
 	type ReviewCheckpoint,
 } from "./checkpoint"
+import { type SubmitPrReviewRequest } from "@maple/domain/http";
 
 const file = (path: string): PullRequestFile => ({
 	path,
@@ -138,3 +139,9 @@ describe("fileAbandonedReview", () => {
 		}),
 	)
 })
+
+/**
+ * A review's progress across the attempts a Durable Object reset starts, and what is filed when
+ * the session gives the review up. Fed the real renderers' answers, since coverage reads them back.
+ */
+/** An attempt whose checkpoint writes land in `store`, as the session's row would. */

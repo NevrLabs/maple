@@ -72,7 +72,7 @@ import {
 } from "./telemetry/PrReviewTelemetryService"
 import { at } from "../../testing/indexed"
 import { afterEach } from "@effect/vitest";
-import { cleanupTestDbs } from "@maple/backend/testing/test-pglite";
+import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -3251,3 +3251,17 @@ describe("PrReviewService before-merge steps across pushes", () => {
 		}).pipe(Effect.provide(layerFor(testDb, { prFiles: [secretFile("BILLING_TOKEN")], replies })))
 	})
 })
+
+/**
+ * `PrReviewService` over a real PGlite: which deliveries become reviews, what the review's first
+ * message carries, and what a submitted report becomes on the provider.
+ *
+ * The provider is a fake at the `VcsProviderRegistry` seam and the Durable Object is a fake at
+ * the `ChatSessions` seam, so the test sees exactly what each would have been asked to do.
+ */
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
+/** The `ChatSession` namespace as the service sees it off the Worker env. */
+/** Without `telemetry`, a warehouse with nothing to say: the review reads the diff alone. */
+/** Anything mentioning "noisy" lands on one direction, everything else on another. */
+/** Earlier findings the team voted on, stored with their vectors the way `submitReview` stores them. */

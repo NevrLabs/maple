@@ -97,3 +97,15 @@ export const metricsBrowseFixtureProps = (orgId: string, search: typeof MetricsS
 	context: fixtureNativeContext({ orgId, timeZone: "UTC" }),
 	media: DESKTOP_MEDIA,
 })
+
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+/** The metrics explorer on fixture data, for its tests and lab entries: no API, no writes. */
+/** One read's answer for its args; `Effect.never` is a read still out. */
+/** The fixture clock and the window a URL without its own range resolves to. */
+/** The URL's own range when it names one, the fixture day otherwise. */
+/** The Views control's list as given (or still out), its writes never answered. */
+/** The explorer's reads, the chart environment and the refresh. */
+/** Every app request dropped: no root to answer them. */
+/** The explorer's reads with the real app requests, for the shell lab's island. */
+/** The explorer's props on `search`, in `orgId` at UTC, on a desktop viewport. */

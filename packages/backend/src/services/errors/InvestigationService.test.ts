@@ -30,6 +30,8 @@ import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { InvestigationService } from "./InvestigationService"
 import { InvestigationStarter, START_FAILED_ERROR } from "./InvestigationStarter"
 import { afterEach } from "@effect/vitest";
+import { TestClock } from "effect/testing";
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -1353,3 +1355,7 @@ describe("InvestigationService", () => {
 		}).pipe(Effect.provide(harness.layer))
 	})
 })
+
+const createdDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(createdDbs))
+/** A manual start by a key or session nobody is named for. */

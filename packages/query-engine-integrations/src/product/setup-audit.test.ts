@@ -470,3 +470,10 @@ describe("row schemas decode both ClickHouse and Tinybird numeric encodings", ()
 		}
 	})
 })
+
+// BOUNDARY-FILE: Test doubles mirror intentionally untyped external callbacks.
+/** Compiled up front: the builders return differently-shaped queries, and only the SQL is compared. */
+/**
+ * ClickHouse `FORMAT JSON` quotes 64-bit integers; managed Tinybird returns numbers. Every row schema
+ * has to decode both or BYO-ClickHouse orgs get a bare 500 on an otherwise healthy query.
+ */

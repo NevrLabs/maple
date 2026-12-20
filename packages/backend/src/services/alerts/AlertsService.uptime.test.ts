@@ -26,6 +26,8 @@ import {
 	adminGrants,
 	alertServices,
 } from "./alerts-service-test-support"
+import { Duration } from "effect";
+import { executeSql } from "@maple/backend/testing/test-pglite";
 
 const trackedDbs: TestDb[] = []
 
@@ -323,3 +325,9 @@ describe("AlertsService uptime rules", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub({}))))
 	})
 })
+
+// SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
+// BOUNDARY: Test doubles preserve opaque values so the consuming boundary can be exercised.
+/** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
+afterEach(() => cleanupTestDbs(trackedDbs))
+/** A monitor with its backing rule and state, as `UptimeMonitorsService.create` writes them. */

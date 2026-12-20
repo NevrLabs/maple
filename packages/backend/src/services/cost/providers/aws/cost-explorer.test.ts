@@ -42,7 +42,12 @@ describe("pullCostExplorer", () => {
 
 				assert.deepStrictEqual(pulled.detailedRegions, FIXTURE_DETAILED)
 				assert.strictEqual(pulled.requests, 5)
-				const [byRegion, ...byUsage] = fake.requests
+				const byRegion = fake.requests[0]
+				const byUsage = fake.requests.slice(1, -1)
+				const credits = fake.requests.at(-1)
+				// PATCHES #22: credits are asked for in a request of their own, so every other request leaves them out.
+				const noCredits = { Not: { Dimensions: { Key: "RECORD_TYPE", Values: ["Credit"] } } }
+
 				// The window's last day is 2026-03-01: Cost Explorer's `End` is exclusive.
 				assert.deepStrictEqual(byRegion, {
 					TimePeriod: { Start: "2026-02-27", End: "2026-03-02" },
@@ -51,7 +56,8 @@ describe("pullCostExplorer", () => {
 					GroupBy: [
 						{ Type: "DIMENSION", Key: "SERVICE" },
 						{ Type: "DIMENSION", Key: "REGION" },
-					],
+						],
+							Filter: noCredits,
 				})
 				assert.deepStrictEqual(
 					Arr.map(byUsage, (request) => [request.GroupBy, request.Filter, request.TimePeriod]),
@@ -60,10 +66,14 @@ describe("pullCostExplorer", () => {
 							{ Type: "DIMENSION", Key: "SERVICE" },
 							{ Type: "DIMENSION", Key: "USAGE_TYPE" },
 						],
-						{ Dimensions: { Key: "REGION", Values: [region] } },
+						{ And: [{ Dimensions: { Key: "REGION", Values: [region] } }, noCredits] },
 						{ Start: "2026-02-27", End: "2026-03-02" },
 					]),
 				)
+
+				assert.deepStrictEqual(credits?.Filter, {
+					Dimensions: { Key: "RECORD_TYPE", Values: ["Credit"] },
+				})
 
 				// Every charge is in exactly one row: the rows add up to the account's cost.
 				assert.closeTo(
@@ -361,3 +371,7 @@ describe("pullCostExplorer", () => {
 		}),
 	)
 })
+
+// What an assumed role signs with. The fake accepts any session key with a token.
+// Cost Explorer is the only endpoint a pull may call.
+/** A pull without the SDK's backoff sleeps, which never end under the test clock. */

@@ -182,7 +182,7 @@ it("services list table", async () => {
 				s.loaded("overview", Arr.copy(RICH_ROWS))
 				assert.notStrictEqual(tableText(s), shown)
 				s.loaded("sparklines", {}).loaded("facets", facetsResponse(PRODUCTION))
-				s.keepPending("commitSummaries")
+				s.keepPending("commitSummaries").keepPending("liveness")
 				s.resolve(CompleteServicesReloadSpin, Msg.CompletedReloadSpin({ version: 1 }))
 			}),
 		),

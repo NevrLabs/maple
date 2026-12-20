@@ -730,3 +730,68 @@ export const LAB_SOURCES = {
 		],
 	}),
 } as const
+
+// Synthetic cost for `/lab/cost`: invented services, regions and amounts on one made-up account.
+// Nothing here is read by the product.
+/** The lab's "today"; its last two days are still open to a restatement. */
+/** The OpenRouter account the lab's source reads: a personal account's user id. */
+/** The GitHub organization the lab's source reads, and the installation it reads through. */
+/** A second organization the lab's reader can add. */
+/** `repository` is the row's resource; a seat product names none. */
+/** The Vercel team the lab's source reads: its id is the account, its slug what the page shows. */
+/** The Cloudflare account the lab's source reads: rows carry its id, the page shows its name. */
+/** The Anthropic organization the lab's source reads: rows carry its id, the page shows its name. */
+/** A model's or tool's daily Anthropic spend in one workspace, named the way the sync names it. */
+/** The OpenAI organization the lab's source reads: OpenAI names it by its id alone. */
+/** A model's daily OpenAI spend in one project. */
+/** A Morph model's daily spend. */
+/** The PlanetScale organization the lab's source reads. */
+/**
+ * A day's share of a branch's monthly invoice line: the database is the service, the SKU the
+ * usage type, the database's branch the resource.
+ */
+/** `daily` is the charge per day today; `drift` how much it grew or shrank over the last 30 days. */
+/** The lab org's service links, as the Cost page lists them. */
+/** A line's service as the API resolves it: its resource's link, else its cloud service's, else its account's. */
+/** The lines with the services the org's links resolve them to. */
+/** The day `offset` days before the lab's today, as `YYYY-MM-DD`. */
+/** A line's charge `offset` days ago: its level then, with a weekly ripple so the bars are not flat. */
+/** Each matching line with its charge on every day of the window (oldest first) and of the period before. */
+/** The OpenRouter source: four weeks of history, which is all the provider keeps, and no billed requests. */
+/** The GitHub source: this month and the three before it, and no billed requests. */
+/** The Vercel source: eleven months of history, all one request serves, and no billed requests. */
+/** The Cloudflare source: history back to the eleventh month before this one, and no billed requests. */
+/** The Anthropic source: this month and the three before it, and no billed requests. */
+/** The OpenAI source: the same history, named by its organization id. */
+/** The Morph source. */
+/** The MongoDB Atlas source: invoices back to the twelfth month before this one, and no billed requests. */
+/** The Twilio source: usage records back to the twelfth month before this one, and no billed requests. */
+/** The source each credential provider's add brings in. */
+/** The PlanetScale source: invoices back to the twelfth month before this one, and no billed requests. */
+/** A source that was just added: it waits for its first sync. */
+/** The organizations the lab's reader can add and remove, each with the source it gets. */
+/**
+/**
+ * What happened to a pasted-credential source: `added` (or its credential replaced), `removed`, or
+ * `readded` after a removal, which is a new source with none of the old one's cost.
+ */
+export const LabCredentialChange = Schema.Literals(["added", "removed", "readded"])
+export type LabCredentialChange = typeof LabCredentialChange.Type
+/** The change a save (`isSource`) or a removal makes to a provider's `previous` one. */
+/**
+ * What the lab's reader did since the state loaded. `credentials`: a pasted-credential provider's
+ * change, absent for none; `vercel` and `planetScale`: added (true), removed (false) or neither
+ * (null). `github`: an installation's id to whether it is a source now.
+ */
+/**
+ * The providers whose cost is in no read any more. GitHub's cost is all `example-org`'s: it leaves
+ * when that source is removed, and stays out while a source added again waits for its first sync.
+ */
+/**
+ * `sources` after what the lab's reader did: a source that was added waits for its first sync, one
+ * that was removed is gone.
+ */
+/**
+ * The org's GitHub installations as the dialog lists them: the organization that is a source, one
+ * that can be added, a user account and a suspended installation. `sources` decides which are added.
+ */

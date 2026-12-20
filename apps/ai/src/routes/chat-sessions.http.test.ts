@@ -654,3 +654,146 @@ describe("ChatSessionsRouter", () => {
 		})
 	})
 })
+
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
+/** A real investigation row's id: the session id claims it, the seed makes the claim true. */
+/** The row an `inv-` session id needs, so `resolveSession` finds a real investigation behind it. */
+/** A `ChatSession` Durable Object that records the turns it is asked to start. */
+/**
+ * The router over the services production gives it, and nothing else in the request context:
+ * every service a handler needs has to have been captured while the router was built. This is
+ * the shape that answered every chat request with "Service not found" until it was.
+ */
+/** Mint a real key for the org so the API-key branch of the tenant resolver runs. */
+/**
+ * A signed-in session for the session's org: the self-hosted root login, its default org.
+ * Minted on the real clock, since the handler verifies the token's expiry against it.
+ */
+describe("ChatSessionsRouter", () => {
+	/** A signed-in caller of the session's org on `role`, holding `permissions`. */
+	const signedInAs = (role: string, permissions: Policy.Grants) =>
+		Layer.effect(
+			AuthService,
+			Effect.gen(function* () {
+				const auth = yield* AuthService
+				return {
+					...auth,
+					resolveTenant: () =>
+						Effect.succeed({
+							orgId: ORG,
+							userId: USER,
+							roles: [Schema.decodeSync(RoleName)(role)],
+							permissions,
+							authMode: "clerk" as const,
+						}),
+				}
+			}),
+		).pipe(Layer.provide(AuthService.layer))
+	const call = (handler: (request: Request) => Promise<Response>, method: string, path: string) =>
+		Effect.promise(() =>
+			handler(
+				new Request(`http://api.localhost${SESSION_PATH}${path}`, {
+					method,
+					headers: { authorization: "Bearer aaa.bbb.ccc" },
+				}),
+			),
+		)
+	it.effect(
+		"lets a custom role drive an investigation only when it may ask Maple AI and run investigations",
+		() => {
+			const testDb = createTestDb(trackedDbs)
+			const turns: Array<BeginTurnInput> = []
+			const driver: Policy.Grants = ["telemetry:read", "ai:ask", "investigations:run"]
+			return Effect.gen(function* () {
+				yield* seedInvestigation(testDb)
+				yield* withHandler(
+					testDb,
+					turns,
+					Effect.fnUntraced(function* (handler) {
+						const sent = yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })
+						assert.strictEqual(sent.status, 403)
+						assert.include(
+							yield* Effect.promise(() => sent.text()),
+							Policy.denialFor("investigations:run").message,
+						)
+					}),
+					signedInAs("org:custom", ["telemetry:read", "ai:ask"]),
+				)
+				assert.strictEqual(turns.length, 0)
+				yield* withHandler(
+					testDb,
+					turns,
+					Effect.fnUntraced(function* (handler) {
+						assert.strictEqual(
+							(yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })).status,
+							202,
+						)
+					}),
+					signedInAs("org:custom", driver),
+				)
+				// The turn runs with the caller's own permissions, not with what their role key grants.
+				assert.deepStrictEqual(turns[0]?.tenant.permissions, driver)
+			})
+		},
+	)
+	describe("history when the Durable Object call fails", () => {
+		/** The Workers runtime marks a DO exception with these flags; the message is its own. */
+		const doError = (message: string, flags: { retryable?: boolean; overloaded?: boolean }) =>
+			Object.assign(new Error(message), flags)
+		/** Stubs whose `history` rejects with `failures` in turn, then answers; counts the stubs made. */
+		const failingHistory = (failures: ReadonlyArray<Error>) => {
+			const state = { stubs: 0, calls: 0 }
+			const stub = (): Partial<ChatSessionStub> => {
+				state.stubs += 1
+				return {
+					...makeStub([]),
+					history: () => {
+						const failure = failures[state.calls]
+						state.calls += 1
+						return failure === undefined ? Promise.resolve([]) : Promise.reject(failure)
+					},
+				}
+			}
+			return { state, stub }
+		}
+		/** One `GET .../history` as an analyst, answered by `stub`'s sessions. */
+		const readHistory = (stub: () => Partial<ChatSessionStub>) =>
+			Effect.gen(function* () {
+				const result = { status: 0, retryAfter: "", body: "" }
+				const testDb = createTestDb(trackedDbs)
+				yield* seedInvestigation(testDb)
+				yield* withHandler(
+					testDb,
+					[],
+					Effect.fnUntraced(function* (handler) {
+						const response = yield* call(handler, "GET", "/history")
+						result.status = response.status
+						result.retryAfter = response.headers.get("retry-after") ?? ""
+						result.body = yield* Effect.promise(() => response.text())
+					}),
+					signedInAs("org:analyst", Policy.grantsOf(["org:analyst"])),
+					stub,
+				)
+				return result
+			})
+		it.effect(
+			"answers 503 without retrying an overloaded object, and keeps the cause out of the body",
+			() => {
+				const { state, stub } = failingHistory([
+					doError("Durable Object is overloaded. Too many requests queued.", {
+						retryable: true,
+						overloaded: true,
+					}),
+				])
+				return Effect.gen(function* () {
+					const response = yield* readHistory(stub)
+					assert.strictEqual(response.status, 503)
+					assert.strictEqual(response.retryAfter, "1")
+					assert.strictEqual(state.calls, 1)
+					assert.notInclude(response.body, "overloaded")
+				})
+			},
+		)
+	})
+})
