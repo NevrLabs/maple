@@ -24,10 +24,16 @@ Merge onto upstream `9c9deafc32` (fork base `89480bf567`). Per-patch outcomes:
     (#28), `apps/web/src/pages/sources/model/kit/snippets.test.ts` (#3, #18, #25, #26),
     `apps/web/src/pages/status-pages/model/shared/derive.test.ts` (#11),
     `packages/backend/src/services/integrations/planetscale/api-metrics.test.ts` (#33, #35) and `apps/ai/src/chat/investigation.test.ts` (#38).
-  - In 22 other suites the fork's own tests stand after the marker line `// Fork-only cases follow; …`, with their describes,
-    hooks and helpers. A fork test is one whose opening line is among the fork's added lines. A fork edit inside an upstream
-    test does not survive the upstream rewrite: re-apply such a field or expectation inside upstream's new test when the
-    fork's source requires it; never restore the dropped test.
+  - In 23 other suites (the AI settings story included) a fork test goes back inside the describe it was written
+    in, with that describe's own declarations and hooks (30 in place); where upstream no longer has the describe it
+    stands after the marker line `// Fork-only cases follow; …` (27). A fork test is one whose opening line is among
+    the fork's added lines and that is not upstream's test under another title. A fork edit inside an upstream test
+    does not survive the upstream rewrite: it is re-applied inside upstream's new test when the fork's source
+    requires it, from the table `~/.local/share/terminus/maple-sync/sync28-inside-edits.json` (24 edits: #22's
+    credits request and `costSize` rows, the pods summary's `Resource`, `investigationPass`, the OIDC token's
+    `jti`, a failed filing answering "none"), never by restoring the dropped test. Chat sessions seed the
+    investigation the fork's router requires (`seedInvestigation`) in each of upstream's scenarios that expects
+    a session.
 - The SQL baseline is retired with upstream (`__sql_baseline__/`, `catalog.baseline.test.ts`, `update-sql-baseline.yml`).
 - Snapshot chain: upstream's two new snapshots (`error_notification_env_routing`, additive; `backfill_json_null_alert_tiers`,
   an UPDATE) carry the 16 fork-only entities and hang off the fork's `smart_alerts_evidence` snapshot: `62226b8ddc` →

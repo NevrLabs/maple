@@ -2646,49 +2646,62 @@ the merge). Written 2026-12-19T23:1xZ.
   blocker forward without re-running the analysis unless the cluster-wake contract changes (compare
   `git diff 4fc1f572f5..upstream/main -- apps/{alerting,pollers}/src/{schedule,scheduled}.ts
   packages/backend/src/platform/cluster-wake.ts`) or the owner decides.
-## Run 28 — 2026-12-20 — IN PROGRESS: 89480bf567 → 9c9deafc32 staged; the cluster-wake bridge awaits the owner's choice
+## Run 28 — 2026-12-20 — upstream 89480bf567 → 9c9deafc32 (per-target work onto Effect Cluster, 690 suites pruned)
 
-Status: **IN PROGRESS (interactive thread). Not merged, not gated, nothing pushed but this entry.** Last completed run remains 26
-(`89480bf567`); run 27's block (upstream #3542) stands — `git diff 4fc1f572f5..upstream/main -- apps/{alerting,pollers}/src/schedule.ts
-apps/{alerting,pollers}/src/scheduled.ts packages/backend/src/platform/cluster-wake.ts
-packages/backend/src/services/integrations/poller-cluster.ts` is empty. Mirror `main` stays at `4fc1f572f5` (upstream/main is
-`9c9deafc32`: landing/docs twice and the Smart Alerts decision-sample web commit). Written 2026-12-20T06:20:31Z.
+Status: **COMPLETE — merged, gated (Actions), pushed.** Staging branch `selfhost-up-20261220`; merge `74a7516184`
+(parents `da1ee24e4a` selfhost tip + `9c9deafc32`); gated head `717008af9b8d` (eleven follow-ups on top of the
+merge; run 50627030160, 23 of 23 steps); `selfhost` fast-forwarded `da1ee24e4a` → `717008af9b8d` and to the docs
+commit carrying this entry (gated again on its own head before the line moved). NOT deployed.
 
-- **Owner direction (chat, 2026-12-20, verbatim):** "keep our fork as close as upstream as possible" — the answer to run 27's A/B/C.
-  It reads two ways, so the thread asked one question in place (09:45 WIB, recommended first). **No answer yet.** The choices as put:
-  1. cron bridge (recommended): fork-only lanes over upstream's surviving sweeps, no upstream file modified, behaviour unchanged;
-  2. in-process cluster stand-in over upstream's entities;
-  3. take upstream as-is — cost sync, Cloudflare analytics, PlanetScale metrics, escalations, alert flows and fix verification
-     stop on CT130 and Noovoleum.
-  **No lane is added or dropped before the answer.** The merge is common to all three.
-- **One writer.** Staged in `~/.local/share/terminus/maple-sync/wt/sync28` (branch `selfhost-up-20261220`, local only; merge in
-  progress on `c4d8f9581`). A tick or another session must not start a parallel sync: adopt it through
-  `~/.local/share/terminus/maple-sync/sync28-HANDOFF.md` (state, tools, next steps).
-- Frozen: selfhost tip `c4d8f95818` (docs on gated `b75a297987`), upstream `9c9deafc329fc48c98e4673a1c386ba4467880ad`, base
-  `89480bf567`. Range 25 commits; `merge-tree` pre-list 49 conflicted paths (42 content, 7 modify/delete), the set run 27 listed.
-- Resolved and staged (22 of 49). All 9 source files:
-  - `apps/{alerting,pollers}/src/scheduled.ts`, `apps/{alerting,org-eraser}/src/worker.ts`, `apps/api/src/worker/bindings.ts`:
-    upstream's side plus the fork's `env-ports-worker` / `chat-sessions-worker` imports. Residual against upstream equals the fork's
-    delta; upstream left `env-ports.ts` and `chat-sessions.ts` unchanged. The four wake ports are `serviceOption`: nothing for `ports.ts`.
-  - `PlanetScaleMetricsService.ts`: upstream's import split plus `IntegrationsUpstreamError` (#33/#35).
-  - `uptime-monitors.http.ts`: upstream's `toCamelKeys(rest)` carries `tier`, so #13's two hand-written create/update lines are
-    superseded; the response `tier` line stays.
-  - `PlanetscaleDatabasePage.ts`: upstream's `FrameMessageFields` / `frameHandlers`; #33's `GotLinkedCursor` message and handler kept.
-  - `InvestigationService.ts`: `settleAnomalyTriage` rebuilt on upstream's shape (`first` / `rest`, hoisted `triageStatus`, the
-    `setAnomalyTriageStatus` helper) with #38's `FOR UPDATE` fence inside a transaction. Not typechecked yet.
-  - 11 suites whose fork changes sit only at base lines upstream left untouched, and the two SQL baselines (upstream #3553 retired
-    them: deleted).
-- Left unmerged (27): 22 suites where #3553's pruning meets the fork's tests (50 edit collisions; 27 relocated fork blocks, 15 of them
-  single fields such as `investigationPass: 1` inside upstream tests) and the 5 fork-touched suites #3553 deleted. Rule: upstream's
-  pruned file plus only the tests the fork added for its own behaviour; a fork line is never dropped or kept without reading it.
-- Two lessons: (1) the fork's lines can sit inside the fork's *side* of a hunk — "take upstream's side" deleted #33's handler with no
-  marker to show it, and only the residual against upstream (`git diff <upstream> -- <file>`) exposed it: that residual must equal the
-  fork's delta unless the difference is explained; (2) `merge-tree`'s conflict count is not the work: the text merge left
-  `settleAnomalyTriage` incoherent outside the marker as well as inside it.
-- Update 2026-12-20T06:37:53Z: every conflicted path is now staged in that worktree (49 of 49; 5 408 paths staged, 0 unmerged, no conflict markers,
-  nothing committed). Source files as above. SQL baselines deleted. The five suites #3553 deleted are fork-only files headed with their
-  patch number. Twenty-two suites were composed by one rule: upstream's file, the fork's edits to shared helpers where upstream left
-  those lines, and the fork's own tests appended after a marker line (41 tests; a fork test is one whose opening line is among the fork's
-  added lines). The fork's edits inside upstream's rewritten tests were dropped and listed for the gate to name
-  (`~/.local/share/terminus/maple-sync/sync28-HANDOFF.md`, section 3). Next: survival sweep, typechecks and suites on the MacBook, the
-  snapshot chain, then the owner's lane choice, the merge commit and `selfhost gates`.
+- Driver: the owner's answer to run 27's block — **"1. cron bridge it is."** (chat, 2026-12-20).
+- Frozen: selfhost tip `da1ee24e4a` (docs `f0cf2fe9e9`, `da1ee24e4a` on gated `c4d8f95818`), upstream
+  `9c9deafc329fc48c98e4673a1c386ba4467880ad`, base `89480bf567`; 25 commits. Mirror `main` fast-forwarded
+  `4fc1f572f5` → `9c9deafc32` (3 commits), read back.
+- Incoming range: 25 commits, PRs #3534–#3565. #3542 takes per-target work off cron (the integration, cost and
+  Search Console pollers, post-merge review; fix verification, custom domains, alert flows, escalations, member and
+  smart-alert delivery) onto Effect Cluster entities behind `serviceOption` wake ports; #3553 prunes 690 suites
+  and retires the SQL baseline; #3543–#3547 (among them the wire-key mappers and the infra Frame handlers); migrations
+  `error_notification_env_routing` and `backfill_json_null_alert_tiers`.
+- The lane, PATCHES #40: `apps/selfhost/src/cluster-bridge.ts` keeps those jobs running on the selfhost, which has
+  no Cluster. `cluster_reconcile` rides the minute tick of both workers, seeded by `alertingSeed` / `pollersSeed`;
+  each trigger kind keeps the cron its lane rode before #3542. No upstream file modified. The four wake ports stay
+  unbound in `apps/selfhost/src/ports.ts`, which is upstream's own local mode: its fallbacks apply (the alert lane
+  drains queued deliveries itself when no wake port is bound).
+- Merge: 49 conflicted paths (42 content, 7 modify/delete), all resolved by hand; per-patch outcomes in PATCHES,
+  "Upstream merge reconciliation — run 28". `InvestigationService.settleAnomalyTriage` keeps #38's `FOR UPDATE`
+  fence on upstream's shape; `uptime-monitors.http.ts` drops #13's two hand-written `tier` lines (upstream's
+  `toCamelKeys` carries them); #33's `GotLinkedCursor` stays beside upstream's frame handlers.
+- Suites (upstream's file, plus only what the fork added for its own behaviour): a fork test goes back inside the
+  describe it was written in, with that describe's own declarations and hooks (30 in place); where upstream no
+  longer has the describe it stands after a marker line (27). The five suites #3553 deleted are fork-only files.
+  The fork's expectations inside upstream's tests are 24 recorded edits, not hand edits (PATCHES #22's credits
+  request and `costSize` rows, the pods summary's `Resource`, TRC-01's `FROM traces`, `investigationPass`, the OIDC
+  token's `jti`, a failed filing answering "none"); a fork test never shadows upstream's by a retitled copy.
+  Chat sessions: the fork's router answers 404 unless the session's investigation exists in the caller's org, so
+  each of upstream's scenarios that expects a session seeds it.
+- What the verification caught in source, fixed in the follow-ups: `InvestigationService.ts` lost its
+  `AnomalyIncidents` import when upstream's import line won; `PlanetScaleMetricsService.pollOrgById` did not carry
+  the refusals #33's read surfaces under upstream's new per-org contract (logged, retried at the next wake); the
+  anticipated error identifiers had never been regenerated for the fork's three model-provider errors (now 279,
+  the fork's generator; the fork's gate never ran that test — it is in the Mac pass).
+- Snapshots: upstream's two new snapshots carry the 16 fork-only entities, `62226b8ddc` → `809e30c76d` →
+  `58c7b33fe9` (twice: the second migration changes data only). `db:check` ok, parity ok (MacBook).
+- Route table 762 → 764 (`errors.getNotificationPolicy`, `errors.upsertNotificationPolicy`). `bun.lock`
+  byte-identical at every pass (sha256 `53da43cc…`, the merge's own).
+- Survival sweep (`89480bf567` → `da1ee24e4a`, 199 overlap files): 21 files with a missing fork line — two source
+  files explained above, the rest the dropped test edits, each re-applied where the fork's source requires it.
+  Files differing from upstream that the fork's delta did not list: exactly five, all this run's (the bridge
+  module and its test, the two snapshots, the regenerated identifier list).
+- MacBook passes `regen-28` … `regen-28m` (the last ledger asserts `head=` `717008af9b8d`): 24 suite groups green
+  (the gate's own plus the suites this merge composed, the whole domain package, the selfhost's 105 bun tests),
+  every workspace typecheck clean, an empty tree after regeneration, the selfhost glue typecheck's diff against the
+  tip down to its standing set. `regen-28/src` stays as the standing checkout.
+- Gate: run 50627030160 green at `717008af9b8d`.
+- Follow-ups on the merge: 237f83d5bf fix(run 28): first-pass findings from the merge; bfe20bb9aa fix(run 28): the fork's tests sit back in the describes they; d79da60b0d fix(run 28): whole helpers, upstream's test-db accessor, and; d37af91fe1 fix(run 28): the names the fork's in-place tests use, and th; bfdd244f6c fix(run 28): the fork's describe setup travels with its test; 7ddc021cd5 fix(run 28): a describe's setup stays with its tests; commen; a6238ce35e fix(run 28): upstream's tests under the fork's behaviour; 89dfc37274 fix(run 28): chat sessions seed inside the generator, and on; 95d0c9f2d9 chore(run 28): regenerate the anticipated error identifiers; 9f7d838945 fix(run 28): chat sessions seed each of upstream's scenarios; 717008af9b fix(run 28): the cron bridge test's flow helper is typed as .
+- Lessons, now in the skill's reconciliation reference: compose a suite from its three git versions, never line by
+  line (a line-level draft put a fork test inside the rewritten one before it); an import ends when its brackets
+  close, not at a semicolon; a declaration with an expression body is one statement; a test may carry its title on
+  the next line of the call; a describe's setup travels with the tests that use it, whether the fork added it or
+  inherited it; a comment is not a statement; when copying a check script, replace a whole SHA and assert the
+  token set (a 12-character prefix once produced a 64-hex `expected=`).
+
