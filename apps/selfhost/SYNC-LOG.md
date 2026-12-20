@@ -2685,3 +2685,10 @@ packages/backend/src/services/integrations/poller-cluster.ts` is empty. Mirror `
   marker to show it, and only the residual against upstream (`git diff <upstream> -- <file>`) exposed it: that residual must equal the
   fork's delta unless the difference is explained; (2) `merge-tree`'s conflict count is not the work: the text merge left
   `settleAnomalyTriage` incoherent outside the marker as well as inside it.
+- Update 2026-12-20T06:37:53Z: every conflicted path is now staged in that worktree (49 of 49; 5 408 paths staged, 0 unmerged, no conflict markers,
+  nothing committed). Source files as above. SQL baselines deleted. The five suites #3553 deleted are fork-only files headed with their
+  patch number. Twenty-two suites were composed by one rule: upstream's file, the fork's edits to shared helpers where upstream left
+  those lines, and the fork's own tests appended after a marker line (41 tests; a fork test is one whose opening line is among the fork's
+  added lines). The fork's edits inside upstream's rewritten tests were dropped and listed for the gate to name
+  (`~/.local/share/terminus/maple-sync/sync28-HANDOFF.md`, section 3). Next: survival sweep, typechecks and suites on the MacBook, the
+  snapshot chain, then the owner's lane choice, the merge commit and `selfhost gates`.
