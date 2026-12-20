@@ -46,7 +46,8 @@ describe("duePollers", () => {
 })
 
 describe("dueAlerting", () => {
-	const flow = (extra: object = {}) => ({ _tag: "AlertFlowRun", orgId: "org", runId: "run", ...extra })
+	const flow = (extra: object = {}): AlertingClusterTrigger =>
+		({ _tag: "AlertFlowRun", orgId: "org", runId: "run", ...extra }) as unknown as AlertingClusterTrigger
 	test("work is due once its own time has come, or now when it names none", () => {
 		const escalation = { _tag: "IssueEscalation", orgId: "org", escalationId: "e" } as unknown as AlertingClusterTrigger
 		const waiting = { ...escalation, dueAt: NOW + 60_000 } as unknown as AlertingClusterTrigger
