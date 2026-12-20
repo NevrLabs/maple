@@ -258,61 +258,14 @@ describe("services list keys", () => {
 // `/services`, as the Foldkit `services/list` scene tests drove it: its reads, the rail, the table,
 // the row keys, the sparkline hover, the commit lookups and the copy badge.
 /** The services table's text. */
-	Locator.textOf(s.get(HtmlLocator.role("table", { name: "Services" })))
 /** `/services` on `search`, its window resolved, as a story (no view): every other read is left to the test. */
-	Effect.gen(function* () {
-		const s = yield* Story.make(
-			ServicesListPageNoDeps,
-			servicesListFixtureProps("org_acme", search, pinnedNamespace),
-		)
-		s.expectExact(ReadRememberedFilterSections).resolve(ReadRememberedFilterSections, {})
-		s.loaded("window", { window: SERVICES_WINDOW, nowMs: SERVICES_NOW })
-		s.keepPending("presence").keepPending("baseline").keepPending("liveness").keepPending("chartRuntime")
-		Arr.forEach(
-			["overview", "sparklines", "facets", "anomalies", "incidents", "themeColors"] as const,
-			(name) => {
-				s.keepPending(name)
-			},
-		)
-		return s
-	})
 /** Everything the table blocks on has loaded, with `rows` and the given sparkline series (none by default). */
 /** The page's Model as entry leaves it, with `patch` over it. */
 /**
  * `/services` drawn on `search` with `rows`: the chart library left unloaded, so the rows draw
  * their sparkline slots empty (no sparkline Mounts), and the table's link Mount acknowledged.
  */
-	Effect.gen(function* () {
-		const s = yield* HtmlScene.make(ServicesListPageNoDeps, {
-			...base,
-			context: { ...base.context, canReadDeployments: options.canReadDeployments ?? false },
-		})
-		s.expectExact(ReadRememberedFilterSections).resolve(ReadRememberedFilterSections, {})
-		if (options.model !== undefined) s.given(modelWith(options.model))
-		s.loaded("window", { window: SERVICES_WINDOW, nowMs: SERVICES_NOW })
-		s.keepPending("presence").keepPending("baseline").keepPending("liveness")
-		s.loadFailed("chartRuntime", toLoadFailure("not in tests"))
-		if (options.isHealthUnknown === true)
-			s.loaded("overview", rows)
-				.loaded("sparklines", options.sparklines ?? {})
-				.loadFailed("anomalies", toLoadFailure("boom"))
-				.loaded("incidents", { _tag: "Unavailable" })
-				.loaded("facets", facetsResponse(options.facets ?? PRODUCTION))
-				.loaded("themeColors", {})
-		else
-			s.loaded("overview", rows)
-				.loaded("sparklines", options.sparklines ?? {})
-				.loaded("anomalies", [])
-				.loaded("facets", facetsResponse(options.facets ?? PRODUCTION))
-				.loaded("incidents", { _tag: "Rows", rows: [] })
-				.loaded("themeColors", {})
-		s.expectMount(MountServicesTable())
-		return s
-	})
 /** A query's current args, read as `schema`; `undefined` while it is disabled. */
-	Schema.decodeUnknownSync(Schema.UndefinedOr(schema))(
-		Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args,
-	)
 /** The navigations the page asked for, URLs decoded, toasts kept. */
 const navigations = (s: Steps | Drawn) =>
 	Arr.flatMap(s.pending, (pending) => {

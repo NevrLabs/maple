@@ -661,25 +661,12 @@ describe("times", () => {
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 /** The text after the first `open`, up to the next `close`; "" when `open` is absent. */
-	Option.match(Arr.get(Str.split(open)(text), 1), {
-		onNone: () => "",
-		onSome: (after) => Str.split(close)(after)[0],
-	})
 /** Capture `group` of the first match of `regex`; "" when there is none. */
-	Str.match(regex)(text).pipe(
-		Option.flatMapNullishOr((found) => found[group]),
-		Option.getOrElse(() => ""),
-	)
 /** Every match of a global `regex`. */
-	Arr.fromIterable(Str.matchAll(regex)(text))
 /** The `<li>` bars of one component, in order. */
 /** The rendered body of the one update on a page whose incident says `body`. */
 /** The JSON the page script pages through, read back the way the browser would. */
-	Schema.decodeSync(Schema.fromJsonString(PageData))(
-		captured(html, /<script type="application\/json" id="sp-data">([\s\S]*?)<\/script>/u, 1),
-	)
 const heroOf = (html: string): string => between(html, `aria-labelledby="h-hero">`, "</section>")
-	between(html, `data-component="${componentId}"`, `<ol`)
 /** A snapshot carrying `theme` as-is, skipping decode the way a corrupted edge copy could. */
 // Selfhost fork (PATCHES #11): informational tier + row icon follows the bars.
 describe("informational tier", () => {

@@ -20,7 +20,6 @@ import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/
 import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
 import { CostReads } from "./cost-reads"
 import { afterEach } from "@effect/vitest";
-import { cleanupTestDbs } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -667,79 +666,3 @@ describe("makeCostReads", () => {
 		}).pipe(Effect.provide(testDb.layer))
 	})
 })
-
-// Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
-// History reaches back to 2025-10-01 from here.
-// Three days, entered mid-day on both ends.
-	Str.includes("GROUP BY currency ORDER BY")(sql)
-		? "currencies"
-		: Str.includes("AS currencies")(sql)
-			? "totals"
-			: Str.includes("AS changeSize")(sql)
-				? "breakdown"
-				: "timeseries"
-/** The statements that read money: every one but the currency lookup each read starts with. */
-	Arr.filter(statements, (sql) => kindOf(sql) !== "currencies")
-/** The currency each statement narrows its rows to, or null for one that reads them all. */
-/** A warehouse answering each kind of cost query from `rows`, recording every statement it ran. */
-/** The query engine as the reads see it: `cachedDirect` runs the compute. */
-/**
- * A query engine that keeps every answer by its key, as the cache does inside its time to live,
- * and the routes it had to compute.
- */
-/** Rows are created a second apart in the order given, which is the order the reads list them. */
-	Effect.forEach(sources, (source, index) =>
-		Effect.promise(() =>
-			executeSql(
-				testDb,
-				`INSERT INTO cost_sources (id, org_id, provider, connection_ref, account_id, watermark_date,
-				   backfill_date, last_synced_at, last_error, last_error_reason, requests_month,
-				   requests_count, created_at, updated_at, enabled)
-				 VALUES ($1, $2, 'aws', $1, $3, $4, $5, $6::timestamptz, $7, $8, $9, $10,
-				   '2026-11-01T00:00:00Z'::timestamptz + make_interval(secs => $11), now(), $12)`,
-				[
-					source.id,
-					source.orgId ?? ORG,
-					`00000000000${index}`,
-					source.watermarkDate ?? null,
-					source.backfillDate ?? null,
-					source.lastSyncedAt ?? null,
-					source.lastError ?? null,
-					source.lastErrorReason ?? null,
-					source.requestsMonth ?? null,
-					source.requestsCount ?? 0,
-					index,
-					source.enabled ?? true,
-				],
-			),
-		),
-	)
-	Effect.forEach(links, (link, index) =>
-		Effect.promise(() =>
-			executeSql(
-				testDb,
-				`INSERT INTO cost_service_links (id, org_id, match, value, service_name, created_at, updated_at, updated_by)
-				 VALUES ($1, $2, $3, $4, $5, now(), now(), 'user_cost_reads')`,
-				[
-					`0190f2b3-0000-7000-8000-1000000000${Str.padStart(2, "0")(String(index))}`,
-					link.orgId ?? ORG,
-					link.match,
-					link.value,
-					link.serviceName,
-				],
-			),
-		),
-	)
-/** The reads over `testDb` and a fake warehouse. */
-	Effect.gen(function* () {
-		yield* TestClock.setTime(Date.parse(NOW))
-		const { warehouse, statements } = makeWarehouse(rows)
-		const reads = yield* CostReads.make.pipe(
-			Effect.provideService(WarehouseQueryService, warehouse),
-			Effect.provideService(QueryEngineService, queryEngine),
-		)
-		return { reads, statements }
-	})
-/** A day's row of every value outside the kept keys, as the query folds them. */

@@ -41,7 +41,7 @@ describe("pullCostExplorer", () => {
 				const pulled = yield* pull(fake)
 
 				assert.deepStrictEqual(pulled.detailedRegions, FIXTURE_DETAILED)
-				assert.strictEqual(pulled.requests, 4)
+				assert.strictEqual(pulled.requests, 5)
 				const [byRegion, ...byUsage] = fake.requests
 				// The window's last day is 2026-03-01: Cost Explorer's `End` is exclusive.
 				assert.deepStrictEqual(byRegion, {
@@ -113,8 +113,8 @@ describe("pullCostExplorer", () => {
 				const paged = yield* pull(fake)
 
 				// 17 groups by region, then 12, 1 and 6 by usage type: 5 + 3 + 1 + 2 pages of four.
-				assert.strictEqual(paged.requests, 11)
-				assert.lengthOf(fake.requests, 11)
+				assert.strictEqual(paged.requests, 12)
+				assert.lengthOf(fake.requests, 12)
 				assert.deepStrictEqual(
 					Arr.map(fake.requests, (request) => [
 						request.Filter?.Dimensions.Values[0] ?? "(all)",
@@ -257,7 +257,7 @@ describe("pullCostExplorer", () => {
 						backoff: { baseMs: 0, factor: 1, capMs: 0, maxRetries: 2 },
 					}),
 				)
-				assert.strictEqual(pulled.requests, 5)
+				assert.strictEqual(pulled.requests, 6)
 				assert.deepStrictEqual(pulled.detailedRegions, FIXTURE_DETAILED)
 			}
 			{

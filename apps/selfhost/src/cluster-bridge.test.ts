@@ -134,7 +134,7 @@ describe("the seeds", () => {
 				{ _tag: "AlertMemberNotifications", orgId },
 				{ _tag: "IssueEscalation", orgId, escalationId: id, dueAt: NOW + 60_000 },
 				{ _tag: "SmartAlertsNotify", orgId },
-			] as unknown as ReadonlyArray<AlertingClusterTrigger>>),
+			] as unknown as ReadonlyArray<AlertingClusterTrigger>),
 		)
 		expect(calls.sort()).toEqual(["delivery", "domain", "escalation", "fix", "flow", "member", "smart"])
 	})

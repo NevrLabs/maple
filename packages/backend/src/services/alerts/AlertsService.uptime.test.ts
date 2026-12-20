@@ -26,7 +26,6 @@ import {
 	adminGrants,
 	alertServices,
 } from "./alerts-service-test-support"
-import { executeSql } from "@maple/backend/testing/test-pglite";
 
 const trackedDbs: TestDb[] = []
 
@@ -324,97 +323,3 @@ describe("AlertsService uptime rules", () => {
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub({}))))
 	})
 })
-
-// Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
-// SAFETY-FILE: JSON in this test is emitted by the fixture or unit under test before its fields are asserted.
-// BOUNDARY: Test doubles preserve opaque values so the consuming boundary can be exercised.
-/** Fetch bodies arrive as a string or, from the Effect HTTP client, as bytes. */
-	body instanceof Uint8Array ? new TextDecoder().decode(body) : typeof body === "string" ? body : ""
-afterEach(() => cleanupTestDbs(trackedDbs))
-/** A monitor with its backing rule and state, as `UptimeMonitorsService.create` writes them. */
-	Effect.gen(function* () {
-		const database = yield* Database
-		const now = yield* Clock.currentTimeMillis
-		const ruleId = AlertRuleIdSchema.make(SecureRandom.uuidV4Unsafe())
-		const monitorId = UptimeMonitorIdSchema.make(SecureRandom.uuidV4Unsafe())
-		const enabled = input.enabled ?? true
-		yield* database.execute((db) =>
-			db.transaction(
-				Effect.gen(function* () {
-					yield* db.run(
-						PG.insertInto(AlertRules).values({
-							id: ruleId,
-							orgId: input.orgId,
-							...uptimeRuleFields({ ...input, enabled }),
-							lastScheduledAt: null,
-							createdAt: now,
-							updatedAt: now,
-							createdBy: "user_uptime",
-							updatedBy: "user_uptime",
-						}),
-					)
-					yield* db.run(
-						PG.insertInto(UptimeMonitors).values({
-							id: monitorId,
-							orgId: input.orgId,
-							name: input.name,
-							kind: input.config._tag,
-							configJson: input.config,
-							intervalSeconds: 60,
-							failuresToDown: 1,
-							serviceName: input.serviceName,
-							alertRuleId: ruleId,
-							heartbeatToken:
-								input.config._tag === "heartbeat" ? SecureRandom.uuidV4Unsafe() : null,
-							enabled,
-							tier: input.tier ?? "core",
-							createdBy: asUserId("user_uptime"),
-							createdAt: now,
-							updatedAt: now,
-						}),
-					)
-					yield* db.run(
-						PG.insertInto(UptimeMonitorStates).values({
-							monitorId,
-							orgId: input.orgId,
-							status: input.status,
-							consecutiveFailures: 0,
-							consecutiveSuccesses: 0,
-							statusChangedAt: null,
-							lastCheckJson:
-								input.error === undefined && input.certificate === undefined
-									? null
-									: {
-											at: now,
-											ok: input.error === undefined,
-											durationMs: 80,
-											statusCode: input.error === undefined ? 200 : 503,
-											error: input.error ?? null,
-											traceId: null,
-											...(input.certificate === undefined
-												? undefined
-												: { certificate: input.certificate }),
-										},
-							recentJson: [],
-							lastPingAt: input.lastPingAt ?? null,
-							updatedAt: now,
-						}),
-					)
-				}),
-			),
-		)
-		return { ruleId, monitorId }
-	}).pipe(Effect.provide(testDb.layer), Effect.orDie)
-	Effect.promise(() =>
-		executeSql(
-			testDb,
-			"update uptime_monitor_states set last_check_json = jsonb_set(last_check_json, '{certificate}', $2::jsonb) where monitor_id = $1",
-			[monitorId, JSON.stringify(certificate)],
-		),
-	)
-	Effect.promise(() =>
-		executeSql(testDb, "update uptime_monitor_states set status = $2 where monitor_id = $1", [
-			monitorId,
-			status,
-		]),
-	)

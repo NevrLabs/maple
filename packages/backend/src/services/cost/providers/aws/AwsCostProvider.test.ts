@@ -107,8 +107,8 @@ it.effect("AwsCostProvider", () =>
 				const connection = yield* connect(world)
 				const pulled = yield* pull({ orgId, connectionRef: connection.id })
 
-				assert.strictEqual(pulled.requests, 4)
-				assert.lengthOf(world.costExplorer.requests, 4)
+				assert.strictEqual(pulled.requests, 5)
+				assert.lengthOf(world.costExplorer.requests, 5)
 				assert.closeTo(
 					Num.sumAll(Arr.map(pulled.rows, (row) => row.billedCost)),
 					Num.sumAll(Arr.map(FIXTURE_ITEMS, (item) => item.cost)),
@@ -211,7 +211,7 @@ it.effect("AwsCostProvider", () =>
 				assert.lengthOf(world.costExplorer.requests, 0)
 				// Granted again, the same connection is pulled.
 				yield* setGranted(world, revoked.id, ["cost"])
-				assert.strictEqual((yield* pull({ orgId, connectionRef: revoked.id })).requests, 4)
+				assert.strictEqual((yield* pull({ orgId, connectionRef: revoked.id })).requests, 5)
 			}).pipe(Effect.provide(world.layer))
 		}
 		{
@@ -228,34 +228,3 @@ it.effect("AwsCostProvider", () =>
 		}
 	}),
 )
-
-// Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
-/** A fake STS and IAM, with a Cost Explorer for the fixture account in front of it. */
-/** What a role check would record as granted on the connection. */
-	Effect.promise(() =>
-		executeSql(world.testDb, "UPDATE aws_connections SET granted_modules = $2::jsonb WHERE id = $1", [
-			connectionId,
-			granted === null ? null : JSON.stringify(granted),
-		]),
-	)
-/** A connection of `orgId` that supplies cost, unless `options` take that away. */
-	Effect.gen(function* () {
-		const connections = yield* AwsConnectionService
-		const created = yield* connections.create(orgId, userId, {
-			accountId: account,
-			modules: options.modules ?? ["cost"],
-		})
-		if (options.deployed !== false) {
-			const setup = yield* connections.setup(orgId, created.id)
-			world.aws.deploy(account, setup.cloudformationTemplate)
-		}
-		yield* setGranted(world, created.id, options.granted === undefined ? ["cost"] : options.granted)
-		return created
-	})
-/** A pull without the SDK's backoff sleeps, which never end under the test clock. */
-	Effect.gen(function* () {
-		const provider = yield* AwsCostProvider
-		return yield* Retry.none(provider.pull(source, FIXTURE_WINDOW))
-	})

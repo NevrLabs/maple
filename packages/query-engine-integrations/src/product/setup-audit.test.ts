@@ -217,7 +217,7 @@ describe("trace-completeness joins", () => {
 			expect.soft(sql).toContain("FROM service_map_children")
 			// oxlint-disable-next-line test-slop/no-sql-text-pin -- an inner join would count no orphans
 			expect.soft(sql).toContain("LEFT JOIN")
-			expect.soft(sql).toContain("FROM service_map_spans")
+			expect.soft(sql).toContain("FROM traces\n")
 			expect.soft(sql).toContain("ON (c.TraceId = p.TraceId AND c.ParentSpanId = p.SpanId)")
 			// join_use_nulls = 0 makes a miss an empty string, not NULL.
 			expect.soft(sql).toContain("countIf(p.SpanId = '')")

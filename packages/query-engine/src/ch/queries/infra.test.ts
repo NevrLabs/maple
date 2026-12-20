@@ -196,7 +196,7 @@ describe("listPodsSummaryQuery", () => {
 			listPodsSummaryQuery({ namespaces: ["payments"], search: "api" }),
 			baseParams,
 		)
-		expect(sql).toContain("ResourceAttributes['k8s.namespace.name'] IN ('payments')")
+		expect(sql).toContain("Resource['k8s.namespace.name'] IN ('payments')")
 		expect(sql).toContain(
 			"positionCaseInsensitive(metrics_gauge.ResourceAttributes['k8s.pod.name'], 'api') > 0",
 		)

@@ -142,12 +142,6 @@ it("planetscale database", async () => {
 // What `/infra/planetscale/$dbName` reads and asks for, ported from the Foldkit page's scene tests.
 /** The reads the page starts at entry, before the window resolves. */
 /** The reads the window starts. */
-	Option.getOrUndefined(
-		Option.map(
-			Arr.findFirst(s.queryInfo, (info) => info.name === name),
-			(info) => info.args,
-		),
-	)
 /** A scoped read's input, without its bucket width or limit. */
 describe("planetscale database", () => {
 	it("dragging across the usage charts zooms the URL, keeping the branch filter and dropping the preset", () =>

@@ -16,6 +16,7 @@ import {
 } from "./AiTab"
 import { keyDocument, providerDocument, triageDocument } from "./fixture-ai"
 import { AiTabMessage as Msg, isLimitsDirty, providerDraftOf } from "./model"
+import { describe } from "vitest";
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const argsOf = (s: { readonly pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }) =>
@@ -130,7 +131,12 @@ it("AI tab", async () => {
 			expect(s.model.isRemoveOpen).toBe(false)
 		}),
 	)
+})
 
+// Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
+// Effect UI is a public preview: every API is experimental by design here.
+// @effect-diagnostics experimentalApiUsage:off
+describe("AI tab", () => {
 	it("saving an OpenAI endpoint submits its shape and steps aside from Maple credits", () =>
 		run(
 			Effect.gen(function* () {
@@ -153,7 +159,6 @@ it("AI tab", async () => {
 				expect(s.model.providerDraft.apiKey).toBe("")
 			}),
 		))
-
 	it("a custom endpoint without a URL does not submit at all", () =>
 		run(
 			Effect.gen(function* () {
@@ -165,7 +170,6 @@ it("AI tab", async () => {
 				expect(s.pending).toHaveLength(0)
 			}),
 		))
-
 	it("workload identity on a named provider needs its endpoint, and keeps that provider in the request", () =>
 		run(
 			Effect.gen(function* () {
@@ -188,7 +192,6 @@ it("AI tab", async () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
-
 	it("a saved row's card saves without a click naming it first", () =>
 		run(
 			Effect.gen(function* () {
@@ -216,7 +219,6 @@ it("AI tab", async () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
-
 	it("a saved row's card shows what is stored, and a change typed on it keeps the rest", () =>
 		run(
 			Effect.gen(function* () {
@@ -249,7 +251,6 @@ it("AI tab", async () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
-
 	it("returning to a saved row's card by click starts from what is stored", () =>
 		run(
 			Effect.gen(function* () {
@@ -285,7 +286,6 @@ it("AI tab", async () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
-
 	it("fields an administrator cleared on a saved card stay cleared across a switch away and back", () =>
 		run(
 			Effect.gen(function* () {
@@ -322,7 +322,6 @@ it("AI tab", async () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
-
 	it("an edit on another card does not stop the saved card from loading what its row stores", () =>
 		run(
 			Effect.gen(function* () {
@@ -358,7 +357,6 @@ it("AI tab", async () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
-
 	it("a save is not reseeded from the row the refetch has not replaced yet", () =>
 		run(
 			Effect.gen(function* () {
@@ -390,7 +388,6 @@ it("AI tab", async () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
-
 	it("a card picked while another card's save is in flight does not replace the draft being saved", () =>
 		run(
 			Effect.gen(function* () {
@@ -428,7 +425,6 @@ it("AI tab", async () => {
 				})
 			}),
 		))
-
 	it("a card selected while another card's save fails starts from what it stores, not from the failed draft", () =>
 		run(
 			Effect.gen(function* () {
@@ -463,7 +459,6 @@ it("AI tab", async () => {
 				expect(s.model.draftEditedFor).toBe("anthropic")
 			}),
 		))
-
 	it("a card seeded by a pick owns its draft, so the card saved before reloads its own row after the refresh", () =>
 		run(
 			Effect.gen(function* () {
@@ -500,7 +495,6 @@ it("AI tab", async () => {
 				expect(s.model.draftEditedFor).toBe("openai")
 			}),
 		))
-
 	it("a federated Anthropic card saves the provider's IDs with no endpoint", () =>
 		run(
 			Effect.gen(function* () {
@@ -533,7 +527,6 @@ it("AI tab", async () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
-
 	it("a half-filled federation, or none with no endpoint, saves nothing", () =>
 		run(
 			Effect.gen(function* () {
@@ -554,7 +547,6 @@ it("AI tab", async () => {
 				expect(s.model.providerWrite).toBe("Idle")
 			}),
 		))
-
 	it("an API-key save ignores a federation typed on the card before the switch", () =>
 		run(
 			Effect.gen(function* () {
@@ -578,7 +570,6 @@ it("AI tab", async () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		))
-
 	it("a federation typed on one provider's card never reaches another's; a saved one reopens", () =>
 		run(
 			Effect.gen(function* () {
@@ -611,7 +602,6 @@ it("AI tab", async () => {
 					federationRuleId: "",
 					identityProviderId: "",
 				})
-
 				// A saved Anthropic federation reopens on its card, and only there.
 				s.loaded(
 					"provider",
