@@ -2697,6 +2697,15 @@ commit carrying this entry (gated again on its own head before the line moved). 
   every workspace typecheck clean, an empty tree after regeneration, the selfhost glue typecheck's diff against the
   tip down to its standing set. `regen-28/src` stays as the standing checkout.
 - Gate: run 50627030160 green at `717008af9b8d`.
+- Deploy notes (read from the migration files; nothing deployed): PostgreSQL — `error_notification_env_routing`
+  is additive (two `NOT NULL` jsonb columns defaulting to `[]`: `error_incidents.deployment_envs_json`,
+  `error_notification_policies.environment_routes_json`); `backfill_json_null_alert_tiers` changes data, in three
+  `UPDATE alert_rules` statements that touch only rules whose `thresholds_json` or `destination_ids_json` is not a
+  JSON array (written before tiers existed, or holding a JSON null): one tier built from the legacy severity,
+  threshold and destinations, tier destinations repaired, the legacy destination list rebuilt from the tiers. No
+  `GRANT` or `SET ROLE`. No ClickHouse migration in the range, so `ch-retention` does not rerun. The backfill is
+  undone only by restoring the pre-deploy dump.
+- Gate on the docs commit: run 50628043439, 23 of 23 steps, at `bdb3095517`; `selfhost` fast-forwarded to it.
 - Follow-ups on the merge: 237f83d5bf fix(run 28): first-pass findings from the merge; bfe20bb9aa fix(run 28): the fork's tests sit back in the describes they; d79da60b0d fix(run 28): whole helpers, upstream's test-db accessor, and; d37af91fe1 fix(run 28): the names the fork's in-place tests use, and th; bfdd244f6c fix(run 28): the fork's describe setup travels with its test; 7ddc021cd5 fix(run 28): a describe's setup stays with its tests; commen; a6238ce35e fix(run 28): upstream's tests under the fork's behaviour; 89dfc37274 fix(run 28): chat sessions seed inside the generator, and on; 95d0c9f2d9 chore(run 28): regenerate the anticipated error identifiers; 9f7d838945 fix(run 28): chat sessions seed each of upstream's scenarios; 717008af9b fix(run 28): the cron bridge test's flow helper is typed as .
 - Lessons, now in the skill's reconciliation reference: compose a suite from its three git versions, never line by
   line (a line-level draft put a fork test inside the rewritten one before it); an import ends when its brackets
