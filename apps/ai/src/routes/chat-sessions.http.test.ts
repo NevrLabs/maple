@@ -197,6 +197,7 @@ describe("ChatSessionsRouter", () => {
 		Effect.gen(function* () {
 			{
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 
 				const key = yield* mintApiKey(testDb)
@@ -221,6 +222,7 @@ describe("ChatSessionsRouter", () => {
 			{
 				// starts a turn for a signed-in caller of the session's own org
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 
 				const key = yield* mintSession(testDb)
@@ -243,6 +245,7 @@ describe("ChatSessionsRouter", () => {
 			{
 				// answers 400 to a message over the length cap and starts no turn
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 
 				const key = yield* mintSession(testDb)
@@ -267,6 +270,7 @@ describe("ChatSessionsRouter", () => {
 				// refuses Maple's internal service token, even naming the session's org
 				// The token is shared by every Maple Worker; accepting it here would open any org's chat.
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 				yield* withHandler(
 					testDb,
@@ -284,6 +288,7 @@ describe("ChatSessionsRouter", () => {
 			{
 				// stamps a signed-in caller's turn as `app`
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 
 				const key = yield* mintSession(testDb)
@@ -305,6 +310,7 @@ describe("ChatSessionsRouter", () => {
 				// Any member of the org could otherwise drop a message into a channel thread and have the
 				// answer metered as the connector, with nobody in the channel expecting it.
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 
 				const key = yield* mintSession(testDb)
@@ -337,6 +343,7 @@ describe("ChatSessionsRouter", () => {
 			{
 				// answers 401, never 500, to a credential nobody issued
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 				yield* withHandler(
 					testDb,
@@ -355,6 +362,7 @@ describe("ChatSessionsRouter", () => {
 			{
 				// answers 503, not a sign-in prompt, while the auth provider is away
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 				const authProviderAway = Layer.effect(
 					AuthService,
@@ -418,6 +426,7 @@ describe("ChatSessionsRouter", () => {
 		Effect.gen(function* () {
 			{
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 				yield* withHandler(
 					testDb,
@@ -435,6 +444,7 @@ describe("ChatSessionsRouter", () => {
 			{
 				// refuses a custom role without telemetry:read the thread's history and events
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 				yield* withHandler(
 					testDb,
@@ -460,6 +470,7 @@ describe("ChatSessionsRouter", () => {
 			{
 				// lets a custom role drive an investigation only when it may ask Maple AI and run investigations
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 				const driver: Policy.Grants = ["telemetry:read", "ai:ask", "investigations:run"]
 
@@ -494,6 +505,7 @@ describe("ChatSessionsRouter", () => {
 			{
 				// hides another org's session as 404
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 
 				const key = yield* mintSession(testDb)
@@ -583,6 +595,7 @@ describe("ChatSessionsRouter", () => {
 		// The blocker: a well-formed `<org>:inv-<uuid>` used to reach the session port, and the
 		// self-host shim opens (creates!) that session's SQLite file on its first method call.
 		const testDb = freshDb()
+		yield* seedInvestigation(testDb)
 		const turns: Array<BeginTurnInput> = []
 		const missing = Schema.decodeSync(InvestigationId)("00000000-0000-4000-8000-999999999999")
 		return Effect.gen(function* () {
@@ -634,6 +647,7 @@ describe("ChatSessionsRouter", () => {
 
 	it.effect("never opens another org's investigation under the caller's own prefix", () => {
 		const testDb = freshDb()
+		yield* seedInvestigation(testDb)
 		let opened = 0
 		return Effect.gen(function* () {
 			yield* seedInvestigation(testDb, Schema.decodeSync(OrgId)("org_other"))
@@ -669,33 +683,3 @@ afterEach(() => cleanupTestDbs(trackedDbs))
  * A signed-in session for the session's org: the self-hosted root login, its default org.
  * Minted on the real clock, since the handler verifies the token's expiry against it.
  */
-describe("ChatSessionsRouter", () => {
-	/** A signed-in caller of the session's org on `role`, holding `permissions`. */
-	const signedInAs = (role: string, permissions: Policy.Grants) =>
-		Layer.effect(
-			AuthService,
-			Effect.gen(function* () {
-				const auth = yield* AuthService
-				return {
-					...auth,
-					resolveTenant: () =>
-						Effect.succeed({
-							orgId: ORG,
-							userId: USER,
-							roles: [Schema.decodeSync(RoleName)(role)],
-							permissions,
-							authMode: "clerk" as const,
-						}),
-				}
-			}),
-		).pipe(Layer.provide(AuthService.layer))
-	const call = (handler: (request: Request) => Promise<Response>, method: string, path: string) =>
-		Effect.promise(() =>
-			handler(
-				new Request(`http://api.localhost${SESSION_PATH}${path}`, {
-					method,
-					headers: { authorization: "Bearer aaa.bbb.ccc" },
-				}),
-			),
-		)
-})

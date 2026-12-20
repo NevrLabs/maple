@@ -358,7 +358,8 @@ describe("InvestigationService", () => {
 						// The member wrote the prompt, so the member is who the pass answers for: an engineer's
 						// restart lends them the engineer's credential as a ceiling, never as their role.
 						assert.deepStrictEqual(chat.beginTurns[1]?.origin, {
-							kind: "autonomous",
+							investigationPass: 2,
+						kind: "autonomous",
 							startedBy: {
 								kind: "person",
 								userId: MEMBER.userId,
@@ -387,7 +388,8 @@ describe("InvestigationService", () => {
 						)
 						yield* service.restartInvestigation(ORG, started.id, ENGINEER)
 						assert.deepStrictEqual(chat.beginTurns[1]?.origin, {
-							kind: "autonomous",
+							investigationPass: 2,
+						kind: "autonomous",
 							startedBy: {
 								kind: "person",
 								userId: ENGINEER.userId,

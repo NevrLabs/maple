@@ -98,7 +98,7 @@ describe("fileAbandonedReview", () => {
 				checkpoint: Option.some(checkpoint),
 				submit: () => Effect.fail("database unavailable"),
 			})
-			assert.isFalse(result)
+			assert.strictEqual(result, "none")
 		}),
 	)
 	it.effect("answers none without a checkpoint or without findings", () =>
