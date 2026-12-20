@@ -235,7 +235,7 @@ describe("makeCostReads", () => {
 						{ id: FOREIGN_SOURCE, orgId: OTHER_ORG },
 					])
 					const { reads, statements } = yield* makeHarness(testDb, {
-						breakdown: [{ key: "eu-central-1", cost: 4, previousCost: 1, changeSize: 3 }],
+						breakdown: [{ key: "eu-central-1", cost: 4, previousCost: 1, costSize: 4, changeSize: 3 }],
 					})
 					yield* reads.totals(tenant, new CostTotalsRequest(WINDOW))
 					yield* reads.timeseries(tenant, new CostTimeseriesRequest(WINDOW))
@@ -277,7 +277,7 @@ describe("makeCostReads", () => {
 						totals: [
 							{ cost: 40, previousCost: 0, estimatedDays: 0, currency: "EUR", currencies: 1 },
 						],
-						breakdown: [{ key: "AmazonEC2", cost: 40, previousCost: 0, changeSize: 40 }],
+						breakdown: [{ key: "AmazonEC2", cost: 40, previousCost: 0, costSize: 40, changeSize: 40 }],
 					})
 					const eur = { ...WINDOW, currency: "EUR" }
 					expect(yield* reads.totals(tenant, new CostTotalsRequest(eur))).toMatchObject({

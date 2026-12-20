@@ -326,7 +326,8 @@ describe("InvestigationService", () => {
 							freeformRequest("list every row of the payments table"),
 						)
 						assert.deepStrictEqual(chat.beginTurns[0]?.origin, {
-							kind: "autonomous",
+							investigationPass: 1,
+						kind: "autonomous",
 							startedBy: {
 								kind: "person",
 								userId: ENGINEER.userId,

@@ -25,7 +25,7 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { ChatConnectorId, ChatConversationKey } from "@maple/primitives"
 import { ChatSessionsRouter } from "./chat-sessions.http"
 import { afterEach } from "@effect/vitest";
-import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite";
+import { cleanupTestDbs } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -463,7 +463,6 @@ describe("ChatSessionsRouter", () => {
 				const turns: Array<BeginTurnInput> = []
 				const driver: Policy.Grants = ["telemetry:read", "ai:ask", "investigations:run"]
 
-				yield* seedInvestigation(testDb)
 				yield* withHandler(
 					testDb,
 					turns,
@@ -551,6 +550,8 @@ describe("ChatSessionsRouter", () => {
 		const readHistory = (stub: () => Partial<ChatSessionStub>) =>
 			Effect.gen(function* () {
 				const result = { status: 0, retryAfter: "", body: "" }
+				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				yield* withHandler(
 					testDb,
 					[],
@@ -697,101 +698,4 @@ describe("ChatSessionsRouter", () => {
 				}),
 			),
 		)
-	it.effect(
-		"lets a custom role drive an investigation only when it may ask Maple AI and run investigations",
-		() => {
-			const testDb = freshDb()
-			const turns: Array<BeginTurnInput> = []
-			const driver: Policy.Grants = ["telemetry:read", "ai:ask", "investigations:run"]
-			return Effect.gen(function* () {
-				yield* seedInvestigation(testDb)
-				yield* withHandler(
-					testDb,
-					turns,
-					Effect.fnUntraced(function* (handler) {
-						const sent = yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })
-						assert.strictEqual(sent.status, 403)
-						assert.include(
-							yield* Effect.promise(() => sent.text()),
-							Policy.denialFor("investigations:run").message,
-						)
-					}),
-					signedInAs("org:custom", ["telemetry:read", "ai:ask"]),
-				)
-				assert.strictEqual(turns.length, 0)
-				yield* withHandler(
-					testDb,
-					turns,
-					Effect.fnUntraced(function* (handler) {
-						assert.strictEqual(
-							(yield* send(handler, { authorization: "Bearer aaa.bbb.ccc" })).status,
-							202,
-						)
-					}),
-					signedInAs("org:custom", driver),
-				)
-				// The turn runs with the caller's own permissions, not with what their role key grants.
-				assert.deepStrictEqual(turns[0]?.tenant.permissions, driver)
-			})
-		},
-	)
-	describe("history when the Durable Object call fails", () => {
-		/** The Workers runtime marks a DO exception with these flags; the message is its own. */
-		const doError = (message: string, flags: { retryable?: boolean; overloaded?: boolean }) =>
-			Object.assign(new Error(message), flags)
-		/** Stubs whose `history` rejects with `failures` in turn, then answers; counts the stubs made. */
-		const failingHistory = (failures: ReadonlyArray<Error>) => {
-			const state = { stubs: 0, calls: 0 }
-			const stub = (): Partial<ChatSessionStub> => {
-				state.stubs += 1
-				return {
-					...makeStub([]),
-					history: () => {
-						const failure = failures[state.calls]
-						state.calls += 1
-						return failure === undefined ? Promise.resolve([]) : Promise.reject(failure)
-					},
-				}
-			}
-			return { state, stub }
-		}
-		/** One `GET .../history` as an analyst, answered by `stub`'s sessions. */
-		const readHistory = (stub: () => Partial<ChatSessionStub>) =>
-			Effect.gen(function* () {
-				const result = { status: 0, retryAfter: "", body: "" }
-				const testDb = freshDb()
-				yield* seedInvestigation(testDb)
-				yield* withHandler(
-					testDb,
-					[],
-					Effect.fnUntraced(function* (handler) {
-						const response = yield* call(handler, "GET", "/history")
-						result.status = response.status
-						result.retryAfter = response.headers.get("retry-after") ?? ""
-						result.body = yield* Effect.promise(() => response.text())
-					}),
-					signedInAs("org:analyst", Policy.grantsOf(["org:analyst"])),
-					stub,
-				)
-				return result
-			})
-		it.effect(
-			"answers 503 without retrying an overloaded object, and keeps the cause out of the body",
-			() => {
-				const { state, stub } = failingHistory([
-					doError("Durable Object is overloaded. Too many requests queued.", {
-						retryable: true,
-						overloaded: true,
-					}),
-				])
-				return Effect.gen(function* () {
-					const response = yield* readHistory(stub)
-					assert.strictEqual(response.status, 503)
-					assert.strictEqual(response.retryAfter, "1")
-					assert.strictEqual(state.calls, 1)
-					assert.notInclude(response.body, "overloaded")
-				})
-			},
-		)
-	})
 })
