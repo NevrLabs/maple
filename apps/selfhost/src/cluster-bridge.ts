@@ -105,10 +105,10 @@ export const duePollers = (
 				return (
 					cronMatches(SOURCE_CRON.SearchConsoleSite, now) && (t.prime === true || due(t.dueAt, nowMs))
 				)
-			// Nothing else is the bridge's to run. A post-merge review (the only other kind) needs no
-			// dispatch here: upstream's `cluster_reconcile` lane advances due post-merge rows itself
+			// Nothing else is the bridge's to run. In particular a post-merge review needs no dispatch
+			// here: upstream's `cluster_reconcile` lane advances due post-merge rows itself
 			// (`PrReviewPostMergeService.runTick`) before it calls the seed, and the list it hands over
-			// holds integration pollers only.
+			// never holds one.
 			default:
 				return false
 		}

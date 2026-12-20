@@ -6,70 +6,27 @@
  * fire comes is skipped (no overlap). /health reports the last fire per worker and cron.
  * PATCHES #40: the per-target jobs upstream #3542 moved onto Effect Cluster ride `cluster_reconcile`
  * every minute here, seeded by `./cluster-bridge.ts`; the schedules and the cron each lane is handed
- * upstream live there too, where a test walks them.
+ * upstream live there too, and the workers themselves in `./workers.ts`, where a test fires them.
  */
 import { Cause, Duration, Effect, Option } from "effect"
 import { selfhostEnv, selfhostStatusBindings } from "./ports"
 import { ensureStatusSchema, statusDb } from "./status-store"
 import { cronMatches } from "./cron"
-import {
-	alertingSchedule,
-	alertingSeed,
-	pollersSchedule,
-	pollersSeed,
-	type Schedule,
-	upstreamCron,
-} from "./cluster-bridge"
+import { makeWorkers } from "./workers"
 
 const env = selfhostEnv()
 // PATCHES #9: publish status pages into the Postgres store the status server reads.
 const statusBindings = selfhostStatusBindings()
 if (statusBindings !== null && process.env.MAPLE_PG_URL) await ensureStatusSchema(statusDb(process.env.MAPLE_PG_URL))
-const statusPages = statusBindings === null ? Option.none() : Option.some(statusBindings)
 const running = new Set<string>()
 const lastFire: Record<string, { at: string; lanes: Record<string, string> }> = {}
 
-type Worker = Readonly<{
-	schedule: Schedule
-	run: (cron: string, lane: string) => Promise<Effect.Effect<unknown, unknown, never>>
-}>
-
-const alertingModule = import("../../alerting/src/scheduled")
-const pollersModule = import("../../pollers/src/scheduled")
-
-/** Each Cloudflare worker whose crons this process stands in for; no email sender self-hosted. */
-const WORKERS: Readonly<Record<"alerting" | "pollers", Worker>> = {
-	alerting: {
-		schedule: alertingSchedule(),
-		run: async (cron, lane) =>
-			(await alertingModule).runScheduled(
-				upstreamCron(cron, lane),
-				lane,
-				env,
-				Option.none(),
-				undefined as any,
-				statusPages,
-				undefined,
-				undefined,
-				alertingSeed(
-					{ env, email: Option.none(), statusPages, clusterWake: Option.none() },
-					alertingModule,
-				),
-			) as any,
-	},
-	pollers: {
-		schedule: pollersSchedule(),
-		run: async (cron, lane) =>
-			(await pollersModule).runScheduled(
-				upstreamCron(cron, lane),
-				lane,
-				env,
-				Option.none(),
-				undefined,
-				pollersSeed(env, pollersModule),
-			) as any,
-	},
-}
+const WORKERS = makeWorkers(
+	env,
+	statusBindings === null ? Option.none() : Option.some(statusBindings),
+	import("../../alerting/src/scheduled"),
+	import("../../pollers/src/scheduled"),
+)
 type WorkerName = keyof typeof WORKERS
 
 const fire = async (worker: WorkerName, cron: string, at: Date) => {

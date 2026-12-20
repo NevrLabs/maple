@@ -1,11 +1,12 @@
-// NevrLabs selfhost: the cron bridge's due-time rule, its two seeds and the schedules it is wired into,
-// against fake upstream modules and upstream's own schedule tables.
+// NevrLabs selfhost: the cron bridge's due-time rule, its two seeds, and the wiring the scheduler fires —
+// the entry point's own workers against fake upstream modules and upstream's own schedule tables.
 import { describe, expect, setSystemTime, test } from "bun:test"
 import { Effect, Option } from "effect"
 import type { AlertingClusterTrigger, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
 import type { AlertingClusterEnvDeps } from "../../alerting/src/scheduled"
 import type * as AlertingModule from "../../alerting/src/scheduled"
 import type * as PollersModule from "../../pollers/src/scheduled"
+import type { selfhostEnv } from "./ports"
 import { ALERTING_SCHEDULE, isLaneOf as alertingLaneOf } from "../../alerting/src/schedule"
 import { POLLERS_SCHEDULE, isLaneOf as pollersLaneOf } from "../../pollers/src/schedule"
 import {
@@ -19,8 +20,8 @@ import {
 	pollersSchedule,
 	pollersSeed,
 	runEach,
-	upstreamCron,
 } from "./cluster-bridge"
+import { makeWorkers } from "./workers"
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 20, 3, minute))
 const poller = (kind: string, extra: object = {}) =>
@@ -156,29 +157,63 @@ describe("the seeds", () => {
 	})
 })
 
-describe("the schedules the selfhost fires", () => {
-	const workers = [
-		["alerting", alertingSchedule(), alertingLaneOf],
-		["pollers", pollersSchedule(), pollersLaneOf],
-	] as const
+describe("the wiring the scheduler fires", () => {
+	// The entry point's own workers (apps/selfhost/src/workers.ts), fed fake upstream modules that record
+	// every (cron, lane) they are handed.
+	const names = ["alerting", "pollers"] as const
+	const laneOf = { alerting: alertingLaneOf, pollers: pollersLaneOf }
+	const wired = () => {
+		const handed = { alerting: [] as Array<[string, string]>, pollers: [] as Array<[string, string]> }
+		const fake = (worker: (typeof names)[number]) =>
+			({
+				runScheduled: (cron: string, lane: string) => {
+					handed[worker].push([cron, lane])
+					return Effect.void
+				},
+			}) as unknown as typeof AlertingModule
+		const workers = makeWorkers(
+			{} as ReturnType<typeof selfhostEnv>,
+			Option.none(),
+			Promise.resolve(fake("alerting")),
+			Promise.resolve(fake("pollers") as unknown as typeof PollersModule),
+		)
+		return { handed, workers }
+	}
+	const fireAll = async (workers: ReturnType<typeof makeWorkers>) => {
+		for (const worker of names) {
+			for (const [cron, { lanes }] of Object.entries(workers[worker].schedule)) {
+				for (const lane of lanes) void (await workers[worker].run(cron, lane))
+			}
+		}
+	}
 
-	test("every lane is one upstream's scheduler accepts for the cron it is handed", () => {
-		const refused = workers.flatMap(([worker, schedule, laneOf]) =>
-			Object.entries(schedule).flatMap(([cron, { lanes }]) =>
-				lanes
-					.filter((lane) => !laneOf(upstreamCron(cron, lane), lane))
-					.map((lane) => `${worker} ${cron} ${lane}`),
-			),
+	test("every lane of every cron reaches upstream with a cron that lane belongs to", async () => {
+		const { handed, workers } = wired()
+		await fireAll(workers)
+		const refused = names.flatMap((worker) =>
+			handed[worker]
+				.filter(([cron, lane]) => !laneOf[worker](cron, lane))
+				.map(([cron, lane]) => `${worker} ${cron} ${lane}`),
 		)
 		expect(refused).toEqual([])
+		// and every fired lane hands upstream exactly one call: nothing dropped or doubled on the way
+		for (const worker of names) {
+			const declared = Object.values(workers[worker].schedule).reduce(
+				(n, { lanes }) => n + lanes.length,
+				0,
+			)
+			expect(handed[worker]).toHaveLength(declared)
+		}
 	})
 
-	test("the bridge lane fires every minute here and no longer rides the hourly fire", () => {
-		for (const [, schedule] of workers) {
-			expect(schedule[MINUTE]!.lanes).toContain(BRIDGE_LANE)
-			expect(schedule[HOURLY]!.lanes).not.toContain(BRIDGE_LANE)
+	test("the bridge lane rides the minute fire only, handed the hourly cron", async () => {
+		const { handed, workers } = wired()
+		await fireAll(workers)
+		for (const worker of names) {
+			expect(workers[worker].schedule[MINUTE]!.lanes).toContain(BRIDGE_LANE)
+			expect(workers[worker].schedule[HOURLY]!.lanes).not.toContain(BRIDGE_LANE)
+			expect(handed[worker].filter(([, lane]) => lane === BRIDGE_LANE)).toEqual([[HOURLY, BRIDGE_LANE]])
 		}
-		expect(upstreamCron(MINUTE, BRIDGE_LANE)).toBe(HOURLY)
 	})
 
 	test("a fire keeps upstream's budget; the pollers' bridge fire takes the hourly lane's, the longest", () => {
