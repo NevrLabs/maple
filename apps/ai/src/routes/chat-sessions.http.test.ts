@@ -222,7 +222,6 @@ describe("ChatSessionsRouter", () => {
 			{
 				// starts a turn for a signed-in caller of the session's own org
 				const testDb = freshDb()
-				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 
 				const key = yield* mintSession(testDb)
@@ -343,7 +342,6 @@ describe("ChatSessionsRouter", () => {
 			{
 				// answers 401, never 500, to a credential nobody issued
 				const testDb = freshDb()
-				yield* seedInvestigation(testDb)
 				const turns: Array<BeginTurnInput> = []
 				yield* withHandler(
 					testDb,
@@ -595,7 +593,6 @@ describe("ChatSessionsRouter", () => {
 		// The blocker: a well-formed `<org>:inv-<uuid>` used to reach the session port, and the
 		// self-host shim opens (creates!) that session's SQLite file on its first method call.
 		const testDb = freshDb()
-		yield* seedInvestigation(testDb)
 		const turns: Array<BeginTurnInput> = []
 		const missing = Schema.decodeSync(InvestigationId)("00000000-0000-4000-8000-999999999999")
 		return Effect.gen(function* () {
@@ -647,7 +644,6 @@ describe("ChatSessionsRouter", () => {
 
 	it.effect("never opens another org's investigation under the caller's own prefix", () => {
 		const testDb = freshDb()
-		yield* seedInvestigation(testDb)
 		let opened = 0
 		return Effect.gen(function* () {
 			yield* seedInvestigation(testDb, Schema.decodeSync(OrgId)("org_other"))
