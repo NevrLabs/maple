@@ -1249,7 +1249,8 @@ only asserts the declared crons fire.
 
 **Change (run 28, 2026-12-20):** `apps/selfhost/src/cluster-bridge.ts`. Upstream's `cluster_reconcile` lane lists every
 live target with its due time and hands the list to its `seedCluster` parameter; the fork's scheduler
-(`src/alerting.ts`) fires that lane every minute instead of hourly and passes a fork seed that runs each due target
+(`src/alerting.ts`, its workers built in `src/workers.ts`) fires that lane every minute instead of hourly and passes
+a fork seed that runs each due target
 through the same exported entry point its entity would have called (`runCostSourceWake`, `runIntegrationWake`,
 `runSearchConsoleWake`, and the alerting `run*Wake` functions). Each poller kind keeps the cron its lane rode before
 #3542 (`supabase_logs` every minute, the rest `*/5`, `*/15` or hourly); alerting work was minute-clocked before too.
@@ -1278,8 +1279,8 @@ every cron a cron that lane belongs to, the bridge lane rides the minute fire on
 `bun test apps/selfhost/src` step). Live: `POST /fire?cron=*+*+*+*+*&worker=pollers`
 then `/health` shows the lane; cost sync and Cloudflare analytics rows keep arriving.
 
-**Retire:** delete `cluster-bridge.ts`, its test and the two call sites in `alerting.ts` when upstream ships a
-non-Cloudflare runner (none planned as of 2026-12-20).
+**Retire:** delete `cluster-bridge.ts`, its test, and in `workers.ts` the two seed arguments and the bridge's
+schedule entries when upstream ships a non-Cloudflare runner (none planned as of 2026-12-20).
 
 ## Noovoleum images
 

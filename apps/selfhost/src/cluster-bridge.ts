@@ -15,8 +15,8 @@ import { cronMatches } from "./cron"
  * no Cluster, so its scheduler fires upstream's `cluster_reconcile` lane every minute instead of
  * hourly: that lane lists every live target with its due time and hands the list to `seedCluster`,
  * and the seed here runs each due target through the same exported entry point its entity would
- * have called. No upstream file is modified; delete this file and its two call sites in
- * `alerting.ts` when upstream ships a non-Cloudflare runner. PATCHES #40.
+ * have called. No upstream file is modified; delete this file, its test, the two seed arguments and the
+ * bridge's schedule entries in `workers.ts` when upstream ships a non-Cloudflare runner. PATCHES #40.
  */
 
 /** The cron the bridge lane fires on here, and the one it belongs to upstream. */

@@ -2714,3 +2714,62 @@ commit carrying this entry (gated again on its own head before the line moved). 
   inherited it; a comment is not a statement; when copying a check script, replace a whole SHA and assert the
   token set (a 12-character prefix once produced a 64-hex `expected=`).
 
+## Review — 2026-12-20 — run 28 fork-side delta before deploy (`eeabddb742c5`): independent review HOLD, then SHIP at `0a6d00575cf8`
+
+Owner go to deploy arrived 2026-12-20 in the Maple sync thread ("good. deploy"), naming no target; read-only prep
+first, the scope question asked, the review dispatched before any cutover. Model `acpRegistry_devin` /
+`swe-2-1-medium`, read-only, the fork cloned by URL at the exact commit; brief = the fork-side delta since each
+target's pin, upstream's own commits marked proven. Dispatch 1 died on the provider's rate limit before any
+finding (a failed dispatch is not a verdict); dispatch 2 completed. Three rounds, each a new delegate:
+
+**Round 1 on `eeabddb742c5` — Verdict: HOLD.** Nothing was deployed.
+
+- blocker — `apps/selfhost/src/alerting.ts` handed upstream's `runScheduled` the hourly cron for every lane of
+  the minute schedule. Upstream takes a lane only when it belongs to the cron it is given, so `alert`,
+  `alert_long_query`, `error` and `status_pages` would have been skipped on every fire: no alert evaluation,
+  error grouping or status-page publishing, on both deployments — behind a green gate and 24 green MacBook
+  groups, with images already published. No suite fired a minute lane through that wiring. Fixed in
+  `88b4f43829df`: `upstreamCron(cron, lane)` changes the cron for the bridge lane only; the schedules are built
+  by `alertingSchedule()` / `pollersSchedule()`, exported beside it.
+- should-fix — the pollers' bridge fire had the minute lane's 110-second budget where the lanes it stands in for
+  had 110 seconds to 15 minutes. Fixed in `88b4f43829df`: that fire takes the hourly lane's 15 minutes; alerting's
+  minute fire keeps 110 seconds, the budget every tick it absorbed had.
+- nit — "post-merge reviews are dropped" was wrong in effect: upstream's `cluster_reconcile` lane runs
+  `PrReviewPostMergeService.runTick` itself before it calls the seed (every minute here, every five before
+  #3542), and the list it hands the seed never holds one. The comment was wrong; corrected in `88b4f43829df`
+  (the comment, PATCHES #40, a test title).
+- Leftover, recorded and not changed before a deploy — `apps/selfhost/src/ports.ts` imports `envPorts` from
+  `env-ports-worker`, the module upstream's header marks as not for a Bun host. It predates run 28, is upstream
+  code the fork does not modify, and has bundled and run through several merges. Candidate for its own patch.
+- Leftover, by design — one bridge lane per worker: a slow poller holds up the rest of that fire, where before
+  each poller kind had a lane of its own (PATCHES #40).
+
+**Round 2 on `88b4f43829df` — Verdict: SHIP**, the blocker and the budget confirmed resolved; two leftovers:
+
+- should-fix — the regression test walked the schedule builders, not the wiring the entry point fires, so the
+  round-1 expression restored at only the two call sites would have left it green. Fixed in `0a6d00575cf8`: the
+  `WORKERS` construction moved verbatim into the side-effect-free `apps/selfhost/src/workers.ts`
+  (`makeWorkers`), and `cluster-bridge.test.ts` "the wiring the scheduler fires" fires those workers against fake
+  upstream modules that record every (cron, lane) handed over: each must pass upstream's own `isLaneOf`, and every
+  fired lane hands upstream exactly one call.
+- nit — "the list handed to the seed holds integration pollers only" was inaccurate: it also holds cost and
+  Search Console triggers. Fixed in `0a6d00575cf8`: it never holds a post-merge review.
+
+**Round 3 on `0a6d00575cf8` (that commit only) — Verdict: SHIP**: the move is verbatim (both call sites unchanged
+in argument order and values; the entry point passes the same environment, status option and modules), bundling
+clean (type-only imports, no runtime cycle). One nit, fixed in the commit that adds this section: the two
+retirement notes still placed the bridge's call sites in `alerting.ts`; they are in `workers.ts`.
+
+Known limits of the wiring test (the reviewer's, none a present miswiring): the same wrong expression at only the
+pollers call site is invisible, because the pollers' minute schedule holds the bridge lane alone, for which the
+hourly cron is right; the fakes record only (cron, lane), so a wrong environment, status option, seed or later
+argument would stay green; a lane removed from a generated schedule is not caught, since the count comes from
+that schedule. `fire()` itself (per-lane timeout, no-overlap set, `/health` records) is not under test.
+
+Proof of the fixes (MacBook; the old wiring restored, then the fix): round 1's expression at both call sites —
+10 pass / 1 fail, the refused list exactly `alert`, `alert_long_query`, `error`, `status_pages`; the fix — 11 of
+11; the whole selfhost suite 108 of 108; the glue typecheck's error set unchanged (52 before and after). Gates:
+`50671580479` at `88b4f43829df` and `50675637371` at `0a6d00575cf8`, both 23 of 23.
+
+Images of `eeabddb742c5` skip every real minute lane on the alerting worker and are not deployable; those of
+`88b4f43829df` are superseded. Deployment waits for the owner's answer on scope.
