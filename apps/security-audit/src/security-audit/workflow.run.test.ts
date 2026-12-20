@@ -1121,6 +1121,172 @@ describe("auditWithAgents", () => {
 			}).pipe(Effect.provide(testLayer()))
 		}),
 	)
+	it.effect("a replay admits again under Maple's account once the org's own credential is gone", () => {
+		const credits = spentCredits()
+		return Effect.gen(function* () {
+			const { store, target } = yield* setup
+			// One step store, as a workflow run keeps across its replays; a second pass over it is a replay.
+			const recorded = new Map<string, unknown>()
+			const replay = (runId: string, ownKey: boolean) =>
+				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+				)
+			const first = yield* store.startRun({
+				targetId: target.id,
+				kind: "manual",
+				sourceRef: "main",
+			})
+			const granted = yield* replay(first.id, true)
+			// The run went down right after its first grant, before that agent answered, and the org's
+			// own credential was removed before it resumed. The grant stays recorded, for its own account.
+			// Its re-admission under Maple's is then refused for want of credits, before it runs.
+			const grant = Arr.findFirst([...recorded.keys()], (name) => Str.startsWith("org-budget:")(name))
+			assert.isTrue(Option.isSome(grant))
+			const grantName = Option.getOrThrow(grant)
+			for (const name of recorded.keys()) if (name !== grantName) recorded.delete(name)
+			const second = yield* store.startRun({
+				targetId: target.id,
+				kind: "manual",
+				sourceRef: "main",
+			})
+			const resumed = yield* replay(second.id, false)
+			const row = yield* store.getRun(second.id)
+			assert.strictEqual(granted.status, "complete")
+			assert.strictEqual(resumed.status, "incomplete")
+			// Admitted again, under Maple's account, where there are no credits; the grant stays as recorded.
+			assert.isTrue(credits.asked() > 0)
+			assert.deepStrictEqual(refusedForNoCredits(row), Option.some(true))
+			assert.strictEqual(recorded.get(grantName), "granted:own")
+			// That agent, not a later one: the grant it kept is `granted:own`, its own re-admission under
+			// Maple's was refused, and nothing of it ran.
+			const grantAgent = Str.slice("org-budget:".length)(grantName)
+			assert.strictEqual(recorded.get(`org-budget:${grantAgent}:maple`), "no_credits")
+			assert.isFalse(recorded.has(`agent:${grantAgent}`))
+		}).pipe(withoutCredits(credits.layer))
+	})
+
+	it.effect("a re-admission Maple's credits paid for is not asked of them again on replay", () => {
+		const credits = meteredCredits()
+		const billing = withBilling(credits.layer)
+		return Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const recorded = new Map<string, unknown>()
+			const replay = (runId: string, ownKey: boolean) =>
+				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+				)
+			const start = () => store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			yield* replay((yield* start()).id, true)
+			// Down right after the first grant, which stays recorded for the org's own account.
+			evictFrom(recorded, (name) => Str.startsWith("org-budget:")(name), true)
+			// Resumed with the org's credential gone and credits to spend: admitted again under Maple's,
+			// its fee charged, and that recorded in its own step. Down again right after.
+			yield* replay((yield* start()).id, false).pipe(billing.layers)
+			// What the step recorded is the re-admission's own answer, for the account it was asked under.
+			const again = Arr.findFirst([...recorded.keys()], (name) => Str.endsWith(":maple")(name))
+			assert.isTrue(Option.isSome(again))
+			const againName = Option.getOrThrow(again)
+			assert.strictEqual(recorded.get(againName), "granted")
+			evictFrom(recorded, (name) => name === againName, true)
+			// Resumed once the credits are spent: the re-admission stands, its invocation runs, and the
+			// credits are asked only for work that was never admitted (the agents after it).
+			credits.exhaust()
+			const keysBefore = new Set(recorded.keys())
+			const askedBefore = credits.asked()
+			const third = yield* start()
+			const resumed = yield* replay(third.id, false).pipe(billing.layers)
+			const agent = Str.slice("org-budget:".length)(Str.slice(0, -":maple".length)(againName))
+			const admittedLive = Arr.filter(
+				[...recorded.keys()],
+				(name) =>
+					!keysBefore.has(name) &&
+					Str.startsWith("org-budget:")(name) &&
+					!Str.endsWith(":maple")(name),
+			).length
+			assert.deepStrictEqual(
+				{
+					ran: recorded.has(`agent:${agent}`),
+					asked: credits.asked() - askedBefore,
+					admittedLive,
+					refused: refusedForNoCredits(yield* store.getRun(third.id)),
+				},
+				{ ran: true, asked: admittedLive, admittedLive, refused: Option.some(true) },
+			)
+			assert.strictEqual(resumed.status, "incomplete")
+		}).pipe(billing.layers)
+	})
+
+	it.effect("a recorded answer is consumed under its grant once the org's own credential is gone", () => {
+		const credits = spentCredits()
+		return Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const recorded = new Map<string, unknown>()
+			const replay = (runId: string, ownKey: boolean) =>
+				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+				)
+			const first = yield* store.startRun({
+				targetId: target.id,
+				kind: "manual",
+				sourceRef: "main",
+			})
+			// Every agent answered on the org's own credential before the run went down.
+			const complete = yield* replay(first.id, true)
+			const second = yield* store.startRun({
+				targetId: target.id,
+				kind: "manual",
+				sourceRef: "main",
+			})
+			const replayed = yield* replay(second.id, false)
+			// The answers were paid for: replaying them asks Maple's credits for nothing.
+			assert.deepStrictEqual(
+				{ complete: complete.status, replayed: replayed.status, asked: credits.asked() },
+				{ complete: "complete", replayed: "complete", asked: 0 },
+			)
+		}).pipe(withoutCredits(credits.layer))
+	})
+
+	it.effect("agents whose factory resolved to no credential are admitted under Maple's account", () => {
+		const credits = spentCredits()
+		return Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const recorded = new Map<string, unknown>()
+			const run = yield* store.startRun({
+				targetId: target.id,
+				kind: "manual",
+				sourceRef: "main",
+			})
+			// Declared to run on the org's own credential, but the credential did not resolve: the
+			// agents are the deployment's, so Maple's credit check and fee apply to them.
+			const result = yield* auditWithAgents(
+				payloadFor(run.id),
+				() => Effect.succeed({ ...scriptedAgents([]), ownAccount: false }),
+				{ ownKey: true },
+			).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+			)
+			const row = yield* store.getRun(run.id)
+			assert.strictEqual(result.status, "incomplete")
+			// Maple's credits were asked, not waived, and no invocation was granted.
+			assert.isTrue(credits.asked() > 0)
+			assert.deepStrictEqual(
+				Arr.dedupe(Arr.filter([...recorded.values()], (value) => value === "no_credits")),
+				["no_credits"],
+			)
+			assert.strictEqual(
+				Arr.some(
+					[...recorded.values()],
+					(value) => typeof value === "string" && Str.startsWith("granted")(value),
+				),
+				false,
+			)
+			assert.deepStrictEqual(refusedForNoCredits(row), Option.some(true))
+		}).pipe(withoutCredits(credits.layer))
+	})
 })
 
 it.effect("auditWithAgents, prior runs", () =>
@@ -2312,7 +2478,6 @@ describe("auditWithAgents", () => {
 		})
 		return { layer, asked: () => asked }
 	}
-	const withoutCredits = (layer: Layer.Layer<AiCredits>) =>
 		Effect.provide([
 			Layer.succeed(ExecutorService, unboundExecutor),
 			SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
@@ -2323,73 +2488,7 @@ describe("auditWithAgents", () => {
 				HttpClient.make(() => Effect.die("no network in tests")),
 			),
 		])
-	const refusedForNoCredits = (
-		row: Option.Option<{ readonly incompleteReason: string | null } | undefined>,
-	) => Option.map(row, (r) => Str.includes("org_no_ai_credits")(r?.incompleteReason ?? ""))
-	it.effect("a replay admits again under Maple's account once the org's own credential is gone", () => {
-		const credits = spentCredits()
-		return Effect.gen(function* () {
-			const { store, target } = yield* setup
-			// One step store, as a workflow run keeps across its replays; a second pass over it is a replay.
-			const recorded = new Map<string, unknown>()
-			const replay = (runId: string, ownKey: boolean) =>
-				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([])),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-				)
-			const first = yield* store.startRun({
-				targetId: target.id,
-				kind: "manual",
-				sourceRef: "main",
-			})
-			const granted = yield* replay(first.id, true)
-			// The run went down right after its first grant, before that agent answered, and the org's
-			// own credential was removed before it resumed. The grant stays recorded, for its own account.
-			// Its re-admission under Maple's is then refused for want of credits, before it runs.
-			const grant = Arr.findFirst([...recorded.keys()], (name) => Str.startsWith("org-budget:")(name))
-			assert.isTrue(Option.isSome(grant))
-			const grantName = Option.getOrThrow(grant)
-			for (const name of recorded.keys()) if (name !== grantName) recorded.delete(name)
-			const second = yield* store.startRun({
-				targetId: target.id,
-				kind: "manual",
-				sourceRef: "main",
-			})
-			const resumed = yield* replay(second.id, false)
-			const row = yield* store.getRun(second.id)
-			assert.strictEqual(granted.status, "complete")
-			assert.strictEqual(resumed.status, "incomplete")
-			// Admitted again, under Maple's account, where there are no credits; the grant stays as recorded.
-			assert.isTrue(credits.asked() > 0)
-			assert.deepStrictEqual(refusedForNoCredits(row), Option.some(true))
-			assert.strictEqual(recorded.get(grantName), "granted:own")
-			// That agent, not a later one: the grant it kept is `granted:own`, its own re-admission under
-			// Maple's was refused, and nothing of it ran.
-			const grantAgent = Str.slice("org-budget:".length)(grantName)
-			assert.strictEqual(recorded.get(`org-budget:${grantAgent}:maple`), "no_credits")
-			assert.isFalse(recorded.has(`agent:${grantAgent}`))
-		}).pipe(withoutCredits(credits.layer))
-	})
 	/** AI credits that answer as a metered plan does, switching to exhausted when told, counting the asks. */
-	const meteredCredits = () => {
-		let asked = 0
-		let exhausted = false
-		const layer = Layer.succeed(AiCredits, {
-			ensure: () => {
-				asked++
-				return exhausted
-					? Effect.fail(
-							new AiCreditsExhausted({
-								message: "no credits",
-								reason: "no_credits",
-								resetsAt: null,
-							}),
-						)
-					: Effect.void
-			},
-		})
-		return { layer, asked: () => asked, exhaust: () => void (exhausted = true) }
-	}
 	/** A run with billing wired as in production: each charge recorded instead of sent. */
 	const withBilling = (credits: Layer.Layer<AiCredits>) => {
 		const charges: Array<{ readonly key: string | undefined; readonly body: typeof Charge.Type }> = []
@@ -2418,12 +2517,6 @@ describe("auditWithAgents", () => {
 	}
 	const evictWhere = (recorded: Map<string, unknown>, gone: (name: string) => boolean) => {
 		for (const name of recorded.keys()) if (gone(name)) recorded.delete(name)
-	}
-	const evictFrom = (recorded: Map<string, unknown>, first: (name: string) => boolean, keep: boolean) => {
-		const at = Arr.findFirstIndex([...recorded.keys()], first)
-		assert.isTrue(Option.isSome(at))
-		const index = Option.getOrThrow(at) + (keep ? 1 : 0)
-		for (const name of [...recorded.keys()].slice(index)) recorded.delete(name)
 	}
 	it.effect(
 		"a replay bills a recorded attempt on the account it ran on, asking Maple's credits for nothing",
@@ -2468,125 +2561,6 @@ describe("auditWithAgents", () => {
 			}).pipe(billing.layers)
 		},
 	)
-	it.effect("a re-admission Maple's credits paid for is not asked of them again on replay", () => {
-		const credits = meteredCredits()
-		const billing = withBilling(credits.layer)
-		return Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const recorded = new Map<string, unknown>()
-			const replay = (runId: string, ownKey: boolean) =>
-				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([])),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-				)
-			const start = () => store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			yield* replay((yield* start()).id, true)
-			// Down right after the first grant, which stays recorded for the org's own account.
-			evictFrom(recorded, (name) => Str.startsWith("org-budget:")(name), true)
-			// Resumed with the org's credential gone and credits to spend: admitted again under Maple's,
-			// its fee charged, and that recorded in its own step. Down again right after.
-			yield* replay((yield* start()).id, false).pipe(billing.layers)
-			// What the step recorded is the re-admission's own answer, for the account it was asked under.
-			const again = Arr.findFirst([...recorded.keys()], (name) => Str.endsWith(":maple")(name))
-			assert.isTrue(Option.isSome(again))
-			const againName = Option.getOrThrow(again)
-			assert.strictEqual(recorded.get(againName), "granted")
-			evictFrom(recorded, (name) => name === againName, true)
-			// Resumed once the credits are spent: the re-admission stands, its invocation runs, and the
-			// credits are asked only for work that was never admitted (the agents after it).
-			credits.exhaust()
-			const keysBefore = new Set(recorded.keys())
-			const askedBefore = credits.asked()
-			const third = yield* start()
-			const resumed = yield* replay(third.id, false).pipe(billing.layers)
-			const agent = Str.slice("org-budget:".length)(Str.slice(0, -":maple".length)(againName))
-			const admittedLive = Arr.filter(
-				[...recorded.keys()],
-				(name) =>
-					!keysBefore.has(name) &&
-					Str.startsWith("org-budget:")(name) &&
-					!Str.endsWith(":maple")(name),
-			).length
-			assert.deepStrictEqual(
-				{
-					ran: recorded.has(`agent:${agent}`),
-					asked: credits.asked() - askedBefore,
-					admittedLive,
-					refused: refusedForNoCredits(yield* store.getRun(third.id)),
-				},
-				{ ran: true, asked: admittedLive, admittedLive, refused: Option.some(true) },
-			)
-			assert.strictEqual(resumed.status, "incomplete")
-		}).pipe(billing.layers)
-	})
-	it.effect("a recorded answer is consumed under its grant once the org's own credential is gone", () => {
-		const credits = spentCredits()
-		return Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const recorded = new Map<string, unknown>()
-			const replay = (runId: string, ownKey: boolean) =>
-				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([])),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-				)
-			const first = yield* store.startRun({
-				targetId: target.id,
-				kind: "manual",
-				sourceRef: "main",
-			})
-			// Every agent answered on the org's own credential before the run went down.
-			const complete = yield* replay(first.id, true)
-			const second = yield* store.startRun({
-				targetId: target.id,
-				kind: "manual",
-				sourceRef: "main",
-			})
-			const replayed = yield* replay(second.id, false)
-			// The answers were paid for: replaying them asks Maple's credits for nothing.
-			assert.deepStrictEqual(
-				{ complete: complete.status, replayed: replayed.status, asked: credits.asked() },
-				{ complete: "complete", replayed: "complete", asked: 0 },
-			)
-		}).pipe(withoutCredits(credits.layer))
-	})
-	it.effect("agents whose factory resolved to no credential are admitted under Maple's account", () => {
-		const credits = spentCredits()
-		return Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const recorded = new Map<string, unknown>()
-			const run = yield* store.startRun({
-				targetId: target.id,
-				kind: "manual",
-				sourceRef: "main",
-			})
-			// Declared to run on the org's own credential, but the credential did not resolve: the
-			// agents are the deployment's, so Maple's credit check and fee apply to them.
-			const result = yield* auditWithAgents(
-				payloadFor(run.id),
-				() => Effect.succeed({ ...scriptedAgents([]), ownAccount: false }),
-				{ ownKey: true },
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-			)
-			const row = yield* store.getRun(run.id)
-			assert.strictEqual(result.status, "incomplete")
-			// Maple's credits were asked, not waived, and no invocation was granted.
-			assert.isTrue(credits.asked() > 0)
-			assert.deepStrictEqual(
-				Arr.dedupe(Arr.filter([...recorded.values()], (value) => value === "no_credits")),
-				["no_credits"],
-			)
-			assert.strictEqual(
-				Arr.some(
-					[...recorded.values()],
-					(value) => typeof value === "string" && Str.startsWith("granted")(value),
-				),
-				false,
-			)
-			assert.deepStrictEqual(refusedForNoCredits(row), Option.some(true))
-		}).pipe(withoutCredits(credits.layer))
-	})
 	it.effect(
 		"a refusal the engine hands back as its data and tag alone still reads as the agents' own",
 		() =>

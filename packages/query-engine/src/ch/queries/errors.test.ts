@@ -7,6 +7,8 @@ import {
 	errorIssuesQuery,
 	errorTickEnvironmentsQuery,
 	errorTickFirstErrorMinuteQuery,
+	errorTickIssuesQuery,
+	errorTickBootstrapIssuesQuery,
 	tracesDurationStatsQuery,
 	tracesFacetsQuery,
 } from "./errors"

@@ -565,7 +565,7 @@ describe("SourcesService", () => {
 	})
 
 	it.effect("an infrastructure push source whose series arrives under another key reads healthy", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		// The collector sends Atlas under the org's default key, so the source row's own stamp stays empty.
 		const arriving = Layer.succeed(
 			WarehouseQueryService,

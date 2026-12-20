@@ -9,7 +9,7 @@ import { alertingSeed, dueAlerting, duePollers, pollersSeed, runEach } from "./c
 
 const at = (minute: number) => new Date(Date.UTC(2026, 11, 20, 3, minute))
 const poller = (kind: string, extra: object = {}) =>
-	({ _tag: "IntegrationPoller", target: { kind, orgId: "org", targetId: "t" }, ...extra }) as PollersClusterTrigger
+	({ _tag: "IntegrationPoller", target: { kind, orgId: "org", targetId: "t" }, ...extra }) as unknown as PollersClusterTrigger
 const NOW = at(5).getTime()
 
 describe("duePollers", () => {
@@ -86,7 +86,7 @@ describe("the seeds", () => {
 				Effect.sync(() => calls.push(`cost ${sourceId}`)),
 			runSearchConsoleWake: (_env: unknown, _orgId: unknown, siteId: string, mode: string) =>
 				Effect.sync(() => calls.push(`search ${siteId} ${mode}`)),
-		} as unknown as PollersModule
+		} as unknown as typeof PollersModule
 		const seed = pollersSeed({} as never, Promise.resolve(module))
 		await Effect.runPromise(
 			seed({
@@ -100,7 +100,7 @@ describe("the seeds", () => {
 		)
 		setSystemTime()
 		// Minute 5: a cost source is due, Search Console waits for a */15 minute.
-		expect(calls).toEqual(["cost s", "poll supabase_logs"])
+		expect(calls.sort()).toEqual(["cost s", "poll supabase_logs"])
 	})
 	test("the alerting seed maps every trigger to its entry point", async () => {
 		const calls: string[] = []
@@ -113,7 +113,7 @@ describe("the seeds", () => {
 			runAlertMemberDeliveryWake: one("member"),
 			runIssueEscalationWake: one("escalation"),
 			runSmartAlertsWake: one("smart"),
-		} as unknown as AlertingModule
+		} as unknown as typeof AlertingModule
 		const orgId = "org" as never
 		const id = "id" as never
 		const seed = alertingSeed(
@@ -134,8 +134,8 @@ describe("the seeds", () => {
 				{ _tag: "AlertMemberNotifications", orgId },
 				{ _tag: "IssueEscalation", orgId, escalationId: id, dueAt: NOW + 60_000 },
 				{ _tag: "SmartAlertsNotify", orgId },
-			]),
+			] as unknown as ReadonlyArray<AlertingClusterTrigger>>),
 		)
-		expect(calls.sort()).toEqual(["delivery", "domain", "fix", "flow", "member", "smart"])
+		expect(calls.sort()).toEqual(["delivery", "domain", "escalation", "fix", "flow", "member", "smart"])
 	})
 })

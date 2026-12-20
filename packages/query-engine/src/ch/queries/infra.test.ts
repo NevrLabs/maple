@@ -27,7 +27,6 @@ import {
 	infraPresenceQuery,
 } from "./infra"
 import { OrgId } from "@maple/domain"
-import { DateTime } from "effect";
 
 const baseParams = {
 	orgId: OrgId.make("org_1"),
@@ -212,6 +211,15 @@ describe("podFacetsQuery", () => {
 		expect(sql).not.toContain("k8s.pod.cpu_request_utilization")
 		expect(sql).not.toContain("k8s.pod.memory_limit_utilization")
 		expect(sql).not.toContain("k8s.pod.memory_request_utilization")
+	})
+	it("reads the hourly rollup by default, with raw points only on the raw tier", () => {
+		const { sql } = compileUnionUnsafe(podFacetsQuery({}), baseParams)
+		expect(sql).toContain("FROM infra_metrics_hourly")
+		expect(sql).not.toContain("FROM metrics_gauge")
+
+		const { sql: raw } = compileUnionUnsafe(podFacetsQuery({ tier: "raw" }), baseParams)
+		expect(raw).toContain("FROM metrics_gauge")
+		expect(raw).not.toContain("infra_metrics_hourly")
 	})
 })
 
@@ -426,29 +434,3 @@ describe("infra rows decode timestamps to DateTime.Utc", () => {
 		)
 	}
 })
-
-// Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
-describe("podFacetsQuery", () => {
-	it("reads the hourly rollup by default, with raw points only on the raw tier", () => {
-		const { sql } = compileUnionUnsafe(podFacetsQuery({}), baseParams)
-		expect(sql).toContain("FROM infra_metrics_hourly")
-		expect(sql).not.toContain("FROM metrics_gauge")
-		const { sql: raw } = compileUnionUnsafe(podFacetsQuery({ tier: "raw" }), baseParams)
-		expect(raw).toContain("FROM metrics_gauge")
-		expect(raw).not.toContain("infra_metrics_hourly")
-	})
-})
-// A pod with no CPU limit set emits no `cpu_limit_utilization` samples at all,
-// so `avgIf`/`maxIf` over that family returns `nan` — which ClickHouse
-// serializes as JSON `null`, failing the numeric row schema and 502-ing the
-// whole page rather than the one row. Every conditional aggregate here has to
-// carry its `ifNotFinite` guard, so this sweeps them rather than spot-checking.
-// The probe runs on every page load, gating which Infrastructure rows the
-// sidebar shows. Its whole justification is being cheaper than the list
-// queries — an aggregate anywhere in it reads the full match set before the
-// LIMIT can trim anything, which would quietly undo that.
-// Rows reach callers through `decodeRows`. A query whose row schema is not
-// derived passes rows through untouched, and its timestamps would stay strings
-// behind a `DateTime.Utc` type.
-// Whole hours come from the rollup and the partial hours at each end from raw points; a cluster without
-// the rollup reads raw points only. Pinned per builder: a parity check would pass if both read raw.

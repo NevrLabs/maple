@@ -254,7 +254,7 @@ const attr = (attributes: OtlpRequest["resourceSpans"][number]["resource"]["attr
 
 describe("CiTraceService", () => {
 	it.live("labels CI traces and logs as ci without losing repository identity", () => {
-		const testDb = createTestDb(trackedDbs)
+		const testDb = freshDb()
 		const calls: Array<IngestCall> = []
 		const logCalls: Array<OtlpLogsRequest> = []
 		return Effect.gen(function* () {

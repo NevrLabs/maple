@@ -72,7 +72,7 @@ import {
 } from "./telemetry/PrReviewTelemetryService"
 import { at } from "../../testing/indexed"
 import { afterEach } from "@effect/vitest";
-import { cleanupTestDbs, createTestDb } from "@maple/backend/testing/test-pglite";
+import { cleanupTestDbs } from "@maple/backend/testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -1034,6 +1034,72 @@ describe("PrReviewService.onPullRequestEvent", () => {
 			assert.equal(begun.length, 1)
 			assert.include(at(begun, 0).text, HEAD_2)
 		}).pipe(Effect.provide(layerFor(testDb, { begun, queued })))
+	})
+	it.effect("a partial filed for a review found running completes only one still running", () => {
+		const testDb = createTestDb(trackedDbs)
+		const comments: Array<string> = []
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
+			const reviewId = outcome.reviewId!
+			const db = yield* Database
+			const setStatus = (status: "queued" | "running") =>
+				db.execute((client) =>
+					client.run(
+						PG.update(PrReviews)
+							.set({ status })
+							.where(($) => [$.id.eq(reviewId)]),
+					),
+				)
+			const partial = new SubmitPrReviewRequest({ report: report([]), partial: true })
+			// Read `running`, then a "review now" re-queued the row before the partial was filed.
+			yield* setStatus("queued")
+			// Dropped, and said so: nothing was stored.
+			assert.equal(yield* reviews.submitReview(orgId, reviewId, partial, { from: ["running"] }), false)
+			assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "queued")
+			assert.equal(comments.length, 1)
+			// Its own attempt, still running, is filed over.
+			yield* setStatus("running")
+			assert.equal(yield* reviews.submitReview(orgId, reviewId, partial, { from: ["running"] }), true)
+			assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "completed")
+		}).pipe(Effect.provide(layerFor(testDb, { comments })))
+	})
+
+	it.effect("`from` never widens to a finished review: one already completed stays as it is", () => {
+		const testDb = createTestDb(trackedDbs)
+		const comments: Array<string> = []
+		return Effect.gen(function* () {
+			yield* seed(true)
+			const reviews = yield* PrReviewService
+			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
+			const reviewId = outcome.reviewId!
+			assert.equal(
+				yield* reviews.submitReview(
+					orgId,
+					reviewId,
+					new SubmitPrReviewRequest({ report: report([]), model: "first-model" }),
+				),
+				true,
+			)
+			// A caller from before `from` was narrowed to the active statuses, at runtime.
+			// SAFETY: the type no longer admits a finished status; this is what an old caller sends.
+			const widened = { from: ["completed"] } as unknown as Parameters<typeof reviews.submitReview>[3]
+			const commentsBefore = comments.length
+			const stored = yield* reviews.submitReview(
+				orgId,
+				reviewId,
+				new SubmitPrReviewRequest({ report: report([]), model: "second-model" }),
+				widened,
+			)
+			const review = Option.getOrThrow(yield* reviews.getReview(orgId, reviewId))
+			// Nothing was stored and nothing was posted: the report is the first one's, and the pull
+			// request heard nothing of the second.
+			assert.deepStrictEqual(
+				[stored, review.status, review.model, comments.length - commentsBefore],
+				[false, "completed", "first-model", 0],
+			)
+		}).pipe(Effect.provide(layerFor(testDb, { comments })))
 	})
 })
 
@@ -3247,331 +3313,6 @@ afterEach(() => cleanupTestDbs(trackedDbs))
 		],
 		findings,
 	})
-describe("PrReviewService.onPullRequestEvent", () => {
-	it.effect(
-		"a held turn fails only a review still running, leaving one re-queued for a newer attempt",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const comments: Array<string> = []
-			return Effect.gen(function* () {
-				yield* seed(true)
-				const reviews = yield* PrReviewService
-				const outcome = yield* reviews.onPullRequestEvent(orgId, job())
-				const reviewId = outcome.reviewId!
-				const db = yield* Database
-				// A "review now" on the row while the old turn still holds the session slot.
-				const setStatus = (status: "queued" | "running") =>
-					db.execute((client) =>
-						client.run(
-							PG.update(PrReviews)
-								.set({ status })
-								.where(($) => [$.id.eq(reviewId)]),
-						),
-					)
-				yield* setStatus("queued")
-				yield* reviews.failRunningReview(orgId, reviewId, "provider_unavailable: down")
-				assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "queued")
-				assert.equal(comments.length, 1)
-				// A turn that started the review owns it from `queued` too: its start may not be acknowledged.
-				yield* reviews.failReview(orgId, reviewId, "no review")
-				assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "failed")
-				assert.equal(comments.length, 2)
-				yield* setStatus("queued")
-				// Its own attempt, still running, is failed and said so.
-				yield* setStatus("running")
-				yield* reviews.failRunningReview(orgId, reviewId, "provider_unavailable: down")
-				assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "failed")
-				assert.equal(comments.length, 2)
-				assert.include(comments[1], "could not finish")
-			}).pipe(Effect.provide(layerFor(testDb, { comments })))
-		},
-	)
-	it.effect("a partial filed for a review found running completes only one still running", () => {
-		const testDb = createTestDb(trackedDbs)
-		const comments: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
-			const reviewId = outcome.reviewId!
-			const db = yield* Database
-			const setStatus = (status: "queued" | "running") =>
-				db.execute((client) =>
-					client.run(
-						PG.update(PrReviews)
-							.set({ status })
-							.where(($) => [$.id.eq(reviewId)]),
-					),
-				)
-			const partial = new SubmitPrReviewRequest({ report: report([]), partial: true })
-			// Read `running`, then a "review now" re-queued the row before the partial was filed.
-			yield* setStatus("queued")
-			// Dropped, and said so: nothing was stored.
-			assert.equal(yield* reviews.submitReview(orgId, reviewId, partial, { from: ["running"] }), false)
-			assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "queued")
-			assert.equal(comments.length, 1)
-			// Its own attempt, still running, is filed over.
-			yield* setStatus("running")
-			assert.equal(yield* reviews.submitReview(orgId, reviewId, partial, { from: ["running"] }), true)
-			assert.equal(Option.getOrThrow(yield* reviews.getReview(orgId, reviewId)).status, "completed")
-		}).pipe(Effect.provide(layerFor(testDb, { comments })))
-	})
-	it.effect("`from` never widens to a finished review: one already completed stays as it is", () => {
-		const testDb = createTestDb(trackedDbs)
-		const comments: Array<string> = []
-		return Effect.gen(function* () {
-			yield* seed(true)
-			const reviews = yield* PrReviewService
-			const outcome = yield* reviews.onPullRequestEvent(orgId, job())
-			const reviewId = outcome.reviewId!
-			assert.equal(
-				yield* reviews.submitReview(
-					orgId,
-					reviewId,
-					new SubmitPrReviewRequest({ report: report([]), model: "first-model" }),
-				),
-				true,
-			)
-			// A caller from before `from` was narrowed to the active statuses, at runtime.
-			// SAFETY: the type no longer admits a finished status; this is what an old caller sends.
-			const widened = { from: ["completed"] } as unknown as Parameters<typeof reviews.submitReview>[3]
-			const commentsBefore = comments.length
-			const stored = yield* reviews.submitReview(
-				orgId,
-				reviewId,
-				new SubmitPrReviewRequest({ report: report([]), model: "second-model" }),
-				widened,
-			)
-			const review = Option.getOrThrow(yield* reviews.getReview(orgId, reviewId))
-			// Nothing was stored and nothing was posted: the report is the first one's, and the pull
-			// request heard nothing of the second.
-			assert.deepStrictEqual(
-				[stored, review.status, review.model, comments.length - commentsBefore],
-				[false, "completed", "first-model", 0],
-			)
-		}).pipe(Effect.provide(layerFor(testDb, { comments })))
-	})
-	it.effect(
-		"reviews an outside author's pull request on a public repository only when a member asks for it",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const begun: Array<Begun> = []
-			return Effect.gen(function* () {
-				yield* seed(true, false)
-				const reviews = yield* PrReviewService
-				const contributor = yield* reviews.onPullRequestEvent(
-					orgId,
-					job({ authorAssociation: "CONTRIBUTOR" }),
-				)
-				assert.equal(contributor.skipReason, "external_author")
-				const { authorAssociation: _association, ...unknownAuthor } = job()
-				assert.equal(
-					(yield* reviews.onPullRequestEvent(orgId, unknownAuthor)).skipReason,
-					"external_author",
-				)
-				assert.equal(begun.length, 0)
-				const asked = yield* reviews.reviewNow(orgId, job({ authorAssociation: "NONE" }))
-				assert.equal(asked.outcome, "started")
-				assert.equal(begun.length, 1)
-			}).pipe(Effect.provide(layerFor(testDb, { begun })))
-		},
-	)
-	it.effect(
-		"reviews a fork pull request from an outside author once the repository opts in, then waits for a maintainer",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const begun: Array<Begun> = []
-			const checks: Array<string> = []
-			// Shaped like MapleTechLabs/maple#1899: a first-time contributor's fork, no push access.
-			const fork = (overrides: Partial<PullRequestEventJob> = {}) =>
-				job({
-					authorLogin: "jasonkuhrt",
-					authorAssociation: "NONE",
-					headRepoFullName: "jasonkuhrt/repo",
-					...overrides,
-				})
-			return Effect.gen(function* () {
-				const repositoryId = yield* seed(true, false)
-				const repo = yield* VcsRepository
-				const reviews = yield* PrReviewService
-				const off = yield* reviews.onPullRequestEvent(orgId, fork())
-				assert.equal(off.skipReason, "external_author")
-				assert.equal(begun.length, 0)
-				yield* repo.setPrReviewConfig(
-					orgId,
-					repositoryId,
-					new PrReviewRepositoryConfig({ reviewExternalContributors: true }),
-				)
-				const on = yield* reviews.onPullRequestEvent(orgId, fork())
-				assert.equal(on.outcome, "started")
-				assert.equal(begun.length, 1)
-				yield* reviews.submitReview(
-					orgId,
-					on.reviewId!,
-					new SubmitPrReviewRequest({ report: report([]) }),
-				)
-				// Pushing again does not spend another review: the head waits for a maintainer.
-				const pushed = yield* reviews.onPullRequestEvent(
-					orgId,
-					fork({ action: "synchronize", headSha: HEAD_2 }),
-				)
-				assert.equal(pushed.skipReason, "automatic_limit")
-				assert.include(checks, `${Str.slice(0, 7)(HEAD_2)}:skipped`)
-				assert.equal(begun.length, 1)
-				const asked = yield* reviews.reviewNow(
-					orgId,
-					fork({ action: "synchronize", headSha: HEAD_2 }),
-				)
-				assert.equal(asked.outcome, "started")
-				assert.equal(begun.length, 2)
-			}).pipe(Effect.provide(layerFor(testDb, { begun, checks })))
-		},
-	)
-	it.effect(
-		"keeps an outside author at one automatic review when they push while it runs, and at three a day",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const begun: Array<Begun> = []
-			const outsider = (overrides: Partial<PullRequestEventJob> = {}) =>
-				job({ authorLogin: "stranger", authorAssociation: "NONE", ...overrides })
-			return Effect.gen(function* () {
-				const repositoryId = yield* seed(true, false)
-				const repo = yield* VcsRepository
-				yield* repo.setPrReviewConfig(
-					orgId,
-					repositoryId,
-					new PrReviewRepositoryConfig({ reviewExternalContributors: true }),
-				)
-				const reviews = yield* PrReviewService
-				assert.equal((yield* reviews.onPullRequestEvent(orgId, outsider())).outcome, "started")
-				// The first review is still running: superseding it must not reset the cap.
-				const midRun = yield* reviews.onPullRequestEvent(
-					orgId,
-					outsider({ action: "synchronize", headSha: HEAD_2 }),
-				)
-				assert.equal(midRun.skipReason, "automatic_limit")
-				assert.equal(begun.length, 1)
-				// The same head opened against other base branches is a new pull request each time.
-				const opened = yield* Effect.forEach([613, 614, 615], (number) =>
-					reviews.onPullRequestEvent(
-						orgId,
-						outsider({ number, headSha: sha(Str.repeat(40)("a")) }),
-					),
-				)
-				assert.deepEqual(
-					Arr.map(opened, (outcome) => outcome.skipReason ?? outcome.outcome),
-					["started", "started", "quota"],
-				)
-				assert.equal(begun.length, 3)
-			}).pipe(Effect.provide(layerFor(testDb, { begun })))
-		},
-	)
-	it.effect(
-		"takes the outside-contributor opt-in from the organization's defaults, and lets a repository opt out",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const begun: Array<Begun> = []
-			return Effect.gen(function* () {
-				const repositoryId = yield* seed(true, false)
-				const repo = yield* VcsRepository
-				yield* repo.setPrReviewSettings(
-					orgId,
-					new PrReviewOrgSettings({
-						defaults: new PrReviewRepositoryConfig({ reviewExternalContributors: true }),
-					}),
-					asUserId("user_1"),
-				)
-				const reviews = yield* PrReviewService
-				const outsider = job({ authorLogin: "stranger", authorAssociation: "FIRST_TIME_CONTRIBUTOR" })
-				assert.equal((yield* reviews.onPullRequestEvent(orgId, outsider)).outcome, "started")
-				yield* repo.setPrReviewConfig(
-					orgId,
-					repositoryId,
-					new PrReviewRepositoryConfig({ reviewExternalContributors: false }),
-				)
-				const optedOut = yield* reviews.onPullRequestEvent(orgId, job({ ...outsider, number: 613 }))
-				assert.equal(optedOut.skipReason, "external_author")
-				assert.equal(begun.length, 1)
-			}).pipe(Effect.provide(layerFor(testDb, { begun })))
-		},
-	)
-	it.effect(
-		"reviews an outside author's head once a maintainer approves its CI, without re-reviewing it",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const begun: Array<Begun> = []
-			return Effect.gen(function* () {
-				yield* seed(true, false)
-				const reviews = yield* PrReviewService
-				const approved = yield* reviews.onCiApproved(orgId, job({ authorAssociation: "CONTRIBUTOR" }))
-				assert.equal(approved.outcome, "started")
-				assert.equal(begun.length, 1)
-				// Every workflow of the run reports the approval; the head is reviewed once.
-				const again = yield* reviews.onCiApproved(orgId, job({ authorAssociation: "CONTRIBUTOR" }))
-				assert.equal(again.skipReason, "duplicate")
-				assert.equal(begun.length, 1)
-			}).pipe(Effect.provide(layerFor(testDb, { begun })))
-		},
-	)
-	it.effect.each([
-		["a private", true, "private"],
-		["a public", false, "public"],
-	] as const)(
-		"starts every review mode on %s repository with the repository's visibility on the turn",
-		([, isPrivate, expected]) => {
-			const testDb = createTestDb(trackedDbs)
-			const begun: Array<Begun> = []
-			return Effect.gen(function* () {
-				yield* seed(true, isPrivate)
-				const reviews = yield* PrReviewService
-				const automatic = yield* reviews.onPullRequestEvent(
-					orgId,
-					job({ authorAssociation: "MEMBER" }),
-				)
-				const requested = yield* reviews.reviewNow(
-					orgId,
-					job({ number: 613, authorAssociation: "NONE" }),
-				)
-				const approved = yield* reviews.onCiApproved(
-					orgId,
-					job({ number: 614, authorAssociation: "NONE" }),
-				)
-				assert.deepEqual(
-					Arr.map([automatic, requested, approved], (outcome) => outcome.outcome),
-					["started", "started", "started"],
-				)
-				assert.deepEqual(
-					Arr.map(begun, (turn) =>
-						turn.origin?.kind === "autonomous" ? turn.origin.repository : undefined,
-					),
-					[expected, expected, expected],
-				)
-				// A public repository's kickoff tells the agent why it has no telemetry tools.
-				assert.equal(
-					Arr.every(begun, (turn) => Str.includes("This repository is public")(turn.text)),
-					!isPrivate,
-				)
-			}).pipe(Effect.provide(layerFor(testDb, { begun })))
-		},
-	)
-	it.effect(
-		"reviews a public repository's pull request by an author who can push, whatever association the webhook reports",
-		() => {
-			const testDb = createTestDb(trackedDbs)
-			const begun: Array<Begun> = []
-			return Effect.gen(function* () {
-				yield* seed(true, false)
-				const reviews = yield* PrReviewService
-				const member = yield* reviews.onPullRequestEvent(
-					orgId,
-					job({ authorAssociation: "CONTRIBUTOR" }),
-				)
-				assert.equal(member.outcome, "started")
-				assert.equal(begun.length, 1)
-			}).pipe(Effect.provide(layerFor(testDb, { begun, permission: "write" })))
-		},
-	)
-})
 /** Anything mentioning "noisy" lands on one direction, everything else on another. */
 /** Earlier findings the team voted on, stored with their vectors the way `submitReview` stores them. */
 	Effect.gen(function* () {

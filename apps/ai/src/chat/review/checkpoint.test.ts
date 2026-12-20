@@ -13,7 +13,6 @@ import {
 	fileAbandonedReview,
 	type ReviewCheckpoint,
 } from "./checkpoint"
-import { type SubmitPrReviewRequest } from "@maple/domain/http";
 
 const file = (path: string): PullRequestFile => ({
 	path,
@@ -101,40 +100,6 @@ describe("fileAbandonedReview", () => {
 			assert.isFalse(result)
 		}),
 	)
-})
-
-// Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
-/**
- * A review's progress across the attempts a Durable Object reset starts, and what is filed when
- * the session gives the review up. Fed the real renderers' answers, since coverage reads them back.
- */
-	Arr.getUnsafe(renderFileDiffs("octo/shop", 7, FILES, paths).content, 0).text
-	new PrReviewFinding({
-		path: "src/a.ts",
-		line,
-		category: "correctness",
-		severity: "warn",
-		title,
-		body: "It breaks on an empty list.",
-	})
-	"src/b.ts:1 | warn | correctness | Off by one | The loop skips the last item | Use <= | -"
-/** An attempt whose checkpoint writes land in `store`, as the session's row would. */
-	checkpointedReviewState({
-		kickoff: "Review pull request #7.",
-		model: "review-model",
-		prior: store.current,
-		save: (checkpoint) => {
-			store.current = decodeReviewCheckpoint(encodeReviewCheckpoint(checkpoint))
-		},
-	})
-describe("fileAbandonedReview", () => {
-	const checkpoint: ReviewCheckpoint = {
-		saved: [finding(1, "Empty list")],
-		children: [],
-		due: ["src/a.ts", "src/b.ts", "src/c.ts"],
-		read: ["src/a.ts"],
-		model: "review-model",
-	}
 	it.effect("answers none without a checkpoint or without findings", () =>
 		Effect.gen(function* () {
 			const filed: Array<SubmitPrReviewRequest> = []
@@ -151,6 +116,7 @@ describe("fileAbandonedReview", () => {
 			assert.lengthOf(filed, 0)
 		}),
 	)
+
 	it.effect("answers dropped when the write matched no review it completes, so nothing was stored", () =>
 		Effect.gen(function* () {
 			// The review was completed by a submission still in flight from the evicted attempt.
@@ -161,6 +127,7 @@ describe("fileAbandonedReview", () => {
 			assert.strictEqual(result, "dropped")
 		}),
 	)
+
 	it.effect("answers none when the filing fails, so the review is failed as before", () =>
 		Effect.gen(function* () {
 			const result = yield* fileAbandonedReview({

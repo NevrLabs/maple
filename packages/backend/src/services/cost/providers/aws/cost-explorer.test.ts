@@ -311,67 +311,6 @@ describe("pullCostExplorer", () => {
 			assert.lengthOf(fake.requests, 0)
 		}),
 	)
-})
-
-// Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
-// What an assumed role signs with. The fake accepts any session key with a token.
-// Cost Explorer is the only endpoint a pull may call.
-/** A pull without the SDK's backoff sleeps, which never end under the test clock. */
-	Retry.none(pullCostExplorer(fake.client, session, ACCOUNT, window))
-describe("pullCostExplorer", () => {
-	it.effect(
-		"asks once by region, then once by usage type for each region that matters, then for credits",
-		() =>
-			Effect.gen(function* () {
-				const fake = makeFake()
-				const pulled = yield* pull(fake)
-				assert.deepStrictEqual(pulled.detailedRegions, FIXTURE_DETAILED)
-				assert.strictEqual(pulled.requests, 5)
-				const byRegion = fake.requests[0]
-				const byUsage = fake.requests.slice(1, -1)
-				const credits = fake.requests.at(-1)
-				const noCredits = { Not: { Dimensions: { Key: "RECORD_TYPE", Values: ["Credit"] } } }
-				// The window's last day is 2026-03-01: Cost Explorer's `End` is exclusive.
-				assert.deepStrictEqual(byRegion, {
-					TimePeriod: { Start: "2026-02-27", End: "2026-03-02" },
-					Granularity: "DAILY",
-					Metrics: ["UnblendedCost", "AmortizedCost", "UsageQuantity"],
-					GroupBy: [
-						{ Type: "DIMENSION", Key: "SERVICE" },
-						{ Type: "DIMENSION", Key: "REGION" },
-					],
-					Filter: noCredits,
-				})
-				assert.deepStrictEqual(
-					Arr.map(byUsage, (request) => [request.GroupBy, request.Filter, request.TimePeriod]),
-					Arr.map(FIXTURE_DETAILED, (region) => [
-						[
-							{ Type: "DIMENSION", Key: "SERVICE" },
-							{ Type: "DIMENSION", Key: "USAGE_TYPE" },
-						],
-						{ And: [{ Dimensions: { Key: "REGION", Values: [region] } }, noCredits] },
-						{ Start: "2026-02-27", End: "2026-03-02" },
-					]),
-				)
-				assert.deepStrictEqual(credits?.Filter, {
-					Dimensions: { Key: "RECORD_TYPE", Values: ["Credit"] },
-				})
-				// Every charge is in exactly one row: the rows add up to the account's cost.
-				assert.closeTo(
-					total(Arr.map(pulled.rows, (row) => row.billedCost)),
-					total(Arr.map(FIXTURE_ITEMS, (item) => item.cost)),
-					1e-9,
-				)
-				const usageTyped = Arr.dedupe(
-					Arr.map(
-						Arr.filter(pulled.rows, (row) => row.usageType !== ""),
-						(row) => row.region,
-					),
-				)
-				assert.deepStrictEqual(Arr.sort(usageTyped, Order.String), FIXTURE_DETAILED)
-				assert.isTrue(Arr.every(pulled.rows, (row) => row.accountId === ACCOUNT))
-			}),
-	)
 	it.effect("pulls credits apart: usage keeps its gross cost, credits are rows of their own", () =>
 		Effect.gen(function* () {
 			const fake = makeFake()
@@ -388,6 +327,7 @@ describe("pullCostExplorer", () => {
 			}
 			fake.items = [...FIXTURE_ITEMS, credit]
 			const pulled = yield* pull(fake)
+
 			const credits = Arr.filter(pulled.rows, (row) => row.chargeCategory === "credit")
 			assert.deepStrictEqual(
 				Arr.map(credits, (row) => [

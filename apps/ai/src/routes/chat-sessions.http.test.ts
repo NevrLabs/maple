@@ -580,6 +580,79 @@ describe("ChatSessionsRouter", () => {
 			})
 		})
 	})
+	it.effect("answers 404 to an investigation nobody created, and starts no turn", () => {
+		// The blocker: a well-formed `<org>:inv-<uuid>` used to reach the session port, and the
+		// self-host shim opens (creates!) that session's SQLite file on its first method call.
+		const testDb = createTestDb(trackedDbs)
+		const turns: Array<BeginTurnInput> = []
+		const missing = Schema.decodeSync(InvestigationId)("00000000-0000-4000-8000-999999999999")
+		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb) // a real investigation exists; the probed id is not it
+			const key = yield* mintSession(testDb)
+			yield* withHandler(
+				testDb,
+				turns,
+				Effect.fnUntraced(function* (handler) {
+					const auth = { authorization: `Bearer ${key}` }
+					const path = `/api/chat/sessions/${encodeURIComponent(`${ORG}:inv-${missing}`)}`
+					const history = yield* Effect.promise(() =>
+						handler(new Request(`http://api.localhost${path}/history`, { headers: auth })),
+					)
+					assert.strictEqual(history.status, 404)
+					const posted = yield* send(handler, auth, "hello", path)
+					assert.strictEqual(posted.status, 404)
+					assert.strictEqual(turns.length, 0)
+				}),
+			)
+		})
+	})
+
+	it.effect("answers 404 to an inv- tab that is not an investigation id at all", () => {
+		const testDb = createTestDb(trackedDbs)
+		const turns: Array<BeginTurnInput> = []
+		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb)
+			const key = yield* mintSession(testDb)
+			yield* withHandler(
+				testDb,
+				turns,
+				Effect.fnUntraced(function* (handler) {
+					const path = `/api/chat/sessions/${encodeURIComponent(`${ORG}:inv-not-a-uuid`)}`
+
+					const history = yield* Effect.promise(() =>
+						handler(
+							new Request(`http://api.localhost${path}/history`, {
+								headers: { authorization: `Bearer ${key}` },
+							}),
+						),
+					)
+					assert.strictEqual(history.status, 404)
+					assert.strictEqual(turns.length, 0)
+				}),
+			)
+		})
+	})
+
+	it.effect("never opens another org's investigation under the caller's own prefix", () => {
+		const testDb = createTestDb(trackedDbs)
+		let opened = 0
+		return Effect.gen(function* () {
+			yield* seedInvestigation(testDb, Schema.decodeSync(OrgId)("org_other"))
+			yield* withHandler(
+				testDb,
+				[],
+				Effect.fnUntraced(function* (handler) {
+					assert.strictEqual((yield* call(handler, "GET", "/history")).status, 404)
+					assert.strictEqual(opened, 0)
+				}),
+				signedInAs("org:analyst", Policy.grantsOf(["org:analyst"])),
+				() => {
+					opened += 1
+					return makeStub([])
+				},
+			)
+		})
+	})
 })
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
@@ -656,56 +729,6 @@ afterEach(() => cleanupTestDbs(trackedDbs))
 		),
 	)
 describe("ChatSessionsRouter", () => {
-	it.effect("answers 404 to an investigation nobody created, and starts no turn", () => {
-		// The blocker: a well-formed `<org>:inv-<uuid>` used to reach the session port, and the
-		// self-host shim opens (creates!) that session's SQLite file on its first method call.
-		const testDb = createTestDb(trackedDbs)
-		const turns: Array<BeginTurnInput> = []
-		const missing = Schema.decodeSync(InvestigationId)("00000000-0000-4000-8000-999999999999")
-		return Effect.gen(function* () {
-			yield* seedInvestigation(testDb) // a real investigation exists; the probed id is not it
-			const key = yield* mintSession(testDb)
-			yield* withHandler(
-				testDb,
-				turns,
-				Effect.fnUntraced(function* (handler) {
-					const auth = { authorization: `Bearer ${key}` }
-					const path = `/api/chat/sessions/${encodeURIComponent(`${ORG}:inv-${missing}`)}`
-					const history = yield* Effect.promise(() =>
-						handler(new Request(`http://api.localhost${path}/history`, { headers: auth })),
-					)
-					assert.strictEqual(history.status, 404)
-					const posted = yield* send(handler, auth, "hello", path)
-					assert.strictEqual(posted.status, 404)
-					assert.strictEqual(turns.length, 0)
-				}),
-			)
-		})
-	})
-	it.effect("answers 404 to an inv- tab that is not an investigation id at all", () => {
-		const testDb = createTestDb(trackedDbs)
-		const turns: Array<BeginTurnInput> = []
-		return Effect.gen(function* () {
-			yield* seedInvestigation(testDb)
-			const key = yield* mintSession(testDb)
-			yield* withHandler(
-				testDb,
-				turns,
-				Effect.fnUntraced(function* (handler) {
-					const path = `/api/chat/sessions/${encodeURIComponent(`${ORG}:inv-not-a-uuid`)}`
-					const history = yield* Effect.promise(() =>
-						handler(
-							new Request(`http://api.localhost${path}/history`, {
-								headers: { authorization: `Bearer ${key}` },
-							}),
-						),
-					)
-					assert.strictEqual(history.status, 404)
-					assert.strictEqual(turns.length, 0)
-				}),
-			)
-		})
-	})
 	/** A signed-in caller of the session's org on `role`, holding `permissions`. */
 	const signedInAs = (role: string, permissions: Policy.Grants) =>
 		Layer.effect(
@@ -734,26 +757,6 @@ describe("ChatSessionsRouter", () => {
 				}),
 			),
 		)
-	it.effect("never opens another org's investigation under the caller's own prefix", () => {
-		const testDb = createTestDb(trackedDbs)
-		let opened = 0
-		return Effect.gen(function* () {
-			yield* seedInvestigation(testDb, Schema.decodeSync(OrgId)("org_other"))
-			yield* withHandler(
-				testDb,
-				[],
-				Effect.fnUntraced(function* (handler) {
-					assert.strictEqual((yield* call(handler, "GET", "/history")).status, 404)
-					assert.strictEqual(opened, 0)
-				}),
-				signedInAs("org:analyst", Policy.grantsOf(["org:analyst"])),
-				() => {
-					opened += 1
-					return makeStub([])
-				},
-			)
-		})
-	})
 	it.effect(
 		"lets a custom role drive an investigation only when it may ask Maple AI and run investigations",
 		() => {

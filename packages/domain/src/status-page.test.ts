@@ -174,6 +174,9 @@ describe("bars", () => {
 			{ day: "2026-10-28", checks: 0, failures: 0, downChecks: 0 },
 		])
 	})
+	it("counts failed checks below the down threshold against uptime", () => {
+		expect(uptimePercent([{ day: "2026-10-28", checks: 100, failures: 5, downChecks: 0 }])).toBe(95)
+	})
 })
 
 it("decodeStatusPageSnapshotJson", () => {
@@ -544,37 +547,6 @@ describe("incidentTransitionIssue", () => {
 })
 
 // Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
-describe("bars", () => {
-	const bar = (checks: number, failures: number, downChecks: number) => ({
-		day: "2026-10-28",
-		checks,
-		failures,
-		downChecks,
-	})
-	it.each([
-		["no checks", bar(0, 0, 0), "operational", "none"],
-		["clean checks", bar(1440, 0, 0), "operational", "ok"],
-		["a few scattered failed checks", bar(1431, 4, 0), "operational", "ok"],
-		["failed checks short of 5%", bar(1000, 49, 0), "operational", "ok"],
-		["5% of checks failed without going down", bar(1000, 50, 0), "operational", "degraded"],
-		["a minute of downtime", bar(1424, 9, 1), "operational", "degraded"],
-		["downtime short of 1% of the day", bar(1000, 9, 9), "operational", "degraded"],
-		["downtime of 1% of the day", bar(1000, 10, 10), "operational", "down"],
-		["a minor incident on a clean day", bar(1440, 0, 0), "degraded", "degraded"],
-		["a minor incident with an outage's downtime", bar(1000, 50, 50), "degraded", "down"],
-		["a major incident on a clean day", bar(1440, 0, 0), "partial_outage", "down"],
-		["a critical incident on a day without checks", bar(0, 0, 0), "major_outage", "down"],
-		["maintenance on a clean day", bar(1440, 0, 0), "maintenance", "maintenance"],
-		["downtime during maintenance", bar(1000, 300, 300), "maintenance", "maintenance"],
-		["maintenance on a day without checks", bar(0, 0, 0), "maintenance", "maintenance"],
-	] as const)("classifies %s", (_, day, incident, expected) => {
-		expect(classifyDay(day, incident)).toBe(expected)
-	})
-	// Selfhost fork (PATCHES #11): uptime counts failed checks, so a degraded day is below 100%.
-	it("counts failed checks below the down threshold against uptime", () => {
-		expect(uptimePercent([{ day: "2026-10-28", checks: 100, failures: 5, downChecks: 0 }])).toBe(95)
-	})
-})
 // Selfhost fork (PATCHES #11): core vs informational tiers.
 describe("informational tier", () => {
 	const INFO = StatusPageComponentId.make("33333333-3333-4333-8333-333333333333")

@@ -441,7 +441,7 @@ describe("MCP HTTP authorization", () => {
 		// malformed message (its `_tag` is an excess property), so routing the request into the
 		// negotiated revision — where it is an unknown method — left such clients unable to connect
 		// and never falling back: Executor's RemoteMcp.proxy asked, read a broken server, gave up.
-		const db = createTestDb(createdDbs)
+		const db = freshDb()
 		const base = Layer.mergeAll(
 			db.layer,
 			Env.layer.pipe(Layer.provide(testConfig())),
