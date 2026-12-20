@@ -26,26 +26,13 @@ const usPrdDb = (): MapleDbResources => ({
 
 describe("US prd MAPLE_DB", () => {
 	// A lookup binds under its config id unless it is bound by name; the Workers read `MAPLE_DB`.
-	it.each(CONSUMERS)("binds %s's dashboard config as MAPLE_DB", (consumer) => {
-		const binding = mapleDbEnv(usPrdDb(), consumer)?.[MAPLE_DB_BINDING]
-		expect(binding?.Type).toBe("Cloudflare.Hyperdrive")
-		expect(binding?.LogicalId).toBe(resolveHyperdriveRefId(parseMapleStage("prd"), consumer))
-	})
-
-	it("gives alerting and pollers the background config and the rest api's", () => {
-		const idOf = (consumer: MapleDbConsumer) =>
-			mapleDbEnv(usPrdDb(), consumer)?.[MAPLE_DB_BINDING]?.LogicalId
-		expect(idOf("alerting")).not.toBe(idOf("api"))
-		expect(idOf("pollers")).toBe(idOf("alerting"))
-		expect([idOf("ai"), idOf("security-audit"), idOf("chat-bot")]).toEqual([
-			idOf("api"),
-			idOf("api"),
-			idOf("api"),
-		])
-	})
-
-	it("looks up nothing on stages without dashboard configs", () => {
-		expect(refMapleDbHyperdrives(parseMapleStage("pr-123"))).toBeUndefined()
-		expect(refMapleDbHyperdrives(parseMapleStage("dev_makisuo"))).toBeUndefined()
+	it("binds the dashboard config as MAPLE_DB for each consumer", () => {
+		for (const consumer of CONSUMERS) {
+			const binding = mapleDbEnv(usPrdDb(), consumer)?.[MAPLE_DB_BINDING]
+			expect.soft(binding?.Type, String(consumer)).toBe("Cloudflare.Hyperdrive")
+			expect
+				.soft(binding?.LogicalId, String(consumer))
+				.toBe(resolveHyperdriveRefId(parseMapleStage("prd"), consumer))
+		}
 	})
 })

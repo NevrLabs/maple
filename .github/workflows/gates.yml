@@ -49,7 +49,7 @@ jobs:
             - name: Typecheck workspaces
               run: |
                   set -e
-                  for ws in packages/domain packages/status-page packages/query-engine packages/query-engine-integrations packages/backend packages/views packages/db packages/primitives packages/ai-platform apps/scraper apps/web apps/api apps/status apps/ai apps/alerting apps/pollers apps/local-ui; do
+                  for ws in packages/domain packages/status-page packages/query-engine packages/query-engine-integrations packages/backend packages/views packages/db packages/primitives packages/ai-platform apps/scraper apps/web apps/api apps/status apps/ai apps/alerting apps/pollers apps/local-ui apps/org-eraser apps/security-audit; do
                       echo "== typecheck $ws"
                       bun run --cwd "$ws" typecheck
                   done
@@ -62,7 +62,7 @@ jobs:
             - name: Suite — chart legend figures (PATCHES #28) and the service map fold
               run: bun run --cwd packages/views test --project node src/lib/infra-chart-units.test.ts src/service-map
 
-            - name: Suite — query-engine-integrations (SQL catalog incl. baseline)
+            - name: Suite — query-engine-integrations (SQL catalog)
               run: bun run --cwd packages/query-engine-integrations test
 
             - name: Suite — backend setup audit and Cloudflare analytics (PGlite)

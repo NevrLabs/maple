@@ -4,6 +4,8 @@
  * Every cron of each schedule fires that worker's `runScheduled(cron, lane, …)` (unmodified) for each
  * lane, lanes in parallel, each bounded by its schedule's deadline. A lane still running when its next
  * fire comes is skipped (no overlap). /health reports the last fire per worker and cron.
+ * PATCHES #40: the per-target jobs upstream #3542 moved onto Effect Cluster ride `cluster_reconcile`
+ * every minute here, seeded by `./cluster-bridge.ts`.
  */
 import { Cause, Duration, Effect, Option } from "effect"
 import { ALERTING_SCHEDULE } from "../../alerting/src/schedule"
@@ -11,6 +13,7 @@ import { POLLERS_SCHEDULE } from "../../pollers/src/schedule"
 import { selfhostEnv, selfhostStatusBindings } from "./ports"
 import { ensureStatusSchema, statusDb } from "./status-store"
 import { cronMatches } from "./cron"
+import { alertingSeed, pollersSeed } from "./cluster-bridge"
 
 const env = selfhostEnv()
 // PATCHES #9: publish status pages into the Postgres store the status server reads.
@@ -29,16 +32,47 @@ type Worker = Readonly<{
 const alertingModule = import("../../alerting/src/scheduled")
 const pollersModule = import("../../pollers/src/scheduled")
 
+// PATCHES #40: `cluster_reconcile` rides the minute tick here (seeded by the cron bridge), so it leaves
+// the hourly fire it has upstream.
+const MINUTE = "* * * * *"
+const HOURLY = "0 * * * *"
+const everyMinute = { ...ALERTING_SCHEDULE[MINUTE], lanes: [...ALERTING_SCHEDULE[MINUTE].lanes, "cluster_reconcile"] }
+const withoutReconcile = (cron: string): Schedule => ({
+	...ALERTING_SCHEDULE[cron],
+	lanes: ALERTING_SCHEDULE[cron].lanes.filter((lane) => lane !== "cluster_reconcile"),
+})
 /** Each Cloudflare worker whose crons this process stands in for; no email sender self-hosted. */
 const WORKERS: Readonly<Record<"alerting" | "pollers", Worker>> = {
 	alerting: {
-		schedule: ALERTING_SCHEDULE,
+		schedule: { ...ALERTING_SCHEDULE, [MINUTE]: everyMinute, [HOURLY]: withoutReconcile(HOURLY) },
 		run: async (cron, lane) =>
-			(await alertingModule).runScheduled(cron, lane, env, Option.none(), undefined as any, statusPages) as any,
+			(await alertingModule).runScheduled(
+				cron === MINUTE ? HOURLY : cron,
+				lane,
+				env,
+				Option.none(),
+				undefined as any,
+				statusPages,
+				undefined,
+				undefined,
+				alertingSeed({ env, email: Option.none(), statusPages }, alertingModule),
+			) as any,
 	},
 	pollers: {
-		schedule: POLLERS_SCHEDULE,
-		run: async (cron, lane) => (await pollersModule).runScheduled(cron, lane, env, Option.none()) as any,
+		schedule: {
+			...POLLERS_SCHEDULE,
+			[MINUTE]: { lanes: ["cluster_reconcile"], deadline: "110 seconds" },
+			[HOURLY]: { ...POLLERS_SCHEDULE[HOURLY], lanes: POLLERS_SCHEDULE[HOURLY].lanes.filter((lane) => lane !== "cluster_reconcile") },
+		},
+		run: async (cron, lane) =>
+			(await pollersModule).runScheduled(
+				cron === MINUTE ? HOURLY : cron,
+				lane,
+				env,
+				Option.none(),
+				undefined,
+				pollersSeed(env, pollersModule),
+			) as any,
 	},
 }
 type WorkerName = keyof typeof WORKERS

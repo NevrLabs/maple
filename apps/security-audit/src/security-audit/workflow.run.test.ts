@@ -1,6 +1,6 @@
-import { afterEach, assert, describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
 import { durableStep } from "@maple/backend/platform/durable-step"
 import { SandboxTimeoutError } from "@maple/backend/services/sandbox/contract"
 import { REPO_SANDBOX_IMPLEMENTATION } from "@maple/backend/services/sandbox/repo-mount"
@@ -54,8 +54,7 @@ import {
 } from "@maple/backend/services/billing/AiCredits"
 import { admissionRefusal, auditWithAgents, toSandboxStepError } from "./workflow.run"
 
-const trackedDbs: TestDb[] = []
-afterEach(() => cleanupTestDbs(trackedDbs))
+const freshDb = useFreshTestDb()
 
 const SHA = Str.repeat(40)("a")
 
@@ -203,7 +202,7 @@ const replayingStep = (recorded: Map<string, unknown>): Cloudflare.WorkflowStep[
 const testLayer = () =>
 	Layer.mergeAll(
 		Layer.succeed(ExecutorService, unboundExecutor),
-		SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+		SecurityAuditStore.layer.pipe(Layer.provide(freshDb().layer)),
 		AiCredits.unmetered,
 		BillingCustomerResolver.standalone,
 		Layer.succeed(
@@ -247,94 +246,94 @@ const decodeCharge = Schema.decodeUnknownSync(Schema.fromJsonString(Charge))
 describe("auditWithAgents", () => {
 	it.effect("warns and still audits when the repository's directories cannot be listed", () =>
 		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const base = sandbox([])
-			const unlistable: RepoSandboxServiceApi = {
-				...base,
-				exec: (org, repo, options) =>
-					options.command === "bash" &&
-					Arr.some(options.args, (arg) => Str.includes("awk -F/")(arg))
-						? Effect.succeed({
-								exitCode: 128,
-								stdout: "",
-								stderr: "fatal: not a git repository",
-								wallTimeMs: 1,
-								truncated: false,
-							})
-						: base.exec(org, repo, options),
-			}
-			const warnings: Array<unknown> = []
-			const calls: Array<string> = []
-			yield* auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
-				Effect.provideService(RepoSandboxService, unlistable),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-				Effect.provide(Logger.layer([Logger.make(({ message }) => void warnings.push(message))])),
-			)
-			assert.isTrue(calls.length > 0)
-			assert.isTrue(
-				Arr.some(warnings, (message) =>
-					Str.includes("Could not list the repository's directories")(String(message)),
-				),
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect("pins the commit, records it on the run, runs the engine and finishes the run", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const calls: Array<string> = []
-			const commands: Array<string> = []
-			const result = yield* auditWithAgents(payloadFor(run.id), () =>
-				Effect.succeed(scriptedAgents(calls)),
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox(commands)),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-			)
-			const finished = yield* store.getRun(run.id)
-			const units = yield* store.listUnits(run.id)
-			assert.deepStrictEqual(
-				[
-					result.status,
-					Option.map(finished, (r) => [r.status, r.sourceRef]),
-					Arr.map(units, (u) => u.status),
-				],
-				// The row records the pinned commit, which the next run diffs against.
-				["complete", Option.some(["complete", SHA]), ["covered"]],
-			)
-			assert.deepStrictEqual(commands, [
-				"git rev-parse HEAD",
-				"measure size",
-				"list manifests",
-				"list directories",
-			])
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect("gives hunters the repository's directories, listed once per run", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const prompts: Array<AgentInvocation> = []
-			const agents = scriptedAgents([])
-			const recording: AuditAgentsApi = {
-				run: (invocation) =>
-					Effect.andThen(
-						Effect.sync(() => prompts.push(invocation)),
-						agents.run(invocation),
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const base = sandbox([])
+				const unlistable: RepoSandboxServiceApi = {
+					...base,
+					exec: (org, repo, options) =>
+						options.command === "bash" &&
+						Arr.some(options.args, (arg) => Str.includes("awk -F/")(arg))
+							? Effect.succeed({
+									exitCode: 128,
+									stdout: "",
+									stderr: "fatal: not a git repository",
+									wallTimeMs: 1,
+									truncated: false,
+								})
+							: base.exec(org, repo, options),
+				}
+				const warnings: Array<unknown> = []
+				const calls: Array<string> = []
+				yield* auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
+					Effect.provideService(RepoSandboxService, unlistable),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					Effect.provide(Logger.layer([Logger.make(({ message }) => void warnings.push(message))])),
+				)
+				assert.isTrue(calls.length > 0)
+				assert.isTrue(
+					Arr.some(warnings, (message) =>
+						Str.includes("Could not list the repository's directories")(String(message)),
 					),
-			}
-			const commands: Array<string> = []
-			yield* auditWithAgents(payloadFor(run.id), () => Effect.succeed(recording)).pipe(
-				Effect.provideService(RepoSandboxService, sandbox(commands)),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-			)
-			const hunter =
-				Option.getOrUndefined(Arr.findFirst(prompts, (i) => i.role === "hunter"))?.prompt ?? ""
-			assert.include(hunter, "src/\n  routes/")
-			assert.strictEqual(Arr.filter(commands, (c) => c === "list directories").length, 1)
-		}).pipe(Effect.provide(testLayer())),
+				)
+			}).pipe(Effect.provide(testLayer()))
+
+			// pins the commit, records it on the run, runs the engine and finishes the run
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const calls: Array<string> = []
+				const commands: Array<string> = []
+				const result = yield* auditWithAgents(payloadFor(run.id), () =>
+					Effect.succeed(scriptedAgents(calls)),
+				).pipe(
+					Effect.provideService(RepoSandboxService, sandbox(commands)),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+				)
+				const finished = yield* store.getRun(run.id)
+				const units = yield* store.listUnits(run.id)
+				assert.deepStrictEqual(
+					[
+						result.status,
+						Option.map(finished, (r) => [r.status, r.sourceRef]),
+						Arr.map(units, (u) => u.status),
+					],
+					// The row records the pinned commit, which the next run diffs against.
+					["complete", Option.some(["complete", SHA]), ["covered"]],
+				)
+				assert.deepStrictEqual(commands, [
+					"git rev-parse HEAD",
+					"measure size",
+					"list manifests",
+					"list directories",
+				])
+			}).pipe(Effect.provide(testLayer()))
+
+			// gives hunters the repository's directories, listed once per run
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const prompts: Array<AgentInvocation> = []
+				const agents = scriptedAgents([])
+				const recording: AuditAgentsApi = {
+					run: (invocation) =>
+						Effect.andThen(
+							Effect.sync(() => prompts.push(invocation)),
+							agents.run(invocation),
+						),
+				}
+				const commands: Array<string> = []
+				yield* auditWithAgents(payloadFor(run.id), () => Effect.succeed(recording)).pipe(
+					Effect.provideService(RepoSandboxService, sandbox(commands)),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+				)
+				const hunter =
+					Option.getOrUndefined(Arr.findFirst(prompts, (i) => i.role === "hunter"))?.prompt ?? ""
+				assert.include(hunter, "src/\n  routes/")
+				assert.strictEqual(Arr.filter(commands, (c) => c === "list directories").length, 1)
+			}).pipe(Effect.provide(testLayer()))
+		}),
 	)
 
 	it.effect("bills each agent's sandbox fee and marked-up model cost to AI credits, once", () => {
@@ -378,7 +377,7 @@ describe("auditWithAgents", () => {
 		}).pipe(
 			Effect.provide([
 				Layer.succeed(ExecutorService, unboundExecutor),
-				SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+				SecurityAuditStore.layer.pipe(Layer.provide(freshDb().layer)),
 				AiCredits.unmetered,
 				BillingCustomerResolver.standalone,
 				Layer.succeed(HttpClient.HttpClient, recording),
@@ -432,7 +431,7 @@ describe("auditWithAgents", () => {
 		}).pipe(
 			Effect.provide([
 				Layer.succeed(ExecutorService, unboundExecutor),
-				SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+				SecurityAuditStore.layer.pipe(Layer.provide(freshDb().layer)),
 				noCredits,
 				BillingCustomerResolver.standalone,
 				Layer.succeed(HttpClient.HttpClient, recording),
@@ -527,7 +526,7 @@ describe("auditWithAgents", () => {
 		}).pipe(
 			Effect.provide([
 				Layer.succeed(ExecutorService, unboundExecutor),
-				SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+				SecurityAuditStore.layer.pipe(Layer.provide(freshDb().layer)),
 				runningOut,
 				BillingCustomerResolver.standalone,
 				Layer.succeed(
@@ -576,7 +575,7 @@ describe("auditWithAgents", () => {
 		}).pipe(
 			Effect.provide([
 				Layer.succeed(ExecutorService, unboundExecutor),
-				SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+				SecurityAuditStore.layer.pipe(Layer.provide(freshDb().layer)),
 				flaky,
 				BillingCustomerResolver.standalone,
 				Layer.succeed(
@@ -591,582 +590,117 @@ describe("auditWithAgents", () => {
 		"refuses a repository over a size limit before any agent, marking the run failed with why",
 		() =>
 			Effect.gen(function* () {
-				const { store, target } = yield* setup
-				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-				const calls: Array<string> = []
-				// 250,000 tracked files, 3 of them source files in Git LFS.
-				const exit = yield* Effect.exit(
-					auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
-						Effect.provideService(
-							RepoSandboxService,
-							sandbox([], "5000 250000 524288000 3 3\nsrc/a.ts\nsrc/b.ts\nsrc/c.ts\n"),
-						),
-						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-					),
-				)
-				const row = yield* store.getRun(run.id)
-				assert.deepStrictEqual(
-					{
-						exit: exit._tag,
-						agents: calls.length,
-						orgSpent: yield* store.orgSpendUsd(0),
-						row: Option.map(row, (r) => [r.status, r.error, r.invocationsSpent]),
-					},
-					{
-						exit: "Failure",
-						agents: 0,
-						orgSpent: 0,
-						row: Option.some([
-							"failed",
-							"repository_refused: the repository was not audited because it tracks 250000 files, over the 100000 limit; it stores 3 source files in Git LFS, whose content the checkout does not hold (limit 0; for example src/a.ts, src/b.ts, src/c.ts).",
-							0,
-						]),
-					},
-				)
-			}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect(
-		"a replay whose every step is recorded never asks for the agents, so never for the org's provider",
-		() =>
-			Effect.gen(function* () {
-				const { store, target } = yield* setup
-				// One step store, as a workflow run keeps across its replays; a second pass over it is a replay.
-				const recorded = new Map<string, unknown>()
-				let asked = 0
-				const agentsFor = () =>
-					Effect.sync(() => {
-						asked += 1
-						return scriptedAgents([])
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					const run = yield* store.startRun({
+						targetId: target.id,
+						kind: "manual",
+						sourceRef: "main",
 					})
-				const replay = (runId: string) =>
-					auditWithAgents(payloadFor(runId), agentsFor).pipe(
-						Effect.provideService(RepoSandboxService, sandbox([])),
-						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-					)
-				const first = yield* store.startRun({
-					targetId: target.id,
-					kind: "manual",
-					sourceRef: "main",
-				})
-				const recordedRun = yield* replay(first.id)
-				const askedByTheRun = asked
-				const again = yield* store.startRun({
-					targetId: target.id,
-					kind: "manual",
-					sourceRef: "main",
-				})
-				const replayed = yield* replay(again.id)
-				// Every admission and answer came from the record: the provider was not asked again.
-				assert.strictEqual(recordedRun.status, "complete")
-				assert.strictEqual(replayed.status, "complete")
-				assert.strictEqual(asked, askedByTheRun)
-			}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect(
-		"a run refused before any agent never asks for the agents, so never for the org's provider",
-		() =>
-			Effect.gen(function* () {
-				const { store, target } = yield* setup
-				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-				let asked = 0
-				const exit = yield* Effect.exit(
-					auditWithAgents(payloadFor(run.id), () =>
-						Effect.sync(() => {
-							asked += 1
-							return scriptedAgents([])
-						}),
-					).pipe(
-						Effect.provideService(
-							RepoSandboxService,
-							sandbox([], "5000 250000 524288000 3 3\nsrc/a.ts\nsrc/b.ts\nsrc/c.ts\n"),
-						),
-						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-					),
-				)
-				// The size refusal came before the first invocation; the agents are taken at the first one.
-				assert.strictEqual(exit._tag, "Failure")
-				assert.strictEqual(asked, 0)
-			}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect(
-		"a resume past a recorded admission whose provider now refuses halts the run, not the agent",
-		() =>
-			Effect.gen(function* () {
-				const { store, target } = yield* setup
-				// One step store, as a workflow run keeps across its replays; a second pass over it is a replay.
-				const recorded = new Map<string, unknown>()
-				let asked = 0
-				let refusing = false
-				const agentsFor = () =>
-					Effect.suspend(() => {
-						asked += 1
-						return refusing
-							? Effect.fail(
-									new AuditAgentError({
-										message:
-											"Anthropic refused the workload identity exchange (HTTP 503): busy",
-										role: "recon",
-										agentId: "any",
-									}),
-								)
-							: Effect.succeed(scriptedAgents([]))
-					})
-				const replay = (runId: string) =>
-					auditWithAgents(payloadFor(runId), agentsFor).pipe(
-						Effect.provideService(RepoSandboxService, sandbox([])),
-						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-					)
-				const first = yield* store.startRun({
-					targetId: target.id,
-					kind: "manual",
-					sourceRef: "main",
-				})
-				yield* replay(first.id)
-				// The eviction: the run went down inside its first agent's attempt, after that admission.
-				const firstAttempt = Arr.findFirstIndex([...recorded.keys()], (name) =>
-					Str.startsWith("agent:")(name),
-				)
-				assert.isTrue(Option.isSome(firstAttempt))
-				for (const name of [...recorded.keys()].slice(Option.getOrThrow(firstAttempt)))
-					recorded.delete(name)
-				refusing = true
-				const askedBefore = asked
-				const second = yield* store.startRun({
-					targetId: target.id,
-					kind: "manual",
-					sourceRef: "main",
-				})
-				const resumed = yield* replay(second.id)
-				const row = yield* store.getRun(second.id)
-				assert.deepStrictEqual(
-					{
-						status: resumed.status,
-						row: Option.map(row, (r) => [
-							r.status,
-							maybe(r.incompleteReason, (reason) =>
-								Arr.contains(Str.split("; ")(reason), "org_agents_unavailable"),
+					const calls: Array<string> = []
+					// 250,000 tracked files, 3 of them source files in Git LFS.
+					const exit = yield* Effect.exit(
+						auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
+							Effect.provideService(
+								RepoSandboxService,
+								sandbox([], "5000 250000 524288000 3 3\nsrc/a.ts\nsrc/b.ts\nsrc/c.ts\n"),
 							),
-						]),
-						// Asked once, at the first attempt; nothing was recorded as a failed attempt.
-						asked: asked - askedBefore,
-						attemptRecorded: Arr.some([...recorded.keys()], (name) =>
-							Str.startsWith("agent:")(name),
+							Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
 						),
-					},
-					{
-						status: "incomplete",
-						row: Option.some(["incomplete", true]),
-						asked: 1,
-						attemptRecorded: false,
-					},
-				)
-			}).pipe(Effect.provide(testLayer())),
-	)
-
-	/** AI credits with none to spend, counting how often a run asks for them. */
-	const spentCredits = () => {
-		let asked = 0
-		const layer = Layer.succeed(AiCredits, {
-			ensure: () => {
-				asked++
-				return Effect.fail(
-					new AiCreditsExhausted({ message: "no credits", reason: "no_credits", resetsAt: null }),
-				)
-			},
-		})
-		return { layer, asked: () => asked }
-	}
-	const withoutCredits = (layer: Layer.Layer<AiCredits>) =>
-		Effect.provide([
-			Layer.succeed(ExecutorService, unboundExecutor),
-			SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
-			layer,
-			BillingCustomerResolver.standalone,
-			Layer.succeed(
-				HttpClient.HttpClient,
-				HttpClient.make(() => Effect.die("no network in tests")),
-			),
-		])
-	const refusedForNoCredits = (
-		row: Option.Option<{ readonly incompleteReason: string | null } | undefined>,
-	) => Option.map(row, (r) => Str.includes("org_no_ai_credits")(r?.incompleteReason ?? ""))
-
-	it.effect("a replay admits again under Maple's account once the org's own credential is gone", () => {
-		const credits = spentCredits()
-		return Effect.gen(function* () {
-			const { store, target } = yield* setup
-			// One step store, as a workflow run keeps across its replays; a second pass over it is a replay.
-			const recorded = new Map<string, unknown>()
-			const replay = (runId: string, ownKey: boolean) =>
-				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([])),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-				)
-			const first = yield* store.startRun({
-				targetId: target.id,
-				kind: "manual",
-				sourceRef: "main",
-			})
-			const granted = yield* replay(first.id, true)
-			// The run went down right after its first grant, before that agent answered, and the org's
-			// own credential was removed before it resumed. The grant stays recorded, for its own account.
-			// Its re-admission under Maple's is then refused for want of credits, before it runs.
-			const grant = Arr.findFirst([...recorded.keys()], (name) => Str.startsWith("org-budget:")(name))
-			assert.isTrue(Option.isSome(grant))
-			const grantName = Option.getOrThrow(grant)
-			for (const name of recorded.keys()) if (name !== grantName) recorded.delete(name)
-			const second = yield* store.startRun({
-				targetId: target.id,
-				kind: "manual",
-				sourceRef: "main",
-			})
-			const resumed = yield* replay(second.id, false)
-			const row = yield* store.getRun(second.id)
-			assert.strictEqual(granted.status, "complete")
-			assert.strictEqual(resumed.status, "incomplete")
-			// Admitted again, under Maple's account, where there are no credits; the grant stays as recorded.
-			assert.isTrue(credits.asked() > 0)
-			assert.deepStrictEqual(refusedForNoCredits(row), Option.some(true))
-			assert.strictEqual(recorded.get(grantName), "granted:own")
-			// That agent, not a later one: the grant it kept is `granted:own`, its own re-admission under
-			// Maple's was refused, and nothing of it ran.
-			const grantAgent = Str.slice("org-budget:".length)(grantName)
-			assert.strictEqual(recorded.get(`org-budget:${grantAgent}:maple`), "no_credits")
-			assert.isFalse(recorded.has(`agent:${grantAgent}`))
-		}).pipe(withoutCredits(credits.layer))
-	})
-
-	/** AI credits that answer as a metered plan does, switching to exhausted when told, counting the asks. */
-	const meteredCredits = () => {
-		let asked = 0
-		let exhausted = false
-		const layer = Layer.succeed(AiCredits, {
-			ensure: () => {
-				asked++
-				return exhausted
-					? Effect.fail(
-							new AiCreditsExhausted({
-								message: "no credits",
-								reason: "no_credits",
-								resetsAt: null,
-							}),
-						)
-					: Effect.void
-			},
-		})
-		return { layer, asked: () => asked, exhaust: () => void (exhausted = true) }
-	}
-	/** A run with billing wired as in production: each charge recorded instead of sent. */
-	const withBilling = (credits: Layer.Layer<AiCredits>) => {
-		const charges: Array<{ readonly key: string | undefined; readonly body: typeof Charge.Type }> = []
-		const recording = HttpClient.make((request) =>
-			Effect.sync(() => {
-				const text =
-					request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "{}"
-				charges.push({ key: request.headers["idempotency-key"], body: decodeCharge(text) })
-				return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
-			}),
-		)
-		const layers = Effect.provide([
-			Layer.succeed(ExecutorService, unboundExecutor),
-			SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
-			credits,
-			BillingCustomerResolver.standalone,
-			Layer.succeed(HttpClient.HttpClient, recording),
-			ConfigProvider.layer(
-				ConfigProvider.fromUnknown({
-					AUTUMN_SECRET_KEY: "am_sk_test",
-					SECURITY_AUDIT_SANDBOX_FEE_USD: "0.05",
-				}),
-			),
-		])
-		return { layers, charges }
-	}
-	const evictWhere = (recorded: Map<string, unknown>, gone: (name: string) => boolean) => {
-		for (const name of recorded.keys()) if (gone(name)) recorded.delete(name)
-	}
-	const evictFrom = (recorded: Map<string, unknown>, first: (name: string) => boolean, keep: boolean) => {
-		const at = Arr.findFirstIndex([...recorded.keys()], first)
-		assert.isTrue(Option.isSome(at))
-		const index = Option.getOrThrow(at) + (keep ? 1 : 0)
-		for (const name of [...recorded.keys()].slice(index)) recorded.delete(name)
-	}
-
-	it.effect(
-		"a replay bills a recorded attempt on the account it ran on, asking Maple's credits for nothing",
-		() => {
-			const credits = spentCredits()
-			const billing = withBilling(credits.layer)
-			return Effect.gen(function* () {
-				const { store, target } = yield* setup
-				const recorded = new Map<string, unknown>()
-				const replay = (runId: string, ownKey: boolean) =>
-					auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([], 0.25)), {
-						ownKey,
-					}).pipe(
-						Effect.provideService(RepoSandboxService, sandbox([])),
-						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
 					)
-				const first = yield* store.startRun({
-					targetId: target.id,
-					kind: "manual",
-					sourceRef: "main",
-				})
-				yield* replay(first.id, true)
-				// Every attempt answered on the org's own credential, with something to bill for it; the run
-				// went down before any of their cost steps recorded, and the credential was removed.
-				evictWhere(recorded, (name) => Str.startsWith("agent-cost:")(name))
-				assert.isFalse(Arr.some([...recorded.keys()], (name) => Str.startsWith("agent-cost:")(name)))
-				const chargesBefore = billing.charges.length
-				const second = yield* store.startRun({
-					targetId: target.id,
-					kind: "manual",
-					sourceRef: "main",
-				})
-				const resumed = yield* replay(second.id, false).pipe(billing.layers)
-				// The answers were paid for by the org: recording their cost charges Maple's credits for nothing.
-				assert.deepStrictEqual(
-					{ status: resumed.status, charges: billing.charges.length - chargesBefore },
-					{
-						status: "complete",
-						charges: 0,
-					},
-				)
-			}).pipe(billing.layers)
-		},
-	)
+					const row = yield* store.getRun(run.id)
+					assert.deepStrictEqual(
+						{
+							exit: exit._tag,
+							agents: calls.length,
+							orgSpent: yield* store.orgSpendUsd(0),
+							row: Option.map(row, (r) => [r.status, r.error, r.invocationsSpent]),
+						},
+						{
+							exit: "Failure",
+							agents: 0,
+							orgSpent: 0,
+							row: Option.some([
+								"failed",
+								"repository_refused: the repository was not audited because it tracks 250000 files, over the 100000 limit; it stores 3 source files in Git LFS, whose content the checkout does not hold (limit 0; for example src/a.ts, src/b.ts, src/c.ts).",
+								0,
+							]),
+						},
+					)
+				}).pipe(Effect.provide(testLayer()))
 
-	it.effect("a re-admission Maple's credits paid for is not asked of them again on replay", () => {
-		const credits = meteredCredits()
-		const billing = withBilling(credits.layer)
-		return Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const recorded = new Map<string, unknown>()
-			const replay = (runId: string, ownKey: boolean) =>
-				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([])),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-				)
-			const start = () => store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			yield* replay((yield* start()).id, true)
-			// Down right after the first grant, which stays recorded for the org's own account.
-			evictFrom(recorded, (name) => Str.startsWith("org-budget:")(name), true)
-			// Resumed with the org's credential gone and credits to spend: admitted again under Maple's,
-			// its fee charged, and that recorded in its own step. Down again right after.
-			yield* replay((yield* start()).id, false).pipe(billing.layers)
-			// What the step recorded is the re-admission's own answer, for the account it was asked under.
-			const again = Arr.findFirst([...recorded.keys()], (name) => Str.endsWith(":maple")(name))
-			assert.isTrue(Option.isSome(again))
-			const againName = Option.getOrThrow(again)
-			assert.strictEqual(recorded.get(againName), "granted")
-			evictFrom(recorded, (name) => name === againName, true)
-			// Resumed once the credits are spent: the re-admission stands, its invocation runs, and the
-			// credits are asked only for work that was never admitted (the agents after it).
-			credits.exhaust()
-			const keysBefore = new Set(recorded.keys())
-			const askedBefore = credits.asked()
-			const third = yield* start()
-			const resumed = yield* replay(third.id, false).pipe(billing.layers)
-			const agent = Str.slice("org-budget:".length)(Str.slice(0, -":maple".length)(againName))
-			const admittedLive = Arr.filter(
-				[...recorded.keys()],
-				(name) =>
-					!keysBefore.has(name) &&
-					Str.startsWith("org-budget:")(name) &&
-					!Str.endsWith(":maple")(name),
-			).length
-			assert.deepStrictEqual(
-				{
-					ran: recorded.has(`agent:${agent}`),
-					asked: credits.asked() - askedBefore,
-					admittedLive,
-					refused: refusedForNoCredits(yield* store.getRun(third.id)),
-				},
-				{ ran: true, asked: admittedLive, admittedLive, refused: Option.some(true) },
-			)
-			assert.strictEqual(resumed.status, "incomplete")
-		}).pipe(billing.layers)
-	})
+				// audits a repository whose Git LFS files are media, noting them on the run
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					const run = yield* store.startRun({
+						targetId: target.id,
+						kind: "manual",
+						sourceRef: "main",
+					})
+					// 22,389 files in Git LFS, none of them source.
+					const result = yield* auditWithAgents(payloadFor(run.id), () =>
+						Effect.succeed(scriptedAgents([])),
+					).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([], "120 40 81920 22389 0\n")),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					)
+					const notes = Arr.filter(
+						yield* store.listEvents(run.id),
+						(event) => event.kind === "Note",
+					)
+					assert.deepStrictEqual(
+						{ status: result.status, notes: Arr.map(notes, (event) => event.detail?.message) },
+						{
+							status: "complete",
+							notes: [
+								"22389 files stored in Git LFS were not audited: the checkout holds their pointers, not their content.",
+							],
+						},
+					)
+				}).pipe(Effect.provide(testLayer()))
 
-	it.effect("a recorded answer is consumed under its grant once the org's own credential is gone", () => {
-		const credits = spentCredits()
-		return Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const recorded = new Map<string, unknown>()
-			const replay = (runId: string, ownKey: boolean) =>
-				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([])),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-				)
-			const first = yield* store.startRun({
-				targetId: target.id,
-				kind: "manual",
-				sourceRef: "main",
-			})
-			// Every agent answered on the org's own credential before the run went down.
-			const complete = yield* replay(first.id, true)
-			const second = yield* store.startRun({
-				targetId: target.id,
-				kind: "manual",
-				sourceRef: "main",
-			})
-			const replayed = yield* replay(second.id, false)
-			// The answers were paid for: replaying them asks Maple's credits for nothing.
-			assert.deepStrictEqual(
-				{ complete: complete.status, replayed: replayed.status, asked: credits.asked() },
-				{ complete: "complete", replayed: "complete", asked: 0 },
-			)
-		}).pipe(withoutCredits(credits.layer))
-	})
-
-	it.effect("agents whose factory resolved to no credential are admitted under Maple's account", () => {
-		const credits = spentCredits()
-		return Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const recorded = new Map<string, unknown>()
-			const run = yield* store.startRun({
-				targetId: target.id,
-				kind: "manual",
-				sourceRef: "main",
-			})
-			// Declared to run on the org's own credential, but the credential did not resolve: the
-			// agents are the deployment's, so Maple's credit check and fee apply to them.
-			const result = yield* auditWithAgents(
-				payloadFor(run.id),
-				() => Effect.succeed({ ...scriptedAgents([]), ownAccount: false }),
-				{ ownKey: true },
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-			)
-			const row = yield* store.getRun(run.id)
-			assert.strictEqual(result.status, "incomplete")
-			// Maple's credits were asked, not waived, and no invocation was granted.
-			assert.isTrue(credits.asked() > 0)
-			assert.deepStrictEqual(
-				Arr.dedupe(Arr.filter([...recorded.values()], (value) => value === "no_credits")),
-				["no_credits"],
-			)
-			assert.strictEqual(
-				Arr.some(
-					[...recorded.values()],
-					(value) => typeof value === "string" && Str.startsWith("granted")(value),
-				),
-				false,
-			)
-			assert.deepStrictEqual(refusedForNoCredits(row), Option.some(true))
-		}).pipe(withoutCredits(credits.layer))
-	})
-
-	it.effect(
-		"a refusal the engine hands back as its data and tag alone still reads as the agents' own",
-		() =>
-			Effect.gen(function* () {
-				// What a spent admission step is after a restart: its failure without its class.
-				// SAFETY: a serialized error is a JSON object with the fields it was given.
-				const spent = JSON.parse(
-					JSON.stringify(
-						new AuditAgentError({
-							message:
-								"the agents could not be set up: Anthropic refused the workload identity exchange (HTTP 400): no rule matches",
-							role: "recon",
-							agentId: "recon-1",
+				// labels the run source-only with its ecosystems and private dependencies, in row and report
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					const run = yield* store.startRun({
+						targetId: target.id,
+						kind: "manual",
+						sourceRef: "main",
+					})
+					const tree = {
+						"package.json": "{}",
+						".npmrc": "@acme:registry=https://npm.pkg.github.com",
+						"tools/go.mod": "module acme.dev/tools\n",
+					}
+					yield* auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([], SMALL_REPO, tree)),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					)
+					const row = yield* store.getRun(run.id)
+					const line =
+						"Source-only review: no execution sandbox for Node.js, Go yet; private dependencies detected, which cannot be installed without credentials (.npmrc: private source npm.pkg.github.com)"
+					assert.deepStrictEqual(
+						Option.map(row, (r) => ({
+							mode: r.executionProfile?.mode ?? "none",
+							ecosystems:
+								maybe(r.executionProfile, (profile) => Arr.join(profile.ecosystems, ",")) ??
+								"none",
+							inReport:
+								maybe(r.reports, (reports) => Str.includes(`- ${line}.`)(reports.report)) ??
+								false,
+							inNeedsValidation:
+								maybe(r.reports, (reports) => Str.includes(line)(reports.needsValidation)) ??
+								false,
+						})),
+						Option.some({
+							mode: "source_only",
+							ecosystems: "node,go",
+							inReport: true,
+							inNeedsValidation: true,
 						}),
-					),
-				) as AuditAgentError
-				assert.isFalse(Schema.is(AuditAgentError)(spent))
-				const agents = admissionRefusal(spent, "recon-1")
-				const budget = admissionRefusal(
-					new AuditStoreError({ message: "connection refused" }),
-					"recon-1",
-				)
-				assert.deepStrictEqual(
-					[
-						[agents.reason, agents.agentId, agents.message],
-						[budget.reason, budget.agentId, budget.message],
-					],
-					[
-						[
-							"org_agents_unavailable",
-							"recon-1",
-							"the agents could not be set up: Anthropic refused the workload identity exchange (HTTP 400): no rule matches",
-						],
-						[
-							"org_budget_unavailable",
-							"recon-1",
-							"the organization's audit spend could not be read: connection refused",
-						],
-					],
-				)
+					)
+				}).pipe(Effect.provide(testLayer()))
 			}),
-	)
-
-	it.effect("audits a repository whose Git LFS files are media, noting them on the run", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			// 22,389 files in Git LFS, none of them source.
-			const result = yield* auditWithAgents(payloadFor(run.id), () =>
-				Effect.succeed(scriptedAgents([])),
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([], "120 40 81920 22389 0\n")),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-			)
-			const notes = Arr.filter(yield* store.listEvents(run.id), (event) => event.kind === "Note")
-			assert.deepStrictEqual(
-				{ status: result.status, notes: Arr.map(notes, (event) => event.detail?.message) },
-				{
-					status: "complete",
-					notes: [
-						"22389 files stored in Git LFS were not audited: the checkout holds their pointers, not their content.",
-					],
-				},
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect(
-		"labels the run source-only with its ecosystems and private dependencies, in row and report",
-		() =>
-			Effect.gen(function* () {
-				const { store, target } = yield* setup
-				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-				const tree = {
-					"package.json": "{}",
-					".npmrc": "@acme:registry=https://npm.pkg.github.com",
-					"tools/go.mod": "module acme.dev/tools\n",
-				}
-				yield* auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([], SMALL_REPO, tree)),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-				)
-				const row = yield* store.getRun(run.id)
-				const line =
-					"Source-only review: no execution sandbox for Node.js, Go yet; private dependencies detected, which cannot be installed without credentials (.npmrc: private source npm.pkg.github.com)"
-				assert.deepStrictEqual(
-					Option.map(row, (r) => ({
-						mode: r.executionProfile?.mode ?? "none",
-						ecosystems:
-							maybe(r.executionProfile, (profile) => Arr.join(profile.ecosystems, ",")) ??
-							"none",
-						inReport:
-							maybe(r.reports, (reports) => Str.includes(`- ${line}.`)(reports.report)) ??
-							false,
-						inNeedsValidation:
-							maybe(r.reports, (reports) => Str.includes(line)(reports.needsValidation)) ??
-							false,
-					})),
-					Option.some({
-						mode: "source_only",
-						ecosystems: "node,go",
-						inReport: true,
-						inNeedsValidation: true,
-					}),
-				)
-			}).pipe(Effect.provide(testLayer())),
 	)
 
 	describe("with an execution sandbox", () => {
@@ -1228,340 +762,369 @@ describe("auditWithAgents", () => {
 
 		it.effect("prepares a Node repository once, gives agents execution, and destroys it after", () =>
 			Effect.gen(function* () {
-				const { store, target } = yield* setup
-				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-				const { executor, asked } = recordingExecutor("installed")
-				const seen: Seen = { execution: undefined, prompts: [] }
-				yield* auditWithAgents(payloadFor(run.id), watched(seen)).pipe(
-					Effect.provideService(
-						RepoSandboxService,
-						sandbox([], SMALL_REPO, { "package.json": "{}", "package-lock.json": "{}" }),
-					),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-					Effect.provideService(ExecutorService, executor),
-				)
-				const row = yield* store.getRun(run.id)
-				assert.deepStrictEqual(asked, [`prepare ${run.id} ${SHA}`, `destroy ${run.id}`])
-				assert.isTrue(seen.execution)
-				assert.isTrue(
-					Arr.some(seen.prompts, (prompt) =>
-						Str.includes("The parent-approved OS-enforced sandbox is available")(prompt),
-					),
-				)
-				assert.isTrue(
-					Arr.some(seen.prompts, (prompt) => Str.includes("the root (npm, installed)")(prompt)),
-				)
-				assert.deepStrictEqual(
-					Option.map(row, (r) => r.executionProfile?.mode ?? "none"),
-					Option.some("executable"),
-				)
-			}).pipe(Effect.provide(testLayer())),
-		)
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					const run = yield* store.startRun({
+						targetId: target.id,
+						kind: "manual",
+						sourceRef: "main",
+					})
+					const { executor, asked } = recordingExecutor("installed")
+					const seen: Seen = { execution: undefined, prompts: [] }
+					yield* auditWithAgents(payloadFor(run.id), watched(seen)).pipe(
+						Effect.provideService(
+							RepoSandboxService,
+							sandbox([], SMALL_REPO, { "package.json": "{}", "package-lock.json": "{}" }),
+						),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+						Effect.provideService(ExecutorService, executor),
+					)
+					const row = yield* store.getRun(run.id)
+					assert.deepStrictEqual(asked, [`prepare ${run.id} ${SHA}`, `destroy ${run.id}`])
+					assert.isTrue(seen.execution)
+					assert.isTrue(
+						Arr.some(seen.prompts, (prompt) =>
+							Str.includes("The parent-approved OS-enforced sandbox is available")(prompt),
+						),
+					)
+					assert.isTrue(
+						Arr.some(seen.prompts, (prompt) => Str.includes("the root (npm, installed)")(prompt)),
+					)
+					assert.deepStrictEqual(
+						Option.map(row, (r) => r.executionProfile?.mode ?? "none"),
+						Option.some("executable"),
+					)
+				}).pipe(Effect.provide(testLayer()))
 
-		it.effect("runs source-only, saying why, when prepare fails", () =>
-			Effect.gen(function* () {
-				const { store, target } = yield* setup
-				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-				const { executor, asked } = recordingExecutor("fails")
-				const seen: Seen = { execution: undefined, prompts: [] }
-				yield* auditWithAgents(payloadFor(run.id), watched(seen)).pipe(
-					Effect.provideService(
-						RepoSandboxService,
-						sandbox([], SMALL_REPO, { "package.json": "{}" }),
-					),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-					Effect.provideService(ExecutorService, executor),
-				)
-				const row = yield* store.getRun(run.id)
-				assert.deepStrictEqual(asked, [`prepare ${run.id} ${SHA}`])
-				assert.isFalse(seen.execution)
-				assert.isTrue(
-					Arr.some(seen.prompts, (prompt) =>
-						Str.includes("could not prepare the repository: npm ci failed")(prompt),
-					),
-				)
-				assert.deepStrictEqual(
-					Option.map(row, (r) => [r.executionProfile?.mode, r.executionProfile?.reasons.at(-1)]),
-					Option.some([
-						"source_only",
-						"the execution sandbox could not prepare the repository: npm ci failed",
-					]),
-				)
-			}).pipe(Effect.provide(testLayer())),
-		)
+				// runs source-only, saying why, when prepare fails
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					const run = yield* store.startRun({
+						targetId: target.id,
+						kind: "manual",
+						sourceRef: "main",
+					})
+					const { executor, asked } = recordingExecutor("fails")
+					const seen: Seen = { execution: undefined, prompts: [] }
+					yield* auditWithAgents(payloadFor(run.id), watched(seen)).pipe(
+						Effect.provideService(
+							RepoSandboxService,
+							sandbox([], SMALL_REPO, { "package.json": "{}" }),
+						),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+						Effect.provideService(ExecutorService, executor),
+					)
+					const row = yield* store.getRun(run.id)
+					assert.deepStrictEqual(asked, [`prepare ${run.id} ${SHA}`])
+					assert.isFalse(seen.execution)
+					assert.isTrue(
+						Arr.some(seen.prompts, (prompt) =>
+							Str.includes("could not prepare the repository: npm ci failed")(prompt),
+						),
+					)
+					assert.deepStrictEqual(
+						Option.map(row, (r) => [
+							r.executionProfile?.mode,
+							r.executionProfile?.reasons.at(-1),
+						]),
+						Option.some([
+							"source_only",
+							"the execution sandbox could not prepare the repository: npm ci failed",
+						]),
+					)
+				}).pipe(Effect.provide(testLayer()))
 
-		it.effect("degrades to source-only, never a failed run, when the executor stays unavailable", () =>
-			Effect.gen(function* () {
-				const { store, target } = yield* setup
-				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-				const { executor } = recordingExecutor("unavailable")
-				const seen: Seen = { execution: undefined, prompts: [] }
-				yield* auditWithAgents(payloadFor(run.id), watched(seen)).pipe(
-					Effect.provideService(
-						RepoSandboxService,
-						sandbox([], SMALL_REPO, { "package.json": "{}" }),
-					),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-					Effect.provideService(ExecutorService, executor),
-				)
-				const row = yield* store.getRun(run.id)
-				assert.isFalse(seen.execution)
-				assert.deepStrictEqual(
-					Option.map(row, (r) => [r.status === "failed", r.executionProfile?.mode ?? "none"]),
-					Option.some([false, "source_only"]),
-				)
-			}).pipe(Effect.provide(testLayer())),
-		)
+				// degrades to source-only, never a failed run, when the executor stays unavailable
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					const run = yield* store.startRun({
+						targetId: target.id,
+						kind: "manual",
+						sourceRef: "main",
+					})
+					const { executor } = recordingExecutor("unavailable")
+					const seen: Seen = { execution: undefined, prompts: [] }
+					yield* auditWithAgents(payloadFor(run.id), watched(seen)).pipe(
+						Effect.provideService(
+							RepoSandboxService,
+							sandbox([], SMALL_REPO, { "package.json": "{}" }),
+						),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+						Effect.provideService(ExecutorService, executor),
+					)
+					const row = yield* store.getRun(run.id)
+					assert.isFalse(seen.execution)
+					assert.deepStrictEqual(
+						Option.map(row, (r) => [r.status === "failed", r.executionProfile?.mode ?? "none"]),
+						Option.some([false, "source_only"]),
+					)
+				}).pipe(Effect.provide(testLayer()))
 
-		it.effect("prepares nothing for a repository in an ecosystem the sandbox cannot run", () =>
-			Effect.gen(function* () {
-				const { store, target } = yield* setup
-				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-				const { executor, asked } = recordingExecutor("installed")
-				const seen: Seen = { execution: undefined, prompts: [] }
-				yield* auditWithAgents(payloadFor(run.id), watched(seen)).pipe(
-					Effect.provideService(
-						RepoSandboxService,
-						sandbox([], SMALL_REPO, { "go.mod": "module acme.dev/api\n" }),
-					),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-					Effect.provideService(ExecutorService, executor),
-				)
-				assert.deepStrictEqual(asked, [])
-				assert.isFalse(seen.execution)
-			}).pipe(Effect.provide(testLayer())),
+				// prepares nothing for a repository in an ecosystem the sandbox cannot run
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					const run = yield* store.startRun({
+						targetId: target.id,
+						kind: "manual",
+						sourceRef: "main",
+					})
+					const { executor, asked } = recordingExecutor("installed")
+					const seen: Seen = { execution: undefined, prompts: [] }
+					yield* auditWithAgents(payloadFor(run.id), watched(seen)).pipe(
+						Effect.provideService(
+							RepoSandboxService,
+							sandbox([], SMALL_REPO, { "go.mod": "module acme.dev/api\n" }),
+						),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+						Effect.provideService(ExecutorService, executor),
+					)
+					assert.deepStrictEqual(asked, [])
+					assert.isFalse(seen.execution)
+				}).pipe(Effect.provide(testLayer()))
+			}),
 		)
 	})
 
 	it.effect("keeps a recorded size verdict on replay when the limits changed since", () =>
 		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			// A deploy lowered the file limit below this repository's 40 files after the step recorded.
-			const lowered = ConfigProvider.layer(
-				ConfigProvider.fromUnknown({ SECURITY_AUDIT_MAX_FILES: "10" }),
-			)
-			const replayed = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const recorded = new Map<string, unknown>([["repo-size", { violations: [] }]])
-			const replay = yield* auditWithAgents(payloadFor(replayed.id), () =>
-				Effect.succeed(scriptedAgents([])),
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-				Effect.provide(lowered),
-			)
-			// A fresh run under the new limit is refused, so the limit itself is in force.
-			const fresh = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const freshExit = yield* Effect.exit(
-				auditWithAgents(payloadFor(fresh.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				// A deploy lowered the file limit below this repository's 40 files after the step recorded.
+				const lowered = ConfigProvider.layer(
+					ConfigProvider.fromUnknown({ SECURITY_AUDIT_MAX_FILES: "10" }),
+				)
+				const replayed = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				const recorded = new Map<string, unknown>([["repo-size", { violations: [] }]])
+				const replay = yield* auditWithAgents(payloadFor(replayed.id), () =>
+					Effect.succeed(scriptedAgents([])),
+				).pipe(
 					Effect.provideService(RepoSandboxService, sandbox([])),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
 					Effect.provide(lowered),
-				),
-			)
-			assert.deepStrictEqual([replay.status, freshExit._tag], ["complete", "Failure"])
-		}).pipe(Effect.provide(testLayer())),
-	)
+				)
+				// A fresh run under the new limit is refused, so the limit itself is in force.
+				const fresh = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				const freshExit = yield* Effect.exit(
+					auditWithAgents(payloadFor(fresh.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+						Effect.provide(lowered),
+					),
+				)
+				assert.deepStrictEqual([replay.status, freshExit._tag], ["complete", "Failure"])
+			}).pipe(Effect.provide(testLayer()))
 
-	it.effect("refuses a repository whose size cannot be measured", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const calls: Array<string> = []
-			yield* Effect.exit(
-				auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([], "")),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-				),
-			)
-			const row = yield* store.getRun(run.id)
-			assert.deepStrictEqual(
-				[
-					calls.length,
-					Option.map(row, (r) => [r.status, maybe(r.error, Str.includes("could not be measured"))]),
-				],
-				[0, Option.some(["failed", true])],
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
+			// refuses a repository whose size cannot be measured
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const calls: Array<string> = []
+				yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([], "")),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					),
+				)
+				const row = yield* store.getRun(run.id)
+				assert.deepStrictEqual(
+					[
+						calls.length,
+						Option.map(row, (r) => [
+							r.status,
+							maybe(r.error, Str.includes("could not be measured")),
+						]),
+					],
+					[0, Option.some(["failed", true])],
+				)
+			}).pipe(Effect.provide(testLayer()))
 
-	it.effect("settles the run incomplete when its org-budget step dies, launching no agent", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const replaying = replayingStep(new Map())
-			// The reservation step times out, which the step surfaces as a defect.
-			const step: Cloudflare.WorkflowStep["Service"] = {
-				...replaying,
-				do: (options) =>
-					Str.startsWith("org-budget:")(options.name)
-						? Effect.die(new Error("step timed out after 30 seconds"))
-						: replaying.do(options),
-			}
-			const calls: Array<string> = []
-			const result = yield* auditWithAgents(payloadFor(run.id), () =>
-				Effect.succeed(scriptedAgents(calls)),
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, step),
-			)
-			const row = yield* store.getRun(run.id)
-			assert.deepStrictEqual(
-				{
-					status: result.status,
-					agents: calls.length,
-					row: Option.map(row, (r) => [
-						r.status,
-						r.finishedAt !== null,
-						maybe(r.incompleteReason, (reason) =>
-							Arr.contains(Str.split("; ")(reason), "org_budget_unavailable"),
-						),
-					]),
-				},
-				{ status: "incomplete", agents: 0, row: Option.some(["incomplete", true, true]) },
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect("leaves the run open for the replay when its Durable Object is reset mid-agent", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const replaying = replayingStep(new Map())
-			const step: Cloudflare.WorkflowStep["Service"] = {
-				...replaying,
-				do: (options) =>
-					Str.startsWith("agent:")(options.name)
-						? Effect.die(
-								new Error(
-									"Connection closed: this Durable Object instance is no longer active. Reconnect or retry the request.",
-								),
-							)
-						: replaying.do(options),
-			}
-			const exit = yield* Effect.exit(
-				auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+			// settles the run incomplete when its org-budget step dies, launching no agent
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const replaying = replayingStep(new Map())
+				// The reservation step times out, which the step surfaces as a defect.
+				const step: Cloudflare.WorkflowStep["Service"] = {
+					...replaying,
+					do: (options) =>
+						Str.startsWith("org-budget:")(options.name)
+							? Effect.die(new Error("step timed out after 30 seconds"))
+							: replaying.do(options),
+				}
+				const calls: Array<string> = []
+				const result = yield* auditWithAgents(payloadFor(run.id), () =>
+					Effect.succeed(scriptedAgents(calls)),
+				).pipe(
 					Effect.provideService(RepoSandboxService, sandbox([])),
 					Effect.provideService(Cloudflare.WorkflowStep, step),
-				),
-			)
-			const row = yield* store.getRun(run.id)
-			assert.deepStrictEqual(
-				[Exit.hasInterrupts(exit), Option.map(row, (r) => [r.status, r.finishedAt])],
-				[true, Option.some(["in_progress", null])],
-			)
-		}).pipe(Effect.provide(testLayer())),
+				)
+				const row = yield* store.getRun(run.id)
+				assert.deepStrictEqual(
+					{
+						status: result.status,
+						agents: calls.length,
+						row: Option.map(row, (r) => [
+							r.status,
+							r.finishedAt !== null,
+							maybe(r.incompleteReason, (reason) =>
+								Arr.contains(Str.split("; ")(reason), "org_budget_unavailable"),
+							),
+						]),
+					},
+					{ status: "incomplete", agents: 0, row: Option.some(["incomplete", true, true]) },
+				)
+			}).pipe(Effect.provide(testLayer()))
+
+			// leaves the run open for the replay when its Durable Object is reset mid-agent
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const replaying = replayingStep(new Map())
+				const step: Cloudflare.WorkflowStep["Service"] = {
+					...replaying,
+					do: (options) =>
+						Str.startsWith("agent:")(options.name)
+							? Effect.die(
+									new Error(
+										"Connection closed: this Durable Object instance is no longer active. Reconnect or retry the request.",
+									),
+								)
+							: replaying.do(options),
+				}
+				const exit = yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, step),
+					),
+				)
+				const row = yield* store.getRun(run.id)
+				assert.deepStrictEqual(
+					[Exit.hasInterrupts(exit), Option.map(row, (r) => [r.status, r.finishedAt])],
+					[true, Option.some(["in_progress", null])],
+				)
+			}).pipe(Effect.provide(testLayer()))
+		}),
 	)
 
 	it.effect("marks the run failed when the sandbox cannot pin the commit", () =>
 		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const broken: RepoSandboxServiceApi = {
-				...sandbox([]),
-				prepare: () => Effect.die("repository sandbox is not available on this stage"),
-			}
-			const exit = yield* Effect.exit(
-				auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
-					Effect.provideService(RepoSandboxService, broken),
-					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-				),
-			)
-			const row = yield* store.getRun(run.id)
-			assert.deepStrictEqual(
-				[
-					exit._tag,
-					Option.map(row, (r) => [
-						r.status,
-						maybe(r.error, Str.includes("not available on this stage")),
-					]),
-				],
-				["Failure", Option.some(["failed", true])],
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect("replays recorded agent steps instead of running those agents again", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const recorded = new Map<string, unknown>()
-			const first: Array<string> = []
-			const second: Array<string> = []
-			const replaying = replayingStep(recorded)
-			// The first pass is evicted at settle, so the run is still open when it replays.
-			const evictions = { settle: 1 }
-			const step: Cloudflare.WorkflowStep["Service"] = {
-				...replaying,
-				do: (options) => {
-					if (options.name !== "settle" || evictions.settle === 0) return replaying.do(options)
-					evictions.settle -= 1
-					return Effect.interrupt
-				},
-			}
-			const once = (calls: Array<string>) =>
-				auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([])),
-					Effect.provideService(Cloudflare.WorkflowStep, step),
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const broken: RepoSandboxServiceApi = {
+					...sandbox([]),
+					prepare: () => Effect.die("repository sandbox is not available on this stage"),
+				}
+				const exit = yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+						Effect.provideService(RepoSandboxService, broken),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					),
 				)
-			const evicted = yield* Effect.exit(once(first))
-			const spentBefore = yield* store.orgSpendUsd(0)
-			const replay = yield* once(second)
-			assert.isTrue(Exit.hasInterrupts(evicted))
-			assert.isTrue(first.length >= 8)
-			assert.deepStrictEqual(
-				[
-					second,
-					replay.status,
-					Arr.filter([...recorded.keys()], (k) => Str.startsWith("agent:")(k)).length,
-					yield* store.orgSpendUsd(0),
-				],
-				// The replay bills no agent's sandbox fee a second time.
-				[[], "complete", first.length, spentBefore],
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect("diffs against the prior run's commit and hands the engine its ledger", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const prior = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: SHA })
-			yield* auditWithAgents(payloadFor(prior.id), () => Effect.succeed(scriptedAgents([]))).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-			)
-			const next = yield* store.startRun({
-				targetId: target.id,
-				kind: "revalidation",
-				sourceRef: "main",
-			})
-			const commands: Array<string> = []
-			yield* auditWithAgents(payloadFor(next.id, prior.id), () =>
-				Effect.succeed(scriptedAgents([])),
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox(commands)),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-			)
-			const units = yield* store.listUnits(next.id)
-			assert.deepStrictEqual(
-				[commands, Arr.map(units, (u) => u.unit.prior_status)],
-				[
+				const row = yield* store.getRun(run.id)
+				assert.deepStrictEqual(
 					[
-						"git rev-parse HEAD",
-						"measure size",
-						"list manifests",
-						"list directories",
-						`git --no-optional-locks -c core.quotePath=false diff --name-only --no-renames ${SHA} HEAD --`,
+						exit._tag,
+						Option.map(row, (r) => [
+							r.status,
+							maybe(r.error, Str.includes("not available on this stage")),
+						]),
 					],
-					["prior_covered_changed_source"],
-				],
-			)
-		}).pipe(Effect.provide(testLayer())),
+					["Failure", Option.some(["failed", true])],
+				)
+			}).pipe(Effect.provide(testLayer()))
+
+			// replays recorded agent steps instead of running those agents again
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const recorded = new Map<string, unknown>()
+				const first: Array<string> = []
+				const second: Array<string> = []
+				const replaying = replayingStep(recorded)
+				// The first pass is evicted at settle, so the run is still open when it replays.
+				const evictions = { settle: 1 }
+				const step: Cloudflare.WorkflowStep["Service"] = {
+					...replaying,
+					do: (options) => {
+						if (options.name !== "settle" || evictions.settle === 0) return replaying.do(options)
+						evictions.settle -= 1
+						return Effect.interrupt
+					},
+				}
+				const once = (calls: Array<string>) =>
+					auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, step),
+					)
+				const evicted = yield* Effect.exit(once(first))
+				const spentBefore = yield* store.orgSpendUsd(0)
+				const replay = yield* once(second)
+				assert.isTrue(Exit.hasInterrupts(evicted))
+				assert.isTrue(first.length >= 8)
+				assert.deepStrictEqual(
+					[
+						second,
+						replay.status,
+						Arr.filter([...recorded.keys()], (k) => Str.startsWith("agent:")(k)).length,
+						yield* store.orgSpendUsd(0),
+					],
+					// The replay bills no agent's sandbox fee a second time.
+					[[], "complete", first.length, spentBefore],
+				)
+			}).pipe(Effect.provide(testLayer()))
+
+			// diffs against the prior run's commit and hands the engine its ledger
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const prior = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: SHA })
+				yield* auditWithAgents(payloadFor(prior.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+				)
+				const next = yield* store.startRun({
+					targetId: target.id,
+					kind: "revalidation",
+					sourceRef: "main",
+				})
+				const commands: Array<string> = []
+				yield* auditWithAgents(payloadFor(next.id, prior.id), () =>
+					Effect.succeed(scriptedAgents([])),
+				).pipe(
+					Effect.provideService(RepoSandboxService, sandbox(commands)),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+				)
+				const units = yield* store.listUnits(next.id)
+				assert.deepStrictEqual(
+					[commands, Arr.map(units, (u) => u.unit.prior_status)],
+					[
+						[
+							"git rev-parse HEAD",
+							"measure size",
+							"list manifests",
+							"list directories",
+							`git --no-optional-locks -c core.quotePath=false diff --name-only --no-renames ${SHA} HEAD --`,
+						],
+						["prior_covered_changed_source"],
+					],
+				)
+			}).pipe(Effect.provide(testLayer()))
+		}),
 	)
 })
 
-describe("auditWithAgents, prior runs", () => {
-	it.effect("ignores a prior run that has not finished", () =>
-		Effect.gen(function* () {
+it.effect("auditWithAgents, prior runs", () =>
+	Effect.gen(function* () {
+		// ignores a prior run that has not finished
+		yield* Effect.gen(function* () {
 			const { store, target } = yield* setup
 			// One target holds one running run, so the unfinished prior run belongs to a sibling branch target.
 			const sibling = yield* store.createTarget({
@@ -1583,11 +1146,10 @@ describe("auditWithAgents, prior runs", () => {
 				[commands, Arr.map(units, (u) => u.unit.prior_status)],
 				[["git rev-parse HEAD", "measure size", "list manifests", "list directories"], ["none"]],
 			)
-		}).pipe(Effect.provide(testLayer())),
-	)
+		}).pipe(Effect.provide(testLayer()))
 
-	it.effect("treats a failed diff against the prior commit as everything changed", () =>
-		Effect.gen(function* () {
+		// treats a failed diff against the prior commit as everything changed
+		yield* Effect.gen(function* () {
 			const { store, target } = yield* setup
 			const prior = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: SHA })
 			yield* auditWithAgents(payloadFor(prior.id), () => Effect.succeed(scriptedAgents([]))).pipe(
@@ -1633,9 +1195,9 @@ describe("auditWithAgents, prior runs", () => {
 				Arr.map(units, (u) => u.unit.prior_status),
 				["prior_covered_changed_source"],
 			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-})
+		}).pipe(Effect.provide(testLayer()))
+	}),
+)
 
 const keysFinding: Finding = {
 	verdict: "confirmed",
@@ -1682,106 +1244,7 @@ const seedOpenFinding = (store: SecurityAuditOrgStore, targetId: SecurityAuditTa
 describe("auditWithAgents, settling", () => {
 	it.effect("never marks a finding fixed when the diff against the prior run could not be read", () =>
 		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			yield* seedOpenFinding(store, target.id)
-			const prior = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: SHA })
-			yield* auditWithAgents(payloadFor(prior.id), () => Effect.succeed(scriptedAgents([]))).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-			)
-			const next = yield* store.startRun({
-				targetId: target.id,
-				kind: "revalidation",
-				sourceRef: "main",
-			})
-			const unreadable: RepoSandboxServiceApi = {
-				...sandbox([]),
-				exec: (org, target, options) =>
-					options.command === "bash"
-						? sandbox([]).exec(org, target, options)
-						: Effect.succeed(
-								options.args[0] === "rev-parse"
-									? {
-											exitCode: 0,
-											stdout: `${SHA}\n`,
-											stderr: "",
-											wallTimeMs: 1,
-											truncated: false,
-										}
-									: {
-											exitCode: 0,
-											stdout: "src/a.ts\n",
-											stderr: "",
-											wallTimeMs: 1,
-											truncated: true,
-										},
-							),
-			}
-			yield* auditWithAgents(payloadFor(next.id, prior.id), () =>
-				Effect.succeed(scriptedAgents([])),
-			).pipe(
-				Effect.provideService(RepoSandboxService, unreadable),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-			)
-			const findings = yield* store.listFindings(target.id)
-			assert.deepStrictEqual(
-				Arr.map(findings, (f) => f.status),
-				["open"],
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect("leaves a finding open when the run that missed it was only a quick pass", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			yield* seedOpenFinding(store, target.id)
-			const prior = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: SHA })
-			yield* auditWithAgents(payloadFor(prior.id), () => Effect.succeed(scriptedAgents([]))).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-			)
-			const next = yield* store.startRun({
-				targetId: target.id,
-				kind: "revalidation",
-				sourceRef: "main",
-			})
-			yield* auditWithAgents({ ...payloadFor(next.id, prior.id), profile: "quick" }, () =>
-				Effect.succeed(scriptedAgents([])),
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-			)
-			const findings = yield* store.listFindings(target.id)
-			assert.deepStrictEqual(
-				Arr.map(findings, (f) => f.status),
-				["open"],
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect("does nothing for a run its starter already marked failed", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			yield* store.finishRun(run.id, { status: "failed", error: "workflow create failed" })
-			const calls: Array<string> = []
-			const commands: Array<string> = []
-			yield* auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
-				Effect.provideService(RepoSandboxService, sandbox(commands)),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
-			)
-			const row = yield* store.getRun(run.id)
-			assert.deepStrictEqual(
-				[calls, commands, Option.map(row, (r) => r.status)],
-				[[], [], Option.some("failed")],
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect(
-		"keeps a run cancelled mid-flight cancelled, admits no agent after it, and marks nothing fixed",
-		() =>
-			Effect.gen(function* () {
+			yield* Effect.gen(function* () {
 				const { store, target } = yield* setup
 				yield* seedOpenFinding(store, target.id)
 				const prior = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: SHA })
@@ -1794,40 +1257,44 @@ describe("auditWithAgents, settling", () => {
 					kind: "revalidation",
 					sourceRef: "main",
 				})
-				const calls: Array<string> = []
-				const scripted = scriptedAgents(calls)
-				// An admin cancels while the first agent is in flight; the run still settles after.
-				const cancelling: AuditAgentsApi = {
-					run: (invocation) =>
-						store
-							.cancelRun(next.id, Schema.decodeSync(UserId)("user_admin"))
-							.pipe(Effect.orDie, Effect.andThen(scripted.run(invocation))),
+				const unreadable: RepoSandboxServiceApi = {
+					...sandbox([]),
+					exec: (org, target, options) =>
+						options.command === "bash"
+							? sandbox([]).exec(org, target, options)
+							: Effect.succeed(
+									options.args[0] === "rev-parse"
+										? {
+												exitCode: 0,
+												stdout: `${SHA}\n`,
+												stderr: "",
+												wallTimeMs: 1,
+												truncated: false,
+											}
+										: {
+												exitCode: 0,
+												stdout: "src/a.ts\n",
+												stderr: "",
+												wallTimeMs: 1,
+												truncated: true,
+											},
+								),
 				}
-				const result = yield* auditWithAgents(payloadFor(next.id, prior.id), () =>
-					Effect.succeed(cancelling),
+				yield* auditWithAgents(payloadFor(next.id, prior.id), () =>
+					Effect.succeed(scriptedAgents([])),
 				).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(RepoSandboxService, unreadable),
 					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
 				)
-				const row = yield* store.getRun(next.id)
 				const findings = yield* store.listFindings(target.id)
 				assert.deepStrictEqual(
-					[
-						result.status,
-						Arr.every(calls, (id) => Str.startsWith("recon-")(id)),
-						Option.map(row, (r) => [r.status, r.incompleteReason]),
-						Arr.map(findings, (f) => f.status),
-					],
-					// Only the reconnaissance already admitted alongside the first agent ran; nothing after.
-					["incomplete", true, Option.some(["incomplete", "cancelled"]), ["open"]],
+					Arr.map(findings, (f) => f.status),
+					["open"],
 				)
-			}).pipe(Effect.provide(testLayer())),
-	)
+			}).pipe(Effect.provide(testLayer()))
 
-	it.effect(
-		"marks an open finding fixed when a complete run no longer reports it and its files changed",
-		() =>
-			Effect.gen(function* () {
+			// leaves a finding open when the run that missed it was only a quick pass
+			yield* Effect.gen(function* () {
 				const { store, target } = yield* setup
 				yield* seedOpenFinding(store, target.id)
 				const prior = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: SHA })
@@ -1840,7 +1307,7 @@ describe("auditWithAgents, settling", () => {
 					kind: "revalidation",
 					sourceRef: "main",
 				})
-				yield* auditWithAgents(payloadFor(next.id, prior.id), () =>
+				yield* auditWithAgents({ ...payloadFor(next.id, prior.id), profile: "quick" }, () =>
 					Effect.succeed(scriptedAgents([])),
 				).pipe(
 					Effect.provideService(RepoSandboxService, sandbox([])),
@@ -1848,10 +1315,116 @@ describe("auditWithAgents, settling", () => {
 				)
 				const findings = yield* store.listFindings(target.id)
 				assert.deepStrictEqual(
-					Arr.map(findings, (f) => [f.fingerprint, f.status]),
-					[["keys/roll-missing-org-scope", "fixed"]],
+					Arr.map(findings, (f) => f.status),
+					["open"],
 				)
-			}).pipe(Effect.provide(testLayer())),
+			}).pipe(Effect.provide(testLayer()))
+
+			// does nothing for a run its starter already marked failed
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				yield* store.finishRun(run.id, { status: "failed", error: "workflow create failed" })
+				const calls: Array<string> = []
+				const commands: Array<string> = []
+				yield* auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
+					Effect.provideService(RepoSandboxService, sandbox(commands)),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+				)
+				const row = yield* store.getRun(run.id)
+				assert.deepStrictEqual(
+					[calls, commands, Option.map(row, (r) => r.status)],
+					[[], [], Option.some("failed")],
+				)
+			}).pipe(Effect.provide(testLayer()))
+		}),
+	)
+
+	it.effect(
+		"keeps a run cancelled mid-flight cancelled, admits no agent after it, and marks nothing fixed",
+		() =>
+			Effect.gen(function* () {
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					yield* seedOpenFinding(store, target.id)
+					const prior = yield* store.startRun({
+						targetId: target.id,
+						kind: "manual",
+						sourceRef: SHA,
+					})
+					yield* auditWithAgents(payloadFor(prior.id), () =>
+						Effect.succeed(scriptedAgents([])),
+					).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					)
+					const next = yield* store.startRun({
+						targetId: target.id,
+						kind: "revalidation",
+						sourceRef: "main",
+					})
+					const calls: Array<string> = []
+					const scripted = scriptedAgents(calls)
+					// An admin cancels while the first agent is in flight; the run still settles after.
+					const cancelling: AuditAgentsApi = {
+						run: (invocation) =>
+							store
+								.cancelRun(next.id, Schema.decodeSync(UserId)("user_admin"))
+								.pipe(Effect.orDie, Effect.andThen(scripted.run(invocation))),
+					}
+					const result = yield* auditWithAgents(payloadFor(next.id, prior.id), () =>
+						Effect.succeed(cancelling),
+					).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					)
+					const row = yield* store.getRun(next.id)
+					const findings = yield* store.listFindings(target.id)
+					assert.deepStrictEqual(
+						[
+							result.status,
+							Arr.every(calls, (id) => Str.startsWith("recon-")(id)),
+							Option.map(row, (r) => [r.status, r.incompleteReason]),
+							Arr.map(findings, (f) => f.status),
+						],
+						// Only the reconnaissance already admitted alongside the first agent ran; nothing after.
+						["incomplete", true, Option.some(["incomplete", "cancelled"]), ["open"]],
+					)
+				}).pipe(Effect.provide(testLayer()))
+
+				// marks an open finding fixed when a complete run no longer reports it and its files changed
+				yield* Effect.gen(function* () {
+					const { store, target } = yield* setup
+					yield* seedOpenFinding(store, target.id)
+					const prior = yield* store.startRun({
+						targetId: target.id,
+						kind: "manual",
+						sourceRef: SHA,
+					})
+					yield* auditWithAgents(payloadFor(prior.id), () =>
+						Effect.succeed(scriptedAgents([])),
+					).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					)
+					const next = yield* store.startRun({
+						targetId: target.id,
+						kind: "revalidation",
+						sourceRef: "main",
+					})
+					yield* auditWithAgents(payloadFor(next.id, prior.id), () =>
+						Effect.succeed(scriptedAgents([])),
+					).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					)
+					const findings = yield* store.listFindings(target.id)
+					assert.deepStrictEqual(
+						Arr.map(findings, (f) => [f.fingerprint, f.status]),
+						[["keys/roll-missing-org-scope", "fixed"]],
+					)
+				}).pipe(Effect.provide(testLayer()))
+			}),
 	)
 })
 
@@ -1962,116 +1535,118 @@ describe("sandbox failures across a step", () => {
 
 	it.effect("retries a run whose commit lookup times out, then marks it failed", () =>
 		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const attempts: Array<string> = []
-			const slow: RepoSandboxServiceApi = { ...sandbox([]), prepare: () => Effect.fail(timeout) }
-			const exit = yield* Effect.exit(
-				auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
-					Effect.provideService(RepoSandboxService, slow),
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const attempts: Array<string> = []
+				const slow: RepoSandboxServiceApi = { ...sandbox([]), prepare: () => Effect.fail(timeout) }
+				const exit = yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+						Effect.provideService(RepoSandboxService, slow),
+						Effect.provideServiceEffect(Cloudflare.WorkflowStep, nativeStep(attempts)),
+					),
+				)
+				const row = yield* store.getRun(run.id)
+				assert.deepStrictEqual(
+					[
+						attempts,
+						Exit.isFailure(exit) && !Cause.hasDies(exit.cause),
+						Option.map(row, (r) => r.status),
+					],
+					[
+						["resolve-commit", "resolve-commit", "resolve-commit", "resolve-commit"],
+						true,
+						Option.some("failed"),
+					],
+				)
+			}).pipe(Effect.provide(testLayer()))
+
+			// retries a refusal's writes through a transient store error and keeps its reason
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const attempts: Array<string> = []
+				const exit = yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([], "5000 250000 524288000 0\n")),
+						Effect.provideServiceEffect(Cloudflare.WorkflowStep, nativeStep(attempts)),
+						Effect.provideServiceEffect(SecurityAuditStore, flakyStore("finishRun")),
+					),
+				)
+				const row = yield* store.getRun(run.id)
+				assert.deepStrictEqual(
+					[
+						exit._tag,
+						Arr.filter(attempts, (name) => name === "refuse").length,
+						Option.map(row, (r) => [
+							r.status,
+							maybe(r.error, Str.startsWith("repository_refused:")),
+						]),
+					],
+					["Failure", 2, Option.some(["failed", true])],
+				)
+			}).pipe(Effect.provide(testLayer()))
+
+			// retries the execution-profile write instead of failing a run whose repository is fine
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const attempts: Array<string> = []
+				const result = yield* auditWithAgents(payloadFor(run.id), () =>
+					Effect.succeed(scriptedAgents([])),
+				).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
 					Effect.provideServiceEffect(Cloudflare.WorkflowStep, nativeStep(attempts)),
-				),
-			)
-			const row = yield* store.getRun(run.id)
-			assert.deepStrictEqual(
-				[
-					attempts,
-					Exit.isFailure(exit) && !Cause.hasDies(exit.cause),
-					Option.map(row, (r) => r.status),
-				],
-				[
-					["resolve-commit", "resolve-commit", "resolve-commit", "resolve-commit"],
-					true,
-					Option.some("failed"),
-				],
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
+					Effect.provideServiceEffect(SecurityAuditStore, flakyStore("setExecutionProfile")),
+				)
+				const row = yield* store.getRun(run.id)
+				assert.deepStrictEqual(
+					[
+						result.status,
+						Arr.filter(attempts, (name) => name === "save-execution-profile").length,
+						Option.map(row, (r) => [r.status, r.executionProfile?.mode]),
+					],
+					["complete", 2, Option.some(["complete", "source_only"])],
+				)
+			}).pipe(Effect.provide(testLayer()))
 
-	it.effect("retries a refusal's writes through a transient store error and keeps its reason", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const attempts: Array<string> = []
-			const exit = yield* Effect.exit(
-				auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
-					Effect.provideService(RepoSandboxService, sandbox([], "5000 250000 524288000 0\n")),
-					Effect.provideServiceEffect(Cloudflare.WorkflowStep, nativeStep(attempts)),
-					Effect.provideServiceEffect(SecurityAuditStore, flakyStore("finishRun")),
-				),
-			)
-			const row = yield* store.getRun(run.id)
-			assert.deepStrictEqual(
-				[
-					exit._tag,
-					Arr.filter(attempts, (name) => name === "refuse").length,
-					Option.map(row, (r) => [r.status, maybe(r.error, Str.startsWith("repository_refused:"))]),
-				],
-				["Failure", 2, Option.some(["failed", true])],
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect("retries the execution-profile write instead of failing a run whose repository is fine", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const attempts: Array<string> = []
-			const result = yield* auditWithAgents(payloadFor(run.id), () =>
-				Effect.succeed(scriptedAgents([])),
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideServiceEffect(Cloudflare.WorkflowStep, nativeStep(attempts)),
-				Effect.provideServiceEffect(SecurityAuditStore, flakyStore("setExecutionProfile")),
-			)
-			const row = yield* store.getRun(run.id)
-			assert.deepStrictEqual(
-				[
-					result.status,
-					Arr.filter(attempts, (name) => name === "save-execution-profile").length,
-					Option.map(row, (r) => [r.status, r.executionProfile?.mode]),
-				],
-				["complete", 2, Option.some(["complete", "source_only"])],
-			)
-		}).pipe(Effect.provide(testLayer())),
-	)
-
-	it.effect("records accrued spend on the org reservation ledger when an agent fails", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const recorded = new Map<string, unknown>()
-			const baseAgents = scriptedAgents([], 0.2)
-			yield* auditWithAgents(payloadFor(run.id), (_source, _execution, onFailureSpend) =>
-				Effect.succeed({
-					run: (invocation) =>
-						invocation.role === "hunter"
-							? Effect.andThen(
-									onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
-									Effect.fail(
-										new AuditAgentError({
-											message: "timed out mid-hunt",
-											role: invocation.role,
-											agentId: invocation.agentId,
-										}),
-									),
-								)
-							: baseAgents.run(invocation),
-				}),
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
-			)
-			const spent = yield* store.orgSpendUsd(0)
-			// Even though the hunter failed, its $1.25 accrued spend was recorded (plus recon + synthesis).
-			assert.isAtLeast(spent, 1.25)
-			const row = yield* store.getRun(run.id)
-			assert.isTrue(Option.isSome(row))
-			if (Option.isSome(row)) {
-				// Settled run total includes both successful answers and the failed attempt's $1.25.
-				assert.isAtLeast(row.value.costUsd ?? 0, 1.25)
-			}
-		}).pipe(Effect.provide(testLayer())),
+			// records accrued spend on the org reservation ledger when an agent fails
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const recorded = new Map<string, unknown>()
+				const baseAgents = scriptedAgents([], 0.2)
+				yield* auditWithAgents(payloadFor(run.id), (_source, _execution, onFailureSpend) =>
+					Effect.succeed({
+						run: (invocation) =>
+							invocation.role === "hunter"
+								? Effect.andThen(
+										onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
+										Effect.fail(
+											new AuditAgentError({
+												message: "timed out mid-hunt",
+												role: invocation.role,
+												agentId: invocation.agentId,
+											}),
+										),
+									)
+								: baseAgents.run(invocation),
+					}),
+				).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+				)
+				const spent = yield* store.orgSpendUsd(0)
+				// Even though the hunter failed, its $1.25 accrued spend was recorded (plus recon + synthesis).
+				assert.isAtLeast(spent, 1.25)
+				const row = yield* store.getRun(run.id)
+				assert.isTrue(Option.isSome(row))
+				if (Option.isSome(row)) {
+					// Settled run total includes both successful answers and the failed attempt's $1.25.
+					assert.isAtLeast(row.value.costUsd ?? 0, 1.25)
+				}
+			}).pipe(Effect.provide(testLayer()))
+		}),
 	)
 
 	it.effect(
@@ -2347,7 +1922,7 @@ describe("sandbox failures across a step", () => {
 			}).pipe(
 				Effect.provide([
 					Layer.succeed(ExecutorService, unboundExecutor),
-					SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+					SecurityAuditStore.layer.pipe(Layer.provide(freshDb().layer)),
 					AiCredits.unmetered,
 					BillingCustomerResolver.standalone,
 					Layer.succeed(HttpClient.HttpClient, recording),
@@ -2364,102 +1939,787 @@ describe("sandbox failures across a step", () => {
 
 	it.effect("caps native retries to zero on both initial and retry named agent attempt steps", () =>
 		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const recorded = new Map<string, unknown>()
-			const base = replayingStep(recorded)
-			const baseAgents = scriptedAgents([], 0.2)
-			let hunterFailedOnce = false
-			const observed: Array<{ readonly name: string; readonly limit: number | undefined }> = []
-			const inspectingStep: Cloudflare.WorkflowStep["Service"] = {
-				...base,
-				do: (options) => {
-					if (
-						Str.startsWith("agent:")(options.name) ||
-						Str.startsWith("agent-retry:")(options.name)
-					) {
-						observed.push({ name: options.name, limit: options.retries?.limit })
-					}
-					return base.do(options)
-				},
-			}
-			yield* auditWithAgents(payloadFor(run.id), () =>
-				Effect.succeed({
-					run: (invocation: AgentInvocation) =>
-						Effect.suspend(() => {
-							if (invocation.role === "hunter" && !hunterFailedOnce) {
-								hunterFailedOnce = true
-								return Effect.fail(
-									new AuditAgentError({
-										message: "transient",
-										role: invocation.role,
-										agentId: invocation.agentId,
-									}),
-								)
-							}
-							return baseAgents.run(invocation)
-						}),
-				}),
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, inspectingStep),
-			)
-			assert.isTrue(Arr.some(observed, (o) => Str.startsWith("agent:")(o.name)))
-			assert.isTrue(Arr.some(observed, (o) => Str.startsWith("agent-retry:")(o.name)))
-			assert.isTrue(Arr.every(observed, (o) => o.limit === 0))
-		}).pipe(Effect.provide(testLayer())),
-	)
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const recorded = new Map<string, unknown>()
+				const base = replayingStep(recorded)
+				const baseAgents = scriptedAgents([], 0.2)
+				let hunterFailedOnce = false
+				const observed: Array<{ readonly name: string; readonly limit: number | undefined }> = []
+				const inspectingStep: Cloudflare.WorkflowStep["Service"] = {
+					...base,
+					do: (options) => {
+						if (
+							Str.startsWith("agent:")(options.name) ||
+							Str.startsWith("agent-retry:")(options.name)
+						) {
+							observed.push({ name: options.name, limit: options.retries?.limit })
+						}
+						return base.do(options)
+					},
+				}
+				yield* auditWithAgents(payloadFor(run.id), () =>
+					Effect.succeed({
+						run: (invocation: AgentInvocation) =>
+							Effect.suspend(() => {
+								if (invocation.role === "hunter" && !hunterFailedOnce) {
+									hunterFailedOnce = true
+									return Effect.fail(
+										new AuditAgentError({
+											message: "transient",
+											role: invocation.role,
+											agentId: invocation.agentId,
+										}),
+									)
+								}
+								return baseAgents.run(invocation)
+							}),
+					}),
+				).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, inspectingStep),
+				)
+				assert.isTrue(Arr.some(observed, (o) => Str.startsWith("agent:")(o.name)))
+				assert.isTrue(Arr.some(observed, (o) => Str.startsWith("agent-retry:")(o.name)))
+				assert.isTrue(Arr.every(observed, (o) => o.limit === 0))
+			}).pipe(Effect.provide(testLayer()))
 
-	it.effect("captures accrued failed-attempt spend when an agent step is interrupted by timeout", () =>
-		Effect.gen(function* () {
-			const { store, target } = yield* setup
-			const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
-			const recorded = new Map<string, unknown>()
-			const base = replayingStep(recorded)
-			const baseAgents = scriptedAgents([], 0.2)
-			let timedOutOnce = false
-			const timeoutStep: Cloudflare.WorkflowStep["Service"] = {
-				...base,
-				do: (options) => {
-					if (Str.startsWith("agent:hunter")(options.name) && !timedOutOnce) {
-						timedOutOnce = true
-						return (options.effect as Effect.Effect<unknown, unknown>).pipe(
-							Effect.exit,
-							Effect.andThen(Effect.die(new Error("Workflow step timed out"))),
-						)
-					}
-					return base.do(options)
-				},
-			}
-			const result = yield* auditWithAgents(payloadFor(run.id), (_s, _e, onFailureSpend) =>
-				Effect.succeed({
-					run: (invocation: AgentInvocation) =>
-						invocation.role === "hunter" &&
-						timedOutOnce &&
-						!recorded.has(`agent-failed-cost:${invocation.agentId}:0`)
-							? Effect.interrupt.pipe(
-									Effect.onExit(
-										() => onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
-									),
-								)
-							: baseAgents.run(invocation),
-				}),
-			).pipe(
-				Effect.provideService(RepoSandboxService, sandbox([])),
-				Effect.provideService(Cloudflare.WorkflowStep, timeoutStep),
-			)
-			assert.strictEqual(result.status, "complete")
-			const row = yield* store.getRun(run.id)
-			assert.isTrue(Option.isSome(row))
-			if (Option.isSome(row)) {
-				assert.closeTo(row.value.costUsd ?? 0, result.invocations * 0.2 + 1.25, 1e-6)
-			}
-		}).pipe(Effect.provide(testLayer())),
+			// captures accrued failed-attempt spend when an agent step is interrupted by timeout
+			yield* Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const recorded = new Map<string, unknown>()
+				const base = replayingStep(recorded)
+				const baseAgents = scriptedAgents([], 0.2)
+				let timedOutOnce = false
+				const timeoutStep: Cloudflare.WorkflowStep["Service"] = {
+					...base,
+					do: (options) => {
+						if (Str.startsWith("agent:hunter")(options.name) && !timedOutOnce) {
+							timedOutOnce = true
+							return (options.effect as Effect.Effect<unknown, unknown>).pipe(
+								Effect.exit,
+								Effect.andThen(Effect.die(new Error("Workflow step timed out"))),
+							)
+						}
+						return base.do(options)
+					},
+				}
+				const result = yield* auditWithAgents(payloadFor(run.id), (_s, _e, onFailureSpend) =>
+					Effect.succeed({
+						run: (invocation: AgentInvocation) =>
+							invocation.role === "hunter" &&
+							timedOutOnce &&
+							!recorded.has(`agent-failed-cost:${invocation.agentId}:0`)
+								? Effect.interrupt.pipe(
+										Effect.onExit(
+											() => onFailureSpend?.(invocation.agentId, 1.25) ?? Effect.void,
+										),
+									)
+								: baseAgents.run(invocation),
+					}),
+				).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, timeoutStep),
+				)
+				assert.strictEqual(result.status, "complete")
+				const row = yield* store.getRun(run.id)
+				assert.isTrue(Option.isSome(row))
+				if (Option.isSome(row)) {
+					assert.closeTo(row.value.costUsd ?? 0, result.invocations * 0.2 + 1.25, 1e-6)
+				}
+			}).pipe(Effect.provide(testLayer()))
+		}),
 	)
 })
 
 /** The real store, whose `method` fails once with a transient error before it works. */
 const flakyStore = (method: "finishRun" | "setExecutionProfile") =>
+	Effect.map(SecurityAuditStore, (real): SecurityAuditStore["Service"] => {
+		const failures = { left: 1 }
+		const transient = Effect.suspend(() =>
+			failures.left > 0
+				? Effect.sync(() => {
+						failures.left -= 1
+					}).pipe(Effect.andThen(Effect.fail(new AuditStoreError({ message: "connection reset" }))))
+				: Effect.void,
+		)
+		return {
+			...real,
+			forOrg: (orgId) => {
+				const org = real.forOrg(orgId)
+				return method === "finishRun"
+					? {
+							...org,
+							finishRun: (id, outcome) => Effect.andThen(transient, org.finishRun(id, outcome)),
+						}
+					: {
+							...org,
+							setExecutionProfile: (id, profile) =>
+								Effect.andThen(transient, org.setExecutionProfile(id, profile)),
+						}
+			},
+		}
+	})
+import { afterEach, assert, describe, it } from "@effect/vitest";
+import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver";
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite";
+import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService";
+import { ExecutorService } from "@maple/backend/services/sandbox/ExecutorService";
+import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore";
+import { UserId } from "@maple/primitives";
+import { AuditAgentError, AuditStoreError } from "@maple/security-audit";
+import { Number as Num, ConfigProvider, Effect, Layer, Option, Schema, Array as Arr, String as Str } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { AiCredits, AiCreditsExhausted } from "@maple/backend/services/billing/AiCredits";
+
+// Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
+const trackedDbs: TestDb[] = []
+afterEach(() => cleanupTestDbs(trackedDbs))
+/** `f` of a present value, else undefined: what `?.` gives. */
+	value === null || value === undefined ? undefined : f(value)
+/** A deep run's agents, answering from the role alone; records who was called and, given one, costs it. */
+/** `<commits> <files> <bytes> <lfs files> <lfs source files>`, as the size probe prints it: a small repository. */
+/** A deployment without an execution sandbox, as every test has unless it provides one. */
+/** A step service that records names and replays a recorded result, as Cloudflare does after a restart. */
+/** The store over a fresh database, and an HTTP client no test reaches: billing is unconfigured. */
+	Layer.mergeAll(
+		Layer.succeed(ExecutorService, unboundExecutor),
+		SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+		AiCredits.unmetered,
+		BillingCustomerResolver.standalone,
+		Layer.succeed(
+			HttpClient.HttpClient,
+			HttpClient.make(() => Effect.die("no network in tests")),
+		),
+	)
+/** An Autumn track body, as the billing test reads it. */
+describe("auditWithAgents", () => {
+	it.effect(
+		"stops launching agents once the org's spend reaches its monthly limit, ending incomplete",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				yield* store.saveSettings({
+					monthlySpendLimitUsd: 1,
+					discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
+					validationModel: "anthropic/claude-sonnet-5.5",
+					updatedBy: Schema.decodeSync(UserId)("user_a"),
+				})
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const calls: Array<string> = []
+				const result = yield* auditWithAgents(payloadFor(run.id), () =>
+					Effect.succeed(scriptedAgents(calls, 0.25)),
+				).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+				)
+				const row = yield* store.getRun(run.id)
+				assert.deepStrictEqual(
+					{
+						status: result.status,
+						// Each agent bills $0.30 of models and $0.02 of sandbox: four reach the $1
+						// limit, and the fifth is refused.
+						agents: calls.length,
+						spent: Num.round((yield* store.orgSpendUsd(0)) * 100, 0) / 100,
+						reason: Option.map(row, (r) =>
+							maybe(r.incompleteReason, (reason) =>
+								Arr.contains(Str.split("; ")(reason), "org_spend_limit_reached"),
+							),
+						),
+					},
+					{ status: "incomplete", agents: 4, spent: 1.28, reason: Option.some(true) },
+				)
+			}).pipe(Effect.provide(testLayer())),
+	)
+	it.effect(
+		"refuses a repository over a size limit before any agent, marking the run failed with why",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const calls: Array<string> = []
+				// 250,000 tracked files, 3 of them source files in Git LFS.
+				const exit = yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents(calls))).pipe(
+						Effect.provideService(
+							RepoSandboxService,
+							sandbox([], "5000 250000 524288000 3 3\nsrc/a.ts\nsrc/b.ts\nsrc/c.ts\n"),
+						),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					),
+				)
+				const row = yield* store.getRun(run.id)
+				assert.deepStrictEqual(
+					{
+						exit: exit._tag,
+						agents: calls.length,
+						orgSpent: yield* store.orgSpendUsd(0),
+						row: Option.map(row, (r) => [r.status, r.error, r.invocationsSpent]),
+					},
+					{
+						exit: "Failure",
+						agents: 0,
+						orgSpent: 0,
+						row: Option.some([
+							"failed",
+							"repository_refused: the repository was not audited because it tracks 250000 files, over the 100000 limit; it stores 3 source files in Git LFS, whose content the checkout does not hold (limit 0; for example src/a.ts, src/b.ts, src/c.ts).",
+							0,
+						]),
+					},
+				)
+			}).pipe(Effect.provide(testLayer())),
+	)
+	it.effect(
+		"a replay whose every step is recorded never asks for the agents, so never for the org's provider",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				// One step store, as a workflow run keeps across its replays; a second pass over it is a replay.
+				const recorded = new Map<string, unknown>()
+				let asked = 0
+				const agentsFor = () =>
+					Effect.sync(() => {
+						asked += 1
+						return scriptedAgents([])
+					})
+				const replay = (runId: string) =>
+					auditWithAgents(payloadFor(runId), agentsFor).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+					)
+				const first = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				const recordedRun = yield* replay(first.id)
+				const askedByTheRun = asked
+				const again = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				const replayed = yield* replay(again.id)
+				// Every admission and answer came from the record: the provider was not asked again.
+				assert.strictEqual(recordedRun.status, "complete")
+				assert.strictEqual(replayed.status, "complete")
+				assert.strictEqual(asked, askedByTheRun)
+			}).pipe(Effect.provide(testLayer())),
+	)
+	it.effect(
+		"a run refused before any agent never asks for the agents, so never for the org's provider",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				let asked = 0
+				const exit = yield* Effect.exit(
+					auditWithAgents(payloadFor(run.id), () =>
+						Effect.sync(() => {
+							asked += 1
+							return scriptedAgents([])
+						}),
+					).pipe(
+						Effect.provideService(
+							RepoSandboxService,
+							sandbox([], "5000 250000 524288000 3 3\nsrc/a.ts\nsrc/b.ts\nsrc/c.ts\n"),
+						),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+					),
+				)
+				// The size refusal came before the first invocation; the agents are taken at the first one.
+				assert.strictEqual(exit._tag, "Failure")
+				assert.strictEqual(asked, 0)
+			}).pipe(Effect.provide(testLayer())),
+	)
+	it.effect(
+		"a resume past a recorded admission whose provider now refuses halts the run, not the agent",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				// One step store, as a workflow run keeps across its replays; a second pass over it is a replay.
+				const recorded = new Map<string, unknown>()
+				let asked = 0
+				let refusing = false
+				const agentsFor = () =>
+					Effect.suspend(() => {
+						asked += 1
+						return refusing
+							? Effect.fail(
+									new AuditAgentError({
+										message:
+											"Anthropic refused the workload identity exchange (HTTP 503): busy",
+										role: "recon",
+										agentId: "any",
+									}),
+								)
+							: Effect.succeed(scriptedAgents([]))
+					})
+				const replay = (runId: string) =>
+					auditWithAgents(payloadFor(runId), agentsFor).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+					)
+				const first = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				yield* replay(first.id)
+				// The eviction: the run went down inside its first agent's attempt, after that admission.
+				const firstAttempt = Arr.findFirstIndex([...recorded.keys()], (name) =>
+					Str.startsWith("agent:")(name),
+				)
+				assert.isTrue(Option.isSome(firstAttempt))
+				for (const name of [...recorded.keys()].slice(Option.getOrThrow(firstAttempt)))
+					recorded.delete(name)
+				refusing = true
+				const askedBefore = asked
+				const second = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				const resumed = yield* replay(second.id)
+				const row = yield* store.getRun(second.id)
+				assert.deepStrictEqual(
+					{
+						status: resumed.status,
+						row: Option.map(row, (r) => [
+							r.status,
+							maybe(r.incompleteReason, (reason) =>
+								Arr.contains(Str.split("; ")(reason), "org_agents_unavailable"),
+							),
+						]),
+						// Asked once, at the first attempt; nothing was recorded as a failed attempt.
+						asked: asked - askedBefore,
+						attemptRecorded: Arr.some([...recorded.keys()], (name) =>
+							Str.startsWith("agent:")(name),
+						),
+					},
+					{
+						status: "incomplete",
+						row: Option.some(["incomplete", true]),
+						asked: 1,
+						attemptRecorded: false,
+					},
+				)
+			}).pipe(Effect.provide(testLayer())),
+	)
+	/** AI credits with none to spend, counting how often a run asks for them. */
+	const spentCredits = () => {
+		let asked = 0
+		const layer = Layer.succeed(AiCredits, {
+			ensure: () => {
+				asked++
+				return Effect.fail(
+					new AiCreditsExhausted({ message: "no credits", reason: "no_credits", resetsAt: null }),
+				)
+			},
+		})
+		return { layer, asked: () => asked }
+	}
+	const withoutCredits = (layer: Layer.Layer<AiCredits>) =>
+		Effect.provide([
+			Layer.succeed(ExecutorService, unboundExecutor),
+			SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+			layer,
+			BillingCustomerResolver.standalone,
+			Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make(() => Effect.die("no network in tests")),
+			),
+		])
+	const refusedForNoCredits = (
+		row: Option.Option<{ readonly incompleteReason: string | null } | undefined>,
+	) => Option.map(row, (r) => Str.includes("org_no_ai_credits")(r?.incompleteReason ?? ""))
+	it.effect("a replay admits again under Maple's account once the org's own credential is gone", () => {
+		const credits = spentCredits()
+		return Effect.gen(function* () {
+			const { store, target } = yield* setup
+			// One step store, as a workflow run keeps across its replays; a second pass over it is a replay.
+			const recorded = new Map<string, unknown>()
+			const replay = (runId: string, ownKey: boolean) =>
+				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+				)
+			const first = yield* store.startRun({
+				targetId: target.id,
+				kind: "manual",
+				sourceRef: "main",
+			})
+			const granted = yield* replay(first.id, true)
+			// The run went down right after its first grant, before that agent answered, and the org's
+			// own credential was removed before it resumed. The grant stays recorded, for its own account.
+			// Its re-admission under Maple's is then refused for want of credits, before it runs.
+			const grant = Arr.findFirst([...recorded.keys()], (name) => Str.startsWith("org-budget:")(name))
+			assert.isTrue(Option.isSome(grant))
+			const grantName = Option.getOrThrow(grant)
+			for (const name of recorded.keys()) if (name !== grantName) recorded.delete(name)
+			const second = yield* store.startRun({
+				targetId: target.id,
+				kind: "manual",
+				sourceRef: "main",
+			})
+			const resumed = yield* replay(second.id, false)
+			const row = yield* store.getRun(second.id)
+			assert.strictEqual(granted.status, "complete")
+			assert.strictEqual(resumed.status, "incomplete")
+			// Admitted again, under Maple's account, where there are no credits; the grant stays as recorded.
+			assert.isTrue(credits.asked() > 0)
+			assert.deepStrictEqual(refusedForNoCredits(row), Option.some(true))
+			assert.strictEqual(recorded.get(grantName), "granted:own")
+			// That agent, not a later one: the grant it kept is `granted:own`, its own re-admission under
+			// Maple's was refused, and nothing of it ran.
+			const grantAgent = Str.slice("org-budget:".length)(grantName)
+			assert.strictEqual(recorded.get(`org-budget:${grantAgent}:maple`), "no_credits")
+			assert.isFalse(recorded.has(`agent:${grantAgent}`))
+		}).pipe(withoutCredits(credits.layer))
+	})
+	/** AI credits that answer as a metered plan does, switching to exhausted when told, counting the asks. */
+	const meteredCredits = () => {
+		let asked = 0
+		let exhausted = false
+		const layer = Layer.succeed(AiCredits, {
+			ensure: () => {
+				asked++
+				return exhausted
+					? Effect.fail(
+							new AiCreditsExhausted({
+								message: "no credits",
+								reason: "no_credits",
+								resetsAt: null,
+							}),
+						)
+					: Effect.void
+			},
+		})
+		return { layer, asked: () => asked, exhaust: () => void (exhausted = true) }
+	}
+	/** A run with billing wired as in production: each charge recorded instead of sent. */
+	const withBilling = (credits: Layer.Layer<AiCredits>) => {
+		const charges: Array<{ readonly key: string | undefined; readonly body: typeof Charge.Type }> = []
+		const recording = HttpClient.make((request) =>
+			Effect.sync(() => {
+				const text =
+					request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "{}"
+				charges.push({ key: request.headers["idempotency-key"], body: decodeCharge(text) })
+				return HttpClientResponse.fromWeb(request, new Response(null, { status: 200 }))
+			}),
+		)
+		const layers = Effect.provide([
+			Layer.succeed(ExecutorService, unboundExecutor),
+			SecurityAuditStore.layer.pipe(Layer.provide(createTestDb(trackedDbs).layer)),
+			credits,
+			BillingCustomerResolver.standalone,
+			Layer.succeed(HttpClient.HttpClient, recording),
+			ConfigProvider.layer(
+				ConfigProvider.fromUnknown({
+					AUTUMN_SECRET_KEY: "am_sk_test",
+					SECURITY_AUDIT_SANDBOX_FEE_USD: "0.05",
+				}),
+			),
+		])
+		return { layers, charges }
+	}
+	const evictWhere = (recorded: Map<string, unknown>, gone: (name: string) => boolean) => {
+		for (const name of recorded.keys()) if (gone(name)) recorded.delete(name)
+	}
+	const evictFrom = (recorded: Map<string, unknown>, first: (name: string) => boolean, keep: boolean) => {
+		const at = Arr.findFirstIndex([...recorded.keys()], first)
+		assert.isTrue(Option.isSome(at))
+		const index = Option.getOrThrow(at) + (keep ? 1 : 0)
+		for (const name of [...recorded.keys()].slice(index)) recorded.delete(name)
+	}
+	it.effect(
+		"a replay bills a recorded attempt on the account it ran on, asking Maple's credits for nothing",
+		() => {
+			const credits = spentCredits()
+			const billing = withBilling(credits.layer)
+			return Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const recorded = new Map<string, unknown>()
+				const replay = (runId: string, ownKey: boolean) =>
+					auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([], 0.25)), {
+						ownKey,
+					}).pipe(
+						Effect.provideService(RepoSandboxService, sandbox([])),
+						Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+					)
+				const first = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				yield* replay(first.id, true)
+				// Every attempt answered on the org's own credential, with something to bill for it; the run
+				// went down before any of their cost steps recorded, and the credential was removed.
+				evictWhere(recorded, (name) => Str.startsWith("agent-cost:")(name))
+				assert.isFalse(Arr.some([...recorded.keys()], (name) => Str.startsWith("agent-cost:")(name)))
+				const chargesBefore = billing.charges.length
+				const second = yield* store.startRun({
+					targetId: target.id,
+					kind: "manual",
+					sourceRef: "main",
+				})
+				const resumed = yield* replay(second.id, false).pipe(billing.layers)
+				// The answers were paid for by the org: recording their cost charges Maple's credits for nothing.
+				assert.deepStrictEqual(
+					{ status: resumed.status, charges: billing.charges.length - chargesBefore },
+					{
+						status: "complete",
+						charges: 0,
+					},
+				)
+			}).pipe(billing.layers)
+		},
+	)
+	it.effect("a re-admission Maple's credits paid for is not asked of them again on replay", () => {
+		const credits = meteredCredits()
+		const billing = withBilling(credits.layer)
+		return Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const recorded = new Map<string, unknown>()
+			const replay = (runId: string, ownKey: boolean) =>
+				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+				)
+			const start = () => store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+			yield* replay((yield* start()).id, true)
+			// Down right after the first grant, which stays recorded for the org's own account.
+			evictFrom(recorded, (name) => Str.startsWith("org-budget:")(name), true)
+			// Resumed with the org's credential gone and credits to spend: admitted again under Maple's,
+			// its fee charged, and that recorded in its own step. Down again right after.
+			yield* replay((yield* start()).id, false).pipe(billing.layers)
+			// What the step recorded is the re-admission's own answer, for the account it was asked under.
+			const again = Arr.findFirst([...recorded.keys()], (name) => Str.endsWith(":maple")(name))
+			assert.isTrue(Option.isSome(again))
+			const againName = Option.getOrThrow(again)
+			assert.strictEqual(recorded.get(againName), "granted")
+			evictFrom(recorded, (name) => name === againName, true)
+			// Resumed once the credits are spent: the re-admission stands, its invocation runs, and the
+			// credits are asked only for work that was never admitted (the agents after it).
+			credits.exhaust()
+			const keysBefore = new Set(recorded.keys())
+			const askedBefore = credits.asked()
+			const third = yield* start()
+			const resumed = yield* replay(third.id, false).pipe(billing.layers)
+			const agent = Str.slice("org-budget:".length)(Str.slice(0, -":maple".length)(againName))
+			const admittedLive = Arr.filter(
+				[...recorded.keys()],
+				(name) =>
+					!keysBefore.has(name) &&
+					Str.startsWith("org-budget:")(name) &&
+					!Str.endsWith(":maple")(name),
+			).length
+			assert.deepStrictEqual(
+				{
+					ran: recorded.has(`agent:${agent}`),
+					asked: credits.asked() - askedBefore,
+					admittedLive,
+					refused: refusedForNoCredits(yield* store.getRun(third.id)),
+				},
+				{ ran: true, asked: admittedLive, admittedLive, refused: Option.some(true) },
+			)
+			assert.strictEqual(resumed.status, "incomplete")
+		}).pipe(billing.layers)
+	})
+	it.effect("a recorded answer is consumed under its grant once the org's own credential is gone", () => {
+		const credits = spentCredits()
+		return Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const recorded = new Map<string, unknown>()
+			const replay = (runId: string, ownKey: boolean) =>
+				auditWithAgents(payloadFor(runId), () => Effect.succeed(scriptedAgents([])), { ownKey }).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([])),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+				)
+			const first = yield* store.startRun({
+				targetId: target.id,
+				kind: "manual",
+				sourceRef: "main",
+			})
+			// Every agent answered on the org's own credential before the run went down.
+			const complete = yield* replay(first.id, true)
+			const second = yield* store.startRun({
+				targetId: target.id,
+				kind: "manual",
+				sourceRef: "main",
+			})
+			const replayed = yield* replay(second.id, false)
+			// The answers were paid for: replaying them asks Maple's credits for nothing.
+			assert.deepStrictEqual(
+				{ complete: complete.status, replayed: replayed.status, asked: credits.asked() },
+				{ complete: "complete", replayed: "complete", asked: 0 },
+			)
+		}).pipe(withoutCredits(credits.layer))
+	})
+	it.effect("agents whose factory resolved to no credential are admitted under Maple's account", () => {
+		const credits = spentCredits()
+		return Effect.gen(function* () {
+			const { store, target } = yield* setup
+			const recorded = new Map<string, unknown>()
+			const run = yield* store.startRun({
+				targetId: target.id,
+				kind: "manual",
+				sourceRef: "main",
+			})
+			// Declared to run on the org's own credential, but the credential did not resolve: the
+			// agents are the deployment's, so Maple's credit check and fee apply to them.
+			const result = yield* auditWithAgents(
+				payloadFor(run.id),
+				() => Effect.succeed({ ...scriptedAgents([]), ownAccount: false }),
+				{ ownKey: true },
+			).pipe(
+				Effect.provideService(RepoSandboxService, sandbox([])),
+				Effect.provideService(Cloudflare.WorkflowStep, replayingStep(recorded)),
+			)
+			const row = yield* store.getRun(run.id)
+			assert.strictEqual(result.status, "incomplete")
+			// Maple's credits were asked, not waived, and no invocation was granted.
+			assert.isTrue(credits.asked() > 0)
+			assert.deepStrictEqual(
+				Arr.dedupe(Arr.filter([...recorded.values()], (value) => value === "no_credits")),
+				["no_credits"],
+			)
+			assert.strictEqual(
+				Arr.some(
+					[...recorded.values()],
+					(value) => typeof value === "string" && Str.startsWith("granted")(value),
+				),
+				false,
+			)
+			assert.deepStrictEqual(refusedForNoCredits(row), Option.some(true))
+		}).pipe(withoutCredits(credits.layer))
+	})
+	it.effect(
+		"a refusal the engine hands back as its data and tag alone still reads as the agents' own",
+		() =>
+			Effect.gen(function* () {
+				// What a spent admission step is after a restart: its failure without its class.
+				// SAFETY: a serialized error is a JSON object with the fields it was given.
+				const spent = JSON.parse(
+					JSON.stringify(
+						new AuditAgentError({
+							message:
+								"the agents could not be set up: Anthropic refused the workload identity exchange (HTTP 400): no rule matches",
+							role: "recon",
+							agentId: "recon-1",
+						}),
+					),
+				) as AuditAgentError
+				assert.isFalse(Schema.is(AuditAgentError)(spent))
+				const agents = admissionRefusal(spent, "recon-1")
+				const budget = admissionRefusal(
+					new AuditStoreError({ message: "connection refused" }),
+					"recon-1",
+				)
+				assert.deepStrictEqual(
+					[
+						[agents.reason, agents.agentId, agents.message],
+						[budget.reason, budget.agentId, budget.message],
+					],
+					[
+						[
+							"org_agents_unavailable",
+							"recon-1",
+							"the agents could not be set up: Anthropic refused the workload identity exchange (HTTP 400): no rule matches",
+						],
+						[
+							"org_budget_unavailable",
+							"recon-1",
+							"the organization's audit spend could not be read: connection refused",
+						],
+					],
+				)
+			}),
+	)
+	it.effect(
+		"labels the run source-only with its ecosystems and private dependencies, in row and report",
+		() =>
+			Effect.gen(function* () {
+				const { store, target } = yield* setup
+				const run = yield* store.startRun({ targetId: target.id, kind: "manual", sourceRef: "main" })
+				const tree = {
+					"package.json": "{}",
+					".npmrc": "@acme:registry=https://npm.pkg.github.com",
+					"tools/go.mod": "module acme.dev/tools\n",
+				}
+				yield* auditWithAgents(payloadFor(run.id), () => Effect.succeed(scriptedAgents([]))).pipe(
+					Effect.provideService(RepoSandboxService, sandbox([], SMALL_REPO, tree)),
+					Effect.provideService(Cloudflare.WorkflowStep, replayingStep(new Map())),
+				)
+				const row = yield* store.getRun(run.id)
+				const line =
+					"Source-only review: no execution sandbox for Node.js, Go yet; private dependencies detected, which cannot be installed without credentials (.npmrc: private source npm.pkg.github.com)"
+				assert.deepStrictEqual(
+					Option.map(row, (r) => ({
+						mode: r.executionProfile?.mode ?? "none",
+						ecosystems:
+							maybe(r.executionProfile, (profile) => Arr.join(profile.ecosystems, ",")) ??
+							"none",
+						inReport:
+							maybe(r.reports, (reports) => Str.includes(`- ${line}.`)(reports.report)) ??
+							false,
+						inNeedsValidation:
+							maybe(r.reports, (reports) => Str.includes(line)(reports.needsValidation)) ??
+							false,
+					})),
+					Option.some({
+						mode: "source_only",
+						ecosystems: "node,go",
+						inReport: true,
+						inNeedsValidation: true,
+					}),
+				)
+			}).pipe(Effect.provide(testLayer())),
+	)
+	describe("with an execution sandbox", () => {
+		/** An executor that records what it was asked, preparing with `prepared` (or failing). */
+		/** What the agents were given: execution or not, and every prompt. */
+		/** Agents that record whether they were given execution, and every prompt. */
+	})
+})
+/** An open finding on the target, opened by an earlier settled run (a finished run takes no writes). */
+	Effect.gen(function* () {
+		const seed = yield* store.startRun({ targetId, kind: "manual", sourceRef: SHA })
+		yield* store.saveFindings(seed.id, [keysFinding], new Map())
+		yield* store.finishRun(seed.id, { status: "complete" })
+	})
+/**
+ * alchemy exports only the whole bridge; its step wrapper holds the failure encoder under test. A
+ * computed specifier keeps the typecheck out of alchemy's sources.
+ */
+/**
+ * Cloudflare's native step under alchemy's real wrapper: retried per its config while the callback
+ * rejects with an encoded application failure, and terminal on anything else.
+ */
+	Effect.map(loadBridge, ({ wrapWorkflowStep }) => {
+		const attempt = <T>(
+			name: string,
+			config: StepRetries,
+			callback: (context: StepAttempt) => Promise<T>,
+			n: number,
+		): Promise<T> => {
+			attempts.push(name)
+			return callback({ step: { name, count: 1 }, attempt: n, config }).catch((error: unknown) =>
+				error instanceof Error &&
+				Str.startsWith("[alchemy-workflow-failure:v1]")(error.message) &&
+				n <= (config.retries?.limit ?? 0)
+					? attempt(name, config, callback, n + 1)
+					: Promise.reject(error),
+			)
+		}
+		return wrapWorkflowStep(
+			{ do: (name, config, callback) => attempt(name, config, callback, 1) },
+			{ workflow: "security-audit", instanceId: "run" },
+		)
+	})
+/** The real store, whose `method` fails once with a transient error before it works. */
 	Effect.map(SecurityAuditStore, (real): SecurityAuditStore["Service"] => {
 		const failures = { left: 1 }
 		const transient = Effect.suspend(() =>

@@ -56,7 +56,7 @@ import {
 	PLANETSCALE_DEPLOY_REQUESTS_DATASET,
 	pollStateResult,
 } from "./planetscale/poll-state"
-import { insertPlanetScaleEvent } from "./planetscale/webhook-events"
+import { PlanetScaleWebhookEvents } from "./planetscale/webhook-events"
 import { isolatePollFailure, pollFleet } from "./poll-fleet"
 import { timestampMs } from "@maple/backend/platform/time"
 import { type PollOutcome } from "@maple/backend/services/integrations/integration-sources"
@@ -157,6 +157,10 @@ export interface PlanetScaleListEventsOptions {
 
 export interface PlanetScaleServiceApi {
 	readonly pollAllOrgs: Effect.Effect<PlanetScalePollSummary, IntegrationsPersistenceError>
+	/** Single-org inventory & webhook poll for the Effect Cluster `IntegrationPollerEntity`. */
+	readonly pollOrgById: (
+		orgId: OrgId,
+	) => Effect.Effect<{ readonly active: boolean }, IntegrationsPersistenceError>
 	/** The org's (non-deleted) database inventory, for the API surface. */
 	readonly listDatabases: (
 		orgId: OrgId,
@@ -426,14 +430,7 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					),
 				)
 
-			/**
-			 * `insertPlanetScaleEvent` is shared with the webhook consumer, which
-			 * runs in a layer that provides `Database` directly. Here the service
-			 * already holds a resolved instance, so re-provide it rather than let the
-			 * requirement leak into every caller's signature.
-			 */
-			const appendTimelineEvent = (input: Parameters<typeof insertPlanetScaleEvent>[0]) =>
-				insertPlanetScaleEvent(input).pipe(Effect.provideService(Database, database))
+			const { append: appendTimelineEvent } = yield* PlanetScaleWebhookEvents.make
 
 			const recordInventoryResult = Effect.fn("PlanetScaleService.recordInventoryResult")(function* (
 				lease: PollStateLease,
@@ -1135,8 +1132,29 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 				return { events, nextCursor }
 			})
 
+			const pollOrgById = Effect.fn("PlanetScaleService.pollOrgById")(function* (orgId: OrgId) {
+				const [connection] = yield* dbExecute((db) =>
+					db.run(
+						PG.from(PlanetscaleConnections)
+							.select()
+							.where(($) => [$.orgId.eq(orgId)])
+							.limit(1),
+					),
+				)
+				if (connection === undefined) return { active: false }
+				const grant = yield* psOAuth.grantStatus(connection.orgId)
+				if (grant.revokedAt !== null) {
+					yield* reportInventoryPoll(connection, DISCONNECTED)
+					yield* syncWebhooks(connection)
+					return { active: false }
+				}
+				yield* pollOrg(connection).pipe(Effect.tap(() => syncWebhooks(connection)))
+				return { active: true }
+			})
+
 			return {
 				pollAllOrgs,
+				pollOrgById,
 				listDatabases,
 				listEvents,
 				queryInsights,

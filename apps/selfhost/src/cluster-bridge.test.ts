@@ -1,0 +1,141 @@
+// NevrLabs selfhost: the cron bridge's due-time rule and its two seeds, against fake upstream modules.
+import { describe, expect, setSystemTime, test } from "bun:test"
+import { Effect, Option } from "effect"
+import type { AlertingClusterTrigger, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
+import type { AlertingClusterEnvDeps } from "../../alerting/src/scheduled"
+import type * as AlertingModule from "../../alerting/src/scheduled"
+import type * as PollersModule from "../../pollers/src/scheduled"
+import { alertingSeed, dueAlerting, duePollers, pollersSeed, runEach } from "./cluster-bridge"
+
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 20, 3, minute))
+const poller = (kind: string, extra: object = {}) =>
+	({ _tag: "IntegrationPoller", target: { kind, orgId: "org", targetId: "t" }, ...extra }) as PollersClusterTrigger
+const NOW = at(5).getTime()
+
+describe("duePollers", () => {
+	test("each kind keeps the cron its lane rode before upstream #3542", () => {
+		const fiveMinute = poller("cloudflare_analytics")
+		const minute = poller("supabase_logs")
+		const hourly = poller("aws_connections")
+		expect(duePollers([fiveMinute, minute, hourly], at(3))).toEqual([minute])
+		expect(duePollers([fiveMinute, minute, hourly], at(5))).toEqual([fiveMinute, minute])
+		expect(duePollers([hourly], at(5))).toEqual([])
+		expect(duePollers([hourly], at(0))).toEqual([hourly])
+	})
+	test("cost sources ride */5 and Search Console */15", () => {
+		const cost = { _tag: "CostSource", orgId: "org", sourceId: "s" } as PollersClusterTrigger
+		const search = { _tag: "SearchConsoleSite", orgId: "org", siteId: "x" } as PollersClusterTrigger
+		expect(duePollers([cost, search], at(5))).toEqual([cost])
+		expect(duePollers([cost, search], at(15))).toEqual([cost, search])
+	})
+	test("a target whose own time has not come waits", () => {
+		const later = poller("supabase_logs", { dueAt: NOW + 1 })
+		const now = poller("supabase_logs", { dueAt: NOW })
+		expect(duePollers([later, now], at(5))).toEqual([now])
+	})
+	test("a post-merge review needs apps/ai, which the selfhost does not host", () => {
+		const review = {
+			_tag: "PostMergeReview",
+			orgId: "org",
+			reviewId: "r",
+			commentAttempt: 0,
+			dueAt: NOW,
+		} as PollersClusterTrigger
+		expect(duePollers([review], at(5))).toEqual([])
+	})
+})
+
+describe("dueAlerting", () => {
+	const flow = (extra: object = {}) => ({ _tag: "AlertFlowRun", orgId: "org", runId: "run", ...extra })
+	test("work is due once its own time has come, or now when it names none", () => {
+		const escalation = { _tag: "IssueEscalation", orgId: "org", escalationId: "e" } as AlertingClusterTrigger
+		const waiting = { ...escalation, dueAt: NOW + 60_000 } as AlertingClusterTrigger
+		const verification = {
+			_tag: "FixVerification",
+			orgId: "org",
+			verificationId: "v",
+			attempt: 1,
+			verifyAfter: NOW + 1,
+		} as AlertingClusterTrigger
+		expect(dueAlerting([escalation, waiting, verification], NOW)).toEqual([escalation])
+		expect(dueAlerting([verification, flow({ wakeAt: NOW + 1 })], NOW)).toEqual([])
+		expect(dueAlerting([verification, flow({ wakeAt: NOW + 1, immediate: true })], NOW)).toEqual([
+			flow({ wakeAt: NOW + 1, immediate: true }),
+		])
+	})
+})
+
+describe("runEach", () => {
+	test("one failing target never stops the others", async () => {
+		const ran: number[] = []
+		await Effect.runPromise(
+			runEach([1, 2, 3], (n) => (n === 2 ? Effect.fail("no token") : Effect.sync(() => ran.push(n)))),
+		)
+		expect(ran).toEqual([1, 3])
+	})
+})
+
+describe("the seeds", () => {
+	test("the pollers seed runs each due target through upstream's entry point", async () => {
+		setSystemTime(at(5))
+		const calls: string[] = []
+		const module = {
+			runIntegrationWake: (_env: unknown, target: { kind: string }) =>
+				Effect.sync(() => calls.push(`poll ${target.kind}`)),
+			runCostSourceWake: (_env: unknown, _orgId: unknown, sourceId: string) =>
+				Effect.sync(() => calls.push(`cost ${sourceId}`)),
+			runSearchConsoleWake: (_env: unknown, _orgId: unknown, siteId: string, mode: string) =>
+				Effect.sync(() => calls.push(`search ${siteId} ${mode}`)),
+		} as unknown as PollersModule
+		const seed = pollersSeed({} as never, Promise.resolve(module))
+		await Effect.runPromise(
+			seed({
+				triggers: [
+					{ _tag: "CostSource", orgId: "org", sourceId: "s" } as PollersClusterTrigger,
+					poller("supabase_logs"),
+					poller("vercel", { dueAt: NOW + 3_600_000 }),
+					{ _tag: "SearchConsoleSite", orgId: "org", siteId: "x", prime: true } as PollersClusterTrigger,
+				],
+			}),
+		)
+		setSystemTime()
+		// Minute 5: a cost source is due, Search Console waits for a */15 minute.
+		expect(calls).toEqual(["cost s", "poll supabase_logs"])
+	})
+	test("the alerting seed maps every trigger to its entry point", async () => {
+		const calls: string[] = []
+		const one = (name: string) => () => Effect.sync(() => calls.push(name))
+		const module = {
+			runFixVerificationWake: one("fix"),
+			runCustomDomainWake: one("domain"),
+			runAlertFlowWake: one("flow"),
+			runAlertDeliveryWake: one("delivery"),
+			runAlertMemberDeliveryWake: one("member"),
+			runIssueEscalationWake: one("escalation"),
+			runSmartAlertsWake: one("smart"),
+		} as unknown as AlertingModule
+		const orgId = "org" as never
+		const id = "id" as never
+		const seed = alertingSeed(
+			{
+				env: {} as never,
+				email: Option.none(),
+				statusPages: Option.none(),
+				clusterWake: Option.none(),
+			} as AlertingClusterEnvDeps,
+			Promise.resolve(module),
+		)
+		await Effect.runPromise(
+			seed([
+				{ _tag: "FixVerification", orgId, verificationId: id, attempt: 1, verifyAfter: 0 },
+				{ _tag: "CustomDomain", orgId, pageId: id, hostname: "status.example.com", revalidate: true },
+				{ _tag: "AlertFlowRun", orgId, runId: id },
+				{ _tag: "AlertDeliveryDestination", orgId, destinationId: id },
+				{ _tag: "AlertMemberNotifications", orgId },
+				{ _tag: "IssueEscalation", orgId, escalationId: id, dueAt: NOW + 60_000 },
+				{ _tag: "SmartAlertsNotify", orgId },
+			]),
+		)
+		expect(calls.sort()).toEqual(["delivery", "domain", "fix", "flow", "member", "smart"])
+	})
+})

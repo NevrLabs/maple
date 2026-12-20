@@ -2,6 +2,7 @@ import type { Permission } from "@maple/domain/policy"
 // BOUNDARY: This module intentionally carries opaque values; callers decode them before domain use.
 import { randomUUID } from "node:crypto"
 import {
+	type AlertFlowRunId,
 	type AiTriageIncidentKind,
 	AiTriageResult,
 	InvestigationCreateRequest,
@@ -29,21 +30,13 @@ import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event
 
 import type { MapleDb } from "@maple/db/client"
 import * as PG from "@maple-dev/effect-orm/postgres"
-import { AlertFlowRuns, AnomalyIncidents, Investigations, type InvestigationRow } from "@maple/db/tables"
+import { Investigations, type InvestigationRow } from "@maple/db/tables"
+import { DateTime, Array as Arr, Clock, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
+import { setAnomalyTriageStatus } from "@maple/backend/services/alerts/anomaly/triage-status"
 import {
-	DateTime,
-	Array as Arr,
-	Clock,
-	Context,
-	Effect,
-	Exit,
-	Layer,
-	Option,
-	Schema,
-	String as Str,
-} from "effect"
-import { diagnosisReadyDeferred } from "@maple/backend/services/alerts/alert-flow-workflow"
-import { completeDeferredForActiveRuns } from "@maple/backend/services/alerts/pg-workflow-engine"
+	recordDiagnosisReady,
+	wakeFlowRunsAfterCommit,
+} from "@maple/backend/services/alerts/alert-flow-routing"
 import {
 	applyDiagnosisWrites,
 	applyInconclusiveWrites,
@@ -393,61 +386,59 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 			const isStale = (row: StoredInvestigationRow, nowMs: number): boolean =>
 				isInvestigationStale(row, nowMs)
 
-			// An anomaly's AI triage is an investigation anchored on the incident: a (re)start
-			// re-arms it, and the run's first settled status settles it once. Display-only: the status
-			// it projects is already committed, so a failed settle is logged and dropped. It locks the
-			// investigation rows that are still in that status and settles only theirs: a restart that
-			// has since taken a row and re-armed its badge keeps its own, whoever's status change
-			// arrives late.
-			const settleAnomalyTriage = (
-				orgId: OrgId,
-				runs: ReadonlyArray<Pick<InvestigationRow, "incidentKind" | "incidentId">>,
-				status: InvestigationStatus,
-				nowMs: number,
-			) => {
-				const incidents = Arr.getSomes(
-					Arr.map(runs, (run) =>
-						run.incidentKind === "anomaly" && run.incidentId !== null
-							? decodeAnomalyIncidentId(run.incidentId)
-							: Option.none(),
-					),
-				)
-				if (incidents.length === 0) return Effect.void
-				const triageStatus = triageStatusFor(status)
-				return dbExecute((db) =>
-					db.transaction(
-						Effect.gen(function* () {
-							const taken = yield* db.run(
-								PG.from(Investigations)
-									.select("incidentId")
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.incidentKind.eq("anomaly"),
-										$.incidentId.in_(...incidents),
-										$.status.eq(status),
-									])
-									.forUpdate(),
+		// An anomaly's AI triage is an investigation anchored on the incident: a (re)start
+		// re-arms it, and the run's first settled status settles it once. Display-only: the status
+		// it projects is already committed, so a failed settle is logged and dropped. It locks the
+		// investigation rows that are still in that status and settles only theirs: a restart that
+		// has since taken a row and re-armed its badge keeps its own, whoever's status change
+		// arrives late.
+		const settleAnomalyTriage = (
+			orgId: OrgId,
+			runs: ReadonlyArray<Pick<InvestigationRow, "incidentKind" | "incidentId">>,
+			status: InvestigationStatus,
+			nowMs: number,
+		) => {
+			const triageStatus = triageStatusFor(status)
+			const [first, ...rest] = Arr.getSomes(
+				Arr.map(runs, (run) =>
+					run.incidentKind === "anomaly" && run.incidentId !== null
+						? decodeAnomalyIncidentId(run.incidentId)
+						: Option.none(),
+				),
+			)
+			if (first === undefined) return Effect.void
+			return dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						const taken = yield* db.run(
+							PG.from(Investigations)
+								.select("incidentId")
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.incidentKind.eq("anomaly"),
+									$.incidentId.in_(first, ...rest),
+									$.status.eq(status),
+								])
+							.forUpdate(),
+						)
+						const live = new Set(Arr.map(taken, (row) => row.incidentId))
+						const [settled, ...settledRest] = Arr.filter(
+							[first, ...rest],
+							(id) => live.has(id),
+						)
+						if (settled !== undefined) {
+							yield* setAnomalyTriageStatus(
+								db,
+								orgId,
+								[settled, ...settledRest],
+								triageStatus,
+								nowMs,
 							)
-							const live = new Set(Arr.map(taken, (row) => row.incidentId))
-							const settled = Arr.filter(incidents, (id) => live.has(id))
-							if (settled.length === 0) return
-							// Settling only moves a triage not yet settled (a diagnosis can beat the
-							// detector's `pending`), so a late or manual change cannot overwrite one.
-							yield* db.run(
-								PG.update(AnomalyIncidents)
-									.set({ triageStatus, updatedAt: nowMs })
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.id.in_(...settled),
-										triageStatus === "pending"
-											? undefined
-											: $.triageStatus.in_("none", "pending"),
-									]),
-							)
-						}),
-					),
-				).pipe(Effect.ignore({ log: "Warn", message: "Failed to settle anomaly triage status" }))
-			}
+						}
+					}),
+				),
+			).pipe(Effect.ignore({ log: "Warn", message: "Failed to settle anomaly triage status" }))
+		}
 
 			// Puts back what a start re-armed, when no pass is running to settle it. Only a badge still `pending`,
 			// and to the value it had before, unless that value was itself unsettled and the row goes back to a
@@ -1006,41 +997,19 @@ export class InvestigationService extends Context.Service<InvestigationService, 
 						request.partial === true ? "inconclusive" : "diagnosed",
 						nowMs,
 					)
-					// Wake any active alert flow run waiting on this investigation without waiting for its poll,
-					// and record a durable deferred completion so an in-flight tick suspending right now
-					// detects the unseen wake instead of overwriting `nextWakeAt` with its poll ceiling.
-					yield* dbExecute((db) =>
-						Effect.gen(function* () {
-							const woken = yield* db.run(
-								PG.update(AlertFlowRuns)
-									.set({ nextWakeAt: nowMs, updatedAt: nowMs })
-									.where(($) => [
-										$.orgId.eq(orgId),
-										$.investigationId.eq(id),
-										$.status.in_("running", "incident_open"),
-									])
-									.returning("id"),
-							)
-							if (Arr.isReadonlyArrayNonEmpty(woken)) {
-								yield* completeDeferredForActiveRuns(db, {
-									orgId,
-									runIds: Arr.map(woken, (row) => row.id),
-									deferred: diagnosisReadyDeferred(id),
-									exit: Exit.succeed({ submittedAtMs: nowMs }),
-									nowMs,
-								})
-							}
-							return woken.length
-						}),
+					const wokenRunIds = yield* dbExecute((db) =>
+						recordDiagnosisReady(db, orgId, id, nowMs),
 					).pipe(
-						Effect.tap((wokenCount) =>
-							Effect.annotateCurrentSpan({ "maple.alert_flow.woken_runs": wokenCount }),
+						Effect.tap((runIds) =>
+							Effect.annotateCurrentSpan({ "maple.alert_flow.woken_runs": runIds.length }),
 						),
-						Effect.ignore({
-							log: "Warn",
-							message: "Failed to wake alert flow runs for diagnosis",
-						}),
+						Effect.catchCause((cause) =>
+							Effect.logWarning("Failed to wake alert flow runs for diagnosis", cause).pipe(
+								Effect.as<ReadonlyArray<AlertFlowRunId>>([]),
+							),
+						),
 					)
+					yield* wakeFlowRunsAfterCommit(orgId, wokenRunIds)
 				}
 
 				// Deliberately does NOT meter. `request.inputTokens`/`outputTokens` are persisted onto

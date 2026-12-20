@@ -2,7 +2,7 @@
  * A review's progress across the attempts a Durable Object reset starts, and what is filed when
  * the session gives the review up. Fed the real renderers' answers, since coverage reads them back.
  */
-import { PrReviewFinding, type PullRequestFile, type SubmitPrReviewRequest } from "@maple/domain/http"
+import { PrReviewFinding, type PullRequestFile } from "@maple/domain/http"
 import { Array as Arr, Effect, Option } from "effect"
 import { assert, describe, it } from "@effect/vitest"
 import { renderChangedFiles, renderFileDiffs } from "../../mcp/tools/pull-request"
@@ -80,35 +80,6 @@ describe("checkpointedReviewState", () => {
 		assert.deepEqual(saved.due, ["src/a.ts", "src/b.ts", "src/c.ts"])
 		assert.strictEqual(saved.model, "review-model")
 	})
-
-	it("keeps a child's finding once when a restarted attempt's child reports it again", () => {
-		const store = { current: Option.none<ReviewCheckpoint>() }
-		attempt(store).childFindings.observe(CHILD_ANSWER)
-		const second = attempt(store)
-		second.childFindings.observe(CHILD_ANSWER)
-		assert.lengthOf(second.childFindings.all(), 1)
-		assert.lengthOf(Option.getOrThrow(store.current).children, 1)
-	})
-
-	it("writes nothing for a tool answer that changes neither reads nor findings", () => {
-		const writes: Array<ReviewCheckpoint> = []
-		const state = checkpointedReviewState({
-			kickoff: "Review pull request #7.",
-			model: "review-model",
-			prior: Option.none(),
-			save: (checkpoint) => writes.push(checkpoint),
-		})
-		state.coverage.observe("sandbox_read_file", "export const a = 1")
-		assert.lengthOf(writes, 0)
-	})
-})
-
-describe("decodeReviewCheckpoint", () => {
-	it("reads a missing or unreadable row as none", () => {
-		assert.isTrue(Option.isNone(decodeReviewCheckpoint(undefined)))
-		assert.isTrue(Option.isNone(decodeReviewCheckpoint("{not json")))
-		assert.isTrue(Option.isNone(decodeReviewCheckpoint(JSON.stringify({ saved: "nope" }))))
-	})
 })
 
 describe("fileAbandonedReview", () => {
@@ -120,31 +91,53 @@ describe("fileAbandonedReview", () => {
 		model: "review-model",
 	}
 
-	it.effect("files the saved findings as an interrupted partial naming the unread files", () =>
+	it.effect("answers false when the filing fails, so the review is failed as before", () =>
 		Effect.gen(function* () {
-			const filed: Array<SubmitPrReviewRequest> = []
 			const result = yield* fileAbandonedReview({
 				checkpoint: Option.some(checkpoint),
-				submit: (request) =>
-					Effect.sync(() => {
-						filed.push(request)
-						return true
-					}),
+				submit: () => Effect.fail("database unavailable"),
 			})
-			assert.strictEqual(result, "filed")
-			assert.lengthOf(filed, 1)
-			const request = filed[0]!
-			assert.isTrue(request.partial)
-			assert.strictEqual(request.partialReason, "interrupted")
-			assert.strictEqual(request.model, "review-model")
-			assert.deepStrictEqual(request.report.unreviewed, ["src/b.ts", "src/c.ts"])
-			assert.deepStrictEqual(
-				Arr.map(request.report.findings, (saved) => saved.title),
-				["Empty list"],
-			)
+			assert.isFalse(result)
 		}),
 	)
+})
+import { PrReviewFinding, type SubmitPrReviewRequest } from "@maple/domain/http";
+import { Array as Arr, Effect, Option } from "effect";
+import { assert, describe, it } from "@effect/vitest";
+import { renderFileDiffs } from "../../mcp/tools/pull-request";
 
+// Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
+/**
+ * A review's progress across the attempts a Durable Object reset starts, and what is filed when
+ * the session gives the review up. Fed the real renderers' answers, since coverage reads them back.
+ */
+	Arr.getUnsafe(renderFileDiffs("octo/shop", 7, FILES, paths).content, 0).text
+	new PrReviewFinding({
+		path: "src/a.ts",
+		line,
+		category: "correctness",
+		severity: "warn",
+		title,
+		body: "It breaks on an empty list.",
+	})
+	"src/b.ts:1 | warn | correctness | Off by one | The loop skips the last item | Use <= | -"
+/** An attempt whose checkpoint writes land in `store`, as the session's row would. */
+	checkpointedReviewState({
+		kickoff: "Review pull request #7.",
+		model: "review-model",
+		prior: store.current,
+		save: (checkpoint) => {
+			store.current = decodeReviewCheckpoint(encodeReviewCheckpoint(checkpoint))
+		},
+	})
+describe("fileAbandonedReview", () => {
+	const checkpoint: ReviewCheckpoint = {
+		saved: [finding(1, "Empty list")],
+		children: [],
+		due: ["src/a.ts", "src/b.ts", "src/c.ts"],
+		read: ["src/a.ts"],
+		model: "review-model",
+	}
 	it.effect("answers none without a checkpoint or without findings", () =>
 		Effect.gen(function* () {
 			const filed: Array<SubmitPrReviewRequest> = []
@@ -161,7 +154,6 @@ describe("fileAbandonedReview", () => {
 			assert.lengthOf(filed, 0)
 		}),
 	)
-
 	it.effect("answers dropped when the write matched no review it completes, so nothing was stored", () =>
 		Effect.gen(function* () {
 			// The review was completed by a submission still in flight from the evicted attempt.
@@ -172,7 +164,6 @@ describe("fileAbandonedReview", () => {
 			assert.strictEqual(result, "dropped")
 		}),
 	)
-
 	it.effect("answers none when the filing fails, so the review is failed as before", () =>
 		Effect.gen(function* () {
 			const result = yield* fileAbandonedReview({

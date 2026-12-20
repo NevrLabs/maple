@@ -13,7 +13,7 @@ replacing the Cloudflare Workers runtime. Upstream files the fork edits are list
 | Email | none — use webhook / Telegram / Discord destinations |
 | Durable Objects (AI chat) | unbound (AI chat off; callers take their unbound path) |
 | ClickHouse schema-apply Workflow | `src/schema-apply.ts`: same `runClickHouseSchemaApply`, steps run inline with retries |
-| Cron triggers | `src/alerting.ts`: 1-minute scheduler, same `ALERTING_SCHEDULE`, per-lane deadline, no overlap |
+| Cron triggers | `src/alerting.ts`: 1-minute scheduler, same `ALERTING_SCHEDULE`, per-lane deadline, no overlap; `cluster-bridge.ts` (PATCHES #40) fires `cluster_reconcile` every minute for the jobs upstream #3542 moved onto Effect Cluster |
 
 Entrypoints: `bun run src/api.ts` (:3472), `bun run src/alerting.ts` (:3480, `/health`, `POST /fire?cron=`).
 Postgres schema: `bun run migrate` (= packages/db `db:migrate`, `DATABASE_URL`).

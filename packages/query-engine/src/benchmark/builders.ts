@@ -105,7 +105,7 @@ const USERS_NAMESPACE_SCOPE = { ...USERS_SCOPE, namespaces: ["storefront"], serv
 // routing predicate, and `routeCoverage()` in benchmark/catalog.ts requires a
 // predicate to be exercised both ways — but the stronger reason is that the two
 // paths are required to return identical numbers, so both SQL shapes belong in
-// the reviewable baseline side by side. Generated rather than written out so a
+// the catalog side by side. Generated rather than written out so a
 // fixture cannot exist for one source and not the other.
 const WEB_ANALYTICS_ALL_FILTERS = {
 	host: "maple.dev",
@@ -2466,6 +2466,17 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		compile: () => CH.compileUnsafe(CH.errorTickFirstErrorMinuteQuery(), window),
 	},
 	{
+		// ErrorsService triggering-environment lookup for fingerprints firing in a tick window.
+		module: "errors",
+		name: "errorTickEnvironmentsQuery",
+		label: "fingerprints",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.errorTickEnvironmentsQuery({ fingerprintHashes: ["11640393269246331608"] }),
+				window,
+			),
+	},
+	{
 		// ErrorsService errorIssueEnvFingerprints
 		module: "errors",
 		name: "errorFingerprintsQuery",
@@ -2636,11 +2647,6 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.errorsWindowTotalsQuery({}), window),
 	},
-
-	// Batch ④ — the modules the query-engine refactor touches. These exist so a
-	// refactor that claims "no SQL changed" is actually checkable: without a
-	// fixture, a builder contributes nothing to `__sql_baseline__/catalog.sql`
-	// and its SQL can drift silently.
 
 	// Service-operation splice across raw, minutely, and hourly sources.
 	{

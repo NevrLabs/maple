@@ -2,6 +2,40 @@
 
 Keep this list minimal; every entry is a merge conflict risk.
 
+## Upstream merge reconciliation — run 28 (2026-12-20): upstream #3542 moved per-target work onto Effect Cluster, #3553 pruned the suites
+
+Merge onto upstream `9c9deafc32` (fork base `89480bf567`). Per-patch outcomes:
+
+- The cluster move (#3542): the four wake ports are `serviceOption`, so nothing was ported to `ports.ts`, and `ApiClusterWake`
+  falls back to #6's queue. The jobs it took off cron ride #40.
+- #29's Worker-only imports (`env-ports-worker`, `chat-sessions-worker`) sit beside upstream's new `cluster-wake` imports in
+  both `scheduled.ts`, `alerting/worker.ts`, `org-eraser/worker.ts` and `api/worker/bindings.ts`. `env-ports.ts` and
+  `chat-sessions.ts` are unchanged upstream.
+- #13: upstream's `toCamelKeys(rest)` (`apps/api/src/routes/v2/wire-keys.ts`) carries `tier` through create and update, so the
+  fork's two hand-written lines there are gone. The response line stays.
+- #33: the PlanetScale page's reload and time-range messages and handlers are upstream's shared `FrameMessageFields` /
+  `frameHandlers` (`apps/web/src/kit/time-frame.ts`). The fork's `GotLinkedCursor` message and handler (a drag across the
+  usage charts zooms the URL) stay beside them.
+- #38: `settleAnomalyTriage` keeps its `FOR UPDATE` fence (only rows still in the settled status move), rewritten onto
+  upstream's shape: `first` / `rest`, and the update in `alerts/anomaly/triage-status.ts` (which carries the
+  "never overwrite a settled triage" guard).
+- Tests. Upstream #3553 pruned 690 suites. Rule: upstream's file, plus only what the fork added for its own behaviour.
+  - The five suites it deleted are fork-only files headed with their patch number: `packages/views/src/lib/infra-chart-units.test.ts`
+    (#28), `apps/web/src/pages/sources/model/kit/snippets.test.ts` (#3, #18, #25, #26),
+    `apps/web/src/pages/status-pages/model/shared/derive.test.ts` (#11),
+    `packages/backend/src/services/integrations/planetscale/api-metrics.test.ts` (#33, #35) and `apps/ai/src/chat/investigation.test.ts` (#38).
+  - In 22 other suites the fork's own tests stand after the marker line `// Fork-only cases follow; …`, with their describes,
+    hooks and helpers. A fork test is one whose opening line is among the fork's added lines. A fork edit inside an upstream
+    test does not survive the upstream rewrite: re-apply such a field or expectation inside upstream's new test when the
+    fork's source requires it; never restore the dropped test.
+- The SQL baseline is retired with upstream (`__sql_baseline__/`, `catalog.baseline.test.ts`, `update-sql-baseline.yml`).
+- Snapshot chain: upstream's two new snapshots (`error_notification_env_routing`, additive; `backfill_json_null_alert_tiers`,
+  an UPDATE) carry the 16 fork-only entities and hang off the fork's `smart_alerts_evidence` snapshot: `62226b8ddc` →
+  `809e30c76d` → `58c7b33fe9` (twice: the second migration changes data only, as upstream).
+- Gate: the typecheck loop also covers `apps/org-eraser` and `apps/security-audit`, where this merge's conflicts landed.
+- Survival sweep: 199 overlap files, 21 with a missing fork line — the two source files above (superseded, rewritten) and
+  the dropped test edits.
+
 ## Upstream merge reconciliation — run 26 (2026-12-19): MCP Apps, Smart Alerts, the infra chart rework, a test-inclusive backend typecheck
 
 Merge onto upstream `89480bf567` (fork base `9e9e90057e`). Per-patch outcomes:
@@ -1198,6 +1232,34 @@ on (`AgentAnswered`), which the older reader would take for the answer itself, a
 credential carries a second recorded step ahead of the attempt (`org-budget:<agent>:maple`, its re-admission under
 Maple's), which the older reader neither reads nor needs. The security-audit image also binds
 `MAPLE_AWS_OIDC_SIGNING_KEY` from this entry on, as the api, ai and pollers images do.
+
+## #40 — Cron bridge for the per-target jobs upstream #3542 moved onto Effect Cluster (selfhost scheduler)
+
+**Why:** upstream #3542 took cost sync, the 13 integration pollers, Search Console, alert flows, escalations, fix
+verification, alert deliveries, status-page custom domains and Smart Alerts off cron and onto Effect Cluster entities
+(Durable Object alarms, Cloudflare only), reached through `serviceOption` wake ports. The selfhost has no Cluster, so
+after the merge every one of those jobs would have gone silent on CT130 and Noovoleum with green gates: `cron.test.ts`
+only asserts the declared crons fire.
+
+**Change (run 28, 2026-12-20):** `apps/selfhost/src/cluster-bridge.ts`. Upstream's `cluster_reconcile` lane lists every
+live target with its due time and hands the list to its `seedCluster` parameter; the fork's scheduler
+(`src/alerting.ts`) fires that lane every minute instead of hourly and passes a fork seed that runs each due target
+through the same exported entry point its entity would have called (`runCostSourceWake`, `runIntegrationWake`,
+`runSearchConsoleWake`, and the alerting `run*Wake` functions). Each poller kind keeps the cron its lane rode before
+#3542 (`supabase_logs` every minute, the rest `*/5`, `*/15` or hourly); alerting work was minute-clocked before too.
+No upstream file is modified. Post-merge PR reviews are not bridged: they run in `apps/ai`, which the selfhost
+does not host.
+
+**Difference from upstream's model, by design:** no per-entity alarm chain and no immediate wake from the process that
+created the item (the wake ports stay unbound); an item waits for the next minute's reconcile, as it waited for the
+next cron tick before #3542.
+
+**Verify after rebase:** `bun test apps/selfhost/src/cluster-bridge.test.ts` (due-time rule, lane cadence, both seeds
+against fake modules; in the gate's `bun test apps/selfhost/src` step). Live: `POST /fire?cron=*+*+*+*+*&worker=pollers`
+then `/health` shows the lane; cost sync and Cloudflare analytics rows keep arriving.
+
+**Retire:** delete `cluster-bridge.ts`, its test and the two call sites in `alerting.ts` when upstream ships a
+non-Cloudflare runner (none planned as of 2026-12-20).
 
 ## Noovoleum images
 

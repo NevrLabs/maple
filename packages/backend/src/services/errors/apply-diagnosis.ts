@@ -23,6 +23,7 @@ import { makeDbExecute } from "@maple/backend/platform/db-execute"
 import { transitionRow } from "@maple/backend/platform/transition-row"
 import {
 	applyTriageSeverity,
+	wakeIssueEscalationAfterCommit,
 	type TriageActorMissingError,
 } from "@maple/backend/services/errors/issue-severity"
 
@@ -218,7 +219,7 @@ const writeDiagnosis = (orm: MapleDb, input: ApplyDiagnosisInput) =>
 		// does not. Without a turn, one set per investigation, as before.
 		const revision =
 			input.turnId === undefined ? input.investigationId : `${input.investigationId}:${input.turnId}`
-		yield* orm.transaction(
+		const escalationId = yield* orm.transaction(
 			Effect.gen(function* () {
 				const applied = yield* applyTriageSeverity(orm, {
 					orgId: input.orgId,
@@ -249,8 +250,10 @@ const writeDiagnosis = (orm: MapleDb, input: ApplyDiagnosisInput) =>
 						})
 						.onConflictDoNothing(),
 				)
+				return applied.escalationId
 			}),
 		)
+		yield* wakeIssueEscalationAfterCommit(input.orgId, escalationId)
 		return landed
 	})
 
