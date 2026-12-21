@@ -2773,3 +2773,21 @@ Proof of the fixes (MacBook; the old wiring restored, then the fix): round 1's e
 
 Images of `eeabddb742c5` skip every real minute lane on the alerting worker and are not deployable; those of
 `88b4f43829df` are superseded. Deployment waits for the owner's answer on scope.
+
+## Deploy — 2026-12-21 — run 28 on CT130 and Noovoleum — decision of record; CT130 on a preflight hold (LOG-02)
+
+Owner go, verbatim "go" (2026-12-21, the Maple sync thread), answering the scope question of 2026-12-20 ("Reply go =
+CT130 + Noovoleum, accepting RES-02 at 46 for this rollout"). The question named `eeabddb742c5`; the review above
+moved the candidate to `c34cde907555`, reported each time. In scope: `selfhost` at `c34cde907555` — the images
+`selfhost-images.yml` 50688148507 (noovoleum, 14 of 14 jobs) and 50688151535 (homelab, 13 of 14: its `smoke arm64`
+greps the web bundle for a noovoleum-only string, so for that flavor the green `manifest` jobs are the pass); the
+live migrations on CT130 (Postgres 277 -> 283, ClickHouse 81 -> 86), each rehearsed first; Postgres 281 -> 283 on
+Noovoleum; a bounded recreate. Separate and not authorized: a destructive database restore. Ingest, collector and
+status are not bumped.
+
+Preflight on CT130, Setup Health 36 pass / 10 fail at 02:15:52Z and 02:17:01Z — CFG-ATTR-01 2, ING-01 2, LOG-01 3,
+LOG-02 2, RES-02 46, RES-04 51, RES-05 51, STAT-02 1, TRC-01 1, STAT-04 1. Every ID is at its recorded ceiling
+(RES-02 46 accepted by this go) except LOG-02, 1 -> 2 against a ceiling of 1. Growth on an accepted ID is a hold,
+so the CT130 cutover waits for the owner's answer on that exact delta (items: traefik and jellyseerr log without a
+trace id; zitadel mostly outside any span). TRC-01 is back at its baseline of 1, after clearing at the earlier
+reads, which is not a regression. Noovoleum proceeds under its own merge gate.
