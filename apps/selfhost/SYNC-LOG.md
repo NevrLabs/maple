@@ -2791,3 +2791,32 @@ LOG-02 2, RES-02 46, RES-04 51, RES-05 51, STAT-02 1, TRC-01 1, STAT-04 1. Every
 so the CT130 cutover waits for the owner's answer on that exact delta (items: traefik and jellyseerr log without a
 trace id; zitadel mostly outside any span). TRC-01 is back at its baseline of 1, after clearing at the earlier
 reads, which is not a regression. Noovoleum proceeds under its own merge gate.
+
+## Deploy — 2026-12-21T02:41Z — run 28 on Noovoleum — COMPLETE; CT130 on a preflight hold (LOG-02)
+
+Noovoleum first: the homelab's preflight pair of reads (above) holds its cutover, and a go that covered both
+targets lets this stack go first under its own merge gate. Image `c34cde907555`, pinned as
+`maple-selfhost:c34cde90@sha256:36c09d8862f2…` (x7) and `maple-web:c34cde90-noovoleum@sha256:93a768b1…`:
+infra-deploy-docker #231, eleven lines in `stacks/maple/compose.yml`. Ingest `70b4bda4` and collector
+`57032169` keep their pins: ingest's own sources changed in this range, so its rollout is its own.
+
+Before the merge: both images pulled by digest on the host (image IDs equal to the index digests); a rehearsal
+with the pinned digest on a fresh backup — Postgres restored at 281 (179 tables), the candidate applied two,
+`migrate_rc=0`, 283 after; no ClickHouse migration in this range. Checks on the pushed head green (Fleet
+inventory acceptance, Validate Configuration). CodeRabbit did not review the pull request: its limit was
+reached. No alert or measurement window open in the stack's ledger.
+
+Merged 02:41:20Z (squash `4b6c44e0804e`); the deploy workflow run, bound to that SHA, succeeded; rollout
+02:42:52–56Z. Acceptance at 02:43:06Z, 02:51:18Z and 03:00:41Z: 18 of 18 containers running their pinned image,
+restarts 0; migrate exit 0, applied exactly `error_notification_env_routing` and
+`backfill_json_null_alert_tiers`; migrate-gate PASS; retention assert OK on 10 tables; ledgers 283 and 86;
+error-level 0 except the scraper's two rollout-order transport errors, as on the three previous deploys;
+health 200, `/mcp` 401 against a 404 control; every telemetry table 2–20 seconds fresh.
+
+The scheduler after upstream #3542, with the cron bridge (PATCHES #40): the alerting worker's minute fire runs
+`alert` (13.9 s), `alert_long_query`, `error`, `status_pages` and the bridge lane, all `ok`. The pollers'
+bridge lane takes 0.1–0.3 s off-cadence and 6.9 s at the 03:00 fire, where the five-minute, fifteen-minute and
+hourly pollers fall due together, and it is no longer listed on the hourly entries. The PlanetScale metric's
+newest timestamp advanced from 02:48 to 02:53 across the 02:55 poll.
+
+Rollback: revert #231. CT130 still runs `7c51b8eb`: its cutover waits for the owner's answer on LOG-02.
