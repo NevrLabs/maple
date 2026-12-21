@@ -2831,3 +2831,37 @@ CFG-ATTR-01 ≤ 2, ING-01 ≤ 2, LOG-01 ≤ 3, LOG-02 ≤ 2, RES-02 ≤ 46, RES-
 In scope on CT130: the Actions images for `c34cde907555`, the live migrations (Postgres 277 -> 283, ClickHouse 81 -> 86) after their
 rehearsals, a snapshot, and the bounded recreate. Separate and not authorized: a destructive database restore. Ingest, collector and
 status are not bumped.
+
+## Deploy — 2026-12-21T03:25Z — run 28 on CT130 — COMPLETE (both targets now on `c34cde90`)
+
+Image `c34cde907555` from the fork's Actions: `maple-selfhost:c34cde90` for api, alerting, scraper, electric-sync and
+migrate, and `maple-web:c34cde90-homelab`, pulled on the guest — image IDs equal to the registry index digests
+(`36c09d88…`, `fc22cf2d…`). Ingest, collector and status keep their pins.
+
+Before the cutover: a fresh pair of Setup Health reads identical to the hold's, nothing above the accepted ceilings; a
+pre-deploy manifest (`run28-c34cde90-20261221T031522Z`: twelve containers, ledger 277); the ClickHouse rehearsal in
+scratch databases on the warehouse — migrations 82 to 86, 67 statements, none failed, the live ledger at 81 before and
+after each, every scratch database dropped; the Postgres rehearsal on a hot dump of the live database — restored at 277
+(179 tables), the candidate applied six, 283 after; a snapshot of the container (3 min 32 s, `vzdump_rc=0`). Free space on
+the root disk: 1.8 GB before the pulls, 1.6 GB after the rollout; about 2.9 GB of unused images stay the owner's deletion
+candidates and were not pruned.
+
+Cutover 03:25:29Z to 03:26:42Z: writers stopped, quiesced dump taken, six pin lines rewritten, migrate applied the six
+Postgres migrations and five ClickHouse migrations (warehouse ledger 81 -> 86), six services recreated, ingest started —
+under 40 seconds of writer downtime. Acceptance between 03:28Z and 03:39Z: the five recreated services run the pinned
+images by ID; every untouched service keeps its image and start time (ingest restarted by design); restarts 0; health 200
+through the proxy and inside the network; `/mcp` 401 against a 404 control; no error-level line in the api, alerting or
+ingest logs, and none in the scraper's after its two "API unreachable" lines of startup order; no incident, notification or
+alert delivery since the stop window; Setup Health 36 pass / 10 fail at 03:37:41Z with every ID at its accepted value.
+
+The scheduler with the cron bridge (PATCHES #40), against a baseline taken on the previous image an hour before: the
+alerting worker's minute fire runs `alert` (15–18 s), `alert_long_query` (91 ms on an off-minute, 10.2 s on a
+five-minute minute — the 10.2 s it took before), `error`, `status_pages` and the bridge lane; the pollers' bridge lane
+takes about 190 ms off-cadence and 637 ms at the 03:35 fire; `anomaly`, `maintenance_windows`, `digest` and
+`session_checks` keep their cadences, and the hourly entries no longer list the bridge lane. No "Skipping unknown … lane"
+line in the scheduler's log. The candidate bundle carries `cluster_reconcile` in 20 places; the previous image in none.
+
+Rollback: restore the pre-cutover override from the backup directory and recreate the six services. The Postgres
+migrations are additive or a backfill of malformed rows, and the ClickHouse changes are additive columns and recreated
+views, which the previous image ignores. Accepted ceilings for later preflights: CFG-ATTR-01 ≤ 2, ING-01 ≤ 2, LOG-01 ≤ 3,
+LOG-02 ≤ 2, RES-02 ≤ 46, RES-04 ≤ 51, RES-05 ≤ 51, STAT-02 ≤ 1, STAT-04 ≤ 1, TRC-01 ≤ 1.
