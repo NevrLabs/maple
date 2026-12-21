@@ -2820,3 +2820,14 @@ hourly pollers fall due together, and it is no longer listed on the hourly entri
 newest timestamp advanced from 02:48 to 02:53 across the 02:55 poll.
 
 Rollback: revert #231. CT130 still runs `7c51b8eb`: its cutover waits for the owner's answer on LOG-02.
+
+## Deploy — 2026-12-21T03:11Z — run 28 on CT130 — decision of record for the LOG-02 hold
+
+Owner answer to the hold question, verbatim "yea  just go" (2026-12-21, the Maple sync thread): LOG-02 at 2 is accepted for
+this rollout, and the CT130 cutover to `c34cde907555` is authorized. A fresh pair of Setup Health reads, 03:10:24Z and 03:11:15Z,
+is identical to the hold's: CFG-ATTR-01 2, ING-01 2, LOG-01 3, LOG-02 2, RES-02 46, RES-04 51, RES-05 51, STAT-02 1, TRC-01 1,
+STAT-04 1 — nothing above the accepted ceilings, no new ID. Accepted ceilings, for this rollout and for later preflights:
+CFG-ATTR-01 ≤ 2, ING-01 ≤ 2, LOG-01 ≤ 3, LOG-02 ≤ 2, RES-02 ≤ 46, RES-04 ≤ 51, RES-05 ≤ 51, STAT-02 ≤ 1, STAT-04 ≤ 1, TRC-01 ≤ 1.
+In scope on CT130: the Actions images for `c34cde907555`, the live migrations (Postgres 277 -> 283, ClickHouse 81 -> 86) after their
+rehearsals, a snapshot, and the bounded recreate. Separate and not authorized: a destructive database restore. Ingest, collector and
+status are not bumped.
