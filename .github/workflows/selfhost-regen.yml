@@ -60,12 +60,14 @@ jobs:
                   REF: ${{ inputs.ref }}
               run: |
                   set -euo pipefail
-                  if git diff --quiet -- apps/selfhost/src/route-table.generated.ts packages/views/src/ui/INDEX.md; then
+                  # A push-triggered run has no input; it runs on its own branch.
+                  REF="${REF:-$GITHUB_REF_NAME}"
+                  if git diff --quiet -- apps/selfhost/src/route-table.generated.ts packages/views/src/kit/INDEX.md; then
                       echo "generated files already current"
                       exit 0
                   fi
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-                  git add apps/selfhost/src/route-table.generated.ts packages/views/src/ui/INDEX.md
+                  git add apps/selfhost/src/route-table.generated.ts packages/views/src/kit/INDEX.md
                   git commit -m "chore(selfhost): regenerate the route table and the kit index (run 29)"
                   git push origin "HEAD:${REF}"
