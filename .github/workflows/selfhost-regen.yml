@@ -43,6 +43,11 @@ jobs:
             - name: Install
               run: bun install
 
+            # The route table reflects the API's route graph, which resolves @maple-dev/effect-sdk
+            # subpath types from the build (as the gates' typecheck does).
+            - name: Build SDK prerequisite
+              run: bun x turbo build --filter=@maple-dev/effect-sdk --filter=@maple-dev/alchemy
+
             - name: Regenerate the selfhost route table (PATCHES #5)
               working-directory: apps/selfhost
               run: bun src/gen-route-table.ts
