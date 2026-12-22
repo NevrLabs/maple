@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import type { CatalogEntry, ClickHouseDataSourceConfig } from "@maple/domain/data-sources"
@@ -10,27 +10,27 @@ import {
 } from "@maple/domain/data-sources"
 import { OrgId, UserId } from "@maple/domain/http"
 import { encodePublicId, MapleApiV2, PublicIdPrefixes } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
 import {
 	DataSourceCallBudget,
 	DataSourceDrivers,
-} from "@maple/backend/services/data-sources/DataSourceDrivers"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+} from "@maple/backend-integrations/data-sources/DataSourceDrivers"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import {
 	DISABLED_ORGANIZATION_FEATURE_FLAGS,
 	ENABLED_ORGANIZATION_FEATURE_FLAGS,
 } from "@maple/domain/organization-feature-flags"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 import { HttpV2DataSourcesLive } from "./data-sources.http"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 
 // `/v2/data_sources` over PGlite with the real service and a fake ClickHouse driver.
 
@@ -129,7 +129,7 @@ const makeHarness = (
 		AuthService.layer,
 		DashboardPersistenceService.layer,
 		SharedDashboardService.layer,
-	).pipe(Layer.provideMerge(Layer.mergeAll(Env.layer.pipe(Layer.provide(testConfig)), testDb.layer)))
+	).pipe(Layer.provideMerge(Layer.mergeAll(EnvTestLive.pipe(Layer.provideMerge(testConfig)), testDb.layer)))
 
 	// Only ClickHouse is served, so Clerk sources take the path a driver-less deploy has.
 	const routes = HttpApiBuilder.layer(HttpApi.make("MapleApiV2").add(MapleApiV2.groups.dataSources)).pipe(
@@ -166,9 +166,12 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				const created = yield* service.create(ORG, USER, {
 					name: roles === undefined ? "admin" : "member",
-					...(roles === undefined
-						? undefined
-						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
+					...Option.match(Option.fromUndefinedOr(roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: { source: "maple_cli", roles, deviceName: "laptop" },
+						}),
+					}),
 				})
 				return created.secret
 			}),
@@ -182,7 +185,10 @@ const makeHarness = (
 					authorization: `Bearer ${token}`,
 					...(body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

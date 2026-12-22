@@ -37,14 +37,16 @@ import {
 	SIDEBAR_WIDTH_DEFAULT,
 	SIDEBAR_WIDTH_MAX,
 	SIDEBAR_WIDTH_MIN,
+	SIDEBAR_WIDTH_NARROW_MIN,
 } from "../../traces/trace-timeline-types"
 import { EmptyMessage } from "../Empty"
 import { SpanSearchBar } from "./SpanSearchBar"
-import { Select, selectLabelId, SelectView } from "../Select"
+import { Select, SelectView } from "../Select"
 import { HStack, VStack } from "../Stack"
 import { styleText } from "../style-text"
 import { Typography } from "../Typography"
 import {
+	type ClockSkewSummary,
 	type TimelineChromeState,
 	TimelineMinimap,
 	TimelineTimeAxis,
@@ -57,7 +59,10 @@ import {
 	MeasureTimelineBody,
 	ReadSidebarWidth,
 	ScrollTimelineToRow,
+	TrackSidebarResize,
+	TrackTimelineInteractions,
 	TrackTimelineKeys,
+	WriteSidebarWidth,
 } from "./TimelineMounts"
 import { TimelineRow, type TimelineRowEvents } from "./TimelineRow"
 
@@ -106,7 +111,17 @@ export const TimelineMessage = UiSchema.TaggedEnum({
 	ChangedSearch: { query: Schema.String },
 	ClickedClearSearch: {},
 	PressedSearchKey: { key: Schema.String, isShift: Schema.Boolean },
-	PressedTimelineKey: { key: Schema.String, isShift: Schema.Boolean },
+	PressedTimelineKey: {
+		key: Schema.String,
+		isShift: Schema.Boolean,
+		isAlt: Schema.Boolean,
+		cursorTimeMs: Schema.NullOr(Schema.Number),
+	},
+	ChangedViewport: { startMs: Schema.Number, endMs: Schema.Number },
+	ZoomedAt: { anchorMs: Schema.Number, factor: Schema.Number },
+	PannedByMs: { deltaMs: Schema.Number },
+	ResizedSidebar: { delta: Schema.Number },
+	EndedSidebarResize: {},
 	ClickedRow: { spanId: Schema.String },
 	DoubleClickedRow: { spanId: Schema.String },
 	ClickedToggleCollapse: { spanId: Schema.String },
@@ -145,7 +160,7 @@ const TimelineDef = Html.component({
 type TraceFacts = Readonly<{
 	services: ReadonlyArray<string>
 	totalSpanCount: number
-	hasSkew: boolean
+	skew: ClockSkewSummary | null
 	traceStartMs: number
 	traceEndMs: number
 }>
@@ -161,7 +176,7 @@ const factsOf = (props: TimelineProps): TraceFacts => {
 	const facts: TraceFacts = {
 		services: [...new Set(Arr.map(trace.spans, (span) => span.serviceName))],
 		totalSpanCount: countSpans(trace.rootSpans),
-		hasSkew: summarizeClockSkew(toSpanNodes(trace.rootSpans)) !== null,
+		skew: summarizeClockSkew(toSpanNodes(trace.rootSpans)),
 		...bounds,
 	}
 	byStart.set(props.traceStartTime, facts)
@@ -202,21 +217,46 @@ const fitted = (state: State): Viewport => {
 	return clamped(state, { startMs: loMs, endMs: hiMs })
 }
 
-/** Cursor-anchored zoom (the viewport centre: the pointer is not tracked yet) and pan. */
-const zoomedBy = (state: State, factor: number): Viewport => {
+/** Cursor-anchored zoom (falling back to the viewport centre when the pointer is away) and pan. */
+const zoomedAt = (state: State, anchorMs: number | null, factor: number): Viewport => {
 	const { startMs, endMs } = state.model.viewport
-	const center = Num.divideUnsafe(Num.sum(startMs, endMs), 2)
-	const next = Num.divideUnsafe(Num.subtract(endMs, startMs), factor)
-	return clamped(state, {
-		startMs: Num.subtract(center, Num.divideUnsafe(next, 2)),
-		endMs: Num.sum(center, Num.divideUnsafe(next, 2)),
-	})
+	const duration = Num.subtract(endMs, startMs)
+	if (duration <= 0) return state.model.viewport
+	const anchor = anchorMs ?? Num.divideUnsafe(Num.sum(startMs, endMs), 2)
+	const nextDuration = Num.divideUnsafe(duration, factor)
+	const ratio = Num.divideUnsafe(Num.subtract(anchor, startMs), duration)
+	const nextStart = Num.subtract(anchor, Num.multiply(ratio, nextDuration))
+	return clamped(state, { startMs: nextStart, endMs: Num.sum(nextStart, nextDuration) })
+}
+
+const pannedByMs = (state: State, deltaMs: number): Viewport => {
+	const { startMs, endMs } = state.model.viewport
+	return clamped(state, { startMs: Num.sum(startMs, deltaMs), endMs: Num.sum(endMs, deltaMs) })
 }
 
 const pannedBy = (state: State, fraction: number): Viewport => {
 	const { startMs, endMs } = state.model.viewport
-	const delta = Num.multiply(Num.subtract(endMs, startMs), fraction)
-	return clamped(state, { startMs: Num.sum(startMs, delta), endMs: Num.sum(endMs, delta) })
+	return pannedByMs(state, Num.multiply(Num.subtract(endMs, startMs), fraction))
+}
+
+/** `expanded` plus any collapsed ancestors of `spanId`, so its row is visible. */
+const revealed = (
+	rootSpans: TimelineProps["trace"]["rootSpans"],
+	expanded: ReadonlyArray<string>,
+	spanId: string,
+): ReadonlyArray<string> => {
+	const open = new Set(expanded)
+	const folded = Arr.filter([...collectAncestorIds(toSpanNodes(rootSpans), spanId)], (id) => !open.has(id))
+	return folded.length === 0 ? expanded : [...expanded, ...folded]
+}
+
+/** Expands `spanId` and every collapsible descendant under it. */
+const expandedSubtree = (state: State, spanId: string): ReadonlyArray<string> => {
+	const next = new Set(state.model.expandedSpanIds)
+	const bar = Arr.findFirst(barsFor(state), (candidate) => candidate.span.spanId === spanId)
+	const descendants = Option.isSome(bar) ? collectDescendantParentIds(toSpanNode(bar.value.span)) : []
+	Arr.forEach([spanId, ...descendants], (id) => next.add(id))
+	return [...next]
 }
 
 /** `wholeSubtree` drags every descendant parent to the node's new state. */
@@ -269,11 +309,20 @@ const ROW_EVENTS: TimelineRowEvents<TimelineMessage> = {
 			: TimelineMessage.ClickedToggleCollapse({ spanId }),
 }
 
-// Primitive args so `h.lazy` reuses an unchanged row; `top` is an arg, so a reused row never moves.
+const rowIdOf = (idPrefix: string, spanId: string): string => `${idPrefix}-row-${spanId}`
+
+/** The rows in view plus the focused one, which `aria-activedescendant` needs mounted. */
+const mountedRows = (inView: ReadonlyArray<number>, focused: number | null): ReadonlyArray<number> => {
+	const first = inView[0]
+	if (focused === null || first === undefined || Arr.contains(inView, focused)) return inView
+	return focused < first ? [focused, ...inView] : [...inView, focused]
+}
+
+// Primitive args so `h.lazy` reuses an unchanged row; `index` is an arg, so a reused row never moves.
 const PlacedRow = (
 	h: Html.H<TimelineMessage>,
 	bar: Bar,
-	top: number,
+	index: number,
 	isSelected: boolean,
 	isFocused: boolean,
 	isHovered: boolean,
@@ -289,7 +338,8 @@ const PlacedRow = (
 		h,
 		bar,
 		{
-			top,
+			id: rowIdOf(idPrefix, bar.span.spanId),
+			index,
 			isSelected,
 			isFocused,
 			isHovered,
@@ -333,7 +383,9 @@ const Body = (
 	const visible = Num.subtract(model.viewport.endMs, model.viewport.startMs)
 	const vp0 = Num.subtract(model.viewport.startMs, chrome.traceStartMs)
 	const k = Num.divideUnsafe(100, visible)
-	const rows = Arr.flatMap(virtualRange(bars.length, model.scrollTop, model.scrollerHeight), (index) => {
+	const focusedBar = Option.flatMap(Option.fromNullOr(model.focusedIndex), (index) => Arr.get(bars, index))
+	const inView = virtualRange(bars.length, model.scrollTop, model.scrollerHeight)
+	const rows = Arr.flatMap(mountedRows(inView, model.focusedIndex), (index) => {
 		const bar = bars[index]
 		if (bar === undefined) return []
 		const spanId = bar.span.spanId
@@ -342,7 +394,7 @@ const Body = (
 			h.lazy(
 				PlacedRow,
 				bar,
-				Num.multiply(index, ROW_PITCH),
+				index,
 				props.selectedSpanId === spanId,
 				model.focusedIndex === index,
 				model.hoveredSpanId === spanId,
@@ -356,63 +408,118 @@ const Body = (
 			),
 		]
 	})
-	return HStack(h, { align: "stretch", grow: true, className: "relative min-h-0" }).children(
-		h.div
-			.attrs({
-				class: "flex-1 overflow-auto select-none ",
-				style: styleText({ "scrollbar-gutter": "stable" }),
-			})
-			.on("scroll", ({ top }) => TimelineMessage.ScrolledBody({ scrollTop: top }))
-			.onMount(
-				MeasureTimelineBody().pipe(
-					Mount.map(({ width, height }) => TimelineMessage.MeasuredScroller({ width, height })),
-				),
-			)
-			.children(
-				h.div
-					.attrs({
-						class: "relative w-full",
-						style: styleText({
-							height: `${Num.multiply(bars.length, ROW_PITCH)}px`,
-							"--vp0": String(vp0),
-							"--vpk": String(visible > 0 ? Num.divideUnsafe(100, visible) : 0),
-						}),
-					})
-					.children(
-						h.div
-							.attrs({
-								"aria-hidden": "true",
-								class: "pointer-events-none absolute inset-y-0 right-0 z-0",
-								style: styleText({ left: "var(--sidebar-w)" }),
+	return HStack(h, { align: "stretch", grow: true, className: "relative min-h-0" })
+		.attrs({
+			"data-sidebar-width": String(sidebarWidth),
+			"data-timeline-body": "",
+			"data-trace-start": String(chrome.traceStartMs),
+			"data-vp-end": String(model.viewport.endMs),
+			"data-vp-start": String(model.viewport.startMs),
+		})
+		.onMount(
+			TrackTimelineInteractions().pipe(
+				Mount.map((event) => {
+					switch (event._tag) {
+						case "ZoomedToRange":
+							return TimelineMessage.ChangedViewport({
+								startMs: event.startMs,
+								endMs: event.endMs,
 							})
-							.children(
-								Arr.map(ticks, (offset) =>
-									h.span.attrs({
-										class: "pointer-events-none absolute inset-y-0 w-px bg-border-subtle",
-										style: styleText({ left: tickLeft(offset, chrome) }),
-									}),
-								),
-							),
-						...rows,
+						case "ZoomedAt":
+							return TimelineMessage.ZoomedAt({
+								anchorMs: event.anchorMs,
+								factor: event.factor,
+							})
+						case "PannedByMs":
+							return TimelineMessage.PannedByMs({ deltaMs: event.deltaMs })
+					}
+				}),
+			),
+		)
+		.children(
+			h.div
+				.attrs({
+					"aria-activedescendant": Option.getOrUndefined(
+						Option.map(focusedBar, (bar) => rowIdOf(props.idPrefix, bar.span.spanId)),
 					),
-			),
-		h.div.attrs({
-			"aria-orientation": "vertical",
-			class: "absolute top-0 bottom-0 z-30 w-1 -ml-0.5 cursor-col-resize bg-transparent hover:bg-primary-a3 active:bg-primary-a3 pointer-coarse:hidden",
-			role: "separator",
-			style: styleText({ left: `${sidebarWidth}px` }),
-		}),
-		h.div
-			.attrs({
-				class: "pointer-events-none absolute top-0 bottom-0 left-0 z-20 w-px bg-foreground/40",
-				style: styleText({ display: "none" }),
-			})
-			.children(
-				h.span.class(
-					"absolute top-1 whitespace-nowrap bg-surface-float backdrop-blur-sm px-1 font-mono text-4xs leading-3 text-muted-foreground",
+					"aria-label": "Spans",
+					class: "flex-1 overflow-auto select-none outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+					"data-timeline-scroller": "",
+					role: "tree",
+					style: styleText({ "scrollbar-gutter": "stable" }),
+					tabindex: "0",
+				})
+				.on("scroll", ({ top }) => TimelineMessage.ScrolledBody({ scrollTop: top }))
+				.onMount(
+					MeasureTimelineBody().pipe(
+						Mount.map(({ width, height }) => TimelineMessage.MeasuredScroller({ width, height })),
+					),
+				)
+				.children(
+					h.div
+						.attrs({
+							class: "relative w-full",
+							style: styleText({
+								height: `${Num.multiply(bars.length, ROW_PITCH)}px`,
+								"--vp0": String(vp0),
+								"--vpk": String(visible > 0 ? Num.divideUnsafe(100, visible) : 0),
+							}),
+						})
+						.children(
+							h.div
+								.attrs({
+									"aria-hidden": "true",
+									class: "pointer-events-none absolute inset-y-0 right-0 z-0",
+									style: styleText({ left: "var(--sidebar-w)" }),
+								})
+								.children(
+									Arr.map(ticks, (offset) =>
+										h.span.attrs({
+											class: "pointer-events-none absolute inset-y-0 w-px bg-border-subtle",
+											style: styleText({ left: tickLeft(offset, chrome) }),
+										}),
+									),
+								),
+							...rows,
+						),
 				),
-			),
-	)
+			h.div
+				.attrs({
+					"aria-orientation": "vertical",
+					"aria-valuemax": String(SIDEBAR_WIDTH_MAX),
+					"aria-valuemin": String(SIDEBAR_WIDTH_MIN),
+					"aria-valuenow": String(sidebarWidth),
+					class: "absolute top-0 bottom-0 z-30 w-1 -ml-0.5 cursor-col-resize bg-transparent hover:bg-primary-a3 active:bg-primary-a3 pointer-coarse:hidden",
+					"data-timeline-divider": "",
+					role: "separator",
+					style: styleText({ left: `${sidebarWidth}px` }),
+				})
+				.onMount(
+					TrackSidebarResize().pipe(
+						Mount.map((event) =>
+							event._tag === "Moved"
+								? TimelineMessage.ResizedSidebar({ delta: event.delta })
+								: TimelineMessage.EndedSidebarResize(),
+						),
+					),
+				),
+			h.div.attrs({
+				class: "pointer-events-none absolute top-0 bottom-0 z-20 border-x border-primary/70 bg-primary-a2",
+				"data-timeline-marquee": "",
+				style: styleText({ display: "none" }),
+			}),
+			h.div
+				.attrs({
+					class: "pointer-events-none absolute top-0 bottom-0 left-0 z-20 w-px bg-foreground/40",
+					"data-timeline-crosshair": "",
+					style: styleText({ display: "none" }),
+				})
+				.children(
+					h.span.class(
+						"absolute top-1 whitespace-nowrap bg-surface-float backdrop-blur-sm px-1 font-mono text-4xs leading-3 text-muted-foreground",
+					),
+				),
+		)
 }
 
 /** A small Select whose trigger reads "Color: Service". */
@@ -426,7 +533,7 @@ const ColorByPicker = (h: Html.H<TimelineMessage>, props: TimelineProps) => {
 				SelectView(h, select, {
 					entries,
 					size: "sm",
-					labelledBy: selectLabelId(COLOR_BY_SELECT_ID),
+					ariaLabel: "Color by",
 					className: "h-5 min-w-0 text-3xs gap-1 px-2 py-0 rounded-md",
 					leading: [Typography(h, { tone: "muted" }).children("Color:")],
 					renderValue: (value) => [colorBySelectLabel(value)],
@@ -515,20 +622,14 @@ export const Timeline = TimelineDef.make({
 			const match = matchAt(matches, next)
 			if (Option.isNone(match)) return $.model
 			const spanId = match.value
-			const open = new Set($.model.expandedSpanIds)
-			const folded = Arr.filter(
-				[...collectAncestorIds(toSpanNodes(rootSpans), spanId)],
-				(id) => !open.has(id),
-			)
-			const expandedSpanIds =
-				folded.length === 0 ? $.model.expandedSpanIds : [...$.model.expandedSpanIds, ...folded]
+			const expandedSpanIds = revealed(rootSpans, $.model.expandedSpanIds, spanId)
 			const found = indexIn(barsFor({ model: { ...$.model, expandedSpanIds }, props: $.props }), spanId)
 			const index = found >= 0 ? found : null
 			return $.evolve({ matchCursor: next, focusedIndex: index, expandedSpanIds }).run(
 				...focusOn(index),
 			)
 		},
-		PressedTimelineKey: ($, { key, isShift }) => {
+		PressedTimelineKey: ($, { key, isShift, isAlt, cursorTimeMs }) => {
 			const bars = barsFor($)
 			const focused = $.model.focusedIndex === null ? undefined : bars[$.model.focusedIndex]
 			const focus = (index: number) => $.evolve({ focusedIndex: index }).run(...focusOn(index))
@@ -549,12 +650,16 @@ export const Timeline = TimelineDef.make({
 							: Num.ReducerMax.combine(0, Num.decrement($.model.focusedIndex)),
 					)
 				case "arrowright":
-					return focused?.hasChildren === true && focused.isCollapsed
-						? $.evolve({ expandedSpanIds: toggled($, focused.span.spanId, false) })
+					return focused?.hasChildren === true
+						? focused.isCollapsed
+							? $.evolve({ expandedSpanIds: toggled($, focused.span.spanId, isAlt) })
+							: isAlt
+								? $.evolve({ expandedSpanIds: expandedSubtree($, focused.span.spanId) })
+								: $.model
 						: $.model
 				case "arrowleft":
 					return focused?.hasChildren === true && !focused.isCollapsed
-						? $.evolve({ expandedSpanIds: toggled($, focused.span.spanId, false) })
+						? $.evolve({ expandedSpanIds: toggled($, focused.span.spanId, isAlt) })
 						: $.model
 				case "enter":
 				case " ":
@@ -564,11 +669,13 @@ export const Timeline = TimelineDef.make({
 				case "w":
 				case "+":
 				case "=":
-					return $.evolve({ viewport: zoomedBy($, isShift ? 2 : 1.4) })
+					return $.evolve({ viewport: zoomedAt($, cursorTimeMs, isShift ? 2 : 1.4) })
 				case "s":
 				case "-":
 				case "_":
-					return $.evolve({ viewport: zoomedBy($, isShift ? 0.5 : Num.divideUnsafe(1, 1.4)) })
+					return $.evolve({
+						viewport: zoomedAt($, cursorTimeMs, isShift ? 0.5 : Num.divideUnsafe(1, 1.4)),
+					})
 				case "a":
 					return $.evolve({ viewport: pannedBy($, isShift ? -0.4 : -0.15) })
 				case "d":
@@ -598,6 +705,28 @@ export const Timeline = TimelineDef.make({
 					return $.model
 			}
 		},
+		ChangedViewport: ($, { startMs, endMs }) => $.evolve({ viewport: clamped($, { startMs, endMs }) }),
+		ZoomedAt: ($, { anchorMs, factor }) => $.evolve({ viewport: zoomedAt($, anchorMs, factor) }),
+		PannedByMs: ($, { deltaMs }) => $.evolve({ viewport: pannedByMs($, deltaMs) }),
+		ResizedSidebar: ($, { delta }) => {
+			const maxWidth =
+				$.model.scrollerWidth > 0
+					? Num.ReducerMin.combine(
+							SIDEBAR_WIDTH_MAX,
+							Num.ReducerMax.combine(
+								SIDEBAR_WIDTH_NARROW_MIN,
+								Num.round(Num.multiply($.model.scrollerWidth, 0.5), 0),
+							),
+						)
+					: SIDEBAR_WIDTH_MAX
+			const minWidth = Num.ReducerMin.combine(SIDEBAR_WIDTH_MIN, maxWidth)
+			const next = Num.clamp(Num.round(Num.sum(effectiveSidebarWidth($.model), delta), 0), {
+				minimum: minWidth,
+				maximum: maxWidth,
+			})
+			return next === $.model.sidebarWidth ? $.model : $.evolve({ sidebarWidth: next })
+		},
+		EndedSidebarResize: ($) => $.run(WriteSidebarWidth.make({ width: $.model.sidebarWidth })),
 		ClickedRow: ($, { spanId }) => $.emit(TimelineEvents.SelectedSpan({ spanId })),
 		DoubleClickedRow: ($, { spanId }) =>
 			Option.match(
@@ -627,11 +756,15 @@ export const Timeline = TimelineDef.make({
 			colorBy === $.props.colorBy || colorByFromId(colorBy) === undefined
 				? $.model
 				: $.emit(TimelineEvents.ChangedColorBy({ colorBy })),
-		// The page changed the selection: scroll the new span into view (no-op when hidden).
+		// The page changed the selection: reveal collapsed ancestors and scroll the new span into view.
 		ChangedSelection: ($, { spanId }) => {
 			if (spanId === $.model.selectedSpanId) return $.model
-			const index = spanId === null ? -1 : indexIn(barsFor($), spanId)
-			return $.evolve({ selectedSpanId: spanId }).run(...focusOn(index >= 0 ? index : null))
+			if (spanId === null) return $.evolve({ selectedSpanId: null })
+			const expandedSpanIds = revealed($.props.trace.rootSpans, $.model.expandedSpanIds, spanId)
+			const index = indexIn(barsFor({ model: { ...$.model, expandedSpanIds }, props: $.props }), spanId)
+			return $.evolve({ selectedSpanId: spanId, expandedSpanIds }).run(
+				...focusOn(index >= 0 ? index : null),
+			)
 		},
 	},
 	subscriptions: ($) => [
@@ -661,13 +794,19 @@ export const Timeline = TimelineDef.make({
 			viewport: model.viewport,
 			colorBy: props.colorBy,
 			totalSpanCount: facts.totalSpanCount,
-			hasSkew: facts.hasSkew,
+			skew: facts.skew,
 		}
-		return VStack(h, { className: "@container/timeline border h-full outline-none relative" })
-			.attrs({ style: styleText({ "--sidebar-w": `${sidebarWidth}px` }), tabindex: "0" })
+		return VStack(h, { className: "@container/timeline border h-full relative outline-none" })
+			.attrs({
+				style: styleText({ "--sidebar-w": `${sidebarWidth}px` }),
+				// A click on the ruler or the bars around it keeps the keys; Tab still stops on the row list.
+				tabindex: "-1",
+			})
 			.onMount(
 				TrackTimelineKeys().pipe(
-					Mount.map(({ key, isShift }) => TimelineMessage.PressedTimelineKey({ key, isShift })),
+					Mount.map(({ key, isShift, isAlt, cursorTimeMs }) =>
+						TimelineMessage.PressedTimelineKey({ key, isShift, isAlt, cursorTimeMs }),
+					),
 				),
 			)
 			.children(
@@ -706,7 +845,11 @@ export const Timeline = TimelineDef.make({
 					"shrink-0 border-b border-r border-border bg-surface-faint",
 					"flex shrink-0",
 					"flex-1 min-w-0",
-					[TimelineMinimap(h, chrome, TimelineMessage.ClickedFit())],
+					[
+						TimelineMinimap(h, chrome, TimelineMessage.ClickedFit(), (viewport) =>
+							TimelineMessage.ChangedViewport(viewport),
+						),
+					],
 				),
 				AlignedStrip(
 					h,

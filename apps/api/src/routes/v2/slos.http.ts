@@ -9,12 +9,12 @@ import {
 	V2InsufficientPermissions,
 } from "@maple/domain/http/v2"
 import type { V2Slo, V2SloAlertingParams, V2SloStatus } from "@maple/domain/http/v2"
-import { Effect, Array as Arr } from "effect"
+import { Effect, Array as Arr, Option } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { toCamelKeys } from "@/routes/v2/wire-keys"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
-import { type SloRecord, type SloStatus, SlosService } from "@maple/backend/services/slos/SlosService"
+import { type SloRecord, type SloStatus, SlosService } from "@maple/backend-alerting/slos/SlosService"
 
 // An SLO owns a burn-rate alert rule, so writes need the same permission as alert rules.
 
@@ -71,7 +71,9 @@ const sloAuditDiff = auditDiff({
 
 /** Wire alerting params to the service's, keeping only the fields the caller sent. */
 const alertingFromWire = (alerting: V2SloAlertingParams | undefined) =>
-	alerting === undefined ? undefined : { alerting: toCamelKeys(alerting) }
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(alerting), (alerting) => ({ alerting: toCamelKeys(alerting) })),
+	)
 
 const requireManage = Effect.gen(function* () {
 	const tenant = yield* CurrentTenant.Context
@@ -125,7 +127,10 @@ export const HttpV2SlosLive = HttpApiBuilder.group(MapleApiV2, "slos", (handlers
 					const { sli, alerting, ...rest } = payload
 					const updated = yield* service.update(tenant.orgId, params.id, {
 						...toCamelKeys(rest),
-						...(sli === undefined ? undefined : { sli: sloSliFromWire(sli) }),
+						...Option.match(Option.fromUndefinedOr(sli), {
+							onNone: () => undefined,
+							onSome: (sli) => ({ sli: sloSliFromWire(sli) }),
+						}),
 						...alertingFromWire(alerting),
 						updatedBy: tenant.userId,
 					})

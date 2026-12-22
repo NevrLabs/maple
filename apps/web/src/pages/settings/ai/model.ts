@@ -10,7 +10,7 @@ import { AnthropicFederation, OpenAiFederation } from "@maple/domain/model-provi
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { latestValueOf as valueOf } from "../../../queries/result"
+import { failureOf as queryFailureOf, latestValueOf as valueOf } from "../../../queries/result"
 
 /**
  * Who runs the models: Maple's account, the OpenRouter add-on, or the org's own endpoint — an
@@ -191,10 +191,8 @@ export type AiCtx = Readonly<{ model: AiTabModel; props: AiTabProps; queries: Ai
 export { valueOf }
 
 /** The read failed and holds no earlier answer. */
-export const failureOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): E | null =>
-	AsyncResult.isFailure(result) && Option.isNone(result.previousSuccess)
-		? Option.getOrNull(AsyncResult.error(result))
-		: null
+export const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>): LoadFailure | null =>
+	AsyncResult.isFailure(result) && Option.isNone(result.previousSuccess) ? queryFailureOf(result) : null
 
 export const isKeyInUse = (queries: Pick<AiQueries, "key">): boolean => {
 	const key = valueOf(queries.key)

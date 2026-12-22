@@ -12,7 +12,7 @@ const result = <A extends Schema.Top>(schema: A) => ({
 })
 
 export const ReplayDetailMessage = UiSchema.TaggedEnum({
-	/** The URL's search now: a new `t` changes the partition window, and with it every key. */
+	/** The URL's search now: a new `t` changes the partition window (and every key); `at` seeks the player. */
 	ReadRoute: { search: ReplaySearch },
 	CompletedResolveClock: { nowMs: Schema.Number },
 	CompletedFetchDetail: result(Schema.NullOr(ReplayDetail)),
@@ -53,8 +53,11 @@ export const ReplayDetailMessage = UiSchema.TaggedEnum({
 	ClickedRetryPlayer: {},
 	/** The page failure card's Try again: re-reads whichever entry read failed. */
 	ClickedRetryDetail: {},
+	/** Asks for the linked traces again after they failed. */
+	ClickedRetryTraces: {},
 	PickedRailTab: { tab: RailTab },
 	PickedEventFilter: { filter: EventFilter },
+	ChangedEventLegendOpen: { open: Schema.Boolean },
 	ClickedEvent: { index: Schema.Number, timestamp: Schema.String },
 	ToggledTraceSpans: { traceId: Schema.String, startTime: Schema.String },
 })

@@ -8,7 +8,7 @@ import {
 	purposeForCrawler,
 } from "./ai-traffic-model"
 import { SPARK_COLOR } from "../../kit/severity-tokens"
-import { formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
+import { EMPTY_VALUE, formatNumber, formatPercent, pluralize } from "@maple/ui/lib/format"
 import { cn } from "@maple/ui/lib/utils"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { type IconName } from "@maple/views/kit/icon.helpers"
@@ -130,53 +130,54 @@ export const aiProductCard = (
 	product: AiProduct,
 	referrals: AiReferralSummary | undefined,
 	crawl: AiCrawlSummary | undefined,
-	delay: number,
 	clock: Readonly<{ nowMs: number; timeZone: string }>,
 ) => {
 	const visits = referrals?.visits ?? 0
 	const served = crawl === undefined ? 0 : Num.subtract(crawl.requests, crawl.failedRequests)
 	const line = crawlLine(h, product, crawl, clock)
-	return Panel(h, { className: "px-4 py-3.5 animate-in fade-in slide-in-from-bottom-1 duration-200" })
-		.attr("style", styleText({ animationDelay: `${delay}ms`, animationFillMode: "backwards" }))
-		.children(
-			HStack(h, { gap: "3", justify: "between" }).children(
-				HStack(h, { gap: "2", shrink: true }).children(
-					aiProductIcon(h, product.id),
-					Typography(h, { size: "sm", weight: "medium", truncate: true }).children(product.label),
-				),
-				visits > 0 && served > 0
-					? [
-							Typography(h, {
-								size: "3xs",
-								tone: "subtle",
-								numeric: true,
-								className: "shrink-0",
-							})
-								.attr("title", "Crawler fetches the site served, per visit this product sent")
-								.children(formatRatio(Num.divideUnsafe(served, visits)), " fetches / visit"),
-						]
-					: [],
+	return Panel(h, { className: "px-4 py-3.5" }).children(
+		HStack(h, { gap: "3", justify: "between" }).children(
+			HStack(h, { gap: "2", shrink: true }).children(
+				aiProductIcon(h, product.id),
+				Typography(h, { size: "sm", weight: "medium", truncate: true }).children(product.label),
 			),
-			StatFigure(h, {
-				value: formatNumber(visits),
-				unit: pluralize(visits, "visit sent", "visits sent"),
-				size: "sm",
-				className: "mt-3",
-			}),
-			MiniBars(h, {
-				values: referrals?.spark ?? [],
-				color: SPARK_COLOR.neutral,
-				opacityRamp: true,
-				className: cn("mt-3 h-8 w-full", visits === 0 && "opacity-40"),
-			}),
-			h.div
-				.class("mt-3 truncate text-2xs text-muted-foreground")
-				.attr("title", !(line.title === undefined) ? line.title : undefined)
-				.children(line.text),
-		)
+			visits > 0 && served > 0
+				? [
+						Typography(h, {
+							size: "3xs",
+							tone: "subtle",
+							numeric: true,
+							className: "shrink-0",
+						})
+							.attr("title", "Crawler fetches the site served, per visit this product sent")
+							.children(formatRatio(Num.divideUnsafe(served, visits)), " fetches / visit"),
+					]
+				: [],
+		),
+		StatFigure(h, {
+			value: formatNumber(visits),
+			unit: pluralize(visits, "visit sent", "visits sent"),
+			size: "sm",
+			className: "mt-3",
+		}),
+		MiniBars(h, {
+			values: referrals?.spark ?? [],
+			color: SPARK_COLOR.neutral,
+			opacityRamp: true,
+			className: cn("mt-3 h-8 w-full", visits === 0 && "opacity-40"),
+		}),
+		h.div
+			.class("mt-3 truncate text-2xs text-muted-foreground")
+			.attr("title", !(line.title === undefined) ? line.title : undefined)
+			.children(line.text),
+	)
 }
 
-const shareChange = (h: H, share: number, points: number | null) => {
+const shareChange = (h: H, share: number, points: number | null | undefined) => {
+	if (points === undefined)
+		return Typography(h, { tone: "subtle" })
+			.attr("title", "The previous period has not loaded")
+			.children(EMPTY_VALUE)
 	if (points === null)
 		return Typography(h, { tone: "subtle" })
 			.attr("title", "No visits from it in the previous period")

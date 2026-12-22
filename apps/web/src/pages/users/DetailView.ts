@@ -62,7 +62,7 @@ import {
 	ToolTableHead,
 	ToolTableRow,
 } from "../../kit/ToolTable"
-import { WorkflowRingIcon } from "../../kit/WorkflowRing"
+import { WorkflowStateIcon } from "../../kit/WorkflowStateIcon"
 import { ActivityCalendar, type ActivityCalendarOptions } from "./ActivityCalendar"
 import type { ActivityItem, ActivityKind, UserDetail, UserProfile, UserTab } from "./data"
 import { foldRepeats, namespacesOf, perUserText, USER_TABS, userLabel } from "./data"
@@ -684,7 +684,7 @@ const namespaceScopeBar = <M>(h: Html.H<M>, profile: UserProfile, scope: UserNam
 		scope.isPinned
 			? [
 					Badge(h, { variant: "tag" })
-						.attr("title", "Pinned for the whole app in the org menu")
+						.attr("title", "Pinned for the whole app in the organization menu")
 						.children("Pinned"),
 				]
 			: [],
@@ -744,7 +744,7 @@ const KIND_ACTION = {
 const activityTone = (item: ActivityItem): Tone =>
 	item.tone === "crit" ? "crit" : item.tone === "warn" ? "warn" : KIND_TONE[item.kind]
 
-const ACTIVITY_ROW_CLASS = "grid grid-cols-[3rem_1.5rem_minmax(0,1fr)_auto] items-center gap-3 px-2.5 py-2"
+const ACTIVITY_ROW_CLASS = "grid grid-cols-[3rem_1.5rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2"
 
 /** An event property in a detail line (`tool=run_sql`), kept by `split` as its own part. */
 const PROPERTY = /([\w.-]+=[^,·]+)/
@@ -825,7 +825,7 @@ const activityBody = <M>(h: Html.H<M>, items: ReadonlyArray<ActivityItem>, clock
 			const dayItems = Arr.map(days[key] ?? [], (entry) => entry.item)
 			const first = dayItems[0]
 			return VStack(h, { as: "section" }).children(
-				Eyebrow(h, { className: "px-2.5 pb-1" }, [
+				Eyebrow(h, { className: "px-3 pb-1" }, [
 					first === undefined ? key : dayLabel(first.atMs, clock),
 				]),
 				DividedList(h, { as: "div" }).children(
@@ -987,7 +987,7 @@ const issueStatus = <M>(h: Html.H<M>, status: UserDetail["issues"][number]["stat
 		: HStack(h, { gap: "1.5", as: "span" }).children(
 				HStack(h, { align: "stretch", inline: true, as: "span" })
 					.attr("aria-hidden", "true")
-					.children(WorkflowRingIcon(h, status, 12)),
+					.children(WorkflowStateIcon(h, status, 12)),
 				Typography(h, { size: "xs", tone: "soft", truncate: true, as: "span" }).children(
 					WORKFLOW_LABEL[status],
 				),
@@ -1122,8 +1122,7 @@ const recentRequestsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) 
 									Badge(h, {
 										variant: "muted",
 										size: "sm",
-										mono: true,
-										className: "shrink-0",
+										className: "shrink-0 tabular-nums",
 									}).children(`×${formatNumber(run.count)}`),
 								],
 					),
@@ -1187,26 +1186,33 @@ const logsBody = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
 		? unavailableTab(h, "FileIcon", "Logs are not indexed per user here", UNINDEXED_DESCRIPTION)
 		: Arr.isReadonlyArrayEmpty(detail.logs)
 			? noRows(h, "No logs from this user in this window")
-			: ToolTable(h).children(
-					ToolTableHead(h).children(
-						Th(h, { label: "Time", width: "w-20 shrink-0" }),
-						Th(h, { label: "Level", width: "w-16 shrink-0" }),
-						Th(h, { label: "Service", width: SERVICE_LANE }),
-						Th(h, { label: "Message", width: columnClass({ min: "0" }) }),
-					),
-					ToolTableBody(h).children(
-						Arr.map(detail.logs, (log) =>
-							ToolTableRow(h, log.href === null ? {} : { href: log.href }).children(
-								timeCell(h, log.atMs, clock),
-								h.span
-									.class("w-16 shrink-0")
-									.children(SeverityBadge(h, { severity: log.severity })),
-								serviceCell(h, log.service),
-								cellText(h, log.body, "w-0 flex-1"),
-							),
-						),
-					),
+			: CappedList(
+					h,
+					logsTable(h, detail, clock),
+					detail.logs.length,
+					detail.profile.logs ?? detail.logs.length,
+					"log",
 				)
+
+const logsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
+	ToolTable(h).children(
+		ToolTableHead(h).children(
+			Th(h, { label: "Time", width: "w-20 shrink-0" }),
+			Th(h, { label: "Level", width: "w-16 shrink-0" }),
+			Th(h, { label: "Service", width: SERVICE_LANE }),
+			Th(h, { label: "Message", width: columnClass({ min: "0" }) }),
+		),
+		ToolTableBody(h).children(
+			Arr.map(detail.logs, (log) =>
+				ToolTableRow(h, log.href === null ? {} : { href: log.href }).children(
+					timeCell(h, log.atMs, clock),
+					h.span.class("w-16 shrink-0").children(SeverityBadge(h, { severity: log.severity })),
+					serviceCell(h, log.service),
+					cellText(h, log.body, "w-0 flex-1"),
+				),
+			),
+		),
+	)
 
 const eventsTable = <M>(h: Html.H<M>, detail: UserDetail, clock: Clock) =>
 	Arr.isReadonlyArrayEmpty(detail.events)

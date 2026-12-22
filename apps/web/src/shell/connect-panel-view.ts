@@ -1,10 +1,12 @@
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { countLabel } from "@maple/ui/lib/format"
+import { LoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
 import { CopyButton } from "@maple/views/kit/CopyButton"
 import { CopyableField } from "@maple/views/kit/CopyableField"
 import { Badge, Separator } from "@maple/views/kit/Display"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { Panel } from "@maple/views/kit/Panel"
@@ -33,7 +35,8 @@ export const POPOVER_ID = "shell-connect"
 export const ConnectKeys = Schema.Union([
 	Schema.TaggedStruct("Loading", {}),
 	Schema.TaggedStruct("Ready", { publicKey: Schema.String, privateKey: Schema.NullOr(Schema.String) }),
-	Schema.TaggedStruct("Failed", {}),
+	Schema.TaggedStruct("Denied", {}),
+	Schema.TaggedStruct("Failed", { failure: LoadFailure }),
 ])
 export type ConnectKeys = typeof ConnectKeys.Type
 
@@ -92,10 +95,10 @@ const FieldSkeleton = <M>(h: Html.H<M>, label: string) =>
 
 const settingsHref = (tab: "ingestion" | "mcp") => hrefOf(AppRoute.Settings({ search: { tab } }))
 
-/** Members cannot read the org's ingest keys. */
+/** Members cannot read the organization's ingest keys. */
 const KeysUnavailable = <M>(h: Html.H<M>) =>
 	KeysNote(h).children(
-		"Ask an org admin for your ingest keys, or open ",
+		"Ask an organization admin for your ingest keys, or open ",
 		TextLink(h, {
 			href: settingsHref("ingestion"),
 			tone: "foreground",
@@ -118,35 +121,43 @@ const Credentials = <M>(h: Html.H<M>, body: ConnectBody, messages: ConnectMessag
 	const { keys } = body
 	return h.div.class("space-y-3").children(
 		CopyableField(h, { id: "connect-ingest-endpoint", label: "Ingest endpoint", value: ingestUrl }),
-		...(keys._tag === "Failed"
+		...(keys._tag === "Denied"
 			? [KeysUnavailable(h)]
-			: keys._tag === "Ready"
+			: keys._tag === "Failed"
 				? [
-						CopyableField(h, {
-							id: "connect-public-key",
-							label: "Public key",
-							value: keys.publicKey,
-							masked: {
-								isVisible: body.isPublicKeyVisible,
-								onToggle: messages.revealPublicKey,
-							},
+						ErrorState(h, {
+							variant: "inline",
+							failure: keys.failure,
+							title: "Couldn't load ingest keys",
 						}),
-						// A member reads the public key only; the private field is left out for them.
-						...(keys.privateKey === null
-							? []
-							: [
-									CopyableField(h, {
-										id: "connect-private-key",
-										label: "Private key",
-										value: keys.privateKey,
-										masked: {
-											isVisible: body.isPrivateKeyVisible,
-											onToggle: messages.revealPrivateKey,
-										},
-									}),
-								]),
 					]
-				: [FieldSkeleton(h, "Public key"), FieldSkeleton(h, "Private key")]),
+				: keys._tag === "Ready"
+					? [
+							CopyableField(h, {
+								id: "connect-public-key",
+								label: "Public key",
+								value: keys.publicKey,
+								masked: {
+									isVisible: body.isPublicKeyVisible,
+									onToggle: messages.revealPublicKey,
+								},
+							}),
+							// A member reads the public key only; the private field is left out for them.
+							...(keys.privateKey === null
+								? []
+								: [
+										CopyableField(h, {
+											id: "connect-private-key",
+											label: "Private key",
+											value: keys.privateKey,
+											masked: {
+												isVisible: body.isPrivateKeyVisible,
+												onToggle: messages.revealPrivateKey,
+											},
+										}),
+									]),
+						]
+					: [FieldSkeleton(h, "Public key"), FieldSkeleton(h, "Private key")]),
 	)
 }
 

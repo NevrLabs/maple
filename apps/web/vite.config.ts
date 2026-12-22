@@ -110,6 +110,40 @@ const earlyBoot = (): Plugin => {
 	}
 }
 
+/** Fetch the text font beside the stylesheet that names it, so a cold load never reflows as it swaps in. */
+const fontPreload = (): Plugin => {
+	let base = "/"
+	return {
+		name: "maple-font-preload",
+		apply: "build",
+		configResolved: (config) => {
+			base = config.base
+		},
+		transformIndexHtml: {
+			order: "post",
+			handler(_html, context) {
+				const font = Rec.values(context.bundle ?? {}).find((output) =>
+					/geist-latin-wght-normal[^/]*\.woff2$/.test(output.fileName),
+				)
+				if (font === undefined) return this.error("No Geist Latin font in the bundle")
+				return [
+					{
+						tag: "link",
+						attrs: {
+							rel: "preload",
+							as: "font",
+							type: "font/woff2",
+							href: `${base}${font.fileName}`,
+							crossorigin: "anonymous",
+						},
+						injectTo: "head",
+					},
+				]
+			},
+		},
+	}
+}
+
 export default defineConfig(({ mode }) => {
 	const env = loadEnv(mode, envDir, "")
 
@@ -143,6 +177,7 @@ export default defineConfig(({ mode }) => {
 			// `/version.json`, which open tabs poll to offer a reload after a deploy (shell/version.ts).
 			versionManifest(process.env.VITE_COMMIT_SHA?.trim() || ""),
 			earlyBoot(),
+			fontPreload(),
 			// Hidden maps with debug ids, moved out of the served client into `.maple/` for the
 			// deploy to upload (`alchemy.run.ts`). Build only.
 			mapleSourceMaps({ mapsDir: path.resolve(import.meta.dirname, "..", "..", WEB_SOURCE_MAPS_DIR) }),
@@ -159,28 +194,11 @@ export default defineConfig(({ mode }) => {
 		build: {
 			manifest: true,
 			rolldownOptions: {
-				// Eager chunks under ~2.5 MB, so each source map stays under the 10 MiB upload cap.
-				// `entriesAware` keeps `boot` off the app's chunks; strict order keeps module init
-				// order across them (without it the app throws at startup).
+				// Strict order keeps module init order across code-split chunks (without it the
+				// app throws at startup). Route-section dynamic `import()` keeps every chunk's
+				// source map well below the 10 MiB upload cap.
 				output: {
 					strictExecutionOrder: true,
-					codeSplitting: {
-						groups: [
-							{ name: "vendor", test: /node_modules/, maxSize: 2_500_000, entriesAware: true },
-							{
-								name: "kit",
-								test: /\/(packages|lib)\//,
-								maxSize: 2_500_000,
-								entriesAware: true,
-							},
-							{
-								name: "app",
-								test: /\/apps\/web\/src\//,
-								maxSize: 2_500_000,
-								entriesAware: true,
-							},
-						],
-					},
 				},
 			},
 		},

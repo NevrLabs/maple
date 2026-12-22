@@ -398,6 +398,7 @@ const toolbarSearch = (h: H, model: Model) =>
 			size: "sm",
 			className: "w-full max-w-sm",
 			placeholder: "Search metrics…",
+			shortcutFocus: "search",
 		},
 		onEmit: { ChangedSearch: ({ value }) => MetricsBrowseMessage.ChangedSearch({ value }) },
 	})
@@ -608,6 +609,7 @@ export const MetricsBrowsePageNoDeps = MetricsBrowseDef.make({
 							search,
 							defaultPreset: DEFAULT_PRESET,
 							window,
+							timeZone: props.context.timeZone,
 							onReset: MetricsBrowseMessage.ClickedResetTimeRange(),
 							onReload: MetricsBrowseMessage.ClickedReload(),
 							isReloading: model.isReloading,

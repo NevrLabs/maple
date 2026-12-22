@@ -4,9 +4,10 @@
  */
 import { Layer } from "effect"
 import { McpToolExecutor } from "../mcp/dispatcher"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { Env } from "@maple/backend/platform/Env"
-import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
+import { ConfigLive } from "./config"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { Env } from "@maple/backend-platform/Env"
+import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
 import {
 	ApnsPrivateKey,
 	GithubAppClientSecret,
@@ -23,13 +24,13 @@ import {
 import {
 	OrganizationFeatureFlagsService,
 	type OrganizationFeatureFlagsRequirements,
-} from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+} from "@maple/backend-core/org/OrganizationFeatureFlagsService"
+import { Database } from "@maple/backend-platform/DatabaseLive"
 import type { DataSourcePersistenceError } from "@maple/domain/data-sources"
 import {
 	ExternalDataSourceService,
 	ExternalDataSourceServiceLive,
-} from "@maple/backend/services/data-sources/ExternalDataSourceService"
+} from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 
 /** The secrets the tools' services read. Unbound here, a secret reads as absent (`resources/env.ts`). */
 const McpToolSecretsLive = Layer.mergeAll(
@@ -49,7 +50,7 @@ const McpToolSecretsLive = Layer.mergeAll(
 
 /** What the tools' services need beyond the app root; a test runtime that serves them provides it too. */
 export const McpToolPlatformLive = ProductEventsService.layerFor("maple-ai").pipe(
-	Layer.provideMerge(Layer.mergeAll(Env.layer, McpToolSecretsLive, EdgeCacheServiceLive)),
+	Layer.provideMerge(Layer.mergeAll(ConfigLive, McpToolSecretsLive, EdgeCacheServiceLive)),
 )
 
 /**

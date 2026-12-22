@@ -2,28 +2,28 @@
  * The audit Workflow's heavy half, loaded on a run's first replay rather than at Worker startup:
  * the engine, the agent runtime and the backend services stay off the init's CPU budget.
  */
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
-import { Env } from "@maple/backend/platform/Env"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
+import { Env } from "@maple/backend-platform/Env"
 import {
 	GithubAppClientSecret,
 	GithubAppPrivateKey,
 	GithubAppWebhookSecret,
 	SandboxInternalServiceToken,
 } from "@maple/infra/secrets"
-import { envPorts } from "@maple/backend/platform/env-ports-worker"
-import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
-import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
-import { SandboxClient } from "@maple/backend/services/sandbox/client"
-import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
-import { CloudflareRepoSandboxLive } from "@maple/backend/services/sandbox/CloudflareRepoSandbox"
-import { ExecutorService } from "@maple/backend/services/sandbox/ExecutorService"
-import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
-import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRouterKeyService"
-import { OrgModelProviderService } from "@maple/backend/services/org/OrgModelProviderService"
-import { AiCredits } from "@maple/backend/services/billing/AiCredits"
-import { SecurityAuditStore } from "@maple/backend/services/security-audit/SecurityAuditStore"
+import { envPorts } from "@maple/backend-platform/env-ports-worker"
+import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
+import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
+import { SandboxClient } from "@maple/backend-security/sandbox/client"
+import { VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
+import { CloudflareRepoSandboxLive } from "@maple/backend-security/sandbox/CloudflareRepoSandbox"
+import { ExecutorService } from "@maple/backend-security/sandbox/ExecutorService"
+import { RepoSandboxService } from "@maple/backend-security/sandbox/RepoSandboxService"
+import { OrgOpenRouterKeyService } from "@maple/backend-core/org/OrgOpenRouterKeyService"
+import { OrgModelProviderService } from "@maple/backend-core/org/OrgModelProviderService"
+import { AiCredits } from "@maple/backend-core/billing/AiCredits"
+import { SecurityAuditStore } from "@maple/backend-security/security-audit/SecurityAuditStore"
 import type { SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
 import { eventTelemetry } from "@maple/infra/worker-telemetry"
 import { Effect, Layer } from "effect"
@@ -37,7 +37,7 @@ const auditTelemetry = eventTelemetry({ serviceName: "maple-security-audit", flu
  * The run's services over the host Worker's env: database, store, credits, the org's OpenRouter key,
  * the repository sandbox and the execution sandbox.
  */
-const runServices = (env: Record<string, unknown>) => {
+export const runServices = (env: Record<string, unknown>) => {
 	const base = Layer.mergeAll(
 		DatabasePgLive,
 		Env.layer,

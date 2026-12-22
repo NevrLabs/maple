@@ -9,8 +9,10 @@ import {
 	normalizeTriageSubmission,
 	SubmitDiagnosisRequest,
 } from "@maple/domain/http"
-import { Array as Arr, Effect, Schema } from "effect"
+import { InvestigationProbe } from "@maple/domain/http/probes"
+import { Array as Arr, Effect, Schema, Option } from "effect"
 import { Tool, Toolkit } from "effect/ai"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { MapleToolFailure, summarizeToolFailure } from "../mcp/tools/llm-tools"
 import { toolHandlersWithContent } from "@maple/ai-platform/genai-spans"
 import { type CompletionRun, type RunCompletion, SUBMIT_DIAGNOSIS } from "./completion"
@@ -51,6 +53,8 @@ export const diagnosisTool = Tool.make(SUBMIT_DIAGNOSIS, {
 	failureMode: "return",
 })
 
+type SuggestProbe = (probe: InvestigationProbe) => Effect.Effect<void>
+
 /**
  * The `submit_diagnosis` tool for an investigation session (`"<orgId>:inv-<id>"`).
  *
@@ -68,21 +72,28 @@ export const diagnosisTool = Tool.make(SUBMIT_DIAGNOSIS, {
  * call, which the providers Maple runs on do not reliably honour, and the engine fails the whole
  * run when they do not. The turn runner checks `submitted` instead and closes the pass itself.
  */
-export const diagnosisCompletion = (origin: ChatTurnOrigin, submitDiagnosis: SubmitDiagnosis) => {
+export const diagnosisCompletion = (
+	origin: ChatTurnOrigin,
+	submitDiagnosis: SubmitDiagnosis,
+	suggest?: SuggestProbe,
+) => {
 	// A connector never files a diagnosis. This tool rides *outside* the ruleset — it is the
 	// investigation's structured output channel, not a gated mutation — so nothing else withholds
 	// it, and it does write: a report row, and the investigation's status. An attended follow-up in
 	// the app may file one; a channel is not where a diagnosis gets settled.
 	if (origin.kind === "connector") return undefined
-	return (run: CompletionRun) => buildDiagnosisCompletion(run, submitDiagnosis)
+	return (run: CompletionRun) =>
+		buildDiagnosisCompletion(run, submitDiagnosis, origin.kind === "autonomous" ? suggest : undefined)
 }
 
 const buildDiagnosisCompletion = (
 	{ turnId, usage, modelName, partial, sessionAttributes, content }: CompletionRun,
 	submitDiagnosis: SubmitDiagnosis,
+	suggest?: SuggestProbe,
 ) => {
 	const toolkit = Toolkit.make(diagnosisTool)
 	let submitted = false
+	let suggested = false
 	return {
 		tool: SUBMIT_DIAGNOSIS,
 		toolkit,
@@ -102,6 +113,13 @@ const buildDiagnosisCompletion = (
 								turnId,
 							}),
 						).pipe(
+							Effect.tap(() => {
+								if (!suggest || suggested || partial) return Effect.void
+								const probe = Schema.decodeUnknownOption(InvestigationProbe)(submission.probe)
+								if (Option.isNone(probe)) return Effect.void
+								suggested = true
+								return suggest(probe.value)
+							}),
 							Effect.tap(() =>
 								// What the model omitted is the signal that the prompt or the model is the
 								// problem; without it a filled-in report is indistinguishable from a written one.
@@ -116,7 +134,7 @@ const buildDiagnosisCompletion = (
 						Effect.as("Diagnosis recorded."),
 						// Named failures only. A rendered Effect cause carries stack frames and, inside a
 						// DatabaseError, connection details.
-						Effect.catchCause((cause) =>
+						Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 							Effect.fail(
 								new MapleToolFailure({
 									message: `${SUBMIT_DIAGNOSIS} failed: ${summarizeToolFailure(cause)}`,

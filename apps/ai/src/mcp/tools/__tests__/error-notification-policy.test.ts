@@ -6,11 +6,11 @@ import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertDestinations } from "@maple/db/tables"
 import { AlertDestinationId, AlertPersistenceError, OrgId, RoleName, UserId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import { GetErrorNotificationPolicyOutput } from "@maple/domain/mcp-outputs"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
+import { GetErrorNotificationPolicyOutput } from "@maple/mcp-outputs"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { ErrorPolicyService } from "@maple/backend-errors/ErrorPolicyService"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"
 
@@ -143,6 +143,44 @@ it.effect("error notification policy tools", () =>
 				},
 			])
 			expect(policy.text).toContain("qa, uat -> On-call")
+		}).pipe(Effect.provide(makeLayer()))
+
+		// persists, renders, and clears environment and service scoping filters
+		yield* Effect.gen(function* () {
+			yield* setup
+			const publicId = encodePublicId(PublicIdPrefixes.alertDestination, DEST)
+			yield* call("update_error_notification_policy", {
+				destination_ids: [publicId],
+				environments: ["production", "PRODUCTION"],
+				exclude_environments: ["qa", "preview-*"],
+				services: ["checkout-api"],
+				exclude_services: ["noisy-worker"],
+			})
+			const policy = yield* readPolicy
+			expect(policy.output.environments).toEqual(["production"])
+			expect(policy.output.excludeEnvironments).toEqual(["qa", "preview-*"])
+			expect(policy.output.serviceNames).toEqual(["checkout-api"])
+			expect(policy.output.excludeServiceNames).toEqual(["noisy-worker"])
+			expect(policy.text).toContain("production")
+			expect(policy.text).toContain("qa, preview-*")
+			expect(policy.text).toContain("checkout-api")
+			expect(policy.text).toContain("noisy-worker")
+
+			// rejects blank scope patterns as invalid input on the offending parameter
+			expect(yield* failureOf({ exclude_environments: ["   "] })).toMatchObject({
+				_tag: "@maple/mcp/errors/McpInvalidInputError",
+				parameter: "exclude_environments",
+			})
+
+			// passing [] clears a scoping list while leaving others untouched
+			yield* call("update_error_notification_policy", {
+				services: [],
+			})
+			const cleared = yield* readPolicy
+			expect(cleared.output.environments).toEqual(["production"])
+			expect(cleared.output.excludeEnvironments).toEqual(["qa", "preview-*"])
+			expect(cleared.output.serviceNames).toEqual([])
+			expect(cleared.output.excludeServiceNames).toEqual(["noisy-worker"])
 		}).pipe(Effect.provide(makeLayer()))
 	}),
 )

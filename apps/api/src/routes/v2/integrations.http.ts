@@ -27,22 +27,22 @@ import {
 	V2TimeRangeInvalid,
 } from "@maple/domain/http/v2"
 import { DateTime, Number as Num, Array as Arr, Effect, Option, String as Str } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
-import { Env } from "@maple/backend/platform/Env"
+import { Env } from "@maple/backend-platform/Env"
 import {
 	type AppOriginsConfig,
 	OAuthStatePrefix,
 	oauthStatePrefixOf,
 	productOfRequestOrigin,
-} from "@maple/backend/platform/app-origins"
+} from "@maple/backend-platform/app-origins"
 import { EdgeCacheService } from "@maple/cache"
 import {
 	PLANETSCALE_CALLBACK_PATH,
 	PlanetScaleOAuthService,
-} from "@maple/backend/services/auth/PlanetScaleOAuthService"
-import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
-import { PlanetScaleService } from "@maple/backend/services/integrations/PlanetScaleService"
+} from "@maple/backend-integrations/oauth/PlanetScaleOAuthService"
+import { PlanetScaleConnectionService } from "@maple/backend-integrations/PlanetScaleConnectionService"
+import { PlanetScaleService } from "@maple/backend-integrations/PlanetScaleService"
 import { type CallbackOriginConfig, isTrustedCallbackOrigin } from "../../http/callback-origin"
 import { requirePerson } from "./require-person"
 
@@ -252,9 +252,10 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 							const result = yield* planetscaleOAuth
 								.startConnect(tenant.orgId, tenant.userId, {
 									callbackUrl: `${origin}${PLANETSCALE_CALLBACK_PATH}`,
-									...(payload.return_to === undefined
-										? undefined
-										: { returnTo: payload.return_to }),
+									...Option.match(Option.fromUndefinedOr(payload.return_to), {
+										onNone: () => undefined,
+										onSome: (return_to) => ({ returnTo: return_to }),
+									}),
 								})
 								.pipe(startedFromDashboard(env), tapHttpErrors("PlanetScale connect failed"))
 							yield* recordHttpAudit("planetscale_integration.connect_started")
@@ -294,12 +295,14 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 							const status = yield* planetscale
 								.finalizeOrgSelection(tenant.orgId, {
 									organization: payload.organization,
-									...(payload.include_branches === undefined
-										? undefined
-										: { includeBranches: payload.include_branches }),
-									...(payload.exclude_branches === undefined
-										? undefined
-										: { excludeBranches: payload.exclude_branches }),
+									...Option.match(Option.fromUndefinedOr(payload.include_branches), {
+										onNone: () => undefined,
+										onSome: (include_branches) => ({ includeBranches: include_branches }),
+									}),
+									...Option.match(Option.fromUndefinedOr(payload.exclude_branches), {
+										onNone: () => undefined,
+										onSome: (exclude_branches) => ({ excludeBranches: exclude_branches }),
+									}),
 								})
 								.pipe(tapHttpErrors("PlanetScale organization selection failed"))
 							yield* recordHttpAudit("planetscale_integration.organization_selected", {
@@ -345,11 +348,17 @@ export const HttpV2PlanetScaleIntegrationsLive = HttpApiBuilder.group(
 								.setFeatures(
 									tenant.orgId,
 									new PlanetScaleFeaturesRequest({
-										...(payload.metrics_enabled !== undefined && {
-											metricsEnabled: payload.metrics_enabled,
+										...Option.match(Option.fromUndefinedOr(payload.metrics_enabled), {
+											onNone: () => undefined,
+											onSome: (metrics_enabled) => ({
+												metricsEnabled: metrics_enabled,
+											}),
 										}),
-										...(payload.events_enabled !== undefined && {
-											eventsEnabled: payload.events_enabled,
+										...Option.match(Option.fromUndefinedOr(payload.events_enabled), {
+											onNone: () => undefined,
+											onSome: (events_enabled) => ({
+												eventsEnabled: events_enabled,
+											}),
 										}),
 									}),
 								)

@@ -6,21 +6,22 @@ import { PlanetscaleConnections, PlanetscaleDatabases } from "@maple/db/tables"
 import { SourceId } from "@maple/primitives"
 import { DateTime, ConfigProvider, Context, Effect, Layer, Option, Schema, String as Str } from "effect"
 import { FetchHttpClient, HttpRouter } from "effect/http"
-import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
-import { planetScaleDatabaseWebhookSecretSlot } from "@maple/backend/platform/secret-slots"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { useFreshTestDb, insertTestSource, type TestDb } from "@maple/backend/testing/test-pglite"
+import { parseSecretKeyring, sealSecret } from "@maple/backend-platform/SecretBox"
+import { planetScaleDatabaseWebhookSecretSlot } from "@maple/backend-platform/secret-slots"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb, insertTestSource, type TestDb } from "@maple/backend-testing/test-pglite"
 import {
 	MAX_PLANETSCALE_WEBHOOK_QUEUE_BYTES,
 	PlanetScaleWebhookQueue,
 	PlanetScaleWebhookQueueError,
 	PlanetScaleWebhookJob,
-} from "@maple/backend/services/integrations/planetscale/PlanetScaleWebhookQueue"
-import { PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from "@maple/backend/services/integrations/planetscale/webhook-events"
-import { PlanetScaleConnectionService } from "@maple/backend/services/integrations/PlanetScaleConnectionService"
-import { PlanetScaleWebhookService } from "@maple/backend/services/integrations/PlanetScaleWebhookService"
+} from "@maple/backend-integrations/planetscale/PlanetScaleWebhookQueue"
+import { PLANETSCALE_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS } from "@maple/backend-integrations/planetscale/webhook-events"
+import { PlanetScaleConnectionService } from "@maple/backend-integrations/PlanetScaleConnectionService"
+import { PlanetScaleWebhookService } from "@maple/backend-integrations/PlanetScaleWebhookService"
 import { PlanetScaleWebhookRouter } from "./planetscale.http"
+import { IntegrationCostLifecycle } from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -60,6 +61,7 @@ const makeRouterLayer = (
 		Layer.provide(Layer.mergeAll(PlanetScaleConnectionService.layer, PlanetScaleWebhookService.layer)),
 		Layer.provide(FetchHttpClient.layer),
 		Layer.provide(testDb.layer),
+		Layer.provide(IntegrationCostLifecycle.noop),
 		Layer.provide(
 			Layer.succeed(PlanetScaleWebhookQueue, {
 				// The queue carries the encoded body; decode it back to the job the producer built.
@@ -484,7 +486,10 @@ describe("PlanetScaleWebhookRouter", () => {
 
 			const post = (timestamp: number | null | undefined) => {
 				const body = JSON.stringify({
-					...(timestamp === undefined ? undefined : { timestamp }),
+					...Option.match(Option.fromUndefinedOr(timestamp), {
+						onNone: () => undefined,
+						onSome: (timestamp) => ({ timestamp }),
+					}),
 					event: "branch.out_of_memory",
 					organization: "acme",
 					database: "shop",

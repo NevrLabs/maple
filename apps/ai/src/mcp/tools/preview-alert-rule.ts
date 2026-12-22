@@ -8,10 +8,10 @@ import { Number as Num, Effect, Option, Schema, Struct, Array as Arr, String as 
 import { IsoDateTimeString } from "@maple/domain"
 import { AlertRulePreviewRequest, type AlertRulePreviewResponse } from "@maple/domain/http"
 import { scopeAllows } from "@maple/domain/http/v2"
-import { PreviewAlertRuleOutput } from "@maple/domain/mcp-outputs"
+import { PreviewAlertRuleOutput } from "@maple/mcp-outputs"
 import { rawAlertPerformanceHints, rawAlertSampleCountWarning } from "@maple/domain/raw-sql"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
+import { AlertsService } from "@maple/backend-alerting/AlertsService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
@@ -286,7 +286,10 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 			})
 
 			return {
-				...(params.rule_id === undefined ? undefined : { ruleId: params.rule_id }),
+				...Option.match(Option.fromUndefinedOr(params.rule_id), {
+					onNone: () => undefined,
+					onSome: (rule_id) => ({ ruleId: rule_id }),
+				}),
 				timeRange: { start: st, end: et },
 				truncatedToStart: preview.truncatedToStart,
 				windowMinutes: preview.windowMinutes,
@@ -311,17 +314,19 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 					start: span.start,
 					end: span.end,
 				})),
-				...(preview.seriesFailure === undefined
-					? undefined
-					: { seriesFailure: preview.seriesFailure }),
-				...(preview.queryTiming === undefined
-					? undefined
-					: {
-							queryTiming: {
-								...preview.queryTiming,
-								fitsIntervalMinutes: [...preview.queryTiming.fitsIntervalMinutes],
-							},
-						}),
+				...Option.match(Option.fromUndefinedOr(preview.seriesFailure), {
+					onNone: () => undefined,
+					onSome: (seriesFailure) => ({ seriesFailure }),
+				}),
+				...Option.match(Option.fromUndefinedOr(preview.queryTiming), {
+					onNone: () => undefined,
+					onSome: (queryTiming) => ({
+						queryTiming: {
+							...queryTiming,
+							fitsIntervalMinutes: [...queryTiming.fitsIntervalMinutes],
+						},
+					}),
+				}),
 				...(ruleRequest.signalType === "raw_query" && ruleRequest.rawQuerySql != null
 					? { performanceHints: [...rawAlertPerformanceHints(ruleRequest.rawQuerySql)] }
 					: undefined),
@@ -340,9 +345,10 @@ export function registerPreviewAlertRuleTool(server: McpToolRegistrar) {
 						preview.truncatedToStart !== null,
 						{
 							signalType: ruleRequest.signalType,
-							...(ruleRequest.rawQuerySql === undefined
-								? undefined
-								: { rawQuerySql: ruleRequest.rawQuerySql }),
+							...Option.match(Option.fromUndefinedOr(ruleRequest.rawQuerySql), {
+								onNone: () => undefined,
+								onSome: (rawQuerySql) => ({ rawQuerySql }),
+							}),
 							minimumSampleCount: ruleRequest.minimumSampleCount ?? 0,
 						},
 					),

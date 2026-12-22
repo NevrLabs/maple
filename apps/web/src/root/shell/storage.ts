@@ -3,7 +3,21 @@
  * read once before the first render (`readShellFlags`) and written back as plain Effects.
  */
 import { readLocalStorage, writeLocalStorage } from "@maple/ui/lib/local-storage"
-import { Number as Num, Array as Arr, Effect, Option, Record as Rec, Schema, String as Str } from "effect"
+import {
+	decodeRememberedCustomer,
+	REMEMBERED_BILLING_PREFIX,
+	type RememberedBilling,
+} from "../../kit/billing/remembered-billing"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	Effect,
+	Option,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
 import { readDashboardFavorites } from "./favorites"
 import { NavSurface } from "./nav"
 import { detectPlatform, Platform } from "./shortcuts"
@@ -20,13 +34,17 @@ export const THEME_STORAGE_KEY = "maple-theme"
 export const NO_SCHEDULES_STORAGE_PREFIX = "maple.oncall.no-schedules."
 /** `maple.ios-app-prompt.dismissed.<userId>`: that user closed the card here. */
 export const IOS_PROMPT_STORAGE_PREFIX = "maple.ios-app-prompt.dismissed."
+/** `maple.billing.trial-offer.dismissed.<orgId>`: the "your data is flowing" card ask was closed. */
+export const TRIAL_OFFER_STORAGE_PREFIX = "maple.billing.trial-offer.dismissed."
 /** `useSessionDismiss("quota-banner-approaching")`. */
 export const QUOTA_DISMISS_KEY = "quota-banner-approaching"
 
 /** `max-md`: below 768px the sidebar is a sheet. */
 export const MOBILE_QUERY = "(max-width: 767px)"
-/** `PageLayout`'s `useMediaQuery("max-lg")`: below 1024px the page rails are sheets. */
-export const FILTER_COLLAPSED_QUERY = "(max-width: 1023px)"
+/** Below `xl` (1280px) the page rails are sheets: docked sooner, they leave the page under 500px. */
+export const FILTER_COLLAPSED_QUERY = "(max-width: 1279px)"
+/** Below `lg` (1024px) an open sidebar leaves the page under two thirds of the window. */
+export const NARROW_QUERY = "(max-width: 1023px)"
 /** `useMediaQuery("max-sm")`, which a few page layouts branch on. */
 export const SMALL_QUERY = "(max-width: 639px)"
 
@@ -41,7 +59,7 @@ export class ShellStorageError extends Schema.TaggedError<ShellStorageError>()(
 
 /** Persisted shell state, read before the first render. */
 export type ShellFlags = Readonly<{
-	/** The `sidebar_state` cookie; absent is open. */
+	/** The `sidebar_state` cookie; absent is open, or collapsed below `lg`. */
 	isSidebarOpen?: boolean
 	isMobile: boolean
 	isFilterCollapsed?: boolean
@@ -52,8 +70,10 @@ export type ShellFlags = Readonly<{
 	collapsedNavGroups?: ReadonlyArray<string>
 	noScheduleOrgs?: Readonly<Record<string, number>>
 	rememberedSurfaces?: Readonly<Record<string, ReadonlyArray<NavSurface>>>
+	rememberedBilling?: Readonly<Record<string, RememberedBilling>>
 	isQuotaApproachingDismissed?: boolean
 	iosPromptDismissedUsers?: ReadonlyArray<string>
+	trialOfferDismissedOrgs?: ReadonlyArray<string>
 	platform?: Platform
 }>
 
@@ -112,17 +132,23 @@ export const readQuotaApproachingDismissed: Effect.Effect<boolean> = Effect.sync
 	() => window.sessionStorage.getItem(QUOTA_DISMISS_KEY) === "1",
 ).pipe(Effect.orElseSucceed(() => false))
 
-/** `SaveSidebarState`'s cookie: open unless the last toggle collapsed it (as Maple Local reads it). */
-export const isSidebarOpenIn = (cookie: string): boolean =>
-	!Arr.contains(Str.split("; ")(cookie), "sidebar_state=false")
+/** `SaveSidebarState`'s cookie; with no toggle saved, open unless the window is narrow (as Maple Local reads it). */
+export const isSidebarOpenIn = (cookie: string, isNarrow: boolean): boolean => {
+	const entries = Str.split("; ")(cookie)
+	return isNarrow
+		? Arr.contains(entries, "sidebar_state=true")
+		: !Arr.contains(entries, "sidebar_state=false")
+}
 
 /** Persisted shell UI state, read once before the first render. */
 export const readShellFlags: Effect.Effect<ShellFlags> = Effect.gen(function* () {
-	const dismissedIos = yield* readPrefixed(IOS_PROMPT_STORAGE_PREFIX, (raw) =>
-		raw === "1" ? Option.some(true) : Option.none(),
-	)
+	const isMarked = (raw: string) => (raw === "1" ? Option.some(true) : Option.none())
+	const dismissedIos = yield* readPrefixed(IOS_PROMPT_STORAGE_PREFIX, isMarked)
+	const customers = yield* readPrefixed(REMEMBERED_BILLING_PREFIX, decodeRememberedCustomer)
+	const nowMs = yield* Clock.currentTimeMillis
+	const dismissedTrialOffers = yield* readPrefixed(TRIAL_OFFER_STORAGE_PREFIX, isMarked)
 	return {
-		isSidebarOpen: isSidebarOpenIn(document.cookie),
+		isSidebarOpen: isSidebarOpenIn(document.cookie, window.matchMedia(NARROW_QUERY).matches),
 		isMobile: window.matchMedia(MOBILE_QUERY).matches,
 		isFilterCollapsed: window.matchMedia(FILTER_COLLAPSED_QUERY).matches,
 		isBelowSm: window.matchMedia(SMALL_QUERY).matches,
@@ -140,8 +166,11 @@ export const readShellFlags: Effect.Effect<ShellFlags> = Effect.gen(function* ()
 			INFRA_SURFACES_STORAGE_PREFIX,
 			Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(NavSurface))),
 		),
+		// Stamped with this visit, so a trial counts its days from today.
+		rememberedBilling: Rec.map(customers, (customer) => ({ customer, readAtMs: nowMs })),
 		isQuotaApproachingDismissed: yield* readQuotaApproachingDismissed,
 		iosPromptDismissedUsers: Rec.keys(dismissedIos),
+		trialOfferDismissedOrgs: Rec.keys(dismissedTrialOffers),
 		platform: detectPlatform(),
 	}
 })
@@ -192,6 +221,9 @@ export const saveSidebarState = (isOpen: boolean) =>
 export const dismissQuotaBanner = Effect.ignore(
 	Effect.sync(() => window.sessionStorage.setItem(QUOTA_DISMISS_KEY, "1")),
 )
+
+export const saveTrialOfferDismissed = (orgId: string) =>
+	Effect.sync(() => writeLocalStorage(`${TRIAL_OFFER_STORAGE_PREFIX}${orgId}`, "1"))
 
 export const saveIosPromptDismissed = (userId: string) =>
 	Effect.sync(() => writeLocalStorage(`${IOS_PROMPT_STORAGE_PREFIX}${userId}`, "1"))

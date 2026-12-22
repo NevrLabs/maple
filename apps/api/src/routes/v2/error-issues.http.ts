@@ -28,11 +28,11 @@ import type {
 	ErrorValidationError,
 } from "@maple/domain/http"
 import { Number as Num, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
-import { ErrorIssueMergeService } from "@maple/backend/services/errors/ErrorIssueMergeService"
-import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
+import { ErrorIssueMergeService } from "@maple/backend-errors/ErrorIssueMergeService"
+import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
 const toV2Actor = (actor: ActorDocument): V2ErrorIssueActor => toSnakeKeys(actor)
@@ -50,6 +50,10 @@ export const toV2Issue = (issue: ErrorIssueDocument): V2ErrorIssue => {
 const toV2Incident = (incident: ErrorIncidentDocument): V2ErrorIncident => ({
 	object: "error_incident",
 	...toSnakeKeys(incident),
+	// Keep `reason` within the pre-change closed enum so shipped iOS builds never
+	// fail to decode issue details; newer clients read `open_reason` for `reopened`.
+	reason: incident.reason === "reopened" ? "first_seen" : incident.reason,
+	open_reason: incident.reason,
 })
 
 export const toV2IssueDetail = (detail: ErrorIssueDetailResponse): V2ErrorIssueDetail => ({
@@ -142,10 +146,14 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 					const sort = query.sort ?? "last_seen"
 					const cursor = yield* decodeCursor(query.cursor, sort)
 					const response = yield* readModels.listIssues(tenant.orgId, {
-						...(query.workflow_state === undefined
-							? undefined
-							: { workflowState: query.workflow_state }),
-						...(query.severity === undefined ? undefined : { severity: query.severity }),
+						...Option.match(Option.fromUndefinedOr(query.workflow_state), {
+							onNone: () => undefined,
+							onSome: (workflow_state) => ({ workflowState: workflow_state }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.severity), {
+							onNone: () => undefined,
+							onSome: (severity) => ({ severity }),
+						}),
 						kind: query.kind,
 						service: query.service_name,
 						fingerprintHashes: parseFingerprintHashes(query.fingerprint_hash),
@@ -156,11 +164,16 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 						actionable: query.actionable === "true",
 						stateGroup: query.state,
 						search:
-							(query.search === undefined ? undefined : Str.trim(query.search)) || undefined,
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(query.search), Str.trim),
+							) || undefined,
 						includeArchived: query.include_archived === "true",
 						sort,
 						limit: query.limit ?? 20,
-						...(cursor === undefined ? undefined : { cursor }),
+						...Option.match(Option.fromUndefinedOr(cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({ cursor }),
+						}),
 					})
 
 					return {
@@ -218,10 +231,12 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 			.handle("claim", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const { orgId, actorId } = yield* callerActor
-					const leaseMs =
-						payload.lease_duration_seconds === undefined
-							? undefined
-							: Num.multiply(payload.lease_duration_seconds, 1000)
+					const leaseMs = Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(payload.lease_duration_seconds),
+							(lease_duration_seconds) => Num.multiply(lease_duration_seconds, 1000),
+						),
+					)
 					const issue = yield* errors.claimIssue(orgId, actorId, params.id, leaseMs)
 					return toV2Issue(issue)
 				}).pipe(
@@ -235,7 +250,12 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 			.handle("release", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const { orgId, actorId } = yield* callerActor
-					const issue = yield* workflow.releaseIssue(orgId, actorId, params.id, toCamelKeys(payload))
+					const issue = yield* workflow.releaseIssue(
+						orgId,
+						actorId,
+						params.id,
+						toCamelKeys(payload),
+					)
 					return toV2Issue(issue)
 				}).pipe(
 					Effect.catchTags({
@@ -279,7 +299,10 @@ export const HttpV2ErrorIssuesLive = HttpApiBuilder.group(MapleApiV2, "errorIssu
 						params.id,
 						payload.severity ?? null,
 						{
-							...(payload.note === undefined ? undefined : { note: payload.note }),
+							...Option.match(Option.fromUndefinedOr(payload.note), {
+								onNone: () => undefined,
+								onSome: (note) => ({ note }),
+							}),
 							source: "manual",
 						},
 					)

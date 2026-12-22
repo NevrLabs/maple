@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { MongodbCostConnectionService } from "@maple/backend/services/cost/MongodbCostConnectionService"
+import { MongodbCostConnectionService } from "@maple/backend-cost/MongodbCostConnectionService"
 import { removeCostConnection, saveCostConnection } from "./cost-connection-handlers"
 
 export const HttpMongodbCostLive = HttpApiBuilder.group(MapleInternalApi, "mongodbCost", (handlers) =>

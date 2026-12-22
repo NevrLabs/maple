@@ -8,7 +8,7 @@
 // use `uniq[If](SessionId)`. Page views come from append-only navigation events.
 // WHERE clauses use only columns written identically to both session versions.
 
-import { Number as Num, Array as Arr, Record as Rec, String as Str, type DateTime } from "effect"
+import { Number as Num, Array as Arr, Record as Rec, String as Str, type DateTime, Option } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import {
 	param,
@@ -257,7 +257,9 @@ type SessionIdsQuery = CHQuery<ColumnDefs, { readonly sessionId: string }>
 
 /** Narrows a semi-join's own scan to `within`, when given, so its set stays as small as its use. */
 function withinSessions(sessionId: CH.Expr<string>, within?: SessionIdsQuery): CH.Condition | undefined {
-	return within === undefined ? undefined : inSubquery(sessionId, within)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(within), (within) => inSubquery(sessionId, within)),
+	)
 }
 
 /**
@@ -879,15 +881,17 @@ function visitEventSemiJoin(
 	filters: WebAnalyticsFilters,
 ): CH.Condition | undefined {
 	const fired = eventSemiJoin(sessionId, filters)
-	return fired === undefined
-		? undefined
-		: CH.or(
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(fired), (fired) =>
+			CH.or(
 				fired,
 				inSubquery(
 					sessionId,
 					cookielessVisitSessionsQuery({ ...filters, host: undefined, pagePath: undefined }),
 				),
-			)
+			),
+		),
+	)
 }
 
 /** WHERE conditions for the page-view queries over raw `session_events`. */
@@ -1129,7 +1133,7 @@ export function webAnalyticsPageviewsTimeseriesQuery(
 ): CHQuery<ColumnDefs, WebAnalyticsPageviewsTimeseriesOutput> {
 	const bucketSeconds = opts.bucketSeconds ?? 3600
 	return opts.useProductEvents
-		? from(Datasources.productEvents, "e")
+		? from(Datasources.productEvents)
 				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
 					e.SessionId.eq(v.sessionId),
 				)
@@ -1142,7 +1146,7 @@ export function webAnalyticsPageviewsTimeseriesQuery(
 				.groupBy("bucket")
 				.orderBy(["bucket", "asc"])
 				.format("JSON")
-		: from(Datasources.sessionEvents, "e")
+		: from(Datasources.sessionEvents)
 				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
 					e.SessionId.eq(v.sessionId),
 				)
@@ -1185,7 +1189,7 @@ export function webAnalyticsPagesQuery(
 ): CHQuery<ColumnDefs, WebAnalyticsPagesOutput> {
 	const limit = opts.limit ?? 100
 	return opts.useProductEvents
-		? from(Datasources.productEvents, "e")
+		? from(Datasources.productEvents)
 				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
 					e.SessionId.eq(v.sessionId),
 				)
@@ -1200,7 +1204,7 @@ export function webAnalyticsPagesQuery(
 				.orderBy(["pageViews", "desc"])
 				.limit(limit)
 				.format("JSON")
-		: from(Datasources.sessionEvents, "e")
+		: from(Datasources.sessionEvents)
 				.leftJoinQuery(cookielessVisitKeysQuery(opts), VISIT_ALIAS, (e, v) =>
 					e.SessionId.eq(v.sessionId),
 				)
@@ -1254,12 +1258,14 @@ export function webAnalyticsEntryPagesQuery(
 		}))
 		.where(($) => [
 			$.entryPath.neq(""),
-			opts.entryPaths === undefined
-				? undefined
-				: CH.inList(
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(opts.entryPaths), (entryPaths) =>
+					CH.inList(
 						compileFnCall<string>("replaceRegexpAll", $.entryPath, "/{2,}", "/"),
-						Arr.map(opts.entryPaths, Str.replace(/\/{2,}/g, "/")),
+						Arr.map(entryPaths, Str.replace(/\/{2,}/g, "/")),
 					),
+				),
+			),
 		])
 		.groupBy("host", "entryPath")
 		.orderBy(["sessions", "desc"])

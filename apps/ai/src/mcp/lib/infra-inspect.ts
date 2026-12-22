@@ -5,12 +5,7 @@ import type { InfraMetric } from "@maple/domain/infra-rollup"
 import { formatPercent } from "./format"
 import { formatBytes } from "./infra-render"
 import { WarehouseExecutor, type WarehouseExecutorError } from "@maple/query-engine/observability"
-import type {
-	InfraEntityKind,
-	InfraEntityRow,
-	InfraKindSection,
-	InfraSeriesStats,
-} from "@maple/domain/mcp-outputs"
+import type { InfraEntityKind, InfraEntityRow, InfraKindSection, InfraSeriesStats } from "@maple/mcp-outputs"
 import {
 	WORKLOAD_KINDS,
 	bucketSecondsFor,
@@ -183,7 +178,10 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 			case "pod": {
 				const pod = {
 					podName: target.name,
-					...(target.namespace === undefined ? undefined : { namespace: target.namespace }),
+					...Option.match(Option.fromUndefinedOr(target.namespace), {
+						onNone: () => undefined,
+						onSome: (namespace) => ({ namespace }),
+					}),
 				}
 				const podSeries = (metricName: InfraMetric) =>
 					series(
@@ -209,9 +207,10 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 							CH.compile(
 								CH.podRestartsQuery({
 									podNames: [target.name],
-									...(target.namespace === undefined
-										? undefined
-										: { namespace: target.namespace }),
+									...Option.match(Option.fromUndefinedOr(target.namespace), {
+										onNone: () => undefined,
+										onSome: (namespace) => ({ namespace }),
+									}),
 								}),
 								params,
 							),
@@ -250,7 +249,10 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 						lastSeen: iso(summary.lastSeen),
 						...(summary.namespace ? { namespace: summary.namespace } : undefined),
 						...(summary.nodeName ? { node: summary.nodeName } : undefined),
-						...(workloadKind === undefined ? undefined : { workload, workloadKind }),
+						...Option.match(Option.fromUndefinedOr(workloadKind), {
+							onNone: () => undefined,
+							onSome: (workloadKind) => ({ workload, workloadKind }),
+						}),
 						cpuCores: summary.cpuUsage,
 						cpu: summary.cpuLimitPct,
 						memory: summary.memoryLimitPct,
@@ -451,7 +453,10 @@ export const inspectInfra = (target: InspectTarget, window: InfraWindow) =>
 			case "container": {
 				const container = {
 					containerName: target.name,
-					...(target.host === undefined ? undefined : { hostName: target.host }),
+					...Option.match(Option.fromUndefinedOr(target.host), {
+						onNone: () => undefined,
+						onSome: (host) => ({ hostName: host }),
+					}),
 				}
 				const [summary, counters, cpu, memory] = yield* Effect.all(
 					[
@@ -555,9 +560,10 @@ const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 							CH.workloadDetailSummaryQuery({
 								kind,
 								workloadName: target.name,
-								...(target.namespace === undefined
-									? undefined
-									: { namespace: target.namespace }),
+								...Option.match(Option.fromUndefinedOr(target.namespace), {
+									onNone: () => undefined,
+									onSome: (namespace) => ({ namespace }),
+								}),
 								tier,
 							}),
 							rollupParams,
@@ -573,7 +579,10 @@ const inspectWorkload = (target: InspectTarget, window: InfraWindow) =>
 		const workload = {
 			kind,
 			workloadName: target.name,
-			...(target.namespace === undefined ? undefined : { namespace: target.namespace }),
+			...Option.match(Option.fromUndefinedOr(target.namespace), {
+				onNone: () => undefined,
+				onSome: (namespace) => ({ namespace }),
+			}),
 		}
 		const seriesParams = { ...params, bucketSeconds: bucketSecondsFor(window) }
 		const workloadSeries = (metricName: InfraMetric) =>

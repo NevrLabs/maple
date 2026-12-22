@@ -1,6 +1,6 @@
 import type { McpToolRegistrar } from "./types"
-import { Number as Num, Array as Arr, Effect, Schema } from "effect"
-import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
+import { Number as Num, Array as Arr, Effect, Schema, Option } from "effect"
+import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
 import { ALERT_SILENCE_STATUSES, formatSilenceMatchers, toAlertSilenceRow } from "../lib/alert-silences"
@@ -68,7 +68,10 @@ export function registerListAlertSilencesTool(server: McpToolRegistrar) {
 			return {
 				silences: Arr.map(shown, toAlertSilenceRow),
 				total: shown.length,
-				...(params.status === undefined ? undefined : { status: params.status }),
+				...Option.match(Option.fromUndefinedOr(params.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ status }),
+				}),
 				limit: params.limit,
 				...(params.status === undefined ? undefined : { offset: params.offset }),
 				hasMore: total > shown.length,

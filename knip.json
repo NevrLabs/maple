@@ -7,13 +7,15 @@
 	"ignoreDependencies": ["@effect/language-service"],
 	"workspaces": {
 		".": {
-			// effect-audit.ts embeds both browser scripts into the dashboard HTML at runtime.
+			// effect-audit.ts embeds these browser scripts into the dashboard HTML at runtime.
 			"entry": [
 				"alchemy.run.ts",
 				"scripts/**/*.ts",
 				"scripts/oxlint-plugins/*.mjs",
 				"scripts/lib/effect-nodes.js",
-				"scripts/lib/effect-overview.js"
+				"scripts/lib/effect-overview.js",
+				"scripts/lib/pick-list.js",
+				"scripts/lib/suggest.js"
 			],
 			// These two fixtures run in a temporary project with its own dependencies (see the adjacent README).
 			"ignore": [
@@ -140,7 +142,7 @@
 			// The session model test spawns this as a process, which knip does not follow.
 			"entry": ["test/fixtures/*.ts"]
 		},
-		"packages/backend": {
+		"packages/backend-security": {
 			// The opt-in GitHub e2e test compares the dependency scanner with a locally installed osv-scanner.
 			"ignoreBinaries": ["osv-scanner"]
 		},
@@ -170,6 +172,17 @@
 		"lib/alchemy-portless": {
 			// The dev-sidecar entry alchemy loads by URL, not by import.
 			"entry": ["src/Local.ts"]
+		},
+		"packages/probes": {
+			// The private SDK publishes compiled entry points. The loader injects the Effect hook
+			// by URL, and the checkout and packed-consumer harnesses execute files by path.
+			"entry": [
+				"src/index.ts",
+				"src/effect.ts",
+				"src/effect-hook.ts",
+				"bench/checkout/service.ts",
+				"test/effect-export.mjs"
+			]
 		},
 		"packages/query-client": {
 			"entry": ["src/**/*.test-d.ts"]

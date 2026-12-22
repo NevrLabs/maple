@@ -45,12 +45,14 @@ export const AnalyticsMessage = UiSchema.TaggedEnum({
 	ClickedResetTimeRange: {},
 	ClickedRetrySummary: {},
 	ClickedRetryBreakdowns: {},
+	ClickedRetryPages: {},
 	/** The one page block shown when summary and breakdowns fail the same way: retries both. */
 	ClickedRetrySummaryAndBreakdowns: {},
 	ClickedRetryAiReferrals: {},
 	ClickedRetryAiCrawlers: {},
 	/** The Search tab rail's events read. */
 	ClickedRetryEvents: {},
+	ClickedRetryTraceSamples: {},
 	/** Any failed Search tab read, the status included. */
 	ClickedRetrySearch: {},
 	PickedSearchSite: { siteUrl: Schema.String },

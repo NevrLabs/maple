@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatNumber, logAttributeLines, toSecondTimestamp, untrustedText } from "../lib/format"
@@ -15,7 +15,7 @@ import {
 	logFilterScope,
 	resolveLogFilters,
 } from "../lib/log-filters"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { emptyResultHints } from "../lib/empty-result-hints"
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
@@ -35,7 +35,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 		name: "search_logs",
 		title: "Search Logs",
 		description:
-			"Individual log entries, newest first, filtered by service, environment, severity, body text, trace, span, event name, or any log or resource attribute (attribute_filters: k8s.pod.name, host.name, http.route). An entry that is an OTel event (a named, structured occurrence such as a checkout or a feature flag evaluation, sent with an event name) carries `eventName` and is shown with `event=<name>`; an ordinary log carries none. The name is read from the record itself, so entries of any age have it. Cause-bearing attributes (log.error, error.*, exception.*) are shown under each entry; include_attributes shows the whole record. When the match is too large to read, use mine_log_patterns instead. inspect_trace shows the full trace behind an entry.",
+			"Individual log entries, newest first, filtered by service, environment, severity, body text, trace, span, event name, or any log or resource attribute (attribute_filters: k8s.pod.name, host.name, http.route). An entry that is an OTel event (a named, structured occurrence such as a checkout or a feature flag evaluation, sent with an event name) carries `eventName` and is shown with `event=<name>`; an ordinary log carries none. The name is read from the record itself, so entries of any age have it. Cause-bearing attributes (log.error, error.*, exception.*) are shown under each entry; include_attributes shows the whole record. When the match is too large to read, use mine_log_patterns instead. inspect_trace shows the full trace behind an entry. Freshly ingested logs take ~30s to appear.",
 		parameters: Schema.Struct({
 			...WINDOW.fields,
 			service: P.service(),
@@ -94,7 +94,7 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 				offset: params.offset,
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("search_logs")),
+				Effect.catchTags(warehouseToMcpHandlers("search_logs")),
 			)
 
 			yield* Effect.annotateCurrentSpan("result.rowCount", result.logs.length)
@@ -105,11 +105,13 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 							...(yield* emptyResultHints(
 								{
 									service: params.service,
-									...(params.environment === undefined
-										? undefined
-										: { environments: [params.environment] }),
+									...Option.match(Option.fromUndefinedOr(params.environment), {
+										onNone: () => undefined,
+										onSome: (environment) => ({ environments: [environment] }),
+									}),
 								},
 								{ startTime: st, endTime: et },
+								{ source: "logs" },
 							)),
 							...resolved.emptyHints,
 						]
@@ -140,10 +142,14 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 					...(Rec.keys(l.keyAttributes).length > 0
 						? { keyAttributes: l.keyAttributes }
 						: undefined),
-					...(l.attributes === undefined ? undefined : { attributes: l.attributes }),
-					...(l.resourceAttributes === undefined
-						? undefined
-						: { resourceAttributes: l.resourceAttributes }),
+					...Option.match(Option.fromUndefinedOr(l.attributes), {
+						onNone: () => undefined,
+						onSome: (attributes) => ({ attributes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(l.resourceAttributes), {
+						onNone: () => undefined,
+						onSome: (resourceAttributes) => ({ resourceAttributes }),
+					}),
 				})),
 				filters: resolved.filters,
 				...(decisions.length > 0 ? { decisions } : undefined),
@@ -213,27 +219,28 @@ export function registerSearchLogsTool(server: McpToolRegistrar) {
 				scope,
 				notices,
 				blocks: [doc.untrusted(Arr.join(lines, "\n"))],
-				...(nextOffset === undefined
-					? undefined
-					: {
-							truncation: {
-								shown: output.logs.length,
-								total: output.totalCount,
-								noun: "logs",
-								next: doc.next(
-									"search_logs",
-									{
-										start_time: output.timeRange.start,
-										end_time: output.timeRange.end,
-										...logFilterArgs(filters),
-										...(fullRecords ? { include_attributes: true } : undefined),
-										limit: pagination?.limit,
-										offset: nextOffset,
-									},
-									"the next page",
-								),
-							},
-						}),
+				...Option.match(Option.fromUndefinedOr(nextOffset), {
+					onNone: () => undefined,
+					onSome: (nextOffset) => ({
+						truncation: {
+							shown: output.logs.length,
+							total: output.totalCount,
+							noun: "logs",
+							next: doc.next(
+								"search_logs",
+								{
+									start_time: output.timeRange.start,
+									end_time: output.timeRange.end,
+									...logFilterArgs(filters),
+									...(fullRecords ? { include_attributes: true } : undefined),
+									limit: pagination?.limit,
+									offset: nextOffset,
+								},
+								"the next page",
+							),
+						},
+					}),
+				}),
 				next: [
 					...Arr.map(traceLogs, (l) =>
 						doc.next(

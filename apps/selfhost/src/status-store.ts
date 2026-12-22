@@ -13,7 +13,7 @@ import type {
 	StatusPageBucket,
 	StatusPageKvListResult,
 	StatusPageKvNamespace,
-} from "@maple/backend/services/status-pages/StatusPageStore"
+} from "@maple/backend-alerting/status-pages/StatusPageStore"
 
 type Db = InstanceType<typeof Bun.SQL>
 

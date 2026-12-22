@@ -1,5 +1,5 @@
 import { Array as Arr, Effect, Number as Num, Option, Schema } from "effect"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import {
 	describeQuerySpecDecodeError,
 	MAX_TRACES_LIST_OFFSET,
@@ -11,7 +11,7 @@ import {
 	traceIndexMeasures,
 	type TraceIndexMeasure,
 } from "@maple/query-engine/observability"
-import { TraceGenAiSummary } from "@maple/domain/mcp-outputs"
+import { TraceGenAiSummary } from "@maple/mcp-outputs"
 import { McpInvalidInputError, McpQueryBudgetError } from "../tools/types"
 import { CurrentMcpTenant } from "../tenant"
 import { warehouseReadToMcpHandlers } from "./map-warehouse-error"

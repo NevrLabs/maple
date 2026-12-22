@@ -1,13 +1,13 @@
 import { Number as Num, Array as Arr, Effect, Schema, String as Str } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
-import { Env } from "@maple/backend/platform/Env"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
+import { Env } from "@maple/backend-platform/Env"
 import {
 	MCP_OAUTH_SCOPE,
 	McpOAuthProtocolError,
 	McpOAuthRateLimitError,
 	McpOAuthService,
-} from "@maple/backend/services/auth/McpOAuthService"
+} from "@maple/backend-core/auth/McpOAuthService"
 import { clientIpFromRequest } from "../http/client-ip"
 
 const RegistrationRequest = Schema.Struct({
@@ -184,20 +184,18 @@ export const OAuthDiscoveryRouter = HttpRouter.use((router) =>
 			Effect.gen(function* () {
 				const native = yield* HttpServerRequest.toWeb(request)
 				const url = new URL(native.url)
+				const state = url.searchParams.get("state")
+				const scope = url.searchParams.get("scope")
 				const result = yield* oauth.startAuthorization(
 					{
 						clientId: url.searchParams.get("client_id") ?? "",
 						redirectUri: url.searchParams.get("redirect_uri") ?? "",
 						responseType: url.searchParams.get("response_type") ?? "",
-						...(url.searchParams.get("state")
-							? { state: url.searchParams.get("state")! }
-							: undefined),
+						...(state ? { state } : undefined),
 						codeChallenge: url.searchParams.get("code_challenge") ?? "",
 						codeChallengeMethod: url.searchParams.get("code_challenge_method") ?? "",
 						resource: url.searchParams.get("resource") ?? "",
-						...(url.searchParams.get("scope")
-							? { scope: url.searchParams.get("scope")! }
-							: undefined),
+						...(scope ? { scope } : undefined),
 						// RFC 8707 audience binding: the token minted from this grant is
 						// bound to `resource`, so it must be Maple's canonical server
 						// identity — the same value `/.well-known/oauth-protected-resource`
@@ -240,12 +238,13 @@ export const OAuthDiscoveryRouter = HttpRouter.use((router) =>
 					return oauthJson(response)
 				}
 				if (grantType === "refresh_token") {
+					const scope = form.get("scope")
 					const response = yield* oauth.refresh(
 						{
 							refreshToken: yield* requireFormValue(form, "refresh_token"),
 							clientId,
 							resource,
-							...(form.get("scope") ? { scope: form.get("scope")! } : undefined),
+							...(scope ? { scope } : undefined),
 						},
 						key,
 					)

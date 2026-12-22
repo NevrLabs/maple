@@ -70,7 +70,9 @@ const NoTeamData = (h: H) =>
 	})
 
 const NoMembers = (h: H, search: Search, team: CodeReviewTeam) => {
-	if (search.repo === undefined && team.totals.runnerMs === 0) return NoTeamData(h)
+	// `activity` covers a year whatever the window, so a quiet week is not a missing setup.
+	if (search.repo === undefined && team.totals.runnerMs === 0 && team.activity.length === 0)
+		return NoTeamData(h)
 	if (search.repo !== undefined)
 		return FilteredEmpty(h, {
 			noun: "team members",
@@ -147,6 +149,7 @@ export const teamImpl: Parameters<typeof TeamDef.make>[0] = {
 		const filters = CodeReviewFilters(h, {
 			id: FRAME_ID,
 			search,
+			timeZone: context.timeZone,
 			githubStatus: valueOf(queries.github),
 			reviewedOnly: false,
 			kind: "author",
@@ -168,7 +171,6 @@ export const teamImpl: Parameters<typeof TeamDef.make>[0] = {
 			h,
 			{
 				active: "team",
-				search,
 				toolbar: filters.actions,
 				// The repository alone: the team is everyone, never one author.
 				filters: filters.filters.slice(0, 1),

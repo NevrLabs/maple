@@ -1,9 +1,6 @@
 import { Array as Arr, Record as Rec, Schema } from "effect"
 import { createOrgFixturePage } from "../../pages/onboarding/create-org/fixtures"
-import {
-	type QuickStartFixture,
-	quickStartFixturePage,
-} from "../../pages/onboarding/quick-start/fixtures"
+import { type QuickStartFixture, quickStartFixturePage } from "../../pages/onboarding/quick-start/fixtures"
 import type { QuickStartProps } from "../../pages/onboarding/quick-start/model"
 import {
 	DEFAULT_QUICK_START_STATE,
@@ -16,11 +13,12 @@ import { fixtureNativeContext } from "../../context"
 
 // `/lab/onboarding`: the quick-start screen (Effect UI) over fake requests, with a sample catalog;
 // checkout, the region save and invites are simulated and nothing is saved. `?step=stack` opens a
-// later step (`org` is the create-org screen, `region` the region step). `&agent=waiting|progress|
+// later step (`org` is the create-org screen, `region` the region step, `trial` the trial starting,
+// `plan` the cards when it could not). `&agent=waiting|progress|
 // completed|expired|unclaimed|control` seeds the connect step's agent run; `&data=arriving` has
 // traces, logs and Cloudflare arrive. Reload the page to start over.
 
-const LAB_STEPS = ["org", "region", ...STEP_IDS] as const
+const LAB_STEPS = ["org", "region", "trial", ...STEP_IDS] as const
 const Step = Schema.Literals(LAB_STEPS)
 type LabStep = typeof Step.Type
 
@@ -30,10 +28,13 @@ const PROPS: QuickStartProps = {
 	hasPlan: true,
 	isPlanActive: true,
 	offer: "Trial",
+	trialEndsAt: Date.UTC(2027, 0, 5, 12),
+	canManageBilling: true,
 	isCheckoutReturn: false,
 	orgName: "Acme",
 	timeZone: "UTC",
-	connectContext: fixtureNativeContext({ orgId: "org_lab", timeZone: "UTC" }),
+	canEmailSetup: true,
+	connectContext: fixtureNativeContext({ orgId: "org_lab", timeZone: "UTC", hasSmartAlerts: true }),
 }
 
 /** The steps before `step` done, with a sample stack picked past the stack step. */
@@ -59,6 +60,7 @@ const fixtureOf = (step: StepId, agent: LabAgentState, isArriving: boolean): Qui
 	present: isArriving ? ["traces", "logs"] : [],
 	connected: isArriving ? { cloudflare: true } : {},
 	invitations: [],
+	trial: "refused",
 })
 
 const Flags = Schema.Struct({ step: Step, agent: LabAgentState, isArriving: Schema.Boolean })
@@ -79,6 +81,12 @@ const buildPage = (flags: Flags) => {
 				needsRegion: true,
 				hasPlan: false,
 			})
+		case "trial":
+			return labMount(
+				"onboarding-trial",
+				quickStartFixturePage({ ...fixtureOf("plan", "none", false), trial: "starting" }),
+				{ ...PROPS, hasPlan: false, isPlanActive: false },
+			)
 		case "plan":
 			return labMount("onboarding-plan", quickStartFixturePage(fixtureOf("plan", "none", false)), {
 				...PROPS,

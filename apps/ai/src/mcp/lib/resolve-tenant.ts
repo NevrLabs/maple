@@ -1,10 +1,10 @@
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { HttpServerRequest } from "effect/http"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { Env } from "@maple/backend/platform/Env"
-import { API_KEY_PREFIX } from "@maple/backend/platform/credential-tokens"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { Env } from "@maple/backend-platform/Env"
+import { API_KEY_PREFIX } from "@maple/backend-platform/credential-tokens"
 import { ActorId, OrgId, RoleName, UserId, type TenantContext as McpTenantContext } from "@maple/domain/http"
 import { INVESTIGATION_READ_FAMILIES, missingReadScopes, scopeAllows } from "@maple/domain/http/v2"
 import {
@@ -170,7 +170,10 @@ const resolveSessionTenant = Effect.fn("McpTenant.resolveSessionTenant")(functio
 		userId: tenant.userId,
 		roles: [...tenant.roles],
 		permissions: tenant.permissions,
-		...(tenant.namespaces !== undefined ? { namespaces: tenant.namespaces } : undefined),
+		...Option.match(Option.fromUndefinedOr(tenant.namespaces), {
+			onNone: () => undefined,
+			onSome: (namespaces) => ({ namespaces }),
+		}),
 		authMode: tenant.authMode,
 		rateLimitCredentialId: `user:${tenant.userId}`,
 	} satisfies McpAuthenticatedTenant
@@ -279,7 +282,10 @@ export const resolveMcpTenantContext = Effect.fn("McpTenant.resolveMcpTenantCont
 				userId: validUserId,
 				roles: resolved.roles ?? apiKeyDefaultRoles,
 				permissions: resolved.permissions,
-				...(resolved.namespaces !== undefined ? { namespaces: resolved.namespaces } : undefined),
+				...Option.match(Option.fromUndefinedOr(resolved.namespaces), {
+					onNone: () => undefined,
+					onSome: (namespaces) => ({ namespaces }),
+				}),
 				authMode: "self_hosted",
 				rateLimitCredentialId: `key:${resolved.keyId}`,
 				...(isMcpOAuthToken ? undefined : { apiKeyId: resolved.keyId }),
@@ -301,7 +307,10 @@ export const resolveMcpTenantContext = Effect.fn("McpTenant.resolveMcpTenantCont
 			userId: tenant.userId,
 			roles: [...tenant.roles],
 			permissions: tenant.permissions,
-			...(tenant.namespaces !== undefined ? { namespaces: tenant.namespaces } : undefined),
+			...Option.match(Option.fromUndefinedOr(tenant.namespaces), {
+				onNone: () => undefined,
+				onSome: (namespaces) => ({ namespaces }),
+			}),
 			authMode: tenant.authMode,
 			rateLimitCredentialId: `user:${tenant.userId}`,
 		}

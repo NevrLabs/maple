@@ -21,9 +21,9 @@ import {
 	type PullRequestFile,
 	type TenantContext,
 } from "@maple/domain/http"
-import { PrChangedFilesOutput, PrContextOutput, PrFileDiffOutput } from "@maple/domain/mcp-outputs"
+import { PrChangedFilesOutput, PrContextOutput, PrFileDiffOutput } from "@maple/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
-import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
+import { VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
 import { fromVcsLookupError, type VcsLookupError } from "../lib/source-errors"
 import * as P from "../lib/params"
 import { doc, renderToolDoc, type DocBlock, type ToolDoc } from "../lib/tool-doc"

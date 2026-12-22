@@ -13,6 +13,7 @@ import {
 	currentClerkOrganization,
 } from "../../../platform/clerk"
 import { setMemberRole } from "../roles/roles"
+import { ClerkOrganizationTag, OrganizationAdminsTag } from "../../../queries/settings-general"
 import {
 	CLERK_PAGE_SIZE,
 	InvitationsTag,
@@ -75,6 +76,30 @@ const invite = (email: string, role: OrgRole, fallback: string) =>
 		),
 	)
 
+export class RetryMembersOrg extends Command.Service<RetryMembersOrg>()("members/RetryOrg", {
+	invalidates: () => [ClerkOrganizationTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export class RetryMembers extends Command.Service<RetryMembers>()("members/RetryMembers", {
+	invalidates: () => [MembersTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export class RetryInvitations extends Command.Service<RetryInvitations>()("members/RetryInvitations", {
+	invalidates: () => [InvitationsTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export class RetryRoles extends Command.Service<RetryRoles>()("members/RetryRoles", {
+	invalidates: () => [RolesTag],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
 export class InviteMember extends Command.Service<InviteMember>()("members/InviteMember", {
 	args: { email: Schema.String, role: OrgRole },
 	success: Msg,
@@ -105,8 +130,8 @@ export class TrackMemberInvited extends Command.Service<TrackMemberInvited>()("m
 export class SetMemberRole extends Command.Service<SetMemberRole>()("members/SetMemberRole", {
 	args: RoleChange.fields,
 	success: Msg,
-	// The role counts change too.
-	invalidates: () => [MembersTag, RolesTag],
+	// The role counts change too, and whether the viewer is the only admin.
+	invalidates: () => [MembersTag, RolesTag, OrganizationAdminsTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.map(
@@ -127,7 +152,7 @@ export class SetMemberRole extends Command.Service<SetMemberRole>()("members/Set
 export class RemoveMember extends Command.Service<RemoveMember>()("members/RemoveMember", {
 	args: { memberId: Schema.String, name: Schema.String },
 	success: Msg,
-	invalidates: () => [MembersTag],
+	invalidates: () => [MembersTag, RolesTag, OrganizationAdminsTag],
 }) {
 	static readonly layer = this.toLayer(
 		Effect.succeed(({ memberId, name }) =>

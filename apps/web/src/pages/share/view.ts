@@ -91,9 +91,21 @@ export const ErrorCard = (h: H, error: ShareError) => {
 				h,
 				"Too many requests",
 				"This shared dashboard is busy right now. Try again in a moment.",
+				Button(h, { variant: "outline" }, ["Try again"]).on(
+					"click",
+					ShareMessage.ClickedRetryResolve(),
+				),
 			)
 		case "Unavailable":
-			return CenteredCard(h, "This link isn't available", error.message)
+			return CenteredCard(
+				h,
+				"This link isn't available",
+				error.message,
+				Button(h, { variant: "outline" }, ["Try again"]).on(
+					"click",
+					ShareMessage.ClickedRetryResolve(),
+				),
+			)
 		case "NotFound":
 			return CenteredCard(
 				h,
@@ -140,6 +152,7 @@ const SharedTile = (h: H, inputs: BoardInputs, widget: ShareWidget) =>
 		onEmit: {
 			Measured: ({ maxDataPoints }) =>
 				ShareMessage.MeasuredTile({ widgetId: widget.id, maxDataPoints }),
+			RequestedReload: () => ShareMessage.ClickedReload(),
 		},
 	})
 

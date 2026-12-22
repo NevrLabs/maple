@@ -7,12 +7,7 @@ import { RowActionsMenu } from "@maple/views/kit/RowActionsMenu"
 import type { V2OnCallSchedule } from "@maple/domain/http/v2"
 import { pluralize } from "@maple/ui/lib/format"
 import { Array as Arr, Option } from "effect"
-import {
-	formatShiftEdge,
-	formatUntil,
-	newScheduleHref,
-	scheduleHref,
-} from "../model/shared/oncall-schedules"
+import { formatShiftEdge, formatUntil, newScheduleHref, scheduleHref } from "../model/shared/oncall-schedules"
 import { memberImageOf, memberName } from "../model/shared/org-members"
 import { coverageGapsText, departedText } from "../model/shared/schedule-health"
 import { HubMessage as Message } from "./messages"
@@ -159,7 +154,7 @@ const schedulesEmpty = (h: H, model: Model) =>
 		title: "No on-call schedules yet",
 		description: [
 			"A schedule says who is on call when: people take turns in layers that hand off daily, weekly or every few hours, and overrides cover swaps. Escalation chains page whoever is on call.",
-			...(canManageOnCall(model) ? [] : [" Ask an org admin to create one."]),
+			...(canManageOnCall(model) ? [] : [" Ask an admin or engineer to create one."]),
 		],
 		actions: [
 			GatedLinkButton(h, model, "oncall:manage", { size: "sm", href: newScheduleHref() }, [

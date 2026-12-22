@@ -25,14 +25,15 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { ClerkActionError, type ClerkPasskeyResource } from "../../../platform/clerk"
-import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { settledWith, withUser, withUserReverified } from "./clerk-write"
 import {
 	AccountTextField,
+	accountUserFallback,
 	AccountUserTag,
 	failureToasts,
 	ReadAccountUser,
+	RetryAccountUser,
 	successToast,
 	userOf,
 } from "./shared"
@@ -64,6 +65,7 @@ export const PASSKEYS_ENTRY: PasskeysModel = {
 }
 
 export const PasskeysMessage = UiSchema.TaggedEnum({
+	ClickedRetryUser: {},
 	ClickedAdd: {},
 	PickedRowAction: { id: Schema.String, value: Schema.String },
 	ClosedRename: {},
@@ -215,11 +217,13 @@ const PasskeyLine = (h: H, model: PasskeysModel, passkey: AccountPasskey, inputs
 		)
 }
 
+const UnsupportedNote = (h: H) =>
+	Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
+		"This browser does not support passkeys. Open Maple in a recent version of Chrome, Safari, Edge or Firefox over HTTPS to register one.",
+	)
+
 const Body = (h: H, model: PasskeysModel, user: AccountUser, isSupported: boolean, inputs: Inputs) => {
-	if (!isSupported)
-		return Typography(h, { size: "sm", tone: "muted", as: "p" }).children(
-			"This browser does not support passkeys. Open Maple in a recent version of Chrome, Safari, Edge or Firefox over HTTPS to register one.",
-		)
+	if (user.passkeys.length === 0 && !isSupported) return UnsupportedNote(h)
 	if (user.passkeys.length === 0)
 		return Empty(h).children(
 			EmptyHeader(h).children(
@@ -252,17 +256,23 @@ const Loaded = (h: H, model: PasskeysModel, user: AccountUser, isSupported: bool
 				description: [
 					"Sign in with Touch ID, Windows Hello, a phone or a hardware key instead of a password.",
 				],
-				padded: !isSupported || user.passkeys.length === 0,
+				padded: user.passkeys.length === 0,
 				actions: AddButton(h, model.isBusy || !isSupported),
 			},
-			[Body(h, model, user, isSupported, inputs)],
+			[
+				Body(h, model, user, isSupported, inputs),
+				// Passkeys made elsewhere can still be renamed and removed here.
+				...(!isSupported && user.passkeys.length > 0
+					? [h.div.class("border-t p-4").children(UnsupportedNote(h))]
+					: []),
+			],
 		),
 		FormDialog(h, {
 			id: "passkey-rename",
 			open: model.isRenameOpen,
 			onClose: Msg.ClosedRename(),
 			title: "Rename passkey",
-			description: 'Give it a name you will recognise, like "MacBook Touch ID".',
+			description: 'Give it a name you will recognize, like "MacBook Touch ID".',
 			onSubmit: Msg.SubmittedRename(),
 			submitLabel: "Save changes",
 			isPending: model.isBusy,
@@ -293,6 +303,7 @@ const Loaded = (h: H, model: PasskeysModel, user: AccountUser, isSupported: bool
 export const passkeysTabImpl: Impl = {
 	init: ($) => $.set(PASSKEYS_ENTRY),
 	update: {
+		ClickedRetryUser: ($) => $.run(RetryAccountUser.make({})),
 		ClickedAdd: ($) =>
 			$.model.isBusy || !AsyncResult.isSuccess($.queries.isSupported) || !$.queries.isSupported.value
 				? $.model
@@ -344,7 +355,9 @@ export const passkeysTabImpl: Impl = {
 	view: (h, model) => {
 		const user = userOf(h.queries)
 		const isSupported = AsyncResult.isSuccess(h.queries.isSupported) ? h.queries.isSupported.value : true
-		return user === null ? AccountSectionSkeleton(h) : Loaded(h, model, user, isSupported, h.props)
+		return user === null
+			? accountUserFallback(h, h.queries, Msg.ClickedRetryUser())
+			: Loaded(h, model, user, isSupported, h.props)
 	},
 }
 

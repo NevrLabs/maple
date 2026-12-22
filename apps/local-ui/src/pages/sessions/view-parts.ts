@@ -6,9 +6,10 @@ import { initialsFrom } from "@maple/ui/lib/initials"
 import { nonZeroOr } from "@maple/ui/lib/number"
 import { gradientFor, hostFromUrl, isMobileDevice } from "@maple/ui/lib/replay"
 import { formatSessionDuration } from "@maple/ui/lib/replay-format"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { toLoadFailure, type LoadFailure } from "@maple/views/data/load-failure"
 import { Badge } from "@maple/views/kit/Display"
 import { ErrorCountPill } from "@maple/views/kit/ErrorCountPill"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { FilterSection, SingleCheckboxFilter } from "@maple/views/kit/filters/FilterSection"
 import { FilterSidebarBody, FilterSidebarHeader } from "@maple/views/kit/filters/FilterSidebar"
 import type { FilterSectionsModel } from "@maple/views/kit/filters/FilterSections"
@@ -106,7 +107,7 @@ export const SessionCard = (
 		isSelected: false,
 		href,
 		className:
-			"group flex w-full items-center gap-4 rounded-md border border-border bg-card px-4 py-3 text-left transition-[translate] hover:-translate-y-px active:-translate-y-px hover:border-primary-a4 active:border-primary-a4 hover:bg-surface-sunken active:bg-surface-sunken hover:shadow-raised active:shadow-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+			"group flex w-full items-center gap-4 rounded-md border border-border bg-card px-4 py-3 text-left hover:border-primary-a4 active:border-primary-a4 hover:bg-surface-sunken active:bg-surface-sunken hover:shadow-raised active:shadow-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
 	}).children(
 		h.div
 			.class(
@@ -133,7 +134,7 @@ export const SessionCard = (
 			),
 			h.span
 				.class(
-					"grid size-7 place-items-center rounded-full bg-primary-a2 text-primary opacity-0 transition-opacity group-hover:opacity-100",
+					"grid size-7 place-items-center rounded-full bg-primary-a2 text-primary opacity-0 group-hover:opacity-100",
 				)
 				.children(PlayGlyph(h)),
 		),
@@ -158,9 +159,12 @@ export const SessionsRail = (
 	filters: SessionFilters,
 	hasActiveFilters: boolean,
 ) => {
-	const facets = AsyncResult.isFailure(facetsResult)
-		? null
-		: Option.getOrElse(AsyncResult.value(facetsResult), () => EMPTY_FACETS)
+	const facetsFailure =
+		AsyncResult.isFailure(facetsResult) && Option.isNone(AsyncResult.value(facetsResult))
+			? Option.getOrElse(AsyncResult.error(facetsResult), () => toLoadFailure(facetsResult.cause))
+			: null
+	const facets =
+		facetsFailure !== null ? null : Option.getOrElse(AsyncResult.value(facetsResult), () => EMPTY_FACETS)
 	const facet = (
 		title: string,
 		param: FacetParam,
@@ -189,9 +193,23 @@ export const SessionsRail = (
 				onToggle: LocalSessionsMessage.ToggledErrorsOnly(),
 				count: facets?.errorCount,
 			}),
-			facet("Service", "service", filters.service, { isSearchable: true, colorOf: getServiceColor }),
-			facet("Browser", "browser", filters.browser, { isSearchable: true }),
-			facet("Device", "device", filters.device),
+			...(facetsFailure !== null
+				? [
+						ErrorState(h, {
+							failure: facetsFailure,
+							title: "Couldn't load filters",
+							variant: "inline",
+							onRetry: LocalSessionsMessage.ClickedRefresh(),
+						}),
+					]
+				: [
+						facet("Service", "service", filters.service, {
+							isSearchable: true,
+							colorOf: getServiceColor,
+						}),
+						facet("Browser", "browser", filters.browser, { isSearchable: true }),
+						facet("Device", "device", filters.device),
+					]),
 		]),
 	)
 }

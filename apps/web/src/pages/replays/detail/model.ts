@@ -193,6 +193,8 @@ export type Player = typeof Player.Type
 export const Model = Schema.Struct({
 	sessionId: Schema.String,
 	search: ReplaySearch,
+	/** URL `at` timestamp waiting to be applied once the recording's origin and duration are known. */
+	pendingSeekAt: Schema.NullOr(Schema.String),
 	nowMs: Schema.Number,
 	detail: KeyedSchema(Schema.NullOr(ReplayDetail), LoadFailure),
 	manifest: KeyedSchema(Manifest, LoadFailure),
@@ -203,6 +205,7 @@ export const Model = Schema.Struct({
 	player: Player,
 	railTab: RailTab,
 	eventFilter: EventFilter,
+	isEventLegendOpen: Schema.Boolean,
 	openEventIndex: Schema.NullOr(Schema.Number),
 	expandedTraces: Schema.Array(Schema.String),
 	spans: Schema.Record(Schema.String, SpansData.schema),

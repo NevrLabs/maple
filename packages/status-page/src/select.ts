@@ -58,12 +58,12 @@ export const groupComponents = (
 		(group) => ({ ...group, status: worstStatus(Arr.map(group.components, rowStatus)) }),
 	)
 
-/** The newest moment anything on the page changed. */
+/** The newest moment anything on the page changed. Scheduled maintenance has yet to start. */
 export const latestActivityAt = (snapshot: StatusPagePublicSnapshot): number =>
 	Arr.reduce(snapshot.incidents, snapshot.generatedAt, (latest, incident) =>
 		Num.ReducerMax.combineAll([
 			latest,
-			incident.startedAt,
+			...(incident.status === "scheduled" ? [] : [incident.startedAt]),
 			...Arr.map(incident.updates, (update) => update.at),
 		]),
 	)

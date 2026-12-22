@@ -17,8 +17,11 @@ import {
 	probeOf,
 	resolveInfraSurfaces,
 } from "../../data/infra-surfaces"
+import type { AiCardGate } from "@maple/domain/billing"
+import { RememberedBilling } from "../../kit/billing/remembered-billing"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../platform/clerk"
+import { LastApiTrace } from "../../platform/last-api-trace"
 import { PinnedDashboardRow } from "./dashboards-shape"
 import { APP } from "@/app"
 import { type NavAudience, type NavGroup, NavSurface } from "./nav"
@@ -57,25 +60,23 @@ export const Integrations = Schema.Struct({
 	postgres: IntegrationFlag,
 })
 
-/** The page rail held open as a sheet below `lg`. */
+/** The page rail held open as a sheet below `xl`. */
 export const OpenRail = Schema.NullOr(Schema.Literals(["filters", "right"]))
 export type OpenRail = typeof OpenRail.Type
 
-/** The page's filter rail and right rail as sheets below `lg`: their dialog ids. */
+/** The page's filter rail and right rail as sheets below `xl`: their dialog ids. */
 export const FILTER_SHEET_ID = "page-filter-sheet"
 export const RIGHT_SHEET_ID = "page-right-sheet"
 
 export const ShellState = Schema.Struct({
 	/** Desktop rail expanded (`SidebarProvider` `open`). */
 	isSidebarOpen: Schema.Boolean,
-	/** The last toggle came from ⌘B: keyboard toggles snap instead of animating the width. */
-	isSidebarToggleInstant: Schema.Boolean,
 	isMobileNavOpen: Schema.Boolean,
 	/** Below `md` the sidebar is a sheet. */
 	isMobile: Schema.Boolean,
 	/** The sidebar's own reads (infra presence, on call, pinned dashboards) were sent for this org. */
 	hasRequestedSidebarData: Schema.Boolean,
-	/** Below `lg` the page rails are sheets. */
+	/** Below `xl` the page rails are sheets. */
 	isFilterCollapsed: Schema.Boolean,
 	isBelowSm: Schema.Boolean,
 	openRail: OpenRail,
@@ -90,6 +91,8 @@ export const ShellState = Schema.Struct({
 	isInfraConfirmed: Schema.Boolean,
 	/** Each org's last settled surfaces, so the sidebar lays out once. */
 	rememberedSurfaces: Schema.Record(Schema.String, Schema.Array(NavSurface)),
+	/** The billing answer of each org with a banner or trial chip, drawn until the live one is in. */
+	rememberedBilling: Schema.Record(Schema.String, RememberedBilling),
 	dashboards: DashboardsData.schema,
 	/** Read only while an alerts page is open; `null` until then. */
 	alertsInboxCount: Schema.NullOr(Schema.Number),
@@ -108,15 +111,17 @@ export const ShellState = Schema.Struct({
 	namespaceQuery: Schema.String,
 	isQuotaApproachingDismissed: Schema.Boolean,
 	iosPromptDismissedUsers: Schema.Array(Schema.String),
+	trialOfferDismissedOrgs: Schema.Array(Schema.String),
 	/** The server serves a newer build than this tab. */
 	isAppOutdated: Schema.Boolean,
+	/** The most recent API request's trace for this org, for one-click inspection in the palette. */
+	lastApiTrace: Schema.NullOr(LastApiTrace),
 	platform: Platform,
 })
 export type ShellState = typeof ShellState.Type
 
 export const initShell = (flags: ShellFlags): ShellState => ({
 	isSidebarOpen: flags.isSidebarOpen ?? true,
-	isSidebarToggleInstant: false,
 	isMobileNavOpen: false,
 	isMobile: flags.isMobile,
 	hasRequestedSidebarData: false,
@@ -132,6 +137,7 @@ export const initShell = (flags: ShellFlags): ShellState => ({
 	integrations: PENDING_INTEGRATIONS,
 	isInfraConfirmed: false,
 	rememberedSurfaces: flags.rememberedSurfaces ?? {},
+	rememberedBilling: flags.rememberedBilling ?? {},
 	dashboards: DashboardsData.Idle(),
 	alertsInboxCount: null,
 	onCall: OnCallData.Idle(),
@@ -145,7 +151,9 @@ export const initShell = (flags: ShellFlags): ShellState => ({
 	namespaceQuery: "",
 	isQuotaApproachingDismissed: flags.isQuotaApproachingDismissed ?? false,
 	iosPromptDismissedUsers: flags.iosPromptDismissedUsers ?? [],
+	trialOfferDismissedOrgs: flags.trialOfferDismissedOrgs ?? [],
 	isAppOutdated: false,
+	lastApiTrace: null,
 	platform: flags.platform ?? "mac",
 })
 
@@ -165,6 +173,10 @@ export type ShellClerk = Readonly<{
 	/** What the viewer may do in the active org, once Clerk has read their membership. */
 	maybeGrants: Option.Option<Policy.Grants>
 }>
+
+/** Self-hosted has no billing to manage. */
+export const canManageBilling = (clerk: ShellClerk | null): boolean =>
+	Option.exists(clerk?.maybeGrants ?? Option.none(), (grants) => Policy.can(grants, "billing:manage"))
 
 /** Holds read access and nothing else: follows the product without operating it. */
 const isReadOnly = (grants: Policy.Grants): boolean =>
@@ -245,16 +257,28 @@ export const canReadDeployments = (clerk: ShellClerk | null) =>
 		Option.exists(clerk.maybeOrganization, (organization) => organization.flags.deployments) &&
 		Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "deployments:read")))
 
-/** Smart Alerts needs the org's `smartAlertsShadow` pilot, which self-hosted lacks, and `telemetry:read`. */
-export const canReadSmartAlerts = (clerk: Pick<ShellClerk, "maybeOrganization" | "maybeGrants"> | null) =>
-	clerk !== null &&
-	Option.exists(clerk.maybeOrganization, (organization) => organization.flags.smartAlertsShadow) &&
-	Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "telemetry:read"))
+/** Maple AI Alerts is always on; reading its decisions requires `telemetry:read` (self-hosted holds every permission). */
+export const canReadSmartAlerts = (
+	clerk: Pick<ShellClerk, "maybeGrants"> | null,
+	isClerk: boolean = isClerkAuthEnabled,
+) =>
+	!isClerk ||
+	(clerk !== null && Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "telemetry:read")))
+
+/**
+ * Maple AI Alerts runs for the org and the viewer can read it. Only paying orgs are scored, so the
+ * others keep the anomaly alerts and threshold rules that do run for them.
+ */
+export const hasSmartAlerts = (
+	clerk: Pick<ShellClerk, "maybeGrants"> | null,
+	aiCardGate: AiCardGate | null,
+	isClerk: boolean = isClerkAuthEnabled,
+) => canReadSmartAlerts(clerk, isClerk) && aiCardGate === null
 
 /**
  * The nav for the viewer: Security needs `security:manage` (members never see it), Flows the org's
  * `alertFlows` rollout, Deployments the `deployments` rollout and `deployments:read`; self-hosted
- * shows all three. Smart Alerts follows `canReadSmartAlerts`.
+ * shows all three. Maple AI Alerts follows `canReadSmartAlerts`.
  */
 export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<NavGroup> => {
 	const canReadSecurity =
@@ -269,7 +293,7 @@ export const shellNavGroups = (clerk: ShellClerk | null = null): ReadonlyArray<N
 		{
 			security: canReadSecurity,
 			alertFlows: hasAlertFlows,
-			smartAlertsShadow: canReadSmartAlerts(clerk),
+			smartAlerts: canReadSmartAlerts(clerk),
 			deployments: canReadDeployments(clerk),
 		},
 		shellAudience(clerk),

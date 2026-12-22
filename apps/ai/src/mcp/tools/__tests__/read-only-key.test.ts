@@ -3,9 +3,9 @@ import * as Policy from "@maple/domain/policy"
 import { Array as Arr, Context, Effect, Layer, Option, Result, Schema } from "effect"
 import { OrgId, RoleName, UserId, type TenantContext } from "@maple/domain/http"
 
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { ErrorPolicyService } from "@maple/backend-errors/ErrorPolicyService"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped, mapleToolCatalog } from "../registry"
 import { FEEDBACK_TOOL, refusalFor } from "../types"
@@ -20,7 +20,10 @@ const tenant = (readOnly: boolean, scopes?: ReadonlyArray<string>, role = "root"
 	permissions: Policy.grantsOf([Schema.decodeSync(RoleName)(role)]),
 	authMode: "self_hosted",
 	...(readOnly ? { readOnly: true as const } : undefined),
-	...(scopes === undefined ? undefined : { scopes }),
+	...Option.match(Option.fromUndefinedOr(scopes), {
+		onNone: () => undefined,
+		onSome: (scopes) => ({ scopes }),
+	}),
 })
 
 const makeLayer = (readOnly: boolean, scopes?: ReadonlyArray<string>, role?: string) => {

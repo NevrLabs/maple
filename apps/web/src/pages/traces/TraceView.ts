@@ -6,18 +6,21 @@
  */
 import { Command, Mount, UiSchema, View } from "effect/ui"
 import { Html } from "effect/ui/html"
+import { SpanId, TraceId } from "@maple/domain"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { countLabel } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { cn } from "@maple/ui/lib/utils"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { AttributeSource } from "@maple/views/kit/attributes/AttributesPanelMessage"
 import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogDescription, DialogHeader, DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { TraceFlow, TraceFlowEvents } from "@maple/views/kit/flow/TraceFlow"
 import { HttpSpanLabel } from "@maple/views/kit/HttpSpanLabel"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
+import { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { PageTitle } from "@maple/views/kit/PageLayout"
 import {
 	init as initSplit,
@@ -31,9 +34,12 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { TabsView } from "@maple/views/kit/Tabs"
 import { TraceIdBadge } from "@maple/views/kit/TraceBadges"
 import { SpanPanel, SpanPanelEvents } from "@maple/views/kit/traces/SpanPanel"
+import { LOG_LIMIT } from "@maple/views/kit/traces/SpanQueries"
 import { Timeline, TimelineEvents } from "@maple/views/kit/traces/Timeline"
 import { MissingSpanNotice, TraceTruncationNotice } from "@maple/views/kit/traces/TraceTruncationNotice"
 import { Waterfall, WaterfallEvents } from "@maple/views/kit/traces/Waterfall"
+import { addLogAttributeFilter } from "@maple/views/lib/log-attribute-filters"
+import { LogSheet, LogSheetEvents } from "@maple/views/logs/sheet/LogSheet"
 import { findSpanById } from "@maple/views/service-map/trace-flow/flow-graph"
 import { hasLoadedSpan } from "@maple/views/traces/trace-coverage"
 import type { SpanEvents, SpanNodeData, TraceData } from "@maple/views/traces/trace-data"
@@ -51,6 +57,7 @@ import { InfraCorrelationPanelNoDeps } from "../../kit/InfraCorrelationPanel"
 import { SheetDetailHeader } from "../../kit/SheetDetailHeader"
 import {
 	ReadSpanHierarchy,
+	ReadSpanLog,
 	ReadTraceClock,
 	ReadTraceLogsCount,
 	ReadTraceProductEvents,
@@ -60,6 +67,8 @@ import {
 	type CorrelationArgs,
 	type ProductEvent,
 } from "../../queries/traces"
+import { hasInfraCorrelations, logsHref } from "../logs/list-search"
+import { LOG_PAGE_PATH, logTraceHref } from "../logs/log-links"
 import { copiedToast } from "../logs/toasts"
 import {
 	AnatomyStrip,
@@ -96,6 +105,7 @@ export const TraceViewProps = Schema.Struct({
 	/** The list filters riding on the URL, for the way back to `/traces`. */
 	listQuery: Schema.String,
 	orgId: Schema.String,
+	pinnedNamespace: Schema.optional(Schema.NullOr(Schema.String)),
 	timeZone: Schema.String,
 	isMobile: Schema.Boolean,
 })
@@ -108,10 +118,18 @@ export const TraceViewModel = Schema.Struct({
 	split: SplitModel,
 	/** The split group's content width, which its pixel-sized panels are laid out against. */
 	splitWidth: Schema.NullOr(Schema.Number),
+	/** Incremented when a clicked log is no longer readable, so the panel refetches past cache. */
+	spanLogsRefreshVersion: Schema.Number,
+	/** The log sheet's log, kept while it animates out; one opening of it is a session. */
+	sheetLog: Schema.NullOr(LogRecord),
+	isSheetOpen: Schema.Boolean,
+	sheetSession: Schema.Number,
+	/** The span the sheet opened from: moving to another span closes it. */
+	sheetSpanId: Schema.NullOr(Schema.String),
 })
 export type TraceViewModel = typeof TraceViewModel.Type
 
-const AttributeScope = Schema.Literals(["span", "resource"])
+const SpanAttributeScope = Schema.Literals(["span", "resource"])
 
 export const TraceViewMessage = UiSchema.TaggedEnum({
 	ClickedRetry: {},
@@ -123,10 +141,22 @@ export const TraceViewMessage = UiSchema.TaggedEnum({
 	/** A span picked anywhere on the page; `null` closes the panel. */
 	PickedSpan: { spanId: Schema.NullOr(Schema.String) },
 	ChangedColorBy: { colorBy: Schema.String },
+	/** A Logs-tab row was clicked: read its full record and open the log sheet. */
+	RequestedLog: { key: Schema.String },
+	ReadSpanLog: { log: Schema.NullOr(LogRecord) },
+	RequestedCloseLogSheet: {},
+	SelectedLogSheetLog: { log: LogRecord },
+	CopiedInLogSheet: { label: Schema.UndefinedOr(Schema.String), isOk: Schema.Boolean },
+	ChoseLogSheetAttributeFilter: {
+		source: AttributeSource,
+		key: Schema.String,
+		value: Schema.String,
+		negated: Schema.Boolean,
+	},
 	/** A span link was opened; a span of another trace opens that trace's page. */
 	RequestedLinkedSpan: { traceId: Schema.String, spanId: Schema.String },
 	RequestedAttributeFilter: {
-		scope: AttributeScope,
+		scope: SpanAttributeScope,
 		key: Schema.String,
 		value: Schema.String,
 		isExclude: Schema.Boolean,
@@ -178,7 +208,7 @@ export const splitLayout = (panelCount: number, groupWidth: number | null): Read
 }
 
 /** Reports the split group's content width whenever it changes. */
-const MeasureSplit = Mount.makeStream("MeasureTraceSplit", {}, (element: HTMLElement) =>
+export const MeasureSplit = Mount.makeStream("MeasureTraceSplit", {}, (element: HTMLElement) =>
 	Stream.callback<number>((queue) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
@@ -401,16 +431,23 @@ const TraceViewTabs = (
 		variant: "underline",
 		labels: ["Waterfall", "Timeline", "Flow"],
 		className: vstackClass({ className: "h-full" }),
-		// A phone scrolls the tabs sideways rather than cut the last one off.
-		listClassName: "min-w-0 max-w-full shrink-0 overflow-x-auto [scrollbar-width:none]",
+		listClassName: "shrink-0",
 		panelClassName: "flex-1 min-h-0",
 		tabContent: (value, label) => [Icon(h, TAB_ICON.get(value) ?? "MenuIcon", { size: 14 }), label],
 		panel: (value) => TabPanel(h, model, props, queries, trace, value),
+		// The timeline's rows are a tree with its own tab stop.
+		isPanelTabStop: (value) => value !== "timeline",
 		onSelect: (value) => TraceViewMessage.SelectedTab({ value }),
 	})
 
 /** The selected span's panel, keyed by span: another span mounts a fresh panel. */
-const SpanPanelOf = (h: H, props: TraceViewProps, trace: LoadedTrace, span: SpanNodeData) => {
+const SpanPanelOf = (
+	h: H,
+	model: TraceViewModel,
+	props: TraceViewProps,
+	trace: LoadedTrace,
+	span: SpanNodeData,
+) => {
 	const hasInfra = getActiveInfraCorrelations({ ...span.resourceAttributes }).length > 0
 	return SpanPanel(h, {
 		key: `${props.isPeek ? "peek-span-panel" : "span-panel"}:${span.spanId}`,
@@ -422,13 +459,13 @@ const SpanPanelOf = (h: H, props: TraceViewProps, trace: LoadedTrace, span: Span
 			canFilterAttributes: true,
 			logsDocsHref: docsUrl("logs"),
 			hasInfrastructureTab: hasInfra,
+			refreshKey: model.spanLogsRefreshVersion === 0 ? undefined : String(model.spanLogsRefreshVersion),
 		},
 		onEmit: (event) =>
 			SpanPanelEvents.match(event, {
 				RequestedClose: () => picked(null),
 				RequestedSpan: ({ spanId }) => picked(spanId),
-				// The log sheet is not wired on the trace page yet, as on the Foldkit page.
-				RequestedLog: () => undefined,
+				RequestedLog: ({ key }) => TraceViewMessage.RequestedLog({ key }),
 				RequestedLinkedSpan: (link) => TraceViewMessage.RequestedLinkedSpan(link),
 				RequestedAttributeFilter: (filter) => TraceViewMessage.RequestedAttributeFilter(filter),
 			}),
@@ -440,6 +477,50 @@ const SpanPanelOf = (h: H, props: TraceViewProps, trace: LoadedTrace, span: Span
 					resourceAttributes: { ...span.resourceAttributes },
 					anchor: span.startTime,
 					spanDurationMs: span.durationMs,
+					timeZone: props.timeZone,
+				},
+			}),
+		},
+	})
+}
+
+const isLogSheetOpen = (model: TraceViewModel, props: TraceViewProps): boolean =>
+	model.isSheetOpen && model.sheetSpanId === (props.spanId ?? null)
+
+const SpanLogSheet = (h: H, model: TraceViewModel, props: TraceViewProps) => {
+	const id = props.isPeek ? "peek-span-log-sheet" : "span-log-sheet"
+	const log = model.sheetLog
+	return LogSheet(h, {
+		key: id,
+		props: {
+			id,
+			log,
+			open: isLogSheetOpen(model, props),
+			isPage: false,
+			session: String(model.sheetSession),
+			scope: props.orgId,
+			pinnedNamespace: props.pinnedNamespace ?? null,
+			hasInfra: log !== null && hasInfraCorrelations(log),
+			timeZone: props.timeZone,
+			canFilter: true,
+			logPagePath: LOG_PAGE_PATH,
+			traceHref: logTraceHref,
+		},
+		onEmit: (event) =>
+			LogSheetEvents.match(event, {
+				RequestedClose: () => TraceViewMessage.RequestedCloseLogSheet(),
+				Copied: ({ label, isOk }) => TraceViewMessage.CopiedInLogSheet({ label, isOk }),
+				ChoseAttributeFilter: (filter) => TraceViewMessage.ChoseLogSheetAttributeFilter(filter),
+				SelectedLog: ({ log: pickedLog }) => TraceViewMessage.SelectedLogSheetLog({ log: pickedLog }),
+			}),
+		slots: {
+			infrastructure: InfraCorrelationPanelNoDeps(h, {
+				key: `${id}-infra-${model.sheetSession}-${log?.timestamp ?? ""}`,
+				props: {
+					orgId: props.orgId,
+					resourceAttributes: { ...log?.resourceAttributes },
+					anchor: log?.timestamp ?? "",
+					spanDurationMs: 0,
 					timeZone: props.timeZone,
 				},
 			}),
@@ -472,7 +553,7 @@ const SplitView = (
 		},
 		[
 			[TraceViewTabs(h, model, props, queries, trace)],
-			...(selected === undefined ? [] : [[SpanPanelOf(h, props, trace, selected)]]),
+			...(selected === undefined ? [] : [[SpanPanelOf(h, model, props, trace, selected)]]),
 		],
 	)
 
@@ -505,7 +586,7 @@ const MobileSplit = (
 						"Details for the selected span.",
 					),
 				),
-				selected === undefined ? null : SpanPanelOf(h, props, trace, selected),
+				selected === undefined ? null : SpanPanelOf(h, model, props, trace, selected),
 			) ?? View.text(""),
 	}),
 ]
@@ -541,6 +622,13 @@ const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queri
 		)
 }
 
+const LoadFailed = (h: H, failure: LoadFailure) =>
+	ErrorState(h, {
+		failure,
+		title: "Couldn't load trace details",
+		onRetry: TraceViewMessage.ClickedRetry(),
+	})
+
 const PageBody = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries) => {
 	const backHref = backToTracesHref(props.listQuery)
 	if (Option.isNone(decodeTraceId(props.traceId)))
@@ -550,13 +638,8 @@ const PageBody = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Q
 		})
 	return AsyncResult.matchWithError(queries.hierarchy, {
 		onInitial: () => DetailLoading(h),
-		onError: (failure) =>
-			ErrorState(h, {
-				failure,
-				title: "Couldn't load trace details",
-				onRetry: TraceViewMessage.ClickedRetry(),
-			}),
-		onDefect: () => DetailLoading(h),
+		onError: (failure) => LoadFailed(h, failure),
+		onDefect: (defect) => LoadFailed(h, toLoadFailure(defect)),
 		onSuccess: ({ value }) =>
 			Option.match(selectTrace(value), {
 				onNone: () =>
@@ -581,9 +664,9 @@ const PageBody = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Q
 const HeaderActions = (h: H, props: TraceViewProps, queries: Queries, trace: LoadedTrace) =>
 	trace.rootSpan === undefined
 		? undefined
-		: HStack(h, { gap: "2" }).children(
+		: HStack(h, { gap: "2", wrap: true }).children(
 				LogsLink(h, props.traceId, trace, valueOf(queries.logsCount)),
-				ReplayLink(h, valueOf(queries.replay)),
+				ReplayLink(h, valueOf(queries.replay), trace.traceStartTime),
 			)
 
 /** The route page: the dashboard frame around the trace. */
@@ -696,7 +779,7 @@ const PeekLoaded = (
 								onCopy: TraceViewMessage.ClickedCopyTraceId(),
 							}),
 							LogsLink(h, props.traceId, trace, valueOf(queries.logsCount)),
-							ReplayLink(h, valueOf(queries.replay)),
+							ReplayLink(h, valueOf(queries.replay), trace.traceStartTime),
 						],
 						(link) => link !== null,
 					),
@@ -726,27 +809,23 @@ const PeekLoaded = (
 	]
 }
 
+const PeekFailed = (h: H, props: TraceViewProps, failure: LoadFailure) => [
+	SheetDetailHeader(h, {
+		dialogId: props.dialogId,
+		kind: "Trace",
+		title: [shortId(props.traceId, "trace")],
+		description: "Couldn't load trace",
+	}),
+	h.div.class("flex-1 overflow-auto p-4").children(LoadFailed(h, failure)),
+]
+
 /** The trace inside the list's peek sheet; the sheet, its footer and the keys are the list's. */
 const PeekView = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries) =>
 	h.div.class("contents").children(
 		AsyncResult.matchWithError(queries.hierarchy, {
 			onInitial: () => PeekLoading(h, props),
-			onDefect: () => PeekLoading(h, props),
-			onError: (failure) => [
-				SheetDetailHeader(h, {
-					dialogId: props.dialogId,
-					kind: "Trace",
-					title: [shortId(props.traceId, "trace")],
-					description: "Couldn't load trace",
-				}),
-				h.div.class("flex-1 overflow-auto p-4").children(
-					ErrorState(h, {
-						failure,
-						title: "Couldn't load trace details",
-						onRetry: TraceViewMessage.ClickedRetry(),
-					}),
-				),
-			],
+			onDefect: (defect) => PeekFailed(h, props, toLoadFailure(defect)),
+			onError: (failure) => PeekFailed(h, props, failure),
 			onSuccess: ({ value, waiting }) =>
 				Option.match(selectTrace(value), {
 					onNone: () => PeekMissing(h, props, value.spans.length),
@@ -760,9 +839,17 @@ const PeekView = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Q
 
 /** The trace for a Model, props and reads: the route page or the peek's body. */
 export const TraceViewBody = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries) =>
-	props.isPeek ? PeekView(h, model, props, queries) : RouteView(h, model, props, queries)
+	h.div
+		.class("contents")
+		.children(
+			props.isPeek ? PeekView(h, model, props, queries) : RouteView(h, model, props, queries),
+			model.sheetLog !== null && SpanLogSheet(h, model, props),
+		)
 
 const DEFAULT_COLOR_BY = "service"
+
+const decodeSpanId = Schema.decodeUnknownOption(SpanId)
+const decodeSpanTraceId = Schema.decodeUnknownOption(TraceId)
 
 export const initialTraceViewModel = (isPeek: boolean): TraceViewModel => ({
 	colorBy: DEFAULT_COLOR_BY,
@@ -770,6 +857,11 @@ export const initialTraceViewModel = (isPeek: boolean): TraceViewModel => ({
 		? initSplit("trace-peek-split", "vertical", [100])
 		: initSplit("trace-split", "horizontal", [100]),
 	splitWidth: null,
+	spanLogsRefreshVersion: 0,
+	sheetLog: null,
+	isSheetOpen: false,
+	sheetSession: 0,
+	sheetSpanId: null,
 })
 
 const isTraceView = (value: string): value is TraceViewName => Arr.contains(TAB_VALUES, value)
@@ -797,6 +889,46 @@ export const TraceViewComponent = TraceViewDef.make({
 				? $.model
 				: $.emit(TraceViewEvents.SelectedSpan({ spanId })),
 		ChangedColorBy: ($, { colorBy }) => $.evolve({ colorBy }),
+		RequestedLog: ($, { key }) => {
+			const span = Option.getOrUndefined(
+				Option.map(loadedOf($.queries.hierarchy), (trace) => selectedSpanOf($.props, trace)),
+			)
+			const traceId = Option.flatMap(Option.fromUndefinedOr(span), (s) => decodeSpanTraceId(s.traceId))
+			const spanId = Option.flatMap(Option.fromUndefinedOr(span), (s) => decodeSpanId(s.spanId))
+			if (span === undefined || Option.isNone(traceId) || Option.isNone(spanId)) return $.model
+			return $.run(
+				ReadSpanLog.make({
+					traceId: traceId.value,
+					spanId: spanId.value,
+					startTime: span.startTime,
+					durationMs: span.durationMs,
+					limit: LOG_LIMIT,
+					key,
+				}).pipe(Command.map((log) => TraceViewMessage.ReadSpanLog({ log }))),
+			)
+		},
+		// A log the source no longer has: the panel reads again (its `refreshKey`).
+		ReadSpanLog: ($, { log }) =>
+			log === null
+				? $.evolve({ spanLogsRefreshVersion: Num.increment($.model.spanLogsRefreshVersion) })
+				: $.evolve({
+						sheetLog: log,
+						isSheetOpen: true,
+						sheetSession: isLogSheetOpen($.model, $.props)
+							? $.model.sheetSession
+							: Num.increment($.model.sheetSession),
+						sheetSpanId: $.props.spanId ?? null,
+					}),
+		RequestedCloseLogSheet: ($) => $.evolve({ isSheetOpen: false }),
+		SelectedLogSheetLog: ($, { log }) => $.evolve({ sheetLog: log }),
+		CopiedInLogSheet: ($, { label, isOk }) => $.run(ShowToast.make(copiedToast(label, isOk))),
+		ChoseLogSheetAttributeFilter: ($, filter) =>
+			$.run(
+				Navigate.make({
+					url: logsHref({ attrs: addLogAttributeFilter(undefined, filter) }),
+					isReplace: false,
+				}),
+			),
 		// A link inside this trace selects its span; any other opens that trace at the span.
 		RequestedLinkedSpan: ($, { traceId, spanId }) => {
 			// The route keeps a pasted id's whitespace; the trace it loaded is the trimmed one.

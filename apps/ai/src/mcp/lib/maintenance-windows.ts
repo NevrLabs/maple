@@ -1,4 +1,4 @@
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Option } from "effect"
 import type {
 	AlertForbiddenError,
 	AlertMaintenanceWindowDocument,
@@ -6,7 +6,7 @@ import type {
 	AlertPersistenceError,
 	AlertValidationError,
 } from "@maple/domain/http"
-import type { MaintenanceWindowRow } from "@maple/domain/mcp-outputs"
+import type { MaintenanceWindowRow } from "@maple/mcp-outputs"
 import { McpInvalidInputError } from "../tools/types"
 import { toMcpHttpError } from "./map-http-error"
 import { doc } from "./tool-doc"
@@ -14,7 +14,7 @@ import { doc } from "./tool-doc"
 type WindowRow = typeof MaintenanceWindowRow.Type
 
 const listOf = <K extends string>(key: K, values: ReadonlyArray<string> | undefined) =>
-	values === undefined ? undefined : { [key]: [...values] }
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(values), (values) => ({ [key]: [...values] })))
 
 export const toMaintenanceWindowRow = (window: AlertMaintenanceWindowDocument): WindowRow => ({
 	id: window.id,

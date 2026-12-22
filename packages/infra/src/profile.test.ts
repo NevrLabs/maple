@@ -24,6 +24,14 @@ it("resolveMapleProfile", () => {
 	expect.soft(resolveMapleProfile(pr, { forceCollector: true }).deploys.collector).toBe(true)
 	const web = resolveMapleProfile(pr, { webOnlyPreview: true, forceCollector: true })
 	expect.soft(web.deploys.collector).toBe(false)
+
+	// US prd binds its dashboard Hyperdrive configs by id; EU prd declares its pools
+	const usPrd = profile("prd")
+	const euPrd = profile("prd-eu")
+	expect.soft(usPrd.database).toBe("ref")
+	expect.soft(euPrd.database).toBe("declared")
+	expect.soft(usPrd.dbPools).toBeUndefined()
+	expect.soft(euPrd.dbPools).toEqual({ api: 8, ai: undefined, alerting: 8, pollers: undefined })
 })
 
 describe("deployedDomains", () => {

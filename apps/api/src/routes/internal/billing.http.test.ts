@@ -1,9 +1,9 @@
 import * as Policy from "@maple/domain/policy"
 import { assert, describe, it } from "@effect/vitest"
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
-import { BillingOrgService } from "@maple/backend/services/billing/BillingOrgService"
-import { PrReviewAnalyticsService } from "@maple/backend/services/pr-review/PrReviewAnalyticsService"
-import { DateTime, ConfigProvider, Context, Effect, Layer, Schema, Array as Arr } from "effect"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
+import { BillingOrgService } from "@maple/backend-core/billing/BillingOrgService"
+import { PrReviewAnalyticsService } from "@maple/backend-pr-review/PrReviewAnalyticsService"
+import { DateTime, ConfigProvider, Context, Effect, Layer, Schema, Array as Arr, Option } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
@@ -12,21 +12,22 @@ import {
 	makeEdgeCacheService,
 	makeMemoryBackend,
 } from "@maple/cache"
-import { Env } from "@maple/backend/platform/Env"
+import { Env } from "@maple/backend-platform/Env"
 import {
 	CUSTOMER_CACHE_BUCKET,
 	CUSTOMER_CACHE_TTL_SECONDS,
 	CUSTOMER_CACHE_LAPSED_TTL_SECONDS,
+	CUSTOMER_CACHE_TRIAL_TTL_SECONDS,
 	CUSTOMER_CACHE_UNSETTLED_TTL_SECONDS,
 	readCustomerCached,
 	resolveAttachConflict,
 	responseHasActivePlan,
 	responseHasPlanHistory,
 	summariseSubscriptions,
-} from "@maple/backend/services/billing/autumn-client"
-import { AutumnClient, type AutumnResult } from "@maple/backend/services/billing/autumn-http"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
+} from "@maple/backend-core/billing/autumn-client"
+import { AutumnClient, type AutumnResult } from "@maple/backend-core/billing/autumn-http"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
 import {
 	BillingApiGroup,
 	BillingConflictError,
@@ -43,11 +44,11 @@ import {
 	UpdateBillingSpendLimit,
 	UpdateBillingUsageAlert,
 } from "@maple/domain/http"
-import { DailySpendService } from "@maple/backend/services/billing/DailySpendService"
-import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
-import { StripeClient, type StripeClientApi } from "@maple/backend/services/billing/stripe-http"
+import { DailySpendService } from "@maple/backend-core/billing/DailySpendService"
+import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
+import { StripeClient, type StripeClientApi } from "@maple/backend-core/billing/stripe-http"
 import { decodeInvoices, HttpBillingLive, resolveCycleWindow, sumDailySpend } from "./billing.http"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
 
 const ORG = "org_test_123"
 /** The org as the Autumn customer it bills to: itself, unlinked. */
@@ -89,7 +90,7 @@ const lapsedPlanResponse = {
 const autumnClientLayer = AutumnClient.layer.pipe(
 	Layer.provide(
 		Env.layer.pipe(
-			Layer.provide(
+			Layer.provideMerge(
 				ConfigProvider.layer(
 					ConfigProvider.fromUnknown({
 						TINYBIRD_HOST: "https://api.tinybird.co",
@@ -111,7 +112,13 @@ describe("AutumnClient.updateCustomerBillingControls", () => {
 	it("uses Autumn's canonical customer update route and v2.3 wire shape", async () => {
 		let request: { readonly url: string; readonly init?: RequestInit } | undefined
 		const fetch = (async (input, init) => {
-			request = { url: new Request(input).url, ...(init === undefined ? undefined : { init }) }
+			request = {
+				url: new Request(input).url,
+				...Option.match(Option.fromUndefinedOr(init), {
+					onNone: () => undefined,
+					onSome: (init) => ({ init }),
+				}),
+			}
 			return new Response(JSON.stringify({ id: ORG }), { status: 200 })
 		}) as typeof globalThis.fetch
 
@@ -316,6 +323,16 @@ it.effect("readCustomerCached", () =>
 			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_TTL_SECONDS])
 		}
 		{
+			// holds a running trial briefly: a checkout's sync must show within the wait after it
+			const { cache, puts } = makeRecordingBackend()
+			const run = Effect.succeed({
+				statusCode: 200,
+				response: { id: ORG, subscriptions: [{ planId: "trial", status: "active" }], balances: {} },
+			})
+			yield* readCustomerCached(cache, autumnOf(run), CUSTOMER)
+			assert.deepStrictEqual(puts, [CUSTOMER_CACHE_TRIAL_TTL_SECONDS])
+		}
+		{
 			// caches a never-subscribed customer for the short TTL — checkout is imminent
 			const { cache, puts } = makeRecordingBackend()
 			const run = Effect.succeed({ statusCode: 200, response: noPlanResponse })
@@ -425,8 +442,14 @@ describe("sumDailySpend", () => {
 			tracesGB: 1,
 			metricsGB: 0,
 			browserSessions: 2,
-			...(productEvents === undefined ? undefined : { productEvents }),
-			...(profilesGB === undefined ? undefined : { profilesGB }),
+			...Option.match(Option.fromUndefinedOr(productEvents), {
+				onNone: () => undefined,
+				onSome: (productEvents) => ({ productEvents }),
+			}),
+			...Option.match(Option.fromUndefinedOr(profilesGB), {
+				onNone: () => undefined,
+				onSome: (profilesGB) => ({ profilesGB }),
+			}),
 		})
 	const series = (days: ReadonlyArray<DailyVolume>) =>
 		new DailySpendResponse({ cycleStart: 10, cycleEnd: 20, days })
@@ -673,7 +696,7 @@ describe("billing writes over HTTP", () => {
 		})
 
 	const billingEnvLayer = Env.layer.pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					TINYBIRD_HOST: "https://api.tinybird.co",
@@ -777,7 +800,10 @@ describe("billing writes over HTTP", () => {
 				new Request(`http://maple.test${path}`, {
 					method,
 					headers: { authorization: "Bearer test-token", "content-type": "application/json" },
-					...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+					...Option.match(Option.fromUndefinedOr(body), {
+						onNone: () => undefined,
+						onSome: (body) => ({ body: JSON.stringify(body) }),
+					}),
 				}),
 				Context.empty(),
 			)

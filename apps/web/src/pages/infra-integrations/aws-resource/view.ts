@@ -12,7 +12,7 @@ import {
 } from "@maple/ui/lib/format"
 import type { Tone } from "@maple/ui/lib/tone"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
-import type { LoadFailure } from "@maple/views/data/load-failure"
+import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { LinkButton } from "@maple/views/kit/Button"
 import { Typography } from "@maple/views/kit/Typography"
 import type * as Chart from "@maple/views/kit/charts/Chart"
@@ -27,9 +27,10 @@ import { HOT, type Judgement, judge, perMinute, tracedAs } from "../model/aws/de
 import { type BucketRow, CHARTS, type Figure, figureOf } from "./charts"
 import type { TracedService } from "../model/kit/traced"
 import { AppRoute, hrefOf } from "../../../route"
-import { IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
+import { IntegrationNotConnected } from "../../../kit/IntegrationEmpty"
 import { MetricChartCards, MetricChartsLoading } from "../../../kit/MetricChartCards"
 import { StatRail, StatRailItem } from "../../../kit/StatRail"
+import type { TimeSearch } from "../../../kit/view-tabs"
 
 type Tile = Readonly<{
 	eyebrow: string
@@ -149,7 +150,13 @@ export const judgementOf = (kind: AwsInfraKindId, rows: ReadonlyArray<BucketRow>
 const Stat = <M>(h: Html.H<M>, label: string, value: string) =>
 	h.span.children(Typography(h, { tone: "muted" }).children(label), value)
 
-const TracedPanel = <M>(h: Html.H<M>, service: TracedService | null, kind: AwsInfraKindId, name: string) =>
+const TracedPanel = <M>(
+	h: Html.H<M>,
+	service: TracedService | null,
+	kind: AwsInfraKindId,
+	name: string,
+	linkWindow: TimeSearch,
+) =>
 	Panel(h).children(
 		PanelHeader(h, { title: service === null ? "Not traced" : `Traced as ${service.serviceName}` }),
 		h.div.class("px-4 pb-4 text-xs").children(
@@ -172,7 +179,10 @@ const TracedPanel = <M>(h: Html.H<M>, service: TracedService | null, kind: AwsIn
 								variant: "outline",
 								className: "ml-auto",
 								href: hrefOf(
-									AppRoute.Service({ serviceName: service.serviceName, search: {} }),
+									AppRoute.Service({
+										serviceName: service.serviceName,
+										search: linkWindow,
+									}),
 								),
 							},
 							["Open service"],
@@ -188,6 +198,8 @@ export type BodyInputs<M> = Readonly<{
 	name: string
 	rows: ReadonlyArray<BucketRow>
 	windowMs: number
+	/** The range on screen, for the links that leave the page. */
+	linkWindow: TimeSearch
 	traced: AsyncResult.AsyncResult<ReadonlyArray<TracedService>, LoadFailure>
 	/** Null until the chart library loaded and the theme's colours are read. */
 	theme: ThemeColors | null
@@ -197,7 +209,19 @@ export type BodyInputs<M> = Readonly<{
 	onLinkedCursor: (message: LinkedCursorMessage) => M
 	timeZone: string
 	isWaiting: boolean
+	onRetryTraced: M
 }>
+
+const TRACED_HEIGHT = 64
+
+const TracedError = <M>(h: Html.H<M>, failure: LoadFailure, onRetry: M) =>
+	ChartError(h, {
+		height: TRACED_HEIGHT,
+		failure,
+		title: "Couldn't load the traced service",
+		onRetry,
+		quiet: true,
+	})
 
 export const ResourceBody = <M>(h: Html.H<M>, inputs: BodyInputs<M>) => {
 	const { kind, rows } = inputs
@@ -241,12 +265,17 @@ export const ResourceBody = <M>(h: Html.H<M>, inputs: BodyInputs<M>) => {
 				}),
 		kind === "ecs" || kind === "lambda"
 			? AsyncResult.matchWithError(inputs.traced, {
-					onInitial: () => ChartLoading(h, { variant: "line", height: 64 }),
-					onDefect: () =>
-						ChartError(h, { height: 64 }).children("Couldn't load the traced service"),
-					onError: () => ChartError(h, { height: 64 }).children("Couldn't load the traced service"),
+					onInitial: () => ChartLoading(h, { variant: "line", height: TRACED_HEIGHT }),
+					onDefect: (defect) => TracedError(h, toLoadFailure(defect), inputs.onRetryTraced),
+					onError: (failure) => TracedError(h, failure, inputs.onRetryTraced),
 					onSuccess: ({ value }) =>
-						TracedPanel(h, tracedAs(value, { kind, name: inputs.name }), kind, inputs.name),
+						TracedPanel(
+							h,
+							tracedAs(value, { kind, name: inputs.name }),
+							kind,
+							inputs.name,
+							inputs.linkWindow,
+						),
 				})
 			: null,
 	)

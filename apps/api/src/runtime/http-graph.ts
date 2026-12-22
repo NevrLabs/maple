@@ -3,9 +3,10 @@ import { MapleApiV2 } from "@maple/domain/http/v2"
 import { Effect, Layer, String as Str } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api"
-import { API_CORS_OPTIONS } from "@maple/backend/http/api-cors"
-import { rawRoutes } from "@maple/backend/http/raw-routes"
-import { Env } from "@maple/backend/platform/Env"
+import { API_CORS_OPTIONS } from "@maple/backend-platform/http/api-cors"
+import { rawRoutes } from "@maple/backend-platform/http/raw-routes"
+import { Env } from "@maple/backend-platform/Env"
+import { ConfigLive } from "./config"
 import { HttpAiModelsInternalLive } from "@/routes/internal/ai-models.http"
 import { HttpAiEvaluationsInternalLive } from "@/routes/internal/ai-evaluations.http"
 import { HttpAiSessionsInternalLive } from "@/routes/internal/ai-sessions.http"
@@ -35,19 +36,21 @@ import { HttpBillingLive } from "@/routes/internal/billing.http"
 import { HttpBillingPublicLive } from "@/routes/billing-public.http"
 import { HttpEmailPublicLive } from "@/routes/email-public.http"
 import { HttpV2SharePublicLive } from "@/routes/v2/share.http"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
 import { HttpDemoLive } from "@/routes/internal/demo.http"
 import { AwsOidcRouter } from "@/routes/aws-oidc.http"
 import { ModelsOidcRouter } from "@/routes/models-oidc.http"
 import { DiscoveryRouter, instanceApiV2, NotFoundRouter } from "@/routes/discovery.http"
 import { HttpDigestLive } from "@/routes/internal/digest.http"
+import { HttpSetupEmailLive } from "@/routes/internal/setup-email.http"
+import { SetupEmailService } from "@maple/backend-core/onboarding/SetupEmailService"
 import { HttpSavedViewsLive } from "@/routes/internal/saved-views.http"
 import { HttpRolesLive } from "@/routes/internal/roles.http"
-import { RolesService } from "@maple/backend/services/roles/RolesService"
+import { RolesService } from "@/services/roles/RolesService"
 import { HttpCodeReviewLive } from "@/routes/internal/code-review.http"
 import { HttpAuditTrailLive } from "@/routes/internal/audit-trail.http"
 import { HttpCloudSecurityLive } from "@/routes/internal/cloud-security.http"
-import { HttpSecurityAuditReadsLive } from "@maple/backend/http/security-audit-reads"
+import { HttpSecurityAuditReadsLive } from "@maple/backend-security/security-audit/security-audit-reads"
 import { HttpDeviceSecurityLive } from "@/routes/internal/device-security.http"
 import { HttpComplianceLive } from "@/routes/internal/compliance.http"
 import { HttpSecurityFindingsLive } from "@/routes/internal/security-findings.http"
@@ -93,6 +96,7 @@ import { HttpV2SourceMapsLive } from "@/routes/v2/source-maps.http"
 import { HttpV2DeploymentsLive } from "@/routes/v2/deployments.http"
 import { HttpV2DataSourcesLive } from "@/routes/v2/data-sources.http"
 import { HttpV2IngestRulesLive } from "@/routes/v2/ingest-rules.http"
+import { HttpV2ProbesLive, HttpV2ProbeReportsLive } from "@/routes/v2/probes.http"
 import { HttpV2RetentionLive } from "@/routes/v2/retention.http"
 import { HttpV2DashboardsLive } from "@/routes/v2/dashboards.http"
 import { V2TransportErrorBoundaryLive } from "@/routes/v2/error-envelope"
@@ -111,7 +115,7 @@ import { HttpV2MobileDevicesLive } from "@/routes/v2/mobile-devices.http"
 import { HttpV2OrganizationLive } from "@/routes/v2/organization.http"
 import { HttpV2InstrumentationRecommendationsLive } from "@/routes/v2/recommendations.http"
 import { HttpV2AuditLogLive } from "@/routes/v2/audit-log.http"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { HttpV2ScrapeTargetsLive } from "@/routes/v2/scrape-targets.http"
 import { HttpV2UptimeMonitorsLive } from "@/routes/v2/uptime-monitors.http"
 import { HttpV2SlosLive } from "@/routes/v2/slos.http"
@@ -137,21 +141,21 @@ import { HttpV2WidgetSummaryLive } from "@/routes/v2/widget-summary.http"
 import { HttpV2PrometheusLive } from "@/routes/v2/prometheus.http"
 import { HttpV2WidgetCredentialsLive } from "@/routes/v2/widget-credentials.http"
 import { HttpV2DeviceCredentialsLive, HttpV2DeviceTokensLive } from "@/routes/v2/device-credentials.http"
-import { DeviceCredentialsService } from "@maple/backend/services/auth/DeviceCredentialsService"
-import { ApiAuthorizationLive } from "@maple/backend/services/auth/ApiAuthorizationLive"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
+import { DeviceCredentialsService } from "@maple/backend-core/auth/DeviceCredentialsService"
+import { ApiAuthorizationLive } from "@maple/backend-core/auth/ApiAuthorizationLive"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
 import {
 	RegionlessSessionAuthorizationLive,
 	SessionAuthorizationLive,
-} from "@maple/backend/services/auth/SessionAuthorizationLive"
-import { UserSessionAuthorizationLive } from "@maple/backend/services/auth/UserSessionAuthorizationLive"
-import { OrganizationRegionService } from "@maple/backend/services/org/OrganizationRegionService"
-import { ApiV2RateLimiter } from "@maple/backend/services/auth/ApiV2RateLimiter"
-import { ShareRateLimiter } from "@maple/backend/services/auth/ShareRateLimiter"
-import { McpToolRateLimiter } from "@maple/backend/services/auth/McpToolRateLimiter"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
+} from "@maple/backend-core/auth/SessionAuthorizationLive"
+import { UserSessionAuthorizationLive } from "@maple/backend-core/auth/UserSessionAuthorizationLive"
+import { OrganizationRegionService } from "@maple/backend-core/org/OrganizationRegionService"
+import { ApiV2RateLimiter } from "@maple/backend-core/auth/ApiV2RateLimiter"
+import { ShareRateLimiter } from "@maple/backend-core/auth/ShareRateLimiter"
+import { McpToolRateLimiter } from "@maple/backend-core/auth/McpToolRateLimiter"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import type { ApiPortsLayer } from "@/worker/bindings"
 
 const HealthRouter = HttpRouter.use((router) => router.add("GET", "/health", HttpServerResponse.text("OK")))
@@ -217,6 +221,7 @@ const ApiInternalRoutes = HttpApiBuilder.layer(MapleInternalApi).pipe(
 			HttpDependencyScanLive,
 			HttpRepoScanLive,
 			HttpDigestLive,
+			HttpSetupEmailLive.pipe(Layer.provide(SetupEmailService.layer)),
 			HttpSavedViewsLive,
 			// Provided here, like the Clerk webhook's revocation sweep: it needs the audit log, which
 			// the auth layers provide below the service graph.
@@ -282,6 +287,8 @@ const ApiV2Routes = HttpApiBuilder.layer(MapleApiV2).pipe(
 			HttpV2DeploymentsLive,
 			HttpV2DataSourcesLive,
 			HttpV2IngestRulesLive,
+			HttpV2ProbesLive,
+			HttpV2ProbeReportsLive,
 			HttpV2RetentionLive,
 			HttpV2AuditLogLive,
 			HttpV2ScrapeTargetsLive,
@@ -377,6 +384,6 @@ export const ApiAuthLive = Layer.mergeAll(
 	// Membership verification for `x-maple-org-id`. Only the v2 layer asks for
 	// it; without it that layer cannot build, which is deliberate — the header
 	// must never end up silently ignored in a runtime that forgot to wire this.
-	Layer.provideMerge(OrgMembershipService.layer.pipe(Layer.provide(EdgeCacheServiceLive))),
-	Layer.provideMerge(Layer.mergeAll(Env.layer, EdgeCacheServiceLive)),
+	Layer.provideMerge(OrgMembershipService.layer),
+	Layer.provideMerge(Layer.mergeAll(ConfigLive, EdgeCacheServiceLive)),
 )

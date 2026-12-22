@@ -99,6 +99,8 @@ export type ConnectInstructionsOptions<M, R = never> = Readonly<{
 	onSnippetCopy?: ((snippet: "install" | "instrument") => M) | undefined
 	/** The agent tab's prompt in place of the plain copy (quick start's hand-off with its run). */
 	agentPrompt?: View.Content<M, R> | undefined
+	/** Only Install and Instrument: the page draws the agent prompt on its own (quick start). */
+	isManualOnly?: boolean | undefined
 }>
 
 const PackageManagerBlock = <M, R>(
@@ -130,7 +132,7 @@ const PackageManagerBlock = <M, R>(
 			),
 	})
 
-const AGENT_COPY =
+export const AGENT_COPY =
 	"Paste this into Claude Code, Codex or Cursor. Your agent follows Maple's setup guide: it maps every service in the repo, wires traces, logs and metrics, and checks that a real request reaches Maple."
 
 const MISSING_KEY =
@@ -200,13 +202,13 @@ export const ConnectInstructions = <M, R = never>(
 	const tabs = TabsView<M, R>(h, {
 		key: "setup-tabs",
 		idBase: options.idBases?.setup ?? 40,
-		values: ["install", "instrument", "agent"],
+		values: ["install", "instrument", ...(options.isManualOnly === true ? [] : ["agent"])],
 		selected: options.setupTab,
 		onSelect: options.onSetupTab,
 		variant: "underline",
-		labels: ["Install", "Instrument", "Use my coding agent"],
+		labels: ["Install", "Instrument", ...(options.isManualOnly === true ? [] : ["Use my coding agent"])],
 		className: "flex flex-col",
-		listClassName: "h-9",
+		listClassName: "h-9 min-w-0",
 		tabClassName: "gap-2 max-sm:px-1.5",
 		tabContent: (value, label) => [
 			Icon(h, isSetupTab(value) ? SETUP_TAB_ICONS[value] : "CodeIcon", {
@@ -219,8 +221,7 @@ export const ConnectInstructions = <M, R = never>(
 			h.div
 				.class(cn("flex items-center justify-between gap-3 border-b", isBoxed ? "px-3" : "px-4"))
 				.children(
-					// On a phone the three tabs barely fit: they scroll rather than push the mark out.
-					h.div.class("min-w-0 overflow-x-auto [scrollbar-width:none]").children(list),
+					list,
 					h.span
 						.attrs({
 							role: "img",

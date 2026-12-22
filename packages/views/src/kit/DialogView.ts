@@ -128,7 +128,8 @@ const partsOf = (
 export type TitledKind = "dialog" | "alert-dialog" | "sheet"
 
 // Titles and descriptions are prose: the page header's sans faces, not the mono UI face.
-const titleFace = "font-display tracking-tight"
+// Keep the first line clear of the absolutely positioned close button on narrow panels.
+const titleFace = "font-display tracking-tight wrap-anywhere in-[[data-has-close]]:pe-8"
 const descriptionFace = "font-prose"
 
 const contentStyles = {
@@ -231,7 +232,9 @@ export const DialogPortal = <M>(h: Html.H<M>, dialog: DialogParts, options: Dial
 				isLabelled && options.hasDescription !== false ? descriptionId(id) : undefined,
 			"aria-labelledby": isLabelled ? titleId(id) : undefined,
 			"aria-label": options.ariaLabel,
+			"aria-modal": "true",
 			class: parts.popup,
+			"data-has-close": closeButton === null ? undefined : "",
 			"data-base-ui-focusable": "",
 			...state,
 			...nesting,
@@ -313,14 +316,13 @@ export const DialogPanel = <M>(
 	h.div
 		.attrs({ class: cn(contentStyles[kind].panel, options.className), "data-slot": `${kind}-panel` })
 		.forward((panel) => {
+			const isMeasured = options.isMeasured === true
 			const viewport = ScrollArea(h, {
 				idPrefix: `${id}-panel`,
 				scrollFade: true,
-				hasMeasuredScrollbar: options.isMeasured === true,
+				hasMeasuredScrollbar: isMeasured,
 			})
-			return (options.isMeasured === true ? viewport.onMount(TrackScrollbar()) : viewport).children(
-				panel,
-			)
+			return (isMeasured ? viewport.onMount(TrackScrollbar()) : viewport).children(panel)
 		})
 
 export const DialogFooter = <M>(h: Html.H<M>, kind: TitledKind, className?: string) =>

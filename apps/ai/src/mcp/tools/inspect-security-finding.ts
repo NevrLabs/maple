@@ -1,6 +1,6 @@
 import { Number as Num, DateTime, Effect, Option, Schema } from "effect"
 import { DependencyFindingId } from "@maple/domain/dependency-scan"
-import { InspectSecurityFindingOutput } from "@maple/domain/mcp-outputs"
+import { InspectSecurityFindingOutput } from "@maple/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { truncate } from "../lib/format"
@@ -18,8 +18,8 @@ import {
 	postureText,
 	repositoryServicesOf,
 	runtimeLabelOf,
-} from "@maple/backend/services/security/findings/rows"
-import { SecurityFindingsService } from "@maple/backend/services/security/SecurityFindingsService"
+} from "@maple/backend-security/security/findings/rows"
+import { SecurityFindingsService } from "@maple/backend-security/security/SecurityFindingsService"
 import type { McpToolRegistrar } from "./types"
 
 const TOOL = "inspect_security_finding"
@@ -667,17 +667,18 @@ export function registerInspectSecurityFindingTool(server: McpToolRegistrar) {
 								doc.heading("What was checked"),
 								doc.list(output.coverage.slice(1)),
 							],
-				...(probe === undefined
-					? undefined
-					: {
-							next: [
-								doc.next(
-									"inspect_trace",
-									{ trace_id: probe.sampleTraceId },
-									"the probe request that got the answer",
-								),
-							],
-						}),
+				...Option.match(Option.fromUndefinedOr(probe), {
+					onNone: () => undefined,
+					onSome: (probe) => ({
+						next: [
+							doc.next(
+								"inspect_trace",
+								{ trace_id: probe.sampleTraceId },
+								"the probe request that got the answer",
+							),
+						],
+					}),
+				}),
 				...(output.notSearched.length === 0
 					? undefined
 					: { notices: output.notSearched.map((r) => `Not searched: ${r}`) }),

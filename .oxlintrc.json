@@ -84,6 +84,16 @@
 		"require-yield": "off"
 	},
 	"overrides": [
+		// Only the probes /effect entry point requires its optional Effect peer.
+		// Keep the shared loader and OpenTelemetry runtime usable without Effect.
+		{
+			"files": ["packages/probes/src/{loader,poll,runtime,transform}.ts"],
+			"rules": {
+				"maple/no-native-date": "off",
+				"maple/no-native-math": "off",
+				"maple/no-native-arithmetic": "off"
+			}
+		},
 		// Benchmarks deliberately measure host operations. Tests can calculate expected values independently.
 		{
 			"files": ["**/bench/**", "**/bench-harness.ts"],
@@ -112,11 +122,13 @@
 			],
 			"rules": {
 				"maple/couldnt-copy": "error",
+				"maple/defect-not-loading": "error",
 				"maple/disabled-opacity": "error",
 				"maple/focus-ring": "error",
 				"maple/hover-edge": "error",
 				"maple/font-weight-scale": "error",
 				"maple/no-legacy-utility": "error",
+				"maple/no-faint-text": "error",
 				"maple/no-mono-numbers": "error",
 				"maple/no-off-grid-spacing": "error",
 				"maple/no-unknown-color-token": "error",
@@ -144,7 +156,8 @@
 				"maple/max-animation-duration": "error",
 				"maple/max-blur": "error",
 				"maple/origin-aware-scale": "error",
-				"maple/prefer-dvh": "error"
+				"maple/prefer-dvh": "error",
+				"maple/reduced-motion": "error"
 			}
 		},
 		// Build from the kit (docs/design-rules.md): pages compose packages/views/src/kit and each app's src/kit.
@@ -225,41 +238,12 @@
 			"files": ["apps/web/src/lab/**"],
 			"rules": { "maple/couldnt-copy": "off", "maple/ui-copy": "off", "maple/empty-copy": "off" }
 		},
-		// Non-null assertion burndown, every file that still holds one: drop each as it is converted.
-		{
-			"files": [
-				"apps/ai/src/mcp/lib/panel-type.ts",
-				"apps/ai/src/mcp/lib/span-tree.ts",
-				"apps/api/src/routes/oauth-discovery.http.ts",
-				"apps/landing/src/components/live/LiveAnomaly.astro",
-				"apps/landing/src/components/live/live-trace-inspector.client.ts",
-				"apps/landing/src/components/live/live-waterfall.client.ts",
-				"apps/landing/src/pages/alternatives/[[]slug].astro",
-				"apps/web/src/lab/agent-tools-fixture.ts",
-				"packages/backend/src/services/integrations/ScrapeTargetsService.ts",
-				"packages/web-data/src/alerts/form-utils.ts",
-				"packages/web-data/src/lib/time-range.ts"
-			],
-			"rules": { "typescript/no-non-null-assertion": "off" }
-		},
 		// `try`/`catch` burndown outside the packages listed further down: drop each as it is converted.
 		{
 			"files": [
 				"apps/cli/bench/ingest-chdb.ts",
-				"apps/cli/src/bin.ts",
-				"apps/landing/src/components/live/live-trace-inspector.client.ts",
 				"apps/landing/src/lib/docs-tabs.ts",
-				"apps/landing/src/lib/github-stars.ts",
-				"apps/landing/src/lib/pricing-offer.ts",
-				"apps/web/src/og/chart-image.ts",
-				"apps/web/src/og/share-preview.ts",
-				"apps/web/src/pages/alerts/model/shared/sql-format.ts",
-				"apps/web/src/pages/analytics/model/labels.ts",
-				"apps/web/src/pages/settings/billing/countries.ts",
-				"apps/web/src/platform/auth-headers.ts",
-				"apps/web/src/platform/clerk-cookie-guard.ts",
-				"apps/web/src/platform/retry-policy.ts",
-				"packages/web-data/src/lib/peer-reachability.ts"
+				"apps/landing/src/lib/github-stars.ts"
 			],
 			"rules": { "maple/no-try-catch": "off" }
 		},
@@ -303,55 +287,28 @@
 			"excludeFiles": ["packages/web-data/src/collections/**/*.test.ts"],
 			"rules": { "maple/no-throwing-live-row-decode": "error" }
 		},
-		// `Date.parse` burndown: the server side is clean and held to the rule. These still parse
-		// with it and move to `parseWarehouseDateTime` / `DateTime` in their own audit; the
-		// implementation of `parseWarehouseDateTime` itself is the one permanent entry.
+		// `Date.parse`: the implementation of `parseWarehouseDateTime` itself is the one permanent
+		// product entry; ops scripts and examples are outside the rule.
 		{
 			"files": [
-				"apps/web/src/pages/infra-integrations/model/gcp/list-model.ts",
-				"apps/web/src/pages/infra-integrations/model/gcp/connector-state.ts",
-				"apps/web/src/pages/infra-integrations/model/gcp/usage.ts",
-				"apps/web/src/pages/infra-integrations/model/planetscale/setup-steps.ts",
-				"apps/web/src/pages/settings/audit-log/audit-log-filters.ts",
-				"apps/web/src/pages/settings/keys/keys-table.ts",
-				"apps/web/src/lab/alerts-fixture.ts",
-				"apps/web/src/lab/cloudflare-fixture.ts",
-				"apps/web/src/lab/gcp-infra-fixture.ts",
-				"apps/web/src/lab/gcp-workload-fixture.ts",
-				"apps/web/src/pages/settings/billing/spend.ts",
-				"apps/web/src/pages/errors/model/kit/error-signal.ts",
-				"apps/cli/src/core/remote-ops.ts",
-				"apps/cli/src/core/update.ts",
-				"apps/cli/src/lib/output.ts",
-				"packages/alchemy-maple/src/MapleApi.ts",
-				"packages/alchemy-maple/src/errors.ts",
-				"packages/chat-platform/src/connectors/discord/outbound.ts",
-				"packages/chat-platform/src/connectors/hazel/outbound.ts",
-				"packages/domain/src/chat-chart-spec.ts",
-				"packages/domain/src/http/ai-sessions.ts",
-				"packages/domain/src/http/alert-maintenance-windows.ts",
-				"packages/domain/src/http/error-policy.ts",
-				"packages/domain/src/http/v2/oncall-schedules.ts",
-				"packages/domain/src/http/v2/timestamp.ts",
-				"packages/primitives/src/index.ts",
-				"packages/query-engine-integrations/src/ai/ai-sessions.ts",
-				"packages/query-engine-integrations/src/aws/aws-infra.ts",
-				"packages/ui/src/lib/replay-format.ts",
-				"packages/web-data/**",
 				"packages/db/scripts/**",
 				"packages/query-client/src/datetime.ts",
-				"packages/query-engine/src/datetime.ts",
 				"scripts/**",
 				"examples/**"
 			],
 			"rules": { "maple/no-date-parse": "off" }
 		},
 		// The rule points at an Effect primitive, so it only applies where Effect is on
-		// the dependency list. These ship to customers with no runtime deps at all
+		// the dependency list. These SDKs ship without Effect
 		// (`@maple/browser`, and `@maple/browser-session` and `@maple/sdk-core` bundled into
 		// it, are under a bundle-size budget), so `try`/`catch` is the only error handling they have.
 		{
-			"files": ["packages/browser/**", "packages/browser-session/**", "packages/sdk-core/**"],
+			"files": [
+				"packages/browser/**",
+				"packages/browser-session/**",
+				"packages/sdk-core/**",
+				"packages/probes/**"
+			],
 			"rules": {
 				"maple/no-try-catch": "off"
 			}
@@ -375,53 +332,10 @@
 				"typescript/no-non-null-assertion": "off"
 			}
 		},
-		// Burndown entries relocated with their implementation from apps/cli into
-		// @maple/local-server, one block per rule. Drop each file as it is converted.
+		// Native FFI (`dlopen` fallback and `chdb_destroy_query_result` cleanup) stays on try/finally.
 		{
-			"files": [
-				"packages/local-server/src/archives/export.ts",
-				"packages/local-server/src/archives/gc.ts",
-				"packages/local-server/src/archives/generation.ts",
-				"packages/local-server/src/archives/journal.ts",
-				"packages/local-server/src/archives/listing.ts",
-				"packages/local-server/src/archives/manifest.ts",
-				"packages/local-server/src/archives/paths.ts",
-				"packages/local-server/src/chdb.ts",
-				"packages/local-server/src/checkpoints.ts",
-				"packages/local-server/src/durable-files.ts",
-				"packages/local-server/src/eventing/control-store.ts",
-				"packages/local-server/src/local-address.ts",
-				"packages/local-server/src/local-store-migration-journal.ts",
-				"packages/local-server/src/local-store-migrations.ts",
-				"packages/local-server/src/otlp/encode.ts",
-				"packages/local-server/src/schema-physical.ts",
-				"packages/local-server/src/serve.ts",
-				"packages/local-server/src/store-version.ts"
-			],
+			"files": ["packages/local-server/src/chdb.ts"],
 			"rules": { "maple/no-try-catch": "off" }
-		},
-		{
-			"files": [
-				"packages/local-server/src/archives/paths.ts",
-				"packages/local-server/src/local-store-migrations.ts",
-				"packages/local-server/src/otlp/encode.ts"
-			],
-			"rules": { "typescript/no-non-null-assertion": "off" }
-		},
-		{
-			"files": [
-				"packages/local-server/src/archives/generation.ts",
-				"packages/local-server/src/archives/manifest.ts",
-				"packages/local-server/src/archives/paths.ts",
-				"packages/local-server/src/archives/retention.ts",
-				"packages/local-server/src/checkpoints.ts",
-				"packages/local-server/src/eventing/control-store.ts",
-				"packages/local-server/src/identity-schema.ts",
-				"packages/local-server/src/local-store-migrations/legacy-to-current.ts",
-				"packages/local-server/src/service-map-rollup.ts",
-				"packages/local-server/src/store-version.ts"
-			],
-			"rules": { "maple/no-date-parse": "off" }
 		},
 		// Astro templates are `{expression}` blocks the parser reads as bare statements.
 		{
@@ -493,17 +407,6 @@
 				"anti-slop/no-shape-in-symbol-names": "off"
 			}
 		},
-		// `any` burndown: drop each file as its casts get real types.
-		{
-			"files": [
-				"apps/security-audit/src/security-audit/workflow.run.test.ts",
-				"apps/api/scripts/bench-startup-cpu.ts",
-				"apps/api/src/workflows/ClickHouseSchemaApplyWorkflow.run.test.ts",
-				"packages/backend/src/platform/durable-step.test.ts",
-				"packages/effect-sdk/src/client/flushable.test.ts"
-			],
-			"rules": { "typescript/no-explicit-any": "off" }
-		},
 		// Standalone generic DSLs use `any` as a variance placeholder; Maple product code may not.
 		{
 			"files": ["lib/**"],
@@ -515,16 +418,17 @@
 		},
 		// Provider code is private outside its implementation, tests, and composition roots.
 		{
-			"files": ["apps/api/src/**/*.ts", "apps/api/src/**/*.tsx", "packages/backend/src/**/*.ts"],
+			"files": ["apps/api/src/**/*.ts", "apps/api/src/**/*.tsx", "packages/backend-*/src/**/*.ts"],
 			"excludeFiles": [
 				"apps/api/src/vcs-sync-runtime.ts",
 				"apps/api/src/runtime/service-graph.ts",
-				"packages/backend/src/services/integrations/vcs/VcsProviderRegistry.ts",
+				"packages/backend-vcs/src/layers.ts",
+				"packages/backend-vcs/src/services/vcs/VcsProviderRegistry.ts",
 				"apps/api/src/routes/internal/integrations.http.ts",
 				"apps/api/src/routes/internal/integrations.http.test.ts",
 				"apps/api/src/routes/oauth-complete.ts",
-				"packages/backend/src/services/integrations/vcs/vendor/**",
-				"packages/backend/src/services/integrations/vcs/__tests__/**"
+				"packages/backend-vcs/src/services/vcs/vendor/**",
+				"packages/backend-vcs/src/services/vcs/__tests__/**"
 			],
 			"rules": {
 				"no-restricted-imports": [
@@ -835,7 +739,7 @@
 					{
 						"paths": [
 							{
-								"name": "@maple/backend/services/alerts/AlertsService",
+								"name": "@maple/backend-alerting/AlertsService",
 								"message": "Read handlers go through AlertReadModelsService / AlertDestinationsService. AlertsService pulls in the whole evaluation and dispatch graph."
 							}
 						]
@@ -1004,7 +908,7 @@
 					{
 						"paths": [
 							{
-								"name": "@maple/backend/services/alerts/AlertsService",
+								"name": "@maple/backend-alerting/AlertsService",
 								"message": "Read handlers go through AlertReadModelsService / AlertDestinationsService. AlertsService pulls in the whole evaluation and dispatch graph."
 							}
 						],
@@ -1020,7 +924,9 @@
 		},
 		// AlertDestinationsService stays independent of evaluation and the warehouse.
 		{
-			"files": ["packages/backend/src/services/alerts/AlertDestinationsService.ts"],
+			"files": [
+				"packages/backend-notifications/src/services/notifications/AlertDestinationsService.ts"
+			],
 			"rules": {
 				"no-restricted-imports": [
 					"error",
@@ -1046,13 +952,13 @@
 		// Incident cleanup and flow execution queue notifications without constructing transports.
 		{
 			"files": [
-				"packages/backend/src/services/alerts/AlertFlowRunner.ts",
-				"packages/backend/src/services/alerts/AlertFlowsService.ts",
-				"packages/backend/src/services/alerts/AlertFlowBacktestService.ts",
-				"packages/backend/src/services/alerts/AlertIncidentLifecycle.ts",
-				"packages/backend/src/services/alerts/AlertIncidentResolver.ts",
-				"packages/backend/src/services/alerts/AlertNotificationPayload.ts",
-				"packages/backend/src/services/alerts/AlertDestinationRevocation.ts"
+				"packages/backend-alerting/src/services/alerts/AlertFlowRunner.ts",
+				"packages/backend-alerting/src/services/alerts/AlertFlowsService.ts",
+				"packages/backend-alerting/src/services/alerts/AlertFlowBacktestService.ts",
+				"packages/backend-alerting/src/services/alerts/AlertIncidentLifecycle.ts",
+				"packages/backend-alerting/src/services/alerts/AlertIncidentResolver.ts",
+				"packages/backend-notifications/src/services/notifications/AlertNotificationPayload.ts",
+				"packages/backend-notifications/src/services/notifications/AlertDestinationRevocation.ts"
 			],
 			"rules": {
 				"no-restricted-imports": [
@@ -1075,7 +981,7 @@
 		},
 		// AlertReadModelsService reads persistence and the warehouse, never scheduling or delivery.
 		{
-			"files": ["packages/backend/src/services/alerts/AlertReadModelsService.ts"],
+			"files": ["packages/backend-alerting/src/services/alerts/AlertReadModelsService.ts"],
 			"rules": {
 				"no-restricted-imports": [
 					"error",

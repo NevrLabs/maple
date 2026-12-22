@@ -1,8 +1,8 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
-import { truncate } from "../lib/format"
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { toSecondTimestamp, truncate } from "../lib/format"
+import { DateTime, Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
 import { ALERT_CHECK_STATUSES, parseRuleId, ruleNotFound } from "../lib/alert-rules"
 import * as P from "../lib/params"
 import { doc, type NextCall } from "../lib/tool-doc"
@@ -24,6 +24,20 @@ const skipReasonLabel = (reason: string): string => {
 		default:
 			return reason
 	}
+}
+
+/**
+ * Where the page of older checks ends. The bound is whole seconds and one evaluation stores a check
+ * per group, so it is rounded up: a few rows repeat, and none of that second is skipped. A page
+ * that lies in one second rounds down instead, or the next page would be the same one.
+ */
+export const olderPageEnd = (newest: string | undefined, oldest: string): string => {
+	const second = toSecondTimestamp(oldest)
+	if (newest !== undefined && toSecondTimestamp(newest) === second) return second
+	return Option.match(DateTime.make(`${second}Z`), {
+		onNone: () => second,
+		onSome: (at) => toSecondTimestamp(DateTime.formatIso(DateTime.add(at, { seconds: 1 }))),
+	})
 }
 
 /** Skipped checks are not healthy ones, so the summary says why they skipped. */
@@ -71,8 +85,14 @@ export function registerListAlertChecksTool(server: McpToolRegistrar) {
 
 			const result = yield* readModels
 				.listRuleChecks(tenant.orgId, ruleId, {
-					...(params.group_key === undefined ? undefined : { groupKey: params.group_key }),
-					...(params.status === undefined ? undefined : { status: params.status }),
+					...Option.match(Option.fromUndefinedOr(params.group_key), {
+						onNone: () => undefined,
+						onSome: (group_key) => ({ groupKey: group_key }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.status), {
+						onNone: () => undefined,
+						onSome: (status) => ({ status }),
+					}),
 					since: st,
 					until: et,
 					limit: params.limit,
@@ -132,8 +152,14 @@ export function registerListAlertChecksTool(server: McpToolRegistrar) {
 					errorCategory: c.errorCategory,
 				})),
 				timeRange: { start: st, end: et },
-				...(params.group_key === undefined ? undefined : { groupKey: params.group_key }),
-				...(params.status === undefined ? undefined : { status: params.status }),
+				...Option.match(Option.fromUndefinedOr(params.group_key), {
+					onNone: () => undefined,
+					onSome: (group_key) => ({ groupKey: group_key }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ status }),
+				}),
 				limit: params.limit,
 			}
 		}),
@@ -263,10 +289,10 @@ export function registerListAlertChecksTool(server: McpToolRegistrar) {
 												{
 													rule_id: output.ruleId,
 													start_time: output.timeRange.start,
-													end_time: Str.replace(
-														"T",
-														" ",
-													)(Str.slice(0, 19)(oldestShown.timestamp)),
+													end_time: olderPageEnd(
+														shown[0]?.timestamp,
+														oldestShown.timestamp,
+													),
 													group_key: output.groupKey,
 													status: output.status,
 												},

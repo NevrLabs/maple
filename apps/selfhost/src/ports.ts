@@ -5,8 +5,8 @@
  *
  * Fork-only file (NevrLabs/maple `selfhost`). Upstream files are not edited.
  */
-import { StatusPageStore } from "@maple/backend/services/status-pages/StatusPageStore"
-import { envPorts } from "@maple/backend/platform/env-ports-worker"
+import { StatusPageStore } from "@maple/backend-alerting/status-pages/StatusPageStore"
+import { envPorts } from "@maple/backend-platform/env-ports-worker"
 import {
 	ApiV2RateLimit,
 	CancellationReviewQueueProducer,
@@ -31,16 +31,16 @@ import {
 	VcsSyncQueueProducer,
 	type WorkflowStarter,
 	WorkflowStartError,
-} from "@maple/backend/platform/bindings"
+} from "@maple/backend-platform/bindings"
 import { Effect, Layer, Option } from "effect"
 import {
 	MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS,
 	MCP_TOOLS_RATE_LIMIT_REQUESTS,
-} from "@maple/backend/services/auth/McpToolRateLimiter"
+} from "@maple/backend-core/auth/McpToolRateLimiter"
 import {
 	DATA_SOURCE_CALL_LIMITS,
 	DATA_SOURCE_SQL_QUERY_LIMIT,
-} from "@maple/backend/services/data-sources/DataSourceCallBudgetLive"
+} from "@maple/backend-integrations/data-sources/DataSourceCallBudgetLive"
 import { pgStatusBindings, statusDb } from "./status-store"
 
 /**

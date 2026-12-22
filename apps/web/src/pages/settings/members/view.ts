@@ -4,6 +4,7 @@ import * as Policy from "@maple/domain/policy"
 import { cn } from "@maple/ui/lib/utils"
 import { Button } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Field, type FieldIds, FieldInput, FieldLabel, type FieldState } from "@maple/views/kit/Field"
 import { FormDialog } from "@maple/views/kit/FormDialog"
 import { Select, type SelectEntry, SelectView } from "@maple/views/kit/Select"
@@ -15,6 +16,7 @@ import { AsyncResult } from "effect/reactivity"
 import { orgRoleLabel } from "./org-membership"
 import { AccountSectionSkeleton, AdminOnlyNotice, NoOrganization } from "../../../kit/AccountSkeleton"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
+import { failureOf } from "../../../queries/result"
 import {
 	adminNameOf,
 	canManage,
@@ -55,31 +57,80 @@ const LoadMore = (h: H, isLoading: boolean, onClick: Msg) =>
 const MembersSection = (h: H, ctx: Ctx) => {
 	const list = membersOf(ctx.queries)
 	const rows = list?.rows ?? []
+	const membersFailure = failureOf(ctx.queries.members)
+	const rolesFailure = failureOf(ctx.queries.roles)
 	// Only before the first answer: a loaded list, even an empty one, stays while it reads again.
 	const isLoading = rows.length === 0 && AsyncResult.isInitial(ctx.queries.members)
 	return SettingsSection(h, { id: "settings-members", title: "Members", isLead: true, padded: false }, [
-		Table(h, { className: "table-fixed" }).children(
-			TableHeader(h).children(
-				TableRow(h).children(
-					TableHead(h, ["Member"]),
-					RoleHead(h, canManage(ctx.props)),
-					TableHead(h, ["Joined"], cn(COLUMN.date, dateAlign(true))),
-					TableHead(h, [], COLUMN.actions),
-				),
-			),
-			TableBody(h).children(
-				isLoading ? Arr.map([0, 1, 2], (index) => SkeletonRow(h, index)) : [],
-				Arr.flatMap(rows, (member) => MemberRows(h, ctx, member)),
-			),
-		),
-		...(list !== null && list.hasMore
-			? [LoadMore(h, list.isLoadingMore, Msg.ClickedLoadMoreMembers())]
+		...(rows.length === 0 && membersFailure !== null
+			? [
+					ErrorState(h, {
+						failure: membersFailure,
+						title: "Couldn't load members",
+						variant: "row",
+						onRetry: Msg.ClickedRetryMembers(),
+						className: "m-4",
+					}),
+				]
+			: [
+					Table(h, { className: "table-fixed" }).children(
+						TableHeader(h).children(
+							TableRow(h).children(
+								TableHead(h, ["Member"]),
+								RoleHead(h, canManage(ctx.props)),
+								TableHead(h, ["Joined"], cn(COLUMN.date, dateAlign(true))),
+								TableHead(h, [], COLUMN.actions),
+							),
+						),
+						TableBody(h).children(
+							isLoading ? Arr.map([0, 1, 2], (index) => SkeletonRow(h, index)) : [],
+							Arr.flatMap(rows, (member) => MemberRows(h, ctx, member)),
+						),
+					),
+					...(list !== null && list.hasMore
+						? [LoadMore(h, list.isLoadingMore, Msg.ClickedLoadMoreMembers())]
+						: []),
+				]),
+		...(rolesFailure !== null
+			? [
+					ErrorState(h, {
+						failure: rolesFailure,
+						title: "Couldn't load custom roles",
+						variant: "row",
+						onRetry: Msg.ClickedRetryRoles(),
+						className: "m-4",
+					}),
+				]
 			: []),
 	])
 }
 
 const InvitationsSection = (h: H, ctx: Ctx) => {
 	const list = invitationsOf(ctx.queries)
+	const invitationsFailure = failureOf(ctx.queries.invitations)
+	if (list === null && invitationsFailure !== null)
+		return [
+			SettingsSection(
+				h,
+				{
+					id: "settings-invitations",
+					title: "Invitations",
+					description: [
+						"Sent but not yet accepted. Resend issues a fresh invitation and revokes the old one.",
+					],
+					padded: false,
+				},
+				[
+					ErrorState(h, {
+						failure: invitationsFailure,
+						title: "Couldn't load invitations",
+						variant: "row",
+						onRetry: Msg.ClickedRetryInvitations(),
+						className: "m-4",
+					}),
+				],
+			),
+		]
 	if (list === null || list.rows.length === 0) return []
 	const isManager = canManage(ctx.props)
 	return [
@@ -179,8 +230,8 @@ const Dialogs = (h: H, ctx: Ctx) => [
 		id: "invitation-revoke",
 		open: ctx.model.isRevokeOpen,
 		onClose: Msg.ClosedRevoke(),
-		title: "Revoke invitation?",
-		description: `The invitation to ${ctx.model.revoking?.email ?? ""} will stop working. You can invite them again later.`,
+		title: `Revoke the invitation to ${ctx.model.revoking?.email ?? "this person"}?`,
+		description: "The link stops working. You can invite them again later.",
 		confirmLabel: "Revoke invitation",
 		isPending: ctx.model.isRevoking,
 		onConfirm: Msg.ClickedConfirmRevoke(),
@@ -189,8 +240,8 @@ const Dialogs = (h: H, ctx: Ctx) => [
 		id: "member-remove",
 		open: ctx.model.isRemoveOpen,
 		onClose: Msg.ClosedRemove(),
-		title: "Remove member?",
-		description: `${ctx.model.removing?.name ?? ""} will lose access to this organization immediately. You can invite them again later.`,
+		title: `Remove ${ctx.model.removing?.name ?? "this member"}?`,
+		description: "They lose access to this organization right away. You can invite them again later.",
 		confirmLabel: "Remove member",
 		isPending: ctx.model.isRemoving,
 		onConfirm: Msg.ClickedConfirmRemove(),
@@ -221,6 +272,13 @@ export const membersTabView = (
 	props: MembersTabProps,
 	queries: MembersQueries,
 ) => {
+	const orgFailure = failureOf(queries.org)
+	if (orgFailure !== null)
+		return ErrorState(h, {
+			failure: orgFailure,
+			title: "Couldn't load organization",
+			onRetry: Msg.ClickedRetryOrg(),
+		})
 	const hasOrganization = hasOrganizationOf(queries)
 	if (hasOrganization === null) return LoadingSkeleton(h)
 	if (!hasOrganization) return NoOrganization(h, "Select or create an organization to manage members.")

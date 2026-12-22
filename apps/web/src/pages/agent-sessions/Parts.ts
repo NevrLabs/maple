@@ -49,6 +49,7 @@ export type TimeActionsOptions<M> = Readonly<{
 	pickerId: string
 	search: TimeSearch
 	window: TimeWindow | null
+	timeZone: string
 	isReloading: boolean
 	/** True while the page's failure card shows, so its Try again is the only retry. */
 	isFailed: boolean
@@ -65,6 +66,7 @@ export const TimeActions = <M>(h: Html.H<M>, options: TimeActionsOptions<M>) =>
 		search: options.search,
 		defaultPreset: DEFAULT_AGENT_PRESET,
 		window: options.window,
+		timeZone: options.timeZone,
 		onReset: options.onReset,
 		onReload: options.onReload,
 		isReloading: options.isReloading,
@@ -160,7 +162,7 @@ export const EvalsEmptyState = <M>(h: Html.H<M>, title: string) =>
 /** A table page's body while its read is out: `rows` skeleton rows at the table's row height. */
 export const TableLoading = <M>(h: Html.H<M>, rows: number) =>
 	h.div
-		.class("px-6 pt-5")
+		.class("px-(--page-gutter) pt-5")
 		.children(SkeletonList(h, { rows, rowClassName: "h-[38px]", className: "gap-1.5 py-3" }))
 
 export { matchRead }

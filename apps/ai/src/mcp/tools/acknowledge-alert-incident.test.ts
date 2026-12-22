@@ -3,15 +3,15 @@ import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 
-import { Env } from "@maple/backend/platform/Env"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend/testing/test-pglite"
-import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { useFreshTestDb, executeSql, type TestDb } from "@maple/backend-testing/test-pglite"
+import { AlertIncidentAckService } from "@maple/backend-alerting/AlertIncidentAckService"
 import { CurrentMcpTenant } from "../tenant"
 import { registerAcknowledgeAlertIncidentTool } from "./acknowledge-alert-incident"
 import { executeRegisteredMcpToolUnscoped } from "./registry"
 import { renderToolDoc } from "../lib/tool-doc"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import type { McpToolError, McpToolRegistrar } from "./types"
 import { ignoreFamily } from "./types"
 import type { McpToolRequirements } from "./runtime-services"
@@ -58,7 +58,7 @@ const layerFor = (testDb: TestDb, role?: string) =>
 		}),
 	).pipe(
 		Layer.provide(Layer.mergeAll(testDb.layer, EdgeCacheServiceLive)),
-		Layer.provideMerge(Env.layer),
+		Layer.provideMerge(EnvTestLive),
 		Layer.provide(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({

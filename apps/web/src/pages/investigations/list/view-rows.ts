@@ -71,6 +71,8 @@ const ToolbarSelect = (
 		entries: ReadonlyArray<SelectEntry>
 		className: string
 		label: (value: string) => string
+		/** What the select changes, for a screen reader: the trigger only shows its value. */
+		name: string
 		onPick: (value: string) => ListMessage
 	}>,
 ) =>
@@ -82,6 +84,7 @@ const ToolbarSelect = (
 			h.div.class("contents").children(
 				SelectView(h, select, {
 					entries: options.entries,
+					ariaLabel: options.name,
 					size: "sm",
 					className: options.className,
 					renderValue: (value) => [options.label(value)],
@@ -106,32 +109,22 @@ export const Toolbar = (h: H, options: ToolbarOptions) => {
 	const countOf = (value: string) =>
 		value === "active" ? activeCount : Num.subtract(all.length, activeCount)
 	const stats = triageStatsOf(all, options.nowMs)
-	return ListToolbar(h, {
-		leading: TabsView(h, {
-			key: "investigations-view-tabs",
-			idBase: 0,
-			values: HUB_VIEWS,
-			selected: viewOf(options.search),
-			labels: ["Active", "History"],
-			ariaLabel: "Filter investigations",
-			tabClassName: "group/tab h-7 grow-0 px-2.5 text-xs sm:h-7 sm:text-xs",
-			tabContent: (value, label) => [
-				label,
-				...(isKnown
-					? [
-							h.span
-								.class(
-									"text-foreground-subtle tabular-nums group-data-active/tab:text-muted-foreground",
-								)
-								.children(String(countOf(value))),
-						]
-					: []),
-			],
-			panel: () => undefined,
-			onSelect: (value) => ListMessage.SelectedView({ value }),
-		}),
-		trailing: [
-			...(isKnown
+	return h.div.class("grid min-w-0 gap-3 pb-3").children(
+		ListToolbar(h, {
+			className: "pb-0",
+			leading: TabsView(h, {
+				key: "investigations-view-tabs",
+				idBase: 0,
+				values: HUB_VIEWS,
+				selected: viewOf(options.search),
+				labels: ["Active", "History"],
+				ariaLabel: "Filter investigations",
+				size: "sm",
+				count: (value) => (isKnown ? String(countOf(value)) : undefined),
+				panel: () => undefined,
+				onSelect: (value) => ListMessage.SelectedView({ value }),
+			}),
+			trailing: isKnown
 				? [
 						h.div.class("hidden items-center gap-3 sm:flex").children(
 							ToolbarStat(h, {
@@ -147,34 +140,43 @@ export const Toolbar = (h: H, options: ToolbarOptions) => {
 										: "to review",
 								dot: stats.review > 0 ? "warn" : undefined,
 							}),
-							ToolbarStat(h, { value: formatNumber(stats.resolved), label: "resolved in 24h" }),
+							ToolbarStat(h, {
+								value: formatNumber(stats.resolved),
+								label: "resolved in 24h",
+							}),
 						),
 					]
-				: []),
+				: [],
+		}),
+		HStack(h, { gap: "2", align: "center", wrap: true }).children(
+			SearchInput(h, {
+				id: "investigations-search",
+				size: "sm",
+				className: "w-full sm:w-auto sm:min-w-64 sm:max-w-sm sm:flex-1 sm:me-auto",
+				ariaLabel: "Search subjects and findings",
+				placeholder: "Search subjects and findings…",
+				shortcutFocus: "search",
+				value: options.draft,
+				onInput: (value) => ListMessage.ChangedSearchDraft({ value }),
+				onClear: ListMessage.ChangedSearchDraft({ value: "" }),
+			}),
 			ToolbarSelect(h, {
 				id: "investigations-kind",
 				value: options.search.kind ?? "all",
 				entries: KIND_ENTRIES,
-				className: "w-36",
+				className: "max-sm:flex-1 w-36",
 				label: kindLabel,
+				name: "Kind",
 				onPick: (value) => ListMessage.PickedKind({ value }),
 			}),
 			ToolbarSelect(h, {
 				id: "investigations-sort",
 				value: sortValueOf(options.search),
 				entries: SORT_ENTRIES,
-				className: "w-44",
+				className: "max-sm:flex-1 w-44",
 				label: sortLabel,
+				name: "Sort by",
 				onPick: (value) => ListMessage.PickedSort({ value }),
-			}),
-			SearchInput(h, {
-				id: "investigations-search",
-				size: "sm",
-				className: "w-auto min-w-56 max-w-sm flex-1",
-				placeholder: "Search subjects and findings…",
-				value: options.draft,
-				onInput: (value) => ListMessage.ChangedSearchDraft({ value }),
-				onClear: ListMessage.ChangedSearchDraft({ value: "" }),
 			}),
 			ToolbarCount(h).children(
 				!isKnown
@@ -183,8 +185,8 @@ export const Toolbar = (h: H, options: ToolbarOptions) => {
 						? [`Showing ${visible.length} of the ${all.length} most recent`]
 						: [String(visible.length), " ", pluralize(visible.length, "investigation")],
 			),
-		],
-	})
+		),
+	)
 }
 
 const RowFinding = (h: H, investigation: V2Investigation) => {

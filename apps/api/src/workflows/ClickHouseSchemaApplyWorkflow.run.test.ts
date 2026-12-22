@@ -1,4 +1,4 @@
-import { ClickHouseSettingsStore } from "@maple/backend/services/org/ClickHouseSettingsStore"
+import { ClickHouseSettingsStore } from "@maple/backend-core/org/ClickHouseSettingsStore"
 import { afterEach, assert, describe, it } from "@effect/vitest"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Cause, Effect, Exit, Fiber, Layer, Option, Schema, Array as Arr, String as Str } from "effect"
@@ -12,10 +12,11 @@ import {
 	executeSql,
 	queryFirstRow,
 	type TestDb,
-} from "@maple/backend/testing/test-pglite"
+} from "@maple/backend-testing/test-pglite"
 
-import { parseSecretKeyring, sealSecret } from "@maple/backend/platform/SecretBox"
-import { clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { parseSecretKeyring, sealSecret } from "@maple/backend-platform/SecretBox"
+import { clickHousePasswordSlot } from "@maple/backend-platform/secret-slots"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import {
 	expandMigrationToSteps,
@@ -38,7 +39,7 @@ import {
 } from "./ClickHouseSchemaApplyWorkflow.run"
 
 /** The step's Effect as `task` hands it over, with the body context already provided. */
-const stepEffect = <T, E>(options: Cloudflare.WorkflowTaskOptions<T, any, any, E>): Effect.Effect<T, E> =>
+const stepEffect = <T, E, R, RR>(options: Cloudflare.WorkflowTaskOptions<T, R, RR, E>): Effect.Effect<T, E> =>
 	// SAFETY: alchemy's own step wrapper makes the same narrowing before it runs the Effect.
 	options.effect as Effect.Effect<T, E>
 
@@ -87,6 +88,7 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 				Layer.succeed(Cloudflare.WorkflowStep, inlineStep),
 				workerEnvLayer(env),
 				FetchHttpClient.layer,
+				EdgeCacheServiceLive,
 			]),
 			Effect.scoped,
 			Effect.exit,
@@ -329,6 +331,7 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 					Layer.succeed(Cloudflare.WorkflowStep, inlineStep),
 					workerEnvLayer({ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY }),
 					FetchHttpClient.layer,
+					EdgeCacheServiceLive,
 				]),
 				Effect.provideService(FetchHttpClient.Fetch, fetchImpl),
 				Effect.scoped,
@@ -362,6 +365,7 @@ describe("runClickHouseSchemaApply failure bookkeeping", () => {
 					Layer.succeed(Cloudflare.WorkflowStep, interruptingStep),
 					workerEnvLayer({ MAPLE_INGEST_KEY_ENCRYPTION_KEY: ENCRYPTION_KEY }),
 					FetchHttpClient.layer,
+					EdgeCacheServiceLive,
 				]),
 				Effect.scoped,
 				Effect.exit,

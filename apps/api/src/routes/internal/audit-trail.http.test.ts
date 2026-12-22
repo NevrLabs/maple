@@ -15,24 +15,24 @@ import {
 	RoleName,
 	UserId,
 } from "@maple/domain/http"
-import { Context, Effect, Layer, Order, Schema, Array as Arr, String as Str } from "effect"
+import { Context, Effect, Layer, Order, Schema, Array as Arr, String as Str, Option } from "effect"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { AuditDetectionsService } from "@maple/backend/services/audit-trail/AuditDetectionsService"
-import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { AuditDetectionsService } from "@maple/backend-alerting/AuditDetectionsService"
+import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import {
 	type AuditTrailListFilters,
 	type AuditTrailPage,
 	AuditTrailService,
-} from "@maple/backend/services/audit-trail/AuditTrailService"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
+} from "@maple/backend-core/audit-trail/AuditTrailService"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
 import {
 	IntegrationInventoryService,
 	IntegrationInventoryUnavailableError,
-} from "@maple/backend/services/integrations/IntegrationInventoryService"
+} from "@maple/backend-integrations/IntegrationInventoryService"
 import { HttpAuditTrailLive } from "./audit-trail.http"
 
 class AuditTrailOnlyApi extends HttpApi.make("MapleInternalApi")
@@ -202,7 +202,10 @@ const makeHarness = (
 					authorization: "Bearer test-token",
 					...(body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 		)
 

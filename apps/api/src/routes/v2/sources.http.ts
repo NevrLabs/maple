@@ -15,12 +15,12 @@ import {
 import type { V2Source, V2SourceDeleteResponse, V2SourceUpdateParams } from "@maple/domain/http/v2"
 import { AwsConnectionId, GcpConnectorId, ScrapeTargetId } from "@maple/primitives"
 import { DateTime, Effect, Option, Schema, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { SourceUsageService } from "@maple/backend/services/org/SourceUsageService"
-import { SourcesService } from "@maple/backend/services/org/SourcesService"
-import { SourceRemovalService } from "@maple/backend/services/integrations/SourceRemovalService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { SourceUsageService } from "@maple/backend-core/org/SourceUsageService"
+import { SourcesService } from "@maple/backend-core/org/SourcesService"
+import { SourceRemovalService } from "@maple/backend-integrations/SourceRemovalService"
 import * as Policy from "@maple/domain/policy"
-import { timestampMs } from "@maple/backend/platform/time"
+import { timestampMs } from "@maple/backend-platform/time"
 import { diffAuditChanges, pickPresentFields } from "@/routes/v2/audit-changes"
 import { toCamelKeys } from "./wire-keys"
 
@@ -82,9 +82,10 @@ const toServiceFields = (payload: V2SourceUpdateParams) => {
 	const { name: _name, expires_at, ...rest } = payload
 	return {
 		...toCamelKeys(rest),
-		...(expires_at !== undefined
-			? { expiresAtMs: expires_at === null ? null : timestampMs(expires_at) }
-			: undefined),
+		...Option.match(Option.fromUndefinedOr(expires_at), {
+			onNone: () => undefined,
+			onSome: (expires_at) => ({ expiresAtMs: expires_at === null ? null : timestampMs(expires_at) }),
+		}),
 	}
 }
 
@@ -155,7 +156,10 @@ export const HttpV2SourcesLive = HttpApiBuilder.group(MapleApiV2, "sources", (ha
 						tenant.userId,
 						params.id,
 						new UpdateSourceRequest({
-							...(payload.name !== undefined ? { name: payload.name } : undefined),
+							...Option.match(Option.fromUndefinedOr(payload.name), {
+								onNone: () => undefined,
+								onSome: (name) => ({ name }),
+							}),
 							...toServiceFields(payload),
 						}),
 					)

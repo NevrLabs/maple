@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import {
@@ -15,28 +15,28 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
 import { EdgeCacheService, MemoryCacheBackendLive } from "@maple/cache"
 import {
 	PLANETSCALE_CALLBACK_PATH,
 	PlanetScaleOAuthService,
 	type PlanetScaleOAuthServiceApi,
-} from "@maple/backend/services/auth/PlanetScaleOAuthService"
+} from "@maple/backend-integrations/oauth/PlanetScaleOAuthService"
 import {
 	PlanetScaleConnectionService,
 	type PlanetScaleConnectionServiceApi,
-} from "@maple/backend/services/integrations/PlanetScaleConnectionService"
+} from "@maple/backend-integrations/PlanetScaleConnectionService"
 import {
 	PlanetScaleService,
 	type PlanetScaleServiceApi,
-} from "@maple/backend/services/integrations/PlanetScaleService"
+} from "@maple/backend-integrations/PlanetScaleService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 import { HttpV2PlanetScaleIntegrationsLive } from "./integrations.http"
@@ -131,7 +131,7 @@ const planetscaleServiceLayer = (fakes: PlanetScaleFakes) =>
 const makeHarness = (planetscale: PlanetScaleFakes = {}) => {
 	const testDb = freshDb()
 	const auditLog = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -167,7 +167,10 @@ const makeHarness = (planetscale: PlanetScaleFakes = {}) => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "integrations-admin",
-					...(scopes === undefined ? undefined : { scopes }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
 				})
 			}),
 		)

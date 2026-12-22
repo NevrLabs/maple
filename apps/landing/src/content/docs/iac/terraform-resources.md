@@ -126,15 +126,15 @@ resource "maple_uptime_monitor" "nightly_backup" {
 }
 ```
 
-| Argument           | Type         | Notes                                                                           |
-| ------------------ | ------------ | ------------------------------------------------------------------------------- |
-| `name`             | string       | Required                                                                        |
-| `config`           | JSON         | Required. `type` is `http`, `tcp`, `dns`, `multistep` or `heartbeat`; see below |
-| `interval_seconds` | number       | **default**. 30 to 3600                                                         |
-| `failures_to_down` | number       | **default**. 1 to 10                                                            |
-| `service_name`     | string       | Attach the monitor to a service                                                 |
-| `enabled`          | bool         | **default** `true`                                                              |
-| `destination_ids`  | list(string) | Notified when the monitor goes down or recovers                                 |
+| Argument           | Type         | Notes                                                                                                            |
+| ------------------ | ------------ | ---------------------------------------------------------------------------------------------------------------- |
+| `name`             | string       | Required                                                                                                         |
+| `config`           | JSON         | Required. `type` is `http`, `tcp`, `dns`, `multistep` or `heartbeat`; see below                                  |
+| `interval_seconds` | number       | **default**. 30 to 3600                                                                                          |
+| `failures_to_down` | number       | **default**. 1 to 10                                                                                             |
+| `service_name`     | string       | Attach the monitor to a service                                                                                  |
+| `enabled`          | bool         | **default** `true`                                                                                               |
+| `destination_ids`  | list(string) | Notified when the monitor goes down or recovers; empty still opens inbox incidents without sending notifications |
 
 | `config.type` | Fields                                                                                                           |
 | ------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -255,4 +255,4 @@ Changing anything but `rotate` revokes the key and creates a new one. Read-only:
 data "maple_ingest_keys" "this" {}
 ```
 
-Read-only: `public_key` and `private_key` (both sensitive), `public_rotated_at`, `private_rotated_at`. Needs an API key created by an org admin. See [Authentication](/docs/reference/authentication).
+Read-only: `public_key` and `private_key` (both sensitive), `public_rotated_at`, `private_rotated_at`. Needs an API key created by an engineer or admin. See [Authentication](/docs/reference/authentication).

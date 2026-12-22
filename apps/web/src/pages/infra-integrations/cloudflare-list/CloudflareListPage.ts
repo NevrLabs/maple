@@ -15,8 +15,8 @@ import { platformSource } from "../../../root/shell/source-link"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
-import { DetailTitle } from "../../../kit/DetailHeader"
-import { HeroFieldChip, IntegrationConnectCta } from "../../../kit/InfraIntegrationParts"
+import { HeroFieldChip, TabStripLoading } from "../../../kit/InfraIntegrationParts"
+import { IntegrationConnectCta } from "../../../kit/IntegrationEmpty"
 import { ViewTabStrip } from "../../../kit/InfraListParts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
@@ -43,7 +43,7 @@ import {
 } from "./def"
 import { isNoTraffic, type ListData, listDataOf, type ListScope, listScopeOf } from "./derive"
 import { IngestEmpty, NeedsPermissions } from "./ingest"
-import { type BodyInputs, BandLoading, ListBody, NoTraffic } from "./view"
+import { type BodyInputs, ListBody, NoTraffic, ViewLoading } from "./view"
 
 /** The ingest poll, matched to the poller's own cadence. */
 const INGEST_POLL = Duration.seconds(30)
@@ -173,6 +173,7 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 		ClickedQueueSort: ($, { key }) =>
 			$.evolve({ queueSort: nextSort($.model.queueSort, key, { stringKeys: ["queueName"] }) }),
 		ClickedRetryStatus: ($) => $.run(RefreshCloudflareIngest.make({})),
+		ClickedRetryLists: ($) => $.run(RefreshCloudflareInfra.make({})),
 		...frameHandlers({
 			message: Msg,
 			defaultPreset: DEFAULT_PRESET,
@@ -231,6 +232,11 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 				theme: valueOf(queries.themeColors),
 				isChartReady: AsyncResult.isSuccess(queries.chartRuntime),
 			},
+			failures: {
+				zones: failureOf(queries.zones),
+				workers: failureOf(queries.workers),
+				queues: failureOf(queries.platform),
+			},
 			waiting: {
 				zones: isRefreshing(queries.zones),
 				workers: isRefreshing(queries.workers),
@@ -242,28 +248,35 @@ export const CloudflareListPageNoDeps = CloudflareListDef.make({
 			status !== null
 				? ConnectedBody(h, status, data, inputs)
 				: statusFailure !== null
-					? ErrorState(h, { failure: statusFailure })
-					: BandLoading(h)
+					? ErrorState(h, {
+							failure: statusFailure,
+							title: "Couldn't load the Cloudflare integration",
+							onRetry: Msg.ClickedRetryStatus(),
+						})
+					: ViewLoading(h, search)
 		return h.div.class("contents").children(
 			DashboardPage(
 				h,
 				{
 					gap: "lg",
-					titleContent: DetailTitle(h, {
-						title: [TITLE],
-						trailing: hasData ? AccountChip(h, scope, status?.accountName ?? null) : undefined,
-						description: [DESCRIPTION],
-					}),
+					title: TITLE,
+					titleAdornment: hasData ? AccountChip(h, scope, status?.accountName ?? null) : undefined,
+					description: DESCRIPTION,
 					actions: FrameControls(h, {
 						id: "cloudflare-time-range",
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: h.props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: false,
 						messages: Msg,
 					}),
-					tabs: hasData ? ViewTabs(h, search, scope) : undefined,
+					tabs: hasData
+						? ViewTabs(h, search, scope)
+						: status === null && statusFailure === null
+							? TabStripLoading(h)
+							: undefined,
 				},
 				[body],
 			),

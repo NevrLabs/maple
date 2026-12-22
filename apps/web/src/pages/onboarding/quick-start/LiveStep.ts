@@ -3,9 +3,13 @@
  * and what is still being waited on. As `page/onboarding/quick-start-view`'s `liveStep`.
  */
 import type { Html } from "effect/ui/html"
+import { TRIAL_SIGNAL_GB } from "@maple/domain/billing"
+import { formatDateInTimezone } from "@maple/ui/lib/timezone-format"
+import { getBrowserTimeZone } from "@maple/ui/lib/timezone"
 import { cn } from "@maple/ui/lib/utils"
-import { Button } from "@maple/views/kit/Button"
+import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Crossfade } from "@maple/views/kit/Crossfade"
+import { Badge } from "@maple/views/kit/Display"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { Heading } from "@maple/views/kit/Heading"
 import { Icon } from "@maple/views/kit/Icon"
@@ -89,7 +93,7 @@ const FOLD =
 const FOLD_OPEN = "grid-rows-[1fr]"
 const FOLD_SHUT = "grid-rows-[0fr] opacity-0"
 // A keyframe: it plays whenever a chip is inserted. Keyed, so a chip already on screen never replays it.
-const CHIP_IN = "[animation:live-chip-in_320ms_var(--ease-out)_both] motion-reduce:[animation:none]"
+const CHIP_IN = "[animation:live-chip-in_300ms_var(--ease-out)_both] motion-reduce:[animation:none]"
 
 const Chip = (h: H, key: string, index: number) =>
 	HStack(h, {
@@ -164,6 +168,86 @@ const StartCardLink = (h: H, card: StartCard) =>
 		),
 	)
 
+const MapleAiLiveBanner = (h: H, findings: LiveFindings | null, isLive: boolean) => {
+	const serviceCount = findings?.serviceCount ?? 0
+	const description =
+		serviceCount > 0
+			? `Watches your ${serviceCount} ${serviceCount === 1 ? "service" : "services"} and alerts you when something breaks. No rules to configure.`
+			: "Watches every service and alerts you when something breaks. No rules to configure."
+	return h.div
+		.class("relative overflow-hidden rounded-lg border border-primary-a4 bg-card p-4 sm:p-5")
+		.children(
+			h.div
+				.attrs({ "aria-hidden": "true" })
+				.class(
+					"pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-primary to-transparent",
+				),
+			h.div
+				.attrs({ "aria-hidden": "true" })
+				.class(
+					"pointer-events-none absolute inset-0 bg-linear-to-r from-primary-a1 via-transparent to-transparent",
+				),
+			HStack(h, {
+				gap: "4",
+				align: "center",
+				justify: "between",
+				wrap: true,
+				className: "relative z-10",
+			}).children(
+				HStack(h, { gap: "3", align: "start", className: "min-w-48 flex-1" }).children(
+					HStack(h, {
+						align: "center",
+						justify: "center",
+						as: "span",
+						className:
+							"mt-0.5 size-10 shrink-0 rounded-lg border border-primary-a4 bg-primary-a2 text-primary",
+					}).children(Icon(h, "MagicShieldIcon", { size: 20 })),
+					VStack(h, { gap: "1", className: "min-w-0 flex-1" }).children(
+						HStack(h, { gap: "2", align: "center", wrap: true }).children(
+							StartCardTitle(h).children("Maple AI Alerts"),
+							Badge(h, { variant: "outline", size: "sm" }).children("Built-in · Always on"),
+							isLive && Badge(h, { variant: "info", size: "sm" }).children("Calibrating"),
+						),
+						Typography(h, {
+							size: "xs",
+							tone: "muted",
+							as: "p",
+							className: "leading-relaxed",
+						}).children(description),
+					),
+				),
+				LinkButton(
+					h,
+					{ size: "sm", variant: "default", href: hrefOf(AppRoute.SmartAlerts({ search: {} })) },
+					["Enable alerting", Icon(h, "ArrowRightIcon", { size: 13 })],
+				),
+			),
+		)
+}
+
+/** The card, asked for once there is something to keep: nothing is due until the trial ends. */
+const CardOffer = (h: H, orgName: string, trialEndsAt: number, isAddingCard: boolean) => {
+	const endsOn = formatDateInTimezone(trialEndsAt, { timeZone: getBrowserTimeZone(), withYear: false })
+	return HStack(h, {
+		gap: "4",
+		align: "center",
+		justify: "between",
+		wrap: true,
+		className: "rounded-md border border-border bg-card p-5",
+	}).children(
+		VStack(h, { gap: "1", className: "min-w-48 flex-1" }).children(
+			StartCardTitle(h).children(`Keep ${orgName} running after ${endsOn}`),
+			Typography(h, { size: "xs", tone: "muted", as: "p", className: "leading-relaxed" }).children(
+				`$0 today, and nothing is charged before ${endsOn}. A card lifts the trial's ${TRIAL_SIGNAL_GB} GB caps and turns on Maple AI.`,
+			),
+		),
+		Button(h, { variant: "outline", isLoading: isAddingCard }, ["Add a card"]).on(
+			"click",
+			QuickStartMessage.ClickedAddCard(),
+		),
+	)
+}
+
 const WaitingRow = (h: H, platform: StackPlatform) =>
 	HStack(h, { gap: "3", as: "li", className: "px-4 py-3" }).children(
 		HStack(h, { align: "stretch", as: "span" })
@@ -193,6 +277,10 @@ export type LiveInputs = Readonly<{
 	orgName: string
 	/** Invitations sent from the team step (or pending from before). */
 	invited: number
+	/** The viewer can read Maple AI Alerts (`telemetry:read`, or self-hosted). */
+	hasSmartAlerts: boolean
+	trialEndsAt: number | null
+	isAddingCard: boolean
 }>
 
 export const isLiveOnlyTestTrace = (connect: ConnectData, live: LiveData): boolean => {
@@ -211,7 +299,7 @@ export const isLiveOnlyTestTrace = (connect: ConnectData, live: LiveData): boole
 }
 
 export const LiveStep = (h: H, inputs: LiveInputs) => {
-	const { connect, orgName, invited } = inputs
+	const { connect, orgName, invited, hasSmartAlerts } = inputs
 	const findings = AsyncData.getOrElse(inputs.live, (): LiveFindings | null => null)
 	const signals = Arr.map(SIGNALS, (entry) => ({
 		...entry,
@@ -267,17 +355,39 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 											Num.sum(arriving.length, connected.length),
 										).children(`${invited} ${invited === 1 ? "invite" : "invites"} sent`),
 									]),
+							...(isLive && hasSmartAlerts
+								? [
+										Chip(
+											h,
+											"maple-ai",
+											Num.sum(
+												Num.sum(arriving.length, connected.length),
+												invited === 0 ? 0 : 1,
+											),
+										).children(
+											Icon(h, "MagicShieldIcon", {
+												size: 12,
+												className: "text-primary",
+											}),
+											"Maple AI Alerts · calibrating",
+										),
+									]
+								: []),
 						),
 				),
 			),
 			VStack(h, { gap: "3", as: "section" }).children(
 				Eyebrow(h, { variant: "label", as: "h2" }, ["Start with your own data"]),
+				hasSmartAlerts && MapleAiLiveBanner(h, findings, isLive),
 				h.ul
 					.class(
 						"grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-3",
 					)
 					.children(...Arr.map(startCards(findings), (card) => StartCardLink(h, card))),
 			),
+			isLive &&
+				inputs.trialEndsAt !== null &&
+				CardOffer(h, orgName, inputs.trialEndsAt, inputs.isAddingCard),
 			// Its rows: providers not connected yet, and the first data while none has arrived.
 			FoldSection(h, isWaiting).children(
 				h.div
@@ -309,8 +419,12 @@ export const LiveStep = (h: H, inputs: LiveInputs) => {
 				TextLink(h, {
 					size: "xs",
 					tone: "muted",
-					href: hrefOf(AppRoute.Alerts({ search: {} })),
-				}).children("Or set up your first alert"),
+					href: hrefOf(
+						hasSmartAlerts
+							? AppRoute.SmartAlerts({ search: {} })
+							: AppRoute.Alerts({ search: {} }),
+					),
+				}).children(hasSmartAlerts ? "Or configure Maple AI Alerts" : "Or set up an alert first"),
 			),
 		),
 	)

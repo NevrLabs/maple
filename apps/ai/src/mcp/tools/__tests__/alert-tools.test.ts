@@ -2,11 +2,26 @@
  * The alert tools through the registry: parameter vocabulary (aliases, enums, lists, JSON), the
  * typed output on `structuredContent`, the rendered text, and input errors naming the parameter.
  */
+import { olderPageEnd } from "../list-alert-checks"
 import { describe, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
-import { DateTime, Context, Effect, Layer, Option, Order, Schema, Array as Arr, String as Str } from "effect"
+import {
+	ConfigProvider,
+	DateTime,
+	Context,
+	Effect,
+	Layer,
+	Option,
+	Order,
+	Redacted,
+	Schema,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import {
 	AlertChecksListResponse,
+	AlertDestinationDocument,
+	AlertDestinationTestResponse,
 	AlertDestinationsListResponse,
 	AlertIncidentNotFoundError,
 	AlertIncidentResolvedError,
@@ -37,19 +52,21 @@ import {
 	ListAlertRulesOutput,
 	PreviewAlertRuleOutput,
 	UpdateAlertRuleOutput,
-} from "@maple/domain/mcp-outputs"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
-import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
-import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
+} from "@maple/mcp-outputs"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { AlertsService } from "@maple/backend-alerting/AlertsService"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { Env } from "@maple/backend-platform/Env"
+import { LinearOAuthClientSecret } from "@maple/infra/secrets"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { AlertIncidentResolver } from "@maple/backend-alerting/AlertIncidentResolver"
+import { AlertIncidentPagesService } from "@maple/backend-alerting/AlertIncidentPagesService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
+import { ErrorPolicyService } from "@maple/backend-errors/ErrorPolicyService"
+import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
 import { ERROR_NOTIFICATION_POLICY_DEFAULTS } from "@maple/db/tables"
-import { SlosService } from "@maple/backend/services/slos/SlosService"
-import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
+import { SlosService } from "@maple/backend-alerting/slos/SlosService"
+import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"
 import { buildUpdatedRequest } from "../update-alert-rule"
@@ -192,6 +209,15 @@ interface Seen {
 	routingReads?: Array<string>
 	/** A raw-SQL preview whose range was too heavy to chart: no series. */
 	seriesFailure?: "query_too_slow" | "query_too_much_memory"
+	/** Custom destinations returned by `listDestinations`, plus ids passed to `testDestination`. */
+	destinations?: ReadonlyArray<AlertDestinationDocument>
+	testedDestinationIds?: Array<string>
+	/** Optional deployment config overrides for testing Linear / chat outbound guards. */
+	env?: {
+		readonly LINEAR_OAUTH_CLIENT_ID?: Option.Option<string>
+		readonly CHAT_CONNECTOR_OUTBOUND_CONFIG?: ReadonlyMap<string, string>
+	}
+	linearSecret?: Option.Option<Redacted.Redacted>
 }
 
 const errorIncident = Schema.decodeSync(ErrorIncidentDocument)({
@@ -236,7 +262,10 @@ const layer = (seen: Seen) =>
 			// The services are mocked; what a role may change is the registry's, tested on its own.
 			permissions: seen.permissions ?? Policy.allPermissions,
 			authMode: "self_hosted",
-			...(seen.scopes === undefined ? undefined : { scopes: seen.scopes }),
+			...Option.match(Option.fromUndefinedOr(seen.scopes), {
+				onNone: () => undefined,
+				onSome: (scopes) => ({ scopes }),
+			}),
 		} as never),
 		Layer.succeed(AlertRulesService, {
 			listRules: () =>
@@ -315,10 +344,14 @@ const layer = (seen: Seen) =>
 									]
 								: [],
 						wouldFire: [],
-						...(seen.seriesFailure === undefined
-							? undefined
-							: { seriesFailure: seen.seriesFailure }),
-						...(seen.queryTiming === undefined ? undefined : { queryTiming: seen.queryTiming }),
+						...Option.match(Option.fromUndefinedOr(seen.seriesFailure), {
+							onNone: () => undefined,
+							onSome: (seriesFailure) => ({ seriesFailure }),
+						}),
+						...Option.match(Option.fromUndefinedOr(seen.queryTiming), {
+							onNone: () => undefined,
+							onSome: (queryTiming) => ({ queryTiming }),
+						}),
 					}),
 				)
 			},
@@ -376,25 +409,57 @@ const layer = (seen: Seen) =>
 		Layer.succeed(AlertDestinationsService, {
 			listDestinations: () =>
 				Effect.succeed(
-					Schema.decodeSync(AlertDestinationsListResponse)({
-						destinations: [
-							{
-								id: DEST_ID,
-								name: "On-call",
-								type: "pagerduty",
-								enabled: true,
-								summary: "PagerDuty service",
-								channelLabel: null,
-								memberUserIds: null,
-								lastTestedAt: null,
-								lastTestError: null,
-								createdAt: NOW,
-								updatedAt: NOW,
-							},
-						],
-					}),
+					seen.destinations !== undefined
+						? new AlertDestinationsListResponse({ destinations: [...seen.destinations] })
+						: Schema.decodeSync(AlertDestinationsListResponse)({
+								destinations: [
+									{
+										id: DEST_ID,
+										name: "On-call",
+										type: "pagerduty",
+										enabled: true,
+										summary: "PagerDuty service",
+										channelLabel: null,
+										memberUserIds: null,
+										lastTestedAt: null,
+										lastTestError: null,
+										createdAt: NOW,
+										updatedAt: NOW,
+									},
+								],
+							}),
 				),
+			testDestination: (
+				_org: unknown,
+				_user: unknown,
+				_permissions: unknown,
+				destinationId: string,
+			) => {
+				seen.testedDestinationIds?.push(destinationId)
+				return Effect.succeed(
+					new AlertDestinationTestResponse({ success: true, message: "Test notification sent" }),
+				)
+			},
 		} as never),
+		...(seen.env === undefined
+			? []
+			: [
+					Layer.succeed(Env, {
+						CHAT_CONNECTOR_OUTBOUND_CONFIG:
+							seen.env.CHAT_CONNECTOR_OUTBOUND_CONFIG ?? new Map<string, string>(),
+					} as never),
+					ConfigProvider.layer(
+						ConfigProvider.fromUnknown(
+							Option.match(seen.env.LINEAR_OAUTH_CLIENT_ID ?? Option.none(), {
+								onNone: () => ({}),
+								onSome: (id) => ({ LINEAR_OAUTH_CLIENT_ID: id }),
+							}),
+						),
+					),
+				]),
+		...(seen.linearSecret === undefined
+			? []
+			: [Layer.succeed(LinearOAuthClientSecret, seen.linearSecret)]),
 		Layer.mock(AlertIncidentPagesService)({
 			listPages: (_org, incidentIds) =>
 				Effect.succeed(
@@ -462,12 +527,17 @@ const layer = (seen: Seen) =>
 			}),
 			parseNotificationDestinationIds: () => [],
 			parseNotificationEnvironmentRoutes: () => [],
+			parseNotificationScopePatterns: () => [],
 			getNotificationPolicy: () =>
 				Effect.succeed(
 					Schema.decodeSync(ErrorNotificationPolicyDocument)({
 						enabled: true,
 						destinationIds: [DEST_ID],
 						environmentRoutes: [],
+						environments: [],
+						excludeEnvironments: [],
+						serviceNames: [],
+						excludeServiceNames: [],
 						notifyOnFirstSeen: true,
 						notifyOnRegression: true,
 						notifyOnResolve: false,
@@ -699,6 +769,14 @@ describe("alert tools", () => {
 			expect(output.timeRange).toEqual({ start: "2026-09-24 00:00:00", end: "2026-09-24 12:00:00" })
 			expect(text(result)).toContain("Time range: 2026-09-24 00:00:00 to 2026-09-24 12:00:00")
 			expect(text(result)).toContain(`\`get_alert_rule rule_id="${RULE_ID}"\``)
+
+			// the older page keeps the rest of a second it was cut in, and still moves on
+			expect(olderPageEnd("2026-09-24T10:05:00.200Z", "2026-09-24T10:00:59.700Z")).toBe(
+				"2026-09-24 10:01:00",
+			)
+			expect(olderPageEnd("2026-09-24 10:00:59.900", "2026-09-24 10:00:59.700")).toBe(
+				"2026-09-24 10:00:59",
+			)
 
 			const bad = await run("list_alert_checks", { rule_id: "nope" })
 			expect(bad._tag === "Failure" && bad.failure._tag).toBe("@maple/mcp/errors/McpInvalidInputError")
@@ -1364,5 +1442,125 @@ describe("alert tools", () => {
 			consecutiveBreachesRequired: 31,
 			breachesOutOf: null,
 		})
+	})
+
+	it("manage_alert_destination action=test refuses Linear/Discord/Hazel when deployment secrets are absent without calling testDestination", async () => {
+		const LINEAR_ID = "1a2b3c4d-5e6f-4789-8012-3456789abcde"
+		const DISCORD_ID = "2a2b3c4d-5e6f-4789-8012-3456789abcde"
+		const HAZEL_ID = "3a2b3c4d-5e6f-4789-8012-3456789abcde"
+		const SLACK_ID = "4a2b3c4d-5e6f-4789-8012-3456789abcde"
+		const destinations = Arr.map(
+			[
+				{
+					id: LINEAR_ID,
+					name: "Linear Eng",
+					type: "linear",
+					enabled: true,
+					summary: "Linear team ENG",
+					channelLabel: "ENG",
+					memberUserIds: null,
+					linearTeamId: "team-1",
+					lastTestedAt: null,
+					lastTestError: null,
+					createdAt: NOW,
+					updatedAt: NOW,
+				},
+				{
+					id: DISCORD_ID,
+					name: "Discord Alerts",
+					type: "chat",
+					enabled: true,
+					summary: "Discord #alerts",
+					channelLabel: "#alerts",
+					memberUserIds: null,
+					chatConnector: "discord",
+					chatWorkspaceId: "11111111-1111-4111-8111-111111111111",
+					lastTestedAt: null,
+					lastTestError: null,
+					createdAt: NOW,
+					updatedAt: NOW,
+				},
+				{
+					id: HAZEL_ID,
+					name: "Hazel Alerts",
+					type: "chat",
+					enabled: true,
+					summary: "Hazel #alerts",
+					channelLabel: "#alerts",
+					memberUserIds: null,
+					chatConnector: "hazel",
+					chatWorkspaceId: "22222222-2222-4222-8222-222222222222",
+					lastTestedAt: null,
+					lastTestError: null,
+					createdAt: NOW,
+					updatedAt: NOW,
+				},
+				{
+					id: SLACK_ID,
+					name: "Slack Alerts",
+					type: "chat",
+					enabled: true,
+					summary: "Slack #alerts",
+					channelLabel: "#alerts",
+					memberUserIds: null,
+					chatConnector: "slack",
+					chatWorkspaceId: "33333333-3333-4333-8333-333333333333",
+					lastTestedAt: null,
+					lastTestError: null,
+					createdAt: NOW,
+					updatedAt: NOW,
+				},
+			],
+			(row) => Schema.decodeUnknownSync(AlertDestinationDocument)(row),
+		)
+
+		// Unbound deployment (like maple-ai): Linear, Discord, and Hazel fail with McpUnavailableError
+		// before `testDestination` runs (so `last_test_error` is never corrupted), while Slack runs.
+		const unboundSeen: Seen = {
+			destinations,
+			testedDestinationIds: [],
+			env: {
+				LINEAR_OAUTH_CLIENT_ID: Option.none(),
+				CHAT_CONNECTOR_OUTBOUND_CONFIG: new Map(),
+			},
+			linearSecret: Option.none(),
+		}
+		for (const [id, capability] of [
+			[LINEAR_ID, "linear_delivery"],
+			[DISCORD_ID, "chat_delivery"],
+			[HAZEL_ID, "chat_delivery"],
+		] as const) {
+			const res = await run(
+				"manage_alert_destination",
+				{ action: "test", destination: id },
+				unboundSeen,
+			)
+			expect(res._tag).toBe("Failure")
+			if (res._tag === "Failure") {
+				expect(res.failure._tag).toBe("@maple/mcp/errors/McpUnavailableError")
+				if (res.failure._tag === "@maple/mcp/errors/McpUnavailableError") {
+					expect(res.failure.capability).toBe(capability)
+				}
+			}
+		}
+		expect(unboundSeen.testedDestinationIds).toEqual([])
+
+		// Slack uses per-workspace OAuth tokens (no deployment outbound config required), so it still runs.
+		await ok("manage_alert_destination", { action: "test", destination: SLACK_ID }, unboundSeen)
+		expect(unboundSeen.testedDestinationIds).toEqual([SLACK_ID])
+
+		// When Linear & Discord deployment secrets ARE bound, both proceed to `testDestination`.
+		const boundSeen: Seen = {
+			destinations,
+			testedDestinationIds: [],
+			env: {
+				LINEAR_OAUTH_CLIENT_ID: Option.some("lin-client-id"),
+				CHAT_CONNECTOR_OUTBOUND_CONFIG: new Map([["MAPLE_DISCORD_BOT_TOKEN", "bot-tok"]]),
+			},
+			linearSecret: Option.some(Redacted.make("lin-secret")),
+		}
+		await ok("manage_alert_destination", { action: "test", destination: LINEAR_ID }, boundSeen)
+		await ok("manage_alert_destination", { action: "test", destination: DISCORD_ID }, boundSeen)
+		expect(boundSeen.testedDestinationIds).toEqual([LINEAR_ID, DISCORD_ID])
 	})
 })

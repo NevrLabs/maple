@@ -2,7 +2,7 @@ import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import * as Policy from "@maple/domain/policy"
 import { Effect, type Scope } from "effect"
-import { expect, it } from "vitest"
+import {expect, it, describe} from "vitest"
 import { RefreshCustomer, ShowToast } from "../../../app-requests"
 import {
 	AiTab,
@@ -16,7 +16,6 @@ import {
 } from "./AiTab"
 import { keyDocument, providerDocument, triageDocument } from "./fixture-ai"
 import { AiTabMessage as Msg, isLimitsDirty, providerDraftOf } from "./model"
-import { describe } from "vitest";
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
 const argsOf = (s: { readonly pending: ReadonlyArray<{ readonly command: { readonly args: unknown } }> }) =>

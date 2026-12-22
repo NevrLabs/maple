@@ -1,8 +1,11 @@
 /** The Cloudflare list's body (Effect UI), as the Foldkit `cloudflare/list/view`: bands, toolbars, tables. */
+import { countLabel } from "@maple/ui/lib/format"
 import { refreshingClass } from "@maple/ui/lib/refreshing"
 import { TONE_FILL } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
 import { DocsLink } from "@maple/views/kit/DocsLink"
+import type { LoadFailure } from "@maple/views/data/load-failure"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { Label } from "@maple/views/kit/Label"
@@ -11,6 +14,7 @@ import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import type { ZoneRow } from "../model/cloudflare/data"
 import type { CloudflareIngestPhase } from "../model/cloudflare/ingest-phase"
 import {
+	type CloudflareView,
 	CPU_HEAVY_P99_MS,
 	MIN_RATED_REQUESTS,
 	sortWorkersByAttention,
@@ -26,15 +30,54 @@ import type { QueueSortKey, ZoneSortKey } from "./def"
 import { docsUrl } from "../../../kit/docs"
 import type { Sort } from "../../../kit/table-sort"
 import { WORKER_SCOPES, ZONE_SCOPES } from "../../../route/search"
-import { FLEET_BAND_BOXED, FleetBand, FleetBandLoading, SearchToolbar } from "../../../kit/InfraListParts"
+import {
+	FleetBand,
+	FleetBandLoading,
+	SearchToolbar,
+	type SearchToolbarOptions,
+} from "../../../kit/InfraListParts"
 import { AccountHealthLine, AccountsStrip } from "./Accounts"
-import { CloudflareListMessage as Msg, type CloudflareSearch, type H } from "./def"
+import {
+	type CloudflareListMessage,
+	CloudflareListMessage as Msg,
+	type CloudflareSearch,
+	type H,
+} from "./def"
 import { accountCounts, accountShares, type ListData, type ListScope } from "./derive"
 import { IngestBanner } from "./ingest"
-import { QueueTable, WorkerTable } from "./WorkerTables"
+import { QueueTable, WorkerTable, WorkerTableLoading } from "./WorkerTables"
 import { type SparkContext, ZoneTable, ZoneTableLoading } from "./ZoneTable"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 
-export const BandLoading = (h: H) => FleetBandLoading(h, 3, FLEET_BAND_BOXED)
+const PLACEHOLDER = { zones: "Filter zones…", workers: "Filter Workers…" } as const
+
+/** The search over a view's table; the loading state draws it too, so the table keeps its place. */
+const Toolbar = (
+	h: H,
+	search: CloudflareSearch,
+	view: keyof typeof PLACEHOLDER,
+	options: Pick<SearchToolbarOptions<CloudflareListMessage>, "children" | "trailing"> = {},
+) =>
+	SearchToolbar(h, {
+		id: "cloudflare-search",
+		value: search.q ?? "",
+		placeholder: PLACEHOLDER[view],
+		onInput: (value) => Msg.ChangedSearch({ value }),
+		onClear: Msg.ClickedClearSearch(),
+		...options,
+	})
+
+/** The band, the search and the table a view will show, from the status read to its rows. */
+export const ViewLoading = (h: H, search: CloudflareSearch) => {
+	const view = search.view === "workers" ? "workers" : "zones"
+	return h.div
+		.class("space-y-4")
+		.children(
+			FleetBandLoading(h, 3),
+			Toolbar(h, search, view),
+			view === "workers" ? WorkerTableLoading(h) : ZoneTableLoading(h),
+		)
+}
 
 const count = <T>(rows: ReadonlyArray<T>, keep: (row: T) => boolean) => Arr.filter(rows, keep).length
 
@@ -85,7 +128,6 @@ const ZoneBand = (h: H, zones: ReadonlyArray<ZoneRow>, activeScope: ZoneScope | 
 		],
 		activeScope,
 		onScopeChange: (scope) => Msg.ClickedScope({ scope }),
-		className: FLEET_BAND_BOXED,
 	})
 }
 
@@ -130,7 +172,6 @@ const WorkerBand = (h: H, rows: ReadonlyArray<WorkerListRow>, activeScope: Worke
 		],
 		activeScope,
 		onScopeChange: (scope) => Msg.ClickedScope({ scope }),
-		className: FLEET_BAND_BOXED,
 	})
 }
 
@@ -152,6 +193,8 @@ export type BodyInputs = Readonly<{
 	queueSort: Sort<QueueSortKey>
 	spark: SparkContext
 	waiting: Readonly<{ zones: boolean; workers: boolean; platform: boolean }>
+	/** Each view's read that failed with nothing loaded before. */
+	failures: Readonly<Record<CloudflareView, LoadFailure | null>>
 }>
 
 const ZonesView = (h: H, inputs: BodyInputs, zones: ReadonlyArray<ZoneRow>) => {
@@ -165,15 +208,10 @@ const ZonesView = (h: H, inputs: BodyInputs, zones: ReadonlyArray<ZoneRow>) => {
 	)
 	return Busy(h, inputs.waiting.zones).children(
 		ZoneBand(h, zones, zoneScope),
-		SearchToolbar(h, {
-			id: "cloudflare-search",
-			value: query,
-			placeholder: "Filter zones…",
-			onInput: (value) => Msg.ChangedSearch({ value }),
-			onClear: Msg.ClickedClearSearch(),
+		Toolbar(h, search, "zones", {
 			trailing:
 				filtered.length === zones.length
-					? `${zones.length} zones · by requests`
+					? `${countLabel(zones.length, "zone")} · by requests`
 					: `${filtered.length} of ${zones.length} zones`,
 		}),
 		ZoneTable(h, {
@@ -191,6 +229,7 @@ const ZonesView = (h: H, inputs: BodyInputs, zones: ReadonlyArray<ZoneRow>) => {
 			onSort: (key) => Msg.ClickedZoneSort({ key }),
 			emptyMessage: filtered.length === zones.length ? undefined : "No zones match these filters",
 			spark: inputs.spark,
+			timeSearch: pickTimeSearch(search),
 			onSpark: () => Msg.GotSparklineMessage(),
 		}),
 	)
@@ -214,12 +253,7 @@ const WorkersView = (h: H, inputs: BodyInputs, rows: ReadonlyArray<WorkerListRow
 	)
 	return Busy(h, inputs.waiting.workers).children(
 		WorkerBand(h, rows, workerScope),
-		SearchToolbar(h, {
-			id: "cloudflare-search",
-			value: query,
-			placeholder: "Filter Workers…",
-			onInput: (value) => Msg.ChangedSearch({ value }),
-			onClear: Msg.ClickedClearSearch(),
+		Toolbar(h, search, "workers", {
 			trailing:
 				filtered.length === rows.length
 					? `${rows.length} Workers · problems first`
@@ -246,28 +280,38 @@ const WorkersView = (h: H, inputs: BodyInputs, rows: ReadonlyArray<WorkerListRow
 			accounts: scope.showAccountColumn ? scope.accountNames : undefined,
 			emptyMessage:
 				filtered.length === 0 && rows.length > 0 ? "No Workers match these filters" : undefined,
+			timeSearch: pickTimeSearch(search),
 		}),
 	)
 }
 
+const LIST_FAILED = {
+	zones: "Couldn't load zones",
+	workers: "Couldn't load Workers",
+	queues: "Couldn't load queues",
+} as const
+
 /** Banner, accounts strip and the current view. */
 export const ListBody = (h: H, inputs: BodyInputs) => {
 	const { data, scope } = inputs
+	const failure = inputs.failures[scope.view]
 	const body =
-		scope.view === "zones"
-			? scope.zones === null
-				? h.div.class("space-y-4").children(BandLoading(h), ZoneTableLoading(h))
-				: ZonesView(h, inputs, scope.zones)
-			: scope.view === "workers"
-				? scope.workerRows === null
-					? BandLoading(h)
-					: WorkersView(h, inputs, scope.workerRows)
-				: QueueTable(h, {
-						queues: scope.queues ?? [],
-						sort: inputs.queueSort,
-						onSort: (key) => Msg.ClickedQueueSort({ key }),
-						isWaiting: inputs.waiting.platform,
-					})
+		failure !== null
+			? ErrorState(h, { failure, title: LIST_FAILED[scope.view], onRetry: Msg.ClickedRetryLists() })
+			: scope.view === "zones"
+				? scope.zones === null
+					? ViewLoading(h, { ...inputs.search, view: "zones" })
+					: ZonesView(h, inputs, scope.zones)
+				: scope.view === "workers"
+					? scope.workerRows === null
+						? ViewLoading(h, { ...inputs.search, view: "workers" })
+						: WorkersView(h, inputs, scope.workerRows)
+					: QueueTable(h, {
+							queues: scope.queues ?? [],
+							sort: inputs.queueSort,
+							onSort: (key) => Msg.ClickedQueueSort({ key }),
+							isWaiting: inputs.waiting.platform,
+						})
 	return h.div
 		.class("space-y-6")
 		.children(

@@ -51,7 +51,7 @@ import {
 	String as Str,
 } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import { settledMessageBlocks } from "./approval.ts"
 import {
 	chatTurnText,
@@ -454,7 +454,10 @@ const relayMessage = Effect.fn("ChatBotRelay.relayTurn")(function* <R>(
 				displayName: message.author.displayName,
 				// Only ever the user the HOST resolved from its own database: this is who the turn
 				// runs as.
-				...(linkedUserId === undefined ? undefined : { actingUserId: linkedUserId }),
+				...Option.match(Option.fromUndefinedOr(linkedUserId), {
+					onNone: () => undefined,
+					onSome: (linkedUserId) => ({ actingUserId: linkedUserId }),
+				}),
 			},
 		})
 		.pipe(
@@ -622,6 +625,10 @@ const settleAction = Effect.fn("ChatBotRelay.settleApproval")(function* <R>(
 	// added to the contract has to be answered here rather than quietly taking the last branch,
 	// which for this one would mean editing the message after a decision that never happened.
 	switch (outcome.value) {
+		case "unconfirmed":
+			return yield* tellClicker(transport, action, notice(UNAVAILABLE_NOTICE))
+		case "busy":
+			return yield* tellClicker(transport, action, notice(BUSY_NOTICE))
 		case "unknown":
 			return yield* tellClicker(transport, action, notice(PROPOSAL_GONE_NOTICE))
 		// Somebody got there first, or this click is the one that decided it. Both re-render from

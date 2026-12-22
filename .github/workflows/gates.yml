@@ -16,7 +16,7 @@ permissions:
 jobs:
     gates:
         runs-on: ubuntu-latest
-        timeout-minutes: 45
+        timeout-minutes: 60
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
@@ -37,6 +37,8 @@ jobs:
                   path: bun.lock
                   if-no-files-found: error
 
+            # Run 29: upstream split `packages/backend` into thirteen layered packages (#3574); each is
+            # typechecked where the monolith was.
             # Web typecheck resolves @maple-dev/effect-sdk/* subpath types from the build, and the
             # status and api typechecks read @maple-dev/alchemy/telemetry the same way (run 23).
             - name: Build SDK prerequisite
@@ -49,7 +51,7 @@ jobs:
             - name: Typecheck workspaces
               run: |
                   set -e
-                  for ws in packages/domain packages/status-page packages/query-engine packages/query-engine-integrations packages/backend packages/views packages/db packages/primitives packages/ai-platform apps/scraper apps/web apps/api apps/status apps/ai apps/alerting apps/pollers apps/local-ui apps/org-eraser apps/security-audit; do
+                  for ws in packages/domain packages/status-page packages/query-engine packages/query-engine-integrations packages/backend-platform packages/backend-testing packages/backend-core packages/backend-vcs packages/backend-integrations packages/backend-pr-review packages/backend-notifications packages/backend-errors packages/backend-alerting packages/backend-observability packages/backend-security packages/backend-cost packages/backend-lifecycle packages/views packages/db packages/primitives packages/ai-platform apps/scraper apps/web apps/api apps/status apps/ai apps/alerting apps/pollers apps/local-ui apps/org-eraser apps/security-audit; do
                       echo "== typecheck $ws"
                       bun run --cwd "$ws" typecheck
                   done
@@ -65,21 +67,38 @@ jobs:
             - name: Suite — query-engine-integrations (SQL catalog)
               run: bun run --cwd packages/query-engine-integrations test
 
-            - name: Suite — backend setup audit and Cloudflare analytics (PGlite)
-              run: bun run --cwd packages/backend test src/services/org src/services/integrations/CloudflareAnalyticsService.test.ts
+            # Run 29: the backend suites moved with the split (#3574). Core carries the org services
+            # (#24, #37) and the warehouse driver (#1); lifecycle the setup audit (#16); integrations
+            # the Cloudflare recovery (#17), the shared OIDC signer (#37) and the PlanetScale metrics (#33).
+            - name: Suite — backend core, org services and the warehouse driver (PGlite)
+              run: bun run --cwd packages/backend-core test src/services/org src/services/warehouse
 
-            - name: Suite — backend warehouse driver
-              run: bun run --cwd packages/backend test src/services/warehouse
+            - name: Suite — backend lifecycle, the setup audit (PGlite)
+              run: bun run --cwd packages/backend-lifecycle test src/services/lifecycle/setup-audit.test.ts src/services/lifecycle/SetupAuditService.test.ts
+
+            - name: Suite — backend integrations, Cloudflare analytics, the OIDC signer and PlanetScale metrics
+              run: bun run --cwd packages/backend-integrations test src/services/integrations/CloudflareAnalyticsService.test.ts src/services/integrations/aws/oidc.test.ts src/services/integrations/planetscale/api-metrics.test.ts
 
             - name: Suite — backend cost providers and sync plan (PATCHES #22-#25)
-              run: bun run --cwd packages/backend test src/services/cost
+              run: bun run --cwd packages/backend-cost test src/services/cost
 
-            - name: Suite — status pages tiers and the alert state fence (PATCHES #11, #27)
+            - name: Suite — status pages tiers, the alert state fence and the monitor tier (PATCHES #11, #13, #27)
               run: |
                   set -e
                   bun run --cwd packages/domain test src/status-page.test.ts
                   bun run --cwd packages/status-page test
-                  bun run --cwd packages/backend test src/services/alerts/AlertsService.uptime.test.ts src/services/alerts/AlertsService.claim-fence.test.ts src/services/status-pages
+                  bun run --cwd packages/backend-alerting test src/services/alerts/AlertsService.uptime.test.ts src/services/alerts/AlertsService.claim-fence.test.ts src/services/status-pages src/services/uptime/UptimeMonitorsService.test.ts
+
+            # Run 29: the pass fence (#38), the chat runtime (#36, #38) and the audit's grants (#37) met
+            # upstream in this merge's conflicts and sat under no gate step before.
+            - name: Suite — the investigation pass fence (PATCHES #38, PGlite)
+              run: bun run --cwd packages/backend-errors test src/services/errors/InvestigationService.test.ts src/services/errors/IncidentClassifier.test.ts
+
+            - name: Suite — the chat runtime's fork cases (PATCHES #36-#38)
+              run: bun run --cwd apps/ai test src/chat/investigation.test.ts src/chat/autonomous-settle.test.ts src/mcp/app.test.ts src/routes/chat-sessions.http.test.ts src/routes/internal/chat.http.test.ts
+
+            - name: Suite — the security audit's grants (PATCHES #37, PGlite)
+              run: bun run --cwd apps/security-audit test src/security-audit/workflow.run.test.ts src/routes/security-audit.http.test.ts
 
             - name: Suite — scraper uptime spans (PATCHES #8)
               run: bun run --cwd apps/scraper test src/UptimeSpans.test.ts src/UptimeTargetSpans.test.ts

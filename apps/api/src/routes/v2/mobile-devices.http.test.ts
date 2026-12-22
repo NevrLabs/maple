@@ -9,22 +9,26 @@ import {
 	ManagedRuntime,
 	Schema,
 	Array as Arr,
+	Option,
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, encodePublicId } from "@maple/domain/http/v2"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
-import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
-import { MobilePushService, type MemberPageSummary } from "@maple/backend/services/push/MobilePushService"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
+import { MobileDevicesService } from "@maple/backend-notifications/push/MobileDevicesService"
+import {
+	MobilePushService,
+	type MemberPageSummary,
+} from "@maple/backend-notifications/push/MobilePushService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 import { HttpV2MobileDevicesLive } from "./mobile-devices.http"
@@ -99,7 +103,7 @@ interface TestPages {
 
 const makeHarness = (testPages: TestPages = { asked: [], answer: nothingSent }) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -144,7 +148,10 @@ const makeHarness = (testPages: TestPages = { asked: [], answer: nothingSent }) 
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -162,10 +169,16 @@ const makeHarness = (testPages: TestPages = { asked: [], answer: nothingSent }) 
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, userId, {
 					name: "mobile-test",
-					...(scopes === undefined ? undefined : { scopes }),
-					...(roles === undefined
-						? undefined
-						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: { source: "maple_cli", roles, deviceName: "laptop" },
+						}),
+					}),
 				})
 			}),
 		)

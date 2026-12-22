@@ -3,16 +3,16 @@ import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, DeviceCredentialSessionRequiredError } from "@maple/domain/http"
 import { MapleApiV2, isoTimestamp, V2RateLimited } from "@maple/domain/http/v2"
 import type { DeviceCredentialRow } from "@maple/db/tables"
-import { Effect } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { Effect, Option } from "effect"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import {
 	API_V2_RATE_LIMIT_PERIOD_SECONDS,
 	ApiV2RateLimiter,
 	deviceRateLimitKey,
 	deviceTokenIpRateLimitKey,
-} from "@maple/backend/services/auth/ApiV2RateLimiter"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
-import { DeviceCredentialsService } from "@maple/backend/services/auth/DeviceCredentialsService"
+} from "@maple/backend-core/auth/ApiV2RateLimiter"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
+import { DeviceCredentialsService } from "@maple/backend-core/auth/DeviceCredentialsService"
 import { isSignedInPerson } from "./require-person"
 
 const toWire = (row: DeviceCredentialRow) => ({
@@ -62,15 +62,16 @@ export const HttpV2DeviceCredentialsLive = HttpApiBuilder.group(MapleApiV2, "dev
 								x: payload.public_jwk.x,
 								y: payload.public_jwk.y,
 							},
-							...(payload.attestation === undefined
-								? undefined
-								: {
-										attestation: {
-											keyId: payload.attestation.key_id,
-											attestationObject: payload.attestation.attestation_object,
-											challenge: payload.attestation.challenge,
-										},
-									}),
+							...Option.match(Option.fromUndefinedOr(payload.attestation), {
+								onNone: () => undefined,
+								onSome: (attestation) => ({
+									attestation: {
+										keyId: attestation.key_id,
+										attestationObject: attestation.attestation_object,
+										challenge: attestation.challenge,
+									},
+								}),
+							}),
 						},
 						{ proof: headers.dpop, method: request.method, path: request.url },
 					)

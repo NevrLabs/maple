@@ -6,14 +6,14 @@
  *
  * Clocks are read inside steps or the store only: the body replays.
  */
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { OrgId } from "@maple/domain/http"
 import {
 	type SandboxError,
 	SandboxOutputLimitError,
 	SandboxTimeoutError,
-} from "@maple/backend/services/sandbox/contract"
+} from "@maple/backend-security/sandbox/contract"
 import {
 	ORG_AGENTS_UNAVAILABLE,
 	ORG_BUDGET_UNAVAILABLE,
@@ -22,19 +22,19 @@ import {
 	securityAuditSpendWindow,
 	type SecurityAuditWorkflowPayload,
 } from "@maple/domain/security-audit"
-import { durableStep } from "@maple/backend/platform/durable-step"
-import { trackSecurityAuditCharge } from "@maple/backend/services/billing/autumn-tracker"
-import { OrgOpenRouterKeyService } from "@maple/backend/services/org/OrgOpenRouterKeyService"
-import { OrgModelProviderService } from "@maple/backend/services/org/OrgModelProviderService"
-import { ExecutorService } from "@maple/backend/services/sandbox/ExecutorService"
-import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
-import { securityAuditLimits } from "@maple/backend/services/security-audit/limits"
-import { AiCredits, type AiCreditsUnavailable } from "@maple/backend/services/billing/AiCredits"
+import { durableStep } from "@maple/backend-platform/durable-step"
+import { trackSecurityAuditCharge } from "@maple/backend-core/billing/autumn-tracker"
+import { OrgOpenRouterKeyService } from "@maple/backend-core/org/OrgOpenRouterKeyService"
+import { OrgModelProviderService } from "@maple/backend-core/org/OrgModelProviderService"
+import { ExecutorService } from "@maple/backend-security/sandbox/ExecutorService"
+import { RepoSandboxService } from "@maple/backend-security/sandbox/RepoSandboxService"
+import { securityAuditLimits } from "@maple/backend-security/security-audit/limits"
+import { AiCredits, type AiCreditsUnavailable } from "@maple/backend-core/billing/AiCredits"
 import {
 	failedAttemptAgentId,
 	type OrgReservation,
 	SecurityAuditStore,
-} from "@maple/backend/services/security-audit/SecurityAuditStore"
+} from "@maple/backend-security/security-audit/SecurityAuditStore"
 import {
 	type AgentAnswer,
 	type AgentInvocation,
@@ -87,7 +87,7 @@ import {
 	oidcEnvFrom,
 	renewingCredential,
 	rideOutProvider,
-} from "@maple/backend/services/org/model-provider-choice"
+} from "@maple/backend-core/org/model-provider-choice"
 import { changedPaths } from "./changed-paths"
 import { inspectDependencies } from "./dependencies"
 import {
@@ -1056,7 +1056,10 @@ export const auditWithAgents = <E>(
 				invocations: result.invocations,
 				inputTokens: result.usage.inputTokens,
 				outputTokens: result.usage.outputTokens,
-				...(totalCostUsd === undefined ? undefined : { costUsd: totalCostUsd }),
+				...Option.match(Option.fromUndefinedOr(totalCostUsd), {
+					onNone: () => undefined,
+					onSome: (totalCostUsd) => ({ costUsd: totalCostUsd }),
+				}),
 			})
 			// Only a full pass can say a finding is gone: no disclosed gaps, not quick, not scoped, and
 			// the finding is not tied to a unit this run left unaudited (deferred, blocked, out of scope).
@@ -1207,10 +1210,16 @@ const agentsOn = (
 		const models = {
 			discovery: resolveSecurityAuditModel(settings, "discovery", tags, payload.models.discovery),
 			validation: resolveSecurityAuditModel(settings, "validation", tags, payload.models.validation),
-			...(discoveryFallback === undefined ? undefined : { discoveryFallback }),
+			...Option.match(Option.fromUndefinedOr(discoveryFallback), {
+				onNone: () => undefined,
+				onSome: (discoveryFallback) => ({ discoveryFallback }),
+			}),
 		}
 		return yield* makeAuditAgents(models, source, execution, {
-			...(onFailureSpend === undefined ? undefined : { onFailureSpend }),
+			...Option.match(Option.fromUndefinedOr(onFailureSpend), {
+				onNone: () => undefined,
+				onSome: (onFailureSpend) => ({ onFailureSpend }),
+			}),
 		}).pipe(
 			// The Workflow run is the entry point that owns these clients.
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide

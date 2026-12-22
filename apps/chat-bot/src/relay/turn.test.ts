@@ -238,6 +238,7 @@ const session = (
 		cursors,
 		settlements,
 		stub: {
+			historySnapshot: () => Promise.resolve({ messages: [], cursor: 0, running: false }),
 			cursor: () => Promise.resolve(0),
 			running: () => Promise.resolve(false),
 			history: () => Promise.resolve(options?.transcript ?? []),
@@ -348,7 +349,8 @@ const host = (
 				}),
 			forgetWorkspace: (_connector: ChatConnectorId, workspaceId: string) =>
 				Effect.sync(() => void forgotten.push(workspaceId)),
-			chatSession: () => (stub === undefined ? undefined : chatSessionClientFromStub(stub)),
+			chatSession: () =>
+				Option.getOrUndefined(Option.map(Option.fromUndefinedOr(stub), chatSessionClientFromStub)),
 			appBaseUrl: "https://app.maple.dev",
 			chartImageUrl: (orgId, ref) => {
 				charts.push({ orgId, ref })

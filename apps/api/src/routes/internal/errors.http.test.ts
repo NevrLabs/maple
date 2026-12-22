@@ -16,17 +16,17 @@ import * as Policy from "@maple/domain/policy"
 import { Clock, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { ErrorGroupingService } from "@maple/backend/services/errors/ErrorGroupingService"
-import { ErrorIssueMergeService } from "@maple/backend/services/errors/ErrorIssueMergeService"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
-import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
-import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
-import { IssueFixVerificationService } from "@maple/backend/services/errors/IssueFixVerificationService"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { ErrorGroupingService } from "@maple/backend-errors/ErrorGroupingService"
+import { ErrorIssueMergeService } from "@maple/backend-errors/ErrorIssueMergeService"
+import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
+import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
+import { ErrorPolicyService } from "@maple/backend-errors/ErrorPolicyService"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
+import { IssueFixVerificationService } from "@maple/backend-errors/IssueFixVerificationService"
 import { HttpErrorsLive } from "./errors.http"
 
 const createdDbs: TestDb[] = []
@@ -141,6 +141,10 @@ describe("internal errors notification policy routes", () => {
 				expect(initialRes.status).toBe(200)
 				const initial = (yield* Effect.promise(() => initialRes.json())) as Record<string, unknown>
 				expect(initial.environmentRoutes).toEqual([])
+				expect(initial.environments).toEqual([])
+				expect(initial.excludeEnvironments).toEqual([])
+				expect(initial.serviceNames).toEqual([])
+				expect(initial.excludeServiceNames).toEqual([])
 
 				const putRes = yield* Effect.promise(() =>
 					handler(
@@ -154,6 +158,10 @@ describe("internal errors notification policy routes", () => {
 									{ environments: ["qa"], destinationIds: [qaDest] },
 									{ environments: ["uat", "prod"], destinationIds: [alertsDest] },
 								],
+								environments: ["production", "PRODUCTION"],
+								excludeEnvironments: ["qa", "preview-*"],
+								serviceNames: ["checkout-api"],
+								excludeServiceNames: ["noisy-cron"],
 								notifyOnFirstSeen: false,
 								notifyOnRegression: true,
 							}),
@@ -167,6 +175,10 @@ describe("internal errors notification policy routes", () => {
 					{ environments: ["qa"], destinationIds: [qaDest] },
 					{ environments: ["uat", "prod"], destinationIds: [alertsDest] },
 				])
+				expect(updated.environments).toEqual(["production"])
+				expect(updated.excludeEnvironments).toEqual(["qa", "preview-*"])
+				expect(updated.serviceNames).toEqual(["checkout-api"])
+				expect(updated.excludeServiceNames).toEqual(["noisy-cron"])
 				expect(updated.notifyOnFirstSeen).toBe(false)
 				expect(updated.notifyOnRegression).toBe(true)
 			} finally {

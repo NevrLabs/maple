@@ -11,14 +11,14 @@ import {
 import { Context, Effect, Layer, Option, Array as Arr, String as Str } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import type { WarehouseServiceStubOverrides } from "@maple/backend/testing/warehouse-test-support"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { AiSessionReadService } from "@maple/backend/services/ai-sessions/AiSessionReadService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import type { WarehouseServiceStubOverrides } from "@maple/backend-core/warehouse/warehouse-test-support"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { AiSessionReadService } from "@maple/backend-observability/ai-sessions/AiSessionReadService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 
 import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
 import { makeWarehouseServiceStub } from "../v2/v2-test-support"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
 import { HttpAiSessionsInternalLive } from "./ai-sessions.http"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 
@@ -573,7 +573,14 @@ describe("POST /internal/ai-sessions/spans — pages and scopes", () => {
 				expect(sql()).toContain("SpanAttributes['maple_ai.vendor.id'] = ''")
 				// The spans read alone: no session-detection read over `traces`.
 				const spansSql = sql()
-				expect(spansSql === undefined ? undefined : Str.split("FROM traces")(spansSql).length).toBe(2)
+				expect(
+					Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(spansSql),
+							(spansSql) => Str.split("FROM traces")(spansSql).length,
+						),
+					),
+				).toBe(2)
 			} finally {
 				await harness.dispose()
 			}

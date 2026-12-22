@@ -13,7 +13,7 @@ import { compiledQueryOf } from "../execution/compiled-input"
 /** Lower and compile in one step; a fixture that will not compile should fail. */
 const compilePipeQuery = (...args: Parameters<typeof lowerPipeQuery>) => {
 	const lowered = lowerPipeQuery(...args)
-	return lowered === undefined ? undefined : Effect.runSync(lowered)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(lowered), Effect.runSync))
 }
 
 const asOrgId = Schema.decodeUnknownSync(OrgId)
@@ -115,6 +115,41 @@ describe("searchLogs", () => {
 
 			assert.lengthOf(result.logs, 1)
 			assert.strictEqual(result.total, 11)
+			assert.isTrue(result.totalIsLowerBound)
+			assert.isTrue(result.pagination.hasMore)
+		}),
+	)
+
+	it.effect("clamps total to the returned page floor when logs_count lags behind list_logs", () =>
+		Effect.gen(function* () {
+			const row = {
+				timestamp: "2026-04-01 10:00:00",
+				exactTimestamp: "2026-04-01 10:00:00.000000000",
+				severityText: "INFO",
+				severityNumber: 9,
+				serviceName: "api",
+				body: "fresh log",
+				traceId: "t1",
+				spanId: "s1",
+				recordIdentity: "r1",
+				logAttributes: "{}",
+				resourceAttributes: "{}",
+			}
+			const page: ReadonlyArray<unknown> = [row, { ...row, recordIdentity: "r2" }]
+			const laggingCount: WarehouseExecutorApi = {
+				...makeMockExecutor({ pipeCalls: [] }),
+				query: (pipe: string) =>
+					Effect.succeed({
+						data: (pipe === "logs_count" ? [{ total: 0 }] : page) as ReadonlyArray<never>,
+					}),
+			}
+
+			const result = yield* searchLogs({ timeRange, service: "api", limit: 2, offset: 0 }).pipe(
+				Effect.provide(makeLayer(laggingCount)),
+			)
+
+			assert.lengthOf(result.logs, 2)
+			assert.strictEqual(result.total, 2)
 			assert.isTrue(result.totalIsLowerBound)
 			assert.isTrue(result.pagination.hasMore)
 		}),

@@ -378,6 +378,7 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 				}),
 			),
 		ClickedRetrySummary: ($) => $.run(RefetchAnalytics.make({ slots: ["summary"] })),
+		ClickedRetryPages: ($) => $.run(RefetchAnalytics.make({ slots: ["pages"] })),
 		ClickedRetryBreakdowns: ($) => $.run(RefetchAnalytics.make({ slots: ["breakdowns"] })),
 		ClickedRetrySummaryAndBreakdowns: ($) =>
 			$.run(RefetchAnalytics.make({ slots: ["summary", "breakdowns"] })),
@@ -386,6 +387,7 @@ export const AnalyticsPageNoDeps = AnalyticsDef.make({
 				RefetchAnalytics.make({ slots: failedOf($.queries, ["aiReferrals", "previousAiReferrals"]) }),
 			),
 		ClickedRetryAiCrawlers: ($) => $.run(RefetchAnalytics.make({ slots: ["aiCrawlers"] })),
+		ClickedRetryTraceSamples: ($) => $.run(RefetchAnalytics.make({ slots: ["traceSamples"] })),
 		ClickedRetryEvents: ($) => $.run(RefetchAnalytics.make({ slots: ["events"] })),
 		ClickedRetrySearch: ($) => $.run(RefetchAnalytics.make({ slots: failedOf($.queries, SEARCH_SLOTS) })),
 		PickedSearchSite: ($, { siteUrl }) => $.run(navigate({ ...$.props.search, site: siteUrl })),

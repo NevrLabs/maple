@@ -11,18 +11,15 @@ import { mapleToolCatalog, mapleToolCatalogFor, toInputSchema } from "./tools/re
 import type { McpToolRuntimeRequirements } from "./tools/runtime-services"
 
 import type { TenantContext } from "@maple/domain/http"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { CurrentDataScope, effectiveDataScope } from "@maple/backend/services/warehouse/data-scope"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { CurrentDataScope, effectiveDataScope } from "@maple/backend-core/warehouse/data-scope"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
 
-import { RepoSandboxService } from "@maple/backend/services/sandbox/RepoSandboxService"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import {
-	type ConnectedSourceRepository,
-	VcsSourceService,
-} from "@maple/backend/services/integrations/vcs/VcsSourceService"
+import { RepoSandboxService } from "@maple/backend-security/sandbox/RepoSandboxService"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
+import { type ConnectedSourceRepository, VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
 
 const TENANT: TenantContext = {
 	orgId: "org_test" as TenantContext["orgId"],
@@ -81,7 +78,7 @@ describe("MCP dispatcher", () => {
 			"compare_commits",
 		]
 
-		it("keeps the sandbox tools agent-only and the pull request tools internal", () => {
+		it("keeps sandbox tools agent-only and PR and investigation probe tools internal", () => {
 			const agent = Arr.map(
 				Arr.filter(mapleToolCatalog, (d) => d.audience === "agent"),
 				(d) => d.name,
@@ -91,7 +88,13 @@ describe("MCP dispatcher", () => {
 				(d) => d.name,
 			)
 			expect(agent.sort()).toEqual([...AGENT_TOOLS].sort())
-			expect(internal.sort()).toEqual(["pr_changed_files", "pr_context", "pr_file_diff"])
+			expect(internal.sort()).toEqual([
+				"assess_probe",
+				"investigate_probe",
+				"pr_changed_files",
+				"pr_context",
+				"pr_file_diff",
+			])
 		})
 
 		it.effect("refuses by name, as an unknown tool, every tool that surface does not list", () =>

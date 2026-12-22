@@ -104,8 +104,6 @@ jobs:
                         - 'packages/**'
                         - 'lib/**'
                         - 'scripts/**'
-                        # scripts/instruction-refs.test.ts checks every script and path it names.
-                        - 'CLAUDE.md'
                         - 'skills/**'
                         # Read by @maple/domain's tests (turbo.json test inputs).
                         - 'apps/ingest/src/ai_session/**'
@@ -154,12 +152,12 @@ jobs:
                         - 'apps/api/scripts/query-bench/**'
                         - 'apps/api/src/routes/v2/telemetry.http*.ts'
                         - 'apps/api/src/routes/v2/dashboards.http.ts'
-                        - 'packages/backend/src/testing/telemetry-workload.ts'
-                        - 'packages/backend/src/services/dashboards/**'
+                        - 'packages/backend-testing/src/testing/telemetry-workload.ts'
+                        - 'packages/backend-observability/src/services/dashboards/**'
                         - 'packages/domain/src/http/v2/telemetry.ts'
                         - 'packages/domain/src/http/v2/dashboards.ts'
-                        - 'packages/backend/src/services/warehouse/**'
-                        - 'packages/backend/src/services/errors/error-tick-*'
+                        - 'packages/backend-core/src/services/warehouse/**'
+                        - 'packages/backend-errors/src/services/errors/error-tick-*'
                         - 'packages/db/**'
                         - 'packages/query-engine/**'
                         # The sweep analyzes the integration builders too.
@@ -175,19 +173,25 @@ jobs:
                       product-scenarios:
                         - *base
                         - 'apps/ai/src/mcp/**'
+                        - 'apps/ai/src/chat/probe-follow-up.ts'
+                        - 'packages/probes/**'
+                        - 'packages/backend-core/src/services/org/ProbeService.ts'
+                        - 'packages/domain/src/http/probes.ts'
+                        - 'packages/local-server/src/otlp/**'
+                        - 'packages/local-server/src/inserts.ts'
                         - 'apps/ai/src/evals/**'
-                        - 'packages/backend/src/testing/telemetry-workload.ts'
+                        - 'packages/backend-testing/src/testing/telemetry-workload.ts'
                         - 'packages/query-engine/**'
                         - 'packages/query-model/**'
-                        - 'packages/backend/src/services/users/**'
-                        - 'packages/backend/src/services/warehouse/**'
+                        - 'packages/backend-observability/src/services/users/**'
+                        - 'packages/backend-core/src/services/warehouse/**'
                         - 'packages/domain/src/tinybird/**'
                         - 'packages/local-server/src/schema/**'
                         - 'packages/local-server/src/chdb.ts'
                         - 'packages/local-server/src/libchdb-provision.ts'
                         - 'packages/local-server/libchdb.json'
                         - 'packages/local-server/test/fixtures/chdb-sql-server.ts'
-                        - 'packages/domain/src/mcp-outputs/**'
+                        - 'packages/mcp-outputs/src/**'
                         - 'scripts/ci/provision-libchdb.ts'
                       # The query engine's org isolation and metamorphic laws on chDB: the compiler,
                       # the spec schemas, the local schema it runs on, the engine's workspace deps and the
@@ -211,7 +215,7 @@ jobs:
                       # The only place DatabasePgLive meets a real server; keep these broad.
                       postgres:
                         - *base
-                        - 'packages/backend/src/platform/**'
+                        - 'packages/backend-platform/src/platform/**'
                         - 'apps/api/test/integration/**'
                         - 'apps/api/vitest.integration.config.ts'
                         - 'packages/db/**'
@@ -285,6 +289,10 @@ jobs:
                   echo "has-tests=$(jq '.include | length > 0' <<< "$matrix")" >> "$GITHUB_OUTPUT"
                   echo "cli-affected=$(jq -r '.targets.cli' <<< "$planned")" >> "$GITHUB_OUTPUT"
                   echo "workers-affected=$(jq -r '.targets.workers' <<< "$planned")" >> "$GITHUB_OUTPUT"
+
+            # Unfiltered: moving any file can break a link in the docs or a path in CLAUDE.md. Under a second.
+            - name: Check documentation links and instruction paths
+              run: bun test scripts/instruction-refs.test.ts
 
             # shellcheck is preinstalled; a runner of its own would be ~90% setup.
             - name: shellcheck
@@ -368,7 +376,7 @@ jobs:
                   # The maple/* copy rules that read page states, run on planted fixtures.
                   - name: Test dashboard state copy lint rules
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun test scripts/oxlint-plugins/state-copy-rules.test.ts
+                    run: bun test scripts/oxlint-plugins/state-copy-rules.test.ts scripts/oxlint-plugins/text-and-motion-rules.test.ts
 
                   # The maple/* Effect convention rules (orDie, yield in loops, throw in Effect code, hand-written
                   # undefined maps and their autofix) on planted files.
@@ -379,7 +387,7 @@ jobs:
                   # Former instruction prose: paired deployment-env reads, Title Case span status, no weakened oracles.
                   - name: Test convention lint rules
                     if: ${{ matrix.shard == 'quality' }}
-                    run: bun test scripts/oxlint-plugins/convention-rules.test.ts scripts/toolchain-sync.test.ts scripts/workspace-layers.test.ts scripts/instruction-refs.test.ts scripts/oracle-disable.test.ts
+                    run: bun test scripts/oxlint-plugins/convention-rules.test.ts scripts/toolchain-sync.test.ts scripts/workspace-layers.test.ts scripts/oracle-disable.test.ts scripts/check-changed.test.ts
 
                   - name: Test dashboard kit lint rules
                     if: ${{ matrix.shard == 'quality' }}
@@ -605,7 +613,7 @@ jobs:
 
             - uses: ./.github/actions/setup
               with:
-                  install-filters: "@maple/backend @maple/api @maple-dev/effect-clickhouse-http @maple/clickhouse-cli"
+                  install-filters: "@maple/backend-core @maple/backend-observability @maple/backend-errors @maple/api @maple-dev/effect-clickhouse-http @maple/clickhouse-cli"
                   turbo-cache: "false"
 
             # Replay the full ~99-migration chain ONCE through the real CLI into a template DB;
@@ -637,27 +645,30 @@ jobs:
                   # metrics aggregation oracle in a single Vitest run (one PGlite snapshot setup,
                   # 3 forked workers).
                   - name: Replay migrations, verify rollups, fingerprints and metrics oracle
-                    run: >-
-                        bun run --filter=@maple/backend test -- --maxWorkers=3
-                        src/services/warehouse/WarehouseQueryService.clickhouse.e2e.test.ts
-                        src/services/warehouse/alert-window-alignment.clickhouse.e2e.test.ts
-                        src/services/warehouse/web-analytics-parity.clickhouse.e2e.test.ts
-                        src/services/warehouse/trace-facets-hourly-materialization.clickhouse.e2e.test.ts
-                        src/services/warehouse/ci-runs.clickhouse.e2e.test.ts
-                        src/services/warehouse/cost-daily.clickhouse.e2e.test.ts
-                        src/services/warehouse/service-api-materialization.clickhouse.e2e.test.ts
-                        src/services/warehouse/service-map-parity.clickhouse.e2e.test.ts
-                        src/services/warehouse/host-infra.clickhouse.e2e.test.ts
-                        src/services/warehouse/slo-parity.clickhouse.e2e.test.ts
-                        src/services/warehouse/aws-metrics-hourly-parity.clickhouse.e2e.test.ts
-                        src/services/warehouse/security-telemetry.clickhouse.e2e.test.ts
-                        src/services/warehouse/span-name-exact-match.clickhouse.e2e.test.ts
-                        src/services/warehouse/shadow-queries.clickhouse.e2e.test.ts
-                        src/services/users/users-groups.clickhouse.e2e.test.ts
-                        src/services/warehouse/error-fingerprint-v3.clickhouse.e2e.test.ts
-                        src/services/warehouse/error-fingerprint-fuzz.clickhouse.e2e.test.ts
-                        src/services/errors/error-tick-fingerprint.clickhouse.e2e.test.ts
-                        src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts
+                    run: |
+                        bun run --filter=@maple/backend-core test -- --maxWorkers=3 \
+                          src/services/warehouse/WarehouseQueryService.clickhouse.e2e.test.ts \
+                          src/services/warehouse/alert-window-alignment.clickhouse.e2e.test.ts \
+                          src/services/warehouse/audit-log.clickhouse.e2e.test.ts \
+                          src/services/warehouse/web-analytics-parity.clickhouse.e2e.test.ts \
+                          src/services/warehouse/trace-facets-hourly-materialization.clickhouse.e2e.test.ts \
+                          src/services/warehouse/ci-runs.clickhouse.e2e.test.ts \
+                          src/services/warehouse/cost-daily.clickhouse.e2e.test.ts \
+                          src/services/warehouse/service-api-materialization.clickhouse.e2e.test.ts \
+                          src/services/warehouse/service-map-parity.clickhouse.e2e.test.ts \
+                          src/services/warehouse/host-infra.clickhouse.e2e.test.ts \
+                          src/services/warehouse/slo-parity.clickhouse.e2e.test.ts \
+                          src/services/warehouse/aws-metrics-hourly-parity.clickhouse.e2e.test.ts \
+                          src/services/warehouse/security-telemetry.clickhouse.e2e.test.ts \
+                          src/services/warehouse/span-name-exact-match.clickhouse.e2e.test.ts \
+                          src/services/warehouse/shadow-queries.clickhouse.e2e.test.ts \
+                          src/services/warehouse/error-fingerprint-v3.clickhouse.e2e.test.ts \
+                          src/services/warehouse/error-fingerprint-fuzz.clickhouse.e2e.test.ts \
+                          src/services/warehouse/metrics-aggregation.effect-oracle.clickhouse.e2e.test.ts
+                        bun run --filter=@maple/backend-observability test -- --maxWorkers=1 \
+                          src/services/users/users-groups.clickhouse.e2e.test.ts
+                        bun run --filter=@maple/backend-errors test -- --maxWorkers=1 \
+                          src/services/errors/error-tick-fingerprint.clickhouse.e2e.test.ts
 
                   # Every SQL shape the product emits, against the real analyzer: unit tests
                   # only compare SQL text, which is how a NO_COMMON_TYPE reached production.
@@ -700,6 +711,7 @@ jobs:
                   src/evals/product/golden.test.ts
                   src/evals/product/telemetry.test.ts
                   src/evals/product/trace-inspect.test.ts
+                  src/evals/probes/golden.test.ts
 
     # Org isolation and metamorphic laws for the query engine on a real ClickHouse engine (chDB).
     query-oracle:
@@ -727,6 +739,7 @@ jobs:
                   MAPLE_TELEMETRY: off
               run: >-
                   bunx vitest run
+                  src/ch/queries/audit-log.chdb.e2e.test.ts
                   src/runtime/org-isolation.effect-oracle.chdb.e2e.test.ts
                   src/runtime/query-metamorphic.effect-oracle.chdb.e2e.test.ts
 
@@ -774,7 +787,7 @@ jobs:
                     span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
                     local-store-trace-index-retention self-managed-retention-sorting-key
                     infra-metrics-hourly logs-attribute-group-by span-detail-fields span-log-fidelity
-                    trace-span-signals cookieless-visits trace-index-reads
+                    trace-span-signals cookieless-visits trace-index-reads probe-delivery
                     metric-catalog-unit metric-catalog-rollups
                     errors-spanless-readers
                     dependency-edges

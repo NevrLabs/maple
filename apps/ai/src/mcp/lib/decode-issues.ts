@@ -202,7 +202,14 @@ export const normalizeArguments = (
 		for (const bound of WINDOW_BOUNDS) {
 			const value = args[bound]
 			const ms = typeof value === "string" ? relativeTimeMs(value, nowMs) : undefined
-			if (ms !== undefined) args[bound] = warehouseDateTime(ms)
+			if (typeof value !== "string" || ms === undefined) continue
+			const time = warehouseDateTime(ms)
+			args[bound] = time
+			// `6h` has no minus sign, so say which way it was read.
+			if (/^\s*\d/.test(value))
+				expanded.push(
+					`\`${bound}: ${stringifyJson(value)}\` was read as ${time} (UTC), back from now.`,
+				)
 		}
 	}
 	// After every alias, so an explicit start wins and the lookback ends at the resolved end_time.
@@ -377,7 +384,7 @@ export const formatDecodeFailure = (
 	const required = new Set(Arr.isArray(inputSchema.required) ? Arr.map(inputSchema.required, String) : [])
 	const lines = Arr.map(formatter(error.issue).issues, ({ path: rawPath, message }) => {
 		const path = rawPath ?? []
-		const name = path[0] === undefined ? undefined : segmentName(path[0])
+		const name = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(path[0]), segmentName))
 		if (name === undefined) return `- ${message}`
 		const nested = path.length > 1 ? ` at ${Arr.join(Arr.map(path.slice(1), segmentName), ".")}` : ""
 		return message === "Missing key"

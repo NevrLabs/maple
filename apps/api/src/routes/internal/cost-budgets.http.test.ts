@@ -11,15 +11,15 @@ import {
 	RoleName,
 	UserId,
 } from "@maple/domain/http"
-import { Context, Effect, Layer, Order, Schema, Array as Arr } from "effect"
+import { Context, Effect, Layer, Order, Schema, Array as Arr, Option } from "effect"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { CostBudgetSource } from "@maple/backend/services/cost/CostBudgetSource"
-import { CostBudgetsService } from "@maple/backend/services/cost/CostBudgetsService"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { CostBudgetSource } from "@maple/backend-cost/CostBudgetSource"
+import { CostBudgetsService } from "@maple/backend-cost/CostBudgetsService"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import { costBudgetPeriodWindow, costBudgetProgress } from "@maple/domain/cost-budget"
 import { HttpCostBudgetsLive } from "./cost-budgets.http"
 
@@ -104,7 +104,10 @@ const makeHarness = (roles: ReadonlyArray<string>, testDb: TestDb = createTestDb
 					authorization: "Bearer test-token",
 					...(body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty() as never,
 		)

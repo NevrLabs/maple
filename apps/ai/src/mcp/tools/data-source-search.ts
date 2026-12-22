@@ -1,8 +1,8 @@
 import { McpInvalidInputError } from "./types"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str, Option } from "effect"
 import type { OrgId } from "@maple/domain/http"
-import type { DataSourceSearch } from "@maple/domain/mcp-outputs"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
+import type { DataSourceSearch } from "@maple/mcp-outputs"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import { searchableWords } from "@maple/data-sources"
 import { doc, type ToolDoc } from "../lib/tool-doc"
 import { truncate } from "../lib/format"
@@ -62,7 +62,10 @@ export const searchDataSources = Effect.fn("McpTool.searchDataSources")(function
 	)
 	const answer = {
 		query: trimmed,
-		...(within === undefined ? undefined : { dataSource: within.name }),
+		...Option.match(Option.fromUndefinedOr(within), {
+			onNone: () => undefined,
+			onSome: (within) => ({ dataSource: within.name }),
+		}),
 		hits: Arr.map(hits, (hit) => ({
 			source: hit.source,
 			entry: hit.entry,

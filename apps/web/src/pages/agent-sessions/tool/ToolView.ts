@@ -24,6 +24,7 @@ import { ScopeRow } from "../../../kit/ScopeRow"
 import { FacetSelect, ToolToolbar } from "../../../kit/ToolToolbar"
 import { SESSIONS_LIMIT, type ToolErrors, type ToolSessions } from "../../../queries/agent-tool"
 import type { Facets, ToolSeries } from "../../../queries/agent-tools"
+import { AppRoute, hrefOf } from "../../../route"
 import { TimeActions } from "../Parts"
 import { ErrorModalFrame } from "./ErrorModalView"
 import { type Search, ToolMessage as Message } from "./messages"
@@ -65,6 +66,17 @@ export const rangeOf = (window: TimeWindow) => ({
 
 const failureOf = <A>(data: AsyncData.AsyncData<A, LoadFailure>): LoadFailure | undefined =>
 	Option.getOrUndefined(AsyncData.getError(data))
+
+/** The sessions list under this page's tool and toolbar filters. */
+export const sessionsSearch = (model: Pick<Model, "toolName" | "search">) => ({
+	tools: [model.toolName],
+	services: listOf(model.search.service),
+	environments: listOf(model.search.env),
+	models: listOf(model.search.model),
+})
+
+const listOf = (value: string | undefined) =>
+	Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), Arr.of))
 
 const isPendingFirst = <A>(data: AsyncData.AsyncData<A, LoadFailure>): boolean =>
 	!AsyncData.hasData(data) && failureOf(data) === undefined
@@ -139,11 +151,12 @@ const toolbar = (h: H, model: Model, isWaiting: boolean) => {
 	})
 }
 
-const timeActions = (h: H, model: Model) =>
+const timeActions = (h: H, model: Model, timeZone: string) =>
 	TimeActions(h, {
 		pickerId: "agent-tool-time-range",
 		search: model.search,
 		window: model.window,
+		timeZone,
 		isReloading: model.isReloading,
 		isFailed: false,
 		onReset: Message.ClickedResetTimeRange(),
@@ -172,7 +185,9 @@ const loadedView = (h: H, model: Model, totals: TotalsResult, timeZone: string, 
 	})
 	const sessions = AsyncData.getOrElse(model.sessions.data, () => ({ data: [] })).data
 	return VStack(h).children(
-		isRoute ? [] : [h.div.class("px-6 pt-5 pb-4").children(toolTitle(h, model, totals, timeZone))],
+		isRoute
+			? []
+			: [h.div.class("px-(--page-gutter) pt-5 pb-4").children(toolTitle(h, model, totals, timeZone))],
 		toolbar(h, model, isWaiting),
 		ScopeRow(h, {
 			chips: model.search.model === undefined ? [] : [{ kind: "model", value: model.search.model }],
@@ -180,7 +195,14 @@ const loadedView = (h: H, model: Model, totals: TotalsResult, timeZone: string, 
 			onRemove: () => Message.RemovedModelChip(),
 			onClearAll: Message.RemovedModelChip(),
 		}),
-		DetailCharts(h, { series, charts: model.charts, theme: themeColors, timeZone, isWaiting }),
+		DetailCharts(h, {
+			series,
+			charts: model.charts,
+			theme: themeColors,
+			timeZone,
+			isWaiting,
+			read: { isLoading: isPendingFirst(model.series.data), failure: failureOf(model.series.data) },
+		}),
 		ErrorsTable(h, {
 			rows: AsyncData.getOrElse(model.errors.data, () => ({ data: [] })).data,
 			tool: model.toolName,
@@ -198,6 +220,7 @@ const loadedView = (h: H, model: Model, totals: TotalsResult, timeZone: string, 
 		sessionsPanel(h, {
 			rows: sessions,
 			tool: model.toolName,
+			listHref: hrefOf(AppRoute.AgentSessions({ search: sessionsSearch(model) })),
 			isCapped: sessions.length >= SESSIONS_LIMIT,
 			isLoading: isPendingFirst(model.sessions.data),
 			failure: failureOf(model.sessions.data),
@@ -229,6 +252,9 @@ const errorModalView = (
 		Option.getOrUndefined(
 			Option.map(selected, ({ index, group }) => ({
 				tool: model.toolName,
+				listHref: hrefOf(
+					AppRoute.AgentSessions({ search: { ...sessionsSearch(model), hasErrors: true } }),
+				),
 				group,
 				position: { index, total: prepared.length },
 				toolFailures: Arr.reduce(rows, 0, (sum, row) => Num.sum(sum, row.calls)),
@@ -245,7 +271,7 @@ const errorModalView = (
 }
 
 const loadingView = (h: H) =>
-	VStack(h, { gap: "5", className: "p-6" }).children(
+	VStack(h, { gap: "5", className: "px-(--page-gutter) py-6" }).children(
 		Skeleton(h, { className: "h-14 w-full max-w-2xl" }),
 		Skeleton(h, { className: "h-64" }),
 		Skeleton(h, { className: "h-64" }),
@@ -259,7 +285,12 @@ export const toolDetailBody = (
 ) =>
 	AsyncData.matchData(model.totals.data, {
 		onEmpty: () => loadingView(h),
-		onFailure: (failure) => ErrorState(h, { failure, title: `Couldn't load ${model.toolName}` }),
+		onFailure: (failure) =>
+			ErrorState(h, {
+				failure,
+				title: `Couldn't load ${model.toolName}`,
+				onRetry: Message.ClickedReload(),
+			}),
 		onData: (totals) =>
 			model.themeColors === null || !model.isChartReady
 				? loadingView(h)
@@ -273,7 +304,7 @@ export const ToolPageView = (h: H, model: Model, timeZone: string) =>
 			h,
 			{
 				titleContent: toolTitleContent(h, model, timeZone),
-				actions: timeActions(h, model),
+				actions: timeActions(h, model, timeZone),
 				scrollClassName: "p-0",
 			},
 			[toolDetailBody(h, model, { timeZone, isRoute: true })],

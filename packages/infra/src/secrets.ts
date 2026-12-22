@@ -21,7 +21,7 @@ export class MaplePgUrl extends Secret<MaplePgUrl>()("MAPLE_PG_URL", {
 // ingest gets only the append token its deploy reads with this one (`maple_ingest_append`).
 export class TinybirdToken extends Secret<TinybirdToken>()("TINYBIRD_TOKEN", {
 	issuer: "tinybird",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
+	consumers: ["api", "ai", "alerting", "pollers", "deploy"],
 	derivedFor: ["ingest"],
 }) {}
 
@@ -35,12 +35,12 @@ export class WarehouseDeleteToken extends Secret<WarehouseDeleteToken>()("TINYBI
 
 export class TinybirdSigningKey extends Secret<TinybirdSigningKey>()("TINYBIRD_SIGNING_KEY", {
 	issuer: "tinybird",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
+	consumers: ["api", "ai", "alerting", "pollers"],
 }) {}
 
 export class ClickhousePassword extends Secret<ClickhousePassword>()("CLICKHOUSE_PASSWORD", {
 	issuer: "clickhouse",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
+	consumers: ["api", "ai", "alerting", "pollers"],
 }) {}
 
 /** The Cloudflare Access service token secret in front of an env-level ClickHouse. */
@@ -48,7 +48,7 @@ export class ClickhouseAccessClientSecret extends Secret<ClickhouseAccessClientS
 	"CLICKHOUSE_ACCESS_CLIENT_SECRET",
 	{
 		issuer: "cloudflare-access",
-		consumers: ["api", "ai", "alerting", "pollers", "security-audit"],
+		consumers: ["api", "ai", "alerting", "pollers"],
 	},
 ) {}
 
@@ -56,7 +56,7 @@ export class ClickhouseAccessClientSecret extends Secret<ClickhouseAccessClientS
 
 export class MapleRootPassword extends Secret<MapleRootPassword>()("MAPLE_ROOT_PASSWORD", {
 	issuer: "maple",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit", "electric-sync"],
+	consumers: ["api", "ai", "security-audit", "electric-sync"],
 }) {}
 
 /** Optional key self-hosted session tokens are signed from, so a token does not expose the root password. */
@@ -64,7 +64,7 @@ export class MapleSessionSigningSecret extends Secret<MapleSessionSigningSecret>
 	"MAPLE_SESSION_SIGNING_SECRET",
 	{
 		issuer: "maple",
-		consumers: ["api", "ai", "alerting", "pollers", "security-audit", "electric-sync"],
+		consumers: ["api", "ai", "security-audit", "electric-sync"],
 	},
 ) {}
 
@@ -75,7 +75,7 @@ export class ClerkSecretKey extends Secret<ClerkSecretKey>()("CLERK_SECRET_KEY",
 
 export class ClerkJwtKey extends Secret<ClerkJwtKey>()("CLERK_JWT_KEY", {
 	issuer: "clerk",
-	consumers: ["api", "ai", "alerting", "pollers", "security-audit", "electric-sync"],
+	consumers: ["api", "ai", "security-audit", "electric-sync"],
 }) {}
 
 export class ClerkWebhookSecret extends Secret<ClerkWebhookSecret>()("CLERK_WEBHOOK_SECRET", {
@@ -121,7 +121,7 @@ export class IngestKeyDecryptionKeys extends Secret<IngestKeyDecryptionKeys>()(
 
 export class IngestKeyLookupHmacKey extends Secret<IngestKeyLookupHmacKey>()(
 	"MAPLE_INGEST_KEY_LOOKUP_HMAC_KEY",
-	{ issuer: "maple", consumers: ["api", "ai", "alerting", "pollers", "security-audit", "ingest"] },
+	{ issuer: "maple", consumers: ["api", "ai", "pollers", "ingest"] },
 ) {}
 
 export class ShareTokenHmacKey extends Secret<ShareTokenHmacKey>()("MAPLE_SHARE_TOKEN_HMAC_KEY", {
@@ -168,6 +168,7 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 		"status",
 		"web",
 		"scraper",
+		"smart-alerts",
 		"workers-observability",
 	],
 	boundAs: "MAPLE_INGEST_KEY",
@@ -175,11 +176,11 @@ export class OtelIngestKey extends Secret<OtelIngestKey>()("MAPLE_OTEL_INGEST_KE
 	sharesProdValueWith: ["dev", "preview"],
 }) {}
 
-// Uploads the dashboard's source maps into Maple's own org at deploy (`source_maps:write` only). Prd
-// alone: dev and preview builds upload nothing.
+// Uploads web and Worker source maps into Maple's own org at deploy (`source_maps:write` only).
+// Prd alone: dev and preview builds upload nothing.
 export class MapleSourceMapsApiKey extends Secret<MapleSourceMapsApiKey>()("MAPLE_SOURCEMAPS_API_KEY", {
 	issuer: "maple",
-	consumers: ["web"],
+	consumers: ["deploy"],
 	environments: PRD_ONLY,
 }) {}
 
@@ -187,7 +188,15 @@ export class MapleSourceMapsApiKey extends Secret<MapleSourceMapsApiKey>()("MAPL
 // at deploy time, like the source maps key; dev and preview deploys record nothing.
 export class MapleDeploymentsApiKey extends Secret<MapleDeploymentsApiKey>()("MAPLE_DEPLOYMENTS_API_KEY", {
 	issuer: "maple",
-	consumers: ["web"],
+	consumers: ["deploy"],
+	environments: PRD_ONLY,
+}) {}
+
+// Reconciles Maple's own prod alert rules and uptime monitors via `@maple-dev/alchemy`
+// (`alerts:write`, `uptime_monitors:write`, `source_maps:write`). Optional; prd only.
+export class MapleOpsApiKey extends Secret<MapleOpsApiKey>()("MAPLE_OPS_API_KEY", {
+	issuer: "maple",
+	consumers: ["deploy"],
 	environments: PRD_ONLY,
 }) {}
 

@@ -5,8 +5,8 @@ import {
 	RunSqlOutput,
 	SearchConsolePagesOutput,
 	SearchConsoleQueriesOutput,
-} from "@maple/domain/mcp-outputs"
-import { executeSql } from "@maple/backend/testing/test-pglite"
+} from "@maple/mcp-outputs"
+import { executeSql } from "@maple/backend-testing/test-pglite"
 
 import type { McpToolResult } from "../types"
 import { installFakeWarehouse, restoreWarehouse, type FixtureRule } from "../../__evals__/fake-warehouse"

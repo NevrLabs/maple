@@ -123,20 +123,11 @@ describe("routes", () => {
 		}
 	})
 
-	test("an org outside the Smart Alerts pilot is sent home from /alerts/smart", () => {
+	test("Smart Alerts is not gated by a rollout flag; it only requires telemetry:read", () => {
 		{
 			const flags = { llmEvals: true, securityPosture: true, alertFlows: true, deployments: true }
 			for (const path of ["/alerts/smart", "/alerts/smart?decision=warn"]) {
-				// Self-hosted carries no such flag at all: absent reads as off.
-				expect
-					.soft(flaggedRouteRedirect(parse(path), flags))
-					.toEqual(Option.some({ url: "/", isReplace: true }))
-				expect
-					.soft(flaggedRouteRedirect(parse(path), { ...flags, smartAlertsShadow: false }))
-					.toEqual(Option.some({ url: "/", isReplace: true }))
-				expect
-					.soft(flaggedRouteRedirect(parse(path), { ...flags, smartAlertsShadow: true }))
-					.toEqual(Option.none())
+				expect.soft(flaggedRouteRedirect(parse(path), flags)).toEqual(Option.none())
 			}
 		}
 
@@ -150,9 +141,12 @@ describe("routes", () => {
 		expect.soft(smartAlertsRouteRedirect(parse("/alerts"), false)).toEqual(Option.none())
 
 		{
-			// an org outside the deployments rollout is sent home from /deployments
+			// an org outside the deployments rollout is sent home from Review & CI's Deployments tab
 			const flags = { llmEvals: true, securityPosture: true, alertFlows: true }
-			for (const path of ["/deployments", "/deployments?id=depl_5hJ2kVtQm8nXcR3yLpWz9A"]) {
+			for (const path of [
+				"/code-review/deployments",
+				"/code-review/deployments?id=depl_5hJ2kVtQm8nXcR3yLpWz9A",
+			]) {
 				expect
 					.soft(flaggedRouteRedirect(parse(path), { ...flags, deployments: false }))
 					.toEqual(Option.some({ url: "/", isReplace: true }))
@@ -160,6 +154,15 @@ describe("routes", () => {
 					.soft(flaggedRouteRedirect(parse(path), { ...flags, deployments: true }))
 					.toEqual(Option.none())
 			}
+		}
+		{
+			// the old /deployments path moved under Review & CI and keeps the deploy it named
+			expect.soft(routeRedirect(parse("/deployments?id=depl_5hJ2kVtQm8nXcR3yLpWz9A"))).toEqual(
+				Option.some({
+					url: "/code-review/deployments?id=depl_5hJ2kVtQm8nXcR3yLpWz9A",
+					isReplace: true,
+				}),
+			)
 		}
 		{
 			// every org opens the cost pages, with no rollout flag on

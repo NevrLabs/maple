@@ -14,7 +14,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { type IngestRuleRow } from "@maple/domain/mcp-outputs"
+import { type IngestRuleRow } from "@maple/mcp-outputs"
 import {
 	decodePublicId,
 	encodePublicId,
@@ -33,8 +33,8 @@ import {
 } from "@maple/domain/ingest-rules"
 import { IngestRuleValidationError, type SelfDescribingHttpError } from "@maple/domain/http"
 import type { OrgId } from "@maple/primitives"
-import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { IngestRuleService } from "@maple/backend-core/org/IngestRuleService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import {
 	applyRules,
@@ -50,7 +50,7 @@ import {
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { toMcpHttpError } from "../lib/map-http-error"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { truncate } from "../lib/format"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
@@ -170,7 +170,10 @@ const sampleRecords = Effect.fnUntraced(function* (
 		end_time: window.et,
 		limit,
 		offset: 0,
-		...(service === undefined ? undefined : { service }),
+		...Option.match(Option.fromUndefinedOr(service), {
+			onNone: () => undefined,
+			onSome: (service) => ({ service }),
+		}),
 	}
 	if (signal === "logs") {
 		const result = yield* executor.query("list_logs", params, { profile: "list" })
@@ -451,7 +454,7 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 			const window = yield* PREVIEW_WINDOW.resolve(params, "preview_ingest_rule")
 			const records = yield* sampleRecords(signal, window, params.service, params.limit).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("preview_ingest_rule")),
+				Effect.catchTags(warehouseToMcpHandlers("preview_ingest_rule")),
 			)
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "result.rowCount": records.length })
 			const notes = previewNotes(spec, signal)
@@ -520,8 +523,14 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 				const created = yield* service
 					.create(tenant.orgId, {
 						name: params.name,
-						...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-						...(params.position === undefined ? undefined : { position: params.position }),
+						...Option.match(Option.fromUndefinedOr(params.enabled), {
+							onNone: () => undefined,
+							onSome: (enabled) => ({ enabled }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.position), {
+							onNone: () => undefined,
+							onSome: (position) => ({ position }),
+						}),
 						spec: {
 							signals: yield* decodeSignals(params.signals),
 							conditions: params.conditions ?? [],

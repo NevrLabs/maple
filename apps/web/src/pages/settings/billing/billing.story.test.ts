@@ -4,13 +4,14 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator, Story } from "effect/ui/testing"
 import { BillingCustomer } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Ref, Schema, type Scope } from "effect"
 import { describe, expect, it } from "vitest"
 import { RefreshCustomer, ShowToast } from "../../../app-requests"
 import { SETTINGS_NOW } from "../page/fixtures"
 import { BillingTab } from "./BillingTab"
 import {
 	AttachBillingPlan,
+	dropCustomerFor,
 	LinkBillingOrg,
 	RedirectToBilling,
 	RefreshBilling,
@@ -20,7 +21,7 @@ import {
 	WaitCheckoutPoll,
 	WaitCheckoutTimeout,
 } from "./commands"
-import { DetailsDialog, DetailsDialogEvents, SaveBillingDetails } from "./DetailsDialog"
+import { AddBillingTaxId, DetailsDialog, DetailsDialogEvents, SaveBillingDetails } from "./DetailsDialog"
 import { MirrorTooltipBody, MountChart } from "@maple/views/kit/charts/ChartMounts"
 import * as fx from "./fixture-billing"
 import { BillingTabEvents, BillingTabMessage as Msg, gatedReadsOf } from "./model"
@@ -41,6 +42,7 @@ const props = (
 	overrides: Partial<{
 		grants: ReadonlyArray<Policy.Permission>
 		isReturning: boolean
+		returningPlanId: string
 		isClerk: boolean
 	}> = {},
 ) => ({
@@ -51,6 +53,7 @@ const props = (
 	nowMs: SETTINGS_NOW,
 	timeZone: "UTC",
 	isReturning: overrides.isReturning ?? false,
+	returningPlanId: overrides.returningPlanId ?? null,
 })
 
 const BASE_READS = [
@@ -90,13 +93,25 @@ const loaded = (overrides: Parameters<typeof props>[0] = {}, loads: Loads = {}) 
 		return s
 	})
 
-const scene = (overrides: Parameters<typeof props>[0] = {}, account = fx.standaloneAccount()) =>
+const ADD_ON = {
+	...Option.getOrThrow(Arr.head(fx.billingPlans())),
+	id: "bringyourowncloud",
+	name: "Bring your own cloud",
+	addOn: true,
+	customerEligibility: { status: "available" },
+}
+
+const scene = (
+	overrides: Parameters<typeof props>[0] = {},
+	account = fx.standaloneAccount(),
+	plans = fx.billingPlans(),
+) =>
 	Effect.gen(function* () {
 		const s = yield* HtmlScene.make(BillingTab, props(overrides))
 		s.loaded("themeColors", {})
 		s.loaded("chartRuntime", {})
 		s.loaded("customer", fx.paidCustomer())
-		s.loaded("plans", fx.billingPlans())
+		s.loaded("plans", plans)
 		s.loaded("usage", fx.billingUsage())
 		// No ingest yet, so the spend chart draws its empty state and no chart mounts.
 		s.loaded("daily", fx.billingDaily(0))
@@ -259,7 +274,9 @@ describe("Billing tab", () => {
 				s.send(Msg.ClickedConfirmUnlink()).expectExact(UnlinkBillingOrg)
 				expect(argsOf(s)).toEqual({ orgId: "org_parity", isSelf: true })
 				s.resolve(UnlinkBillingOrg, Msg.Unlinked({ isSelf: true })).expectExact(RefreshCustomer)
-				expect(argsOf(s)).toMatchObject({ toast: { title: "This org now has its own billing" } })
+				expect(argsOf(s)).toMatchObject({
+					toast: { title: "This organization now has its own billing" },
+				})
 				s.resolve(RefreshCustomer, Component.noop)
 				expect(s.model.isUnlinkOpen).toBe(false)
 			}),
@@ -342,6 +359,30 @@ describe("Billing tab", () => {
 				s.resolve(ShowToast, Component.noop)
 			}),
 		)
+
+		// a tax ID typed but not added goes with Save; the dialog closes once it is in, and stays if refused
+		await run(
+			Effect.gen(function* () {
+				const s = yield* Story.make(DetailsDialog, { profile: fx.billingProfile(), open: true })
+				s.send({ _tag: "PickedTaxType", value: "eu_vat" })
+				s.send({ _tag: "ChangedTaxValue", value: " DE123456789 " })
+				s.send({ _tag: "SubmittedDetails" })
+				s.resolve(SaveBillingDetails, { _tag: "SavedDetails" })
+				s.expectExact(ShowToast, AddBillingTaxId)
+				expect(argsFor(s, AddBillingTaxId)).toMatchObject({
+					payload: { type: "eu_vat", value: "DE123456789" },
+				})
+				s.resolve(ShowToast, Component.noop)
+				s.resolve(AddBillingTaxId, { _tag: "FailedAddTax", error: "Not a VAT number" })
+				expect(s.model.taxValue).toBe(" DE123456789 ")
+				s.resolve(ShowToast, Component.noop)
+				s.send({ _tag: "SubmittedDetails" })
+				s.resolve(SaveBillingDetails, { _tag: "SavedDetails" })
+				s.resolve(ShowToast, Component.noop)
+				s.resolve(AddBillingTaxId, { _tag: "AddedTax" }).emitted(DetailsDialogEvents.Closed())
+				s.resolve(ShowToast, Component.noop)
+			}),
+		)
 	})
 
 	it("the AI credits row links to its breakdown page; dropped bytes say they are not billed", async () => {
@@ -388,5 +429,39 @@ describe("Billing tab", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
+
+		// the plan's Add opens the picker, and the add-on is bought from there
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* scene({}, undefined, [
+						...Arr.map(fx.billingPlans(), (plan) => ({
+							...plan,
+							customerEligibility: { status: "active" },
+						})),
+						ADD_ON,
+					])
+					s.keepPending("ruleStats")
+					s.click(HtmlLocator.role("button", { name: "Add" }))
+					s.click(HtmlLocator.role("button", { name: "Add Bring your own cloud" }))
+					s.expectExact(AttachBillingPlan)
+					expect(argsFor(s, AttachBillingPlan)).toEqual({ planId: "bringyourowncloud" })
+					s.resolve(AttachBillingPlan, Msg.FailedAttach({ error: "Card declined" }))
+					s.resolve(ShowToast, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
 	})
 })
+
+it("a refresh of the customer drops the answer the app holds, and any other refresh keeps it", () =>
+	run(
+		Effect.gen(function* () {
+			const drops = yield* Ref.make(0)
+			const refresh = dropCustomerFor({ drop: Ref.update(drops, Num.increment) })
+			yield* refresh({ reads: ["plans"] })
+			expect(yield* Ref.get(drops)).toBe(0)
+			yield* refresh({ reads: ["customer"] })
+			expect(yield* Ref.get(drops)).toBe(1)
+		}),
+	))

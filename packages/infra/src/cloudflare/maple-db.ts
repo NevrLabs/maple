@@ -1,7 +1,7 @@
 /**
  * The `MAPLE_DB` Hyperdrive binding per the profile's database mode: `managed` binds from the Worker
- * init; `ref` (the dashboard-managed configs, `refMapleDbHyperdrives`), `declared` and `preview`
- * bind from props via `mapleDbEnv`.
+ * init; `ref` (US prd's dashboard-managed configs), `declared` (EU prd) and `preview` (PR Neon
+ * branches) bind from props via `mapleDbEnv`.
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
@@ -13,7 +13,7 @@ import * as Secrets from "../secrets.ts"
 import { type MapleDbResources, stageDeployment } from "./stack.ts"
 import { type MapleDbConsumer, type MapleStage, resolveHyperdriveRefId, resolveWorkerName } from "./stage.ts"
 import { MAPLE_DB_BINDING } from "./worker-runtime.ts"
-import { String as Str } from "effect"
+import { Option, String as Str } from "effect"
 
 /** What the dev stages' managed Hyperdrive config reads from the deploy's environment. */
 export const managedDbSecrets = Secrets.MaplePgUrl.requiredValue
@@ -70,13 +70,13 @@ export const ManagedMapleDb = Cloudflare.Hyperdrive.Connection(
 )
 
 /**
- * A Worker's env for a declared database. `MAPLE_DB_BRANCH` orders the upload after migrations
- * (an id-bound config gives alchemy no edge); with declared configs also the consumer's `MAPLE_DB`.
+ * A Worker's `MAPLE_DB` binding. `MAPLE_DB_BRANCH` orders the upload after the migrations: a
+ * config looked up by id gives alchemy no edge to the migrated branch.
  */
 export const mapleDbEnv = (db: MapleDbResources | undefined, consumer: MapleDbConsumer) =>
-	db && {
+	db?.hyperdrives && {
 		MAPLE_DB_BRANCH: db.branch,
-		...(db.hyperdrives && { [MAPLE_DB_BINDING]: db.hyperdrives[consumer] }),
+		[MAPLE_DB_BINDING]: db.hyperdrives[consumer],
 	}
 
 /**
@@ -87,32 +87,19 @@ export const mapleDbEnv = (db: MapleDbResources | undefined, consumer: MapleDbCo
 export const refMapleDbHyperdrives = (
 	stage: MapleStage,
 ): Record<MapleDbConsumer, Cloudflare.Hyperdrive.Connection> | undefined => {
-	const lookup = (consumer: MapleDbConsumer) => {
-		const hyperdriveId = resolveHyperdriveRefId(stage, consumer)
-		return hyperdriveId === undefined
-			? undefined
-			: Cloudflare.Hyperdrive.Connection.lookup({ hyperdriveId })
-	}
-	const api = lookup("api")
-	const ai = lookup("ai")
-	const chatBot = lookup("chat-bot")
-	const alerting = lookup("alerting")
-	const pollers = lookup("pollers")
-	const securityAudit = lookup("security-audit")
-	return (
-		api &&
-		ai &&
-		chatBot &&
-		alerting &&
-		pollers &&
-		securityAudit && {
-			api,
-			ai,
-			"chat-bot": chatBot,
-			alerting,
-			pollers,
-			"security-audit": securityAudit,
-		}
+	const lookup = (consumer: MapleDbConsumer) =>
+		Option.map(Option.fromUndefinedOr(resolveHyperdriveRefId(stage, consumer)), (hyperdriveId) =>
+			Cloudflare.Hyperdrive.Connection.lookup({ hyperdriveId }),
+		)
+	return Option.getOrUndefined(
+		Option.all({
+			api: lookup("api"),
+			ai: lookup("ai"),
+			"chat-bot": lookup("chat-bot"),
+			alerting: lookup("alerting"),
+			pollers: lookup("pollers"),
+			"security-audit": lookup("security-audit"),
+		}),
 	)
 }
 

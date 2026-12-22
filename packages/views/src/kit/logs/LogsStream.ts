@@ -1,6 +1,7 @@
 import { Command, Mount, Subscription, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
+import { isDialogOpen } from "@maple/ui/lib/keyboard"
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr, Duration, Effect, Option, Queue, Schema, Stream } from "effect"
 import { ROW_LINE_CHARS, ROW_WRAPPED_CHARS, textWindow } from "../../lib/display-text"
@@ -219,7 +220,8 @@ export const navigationKeys: Stream.Stream<LogsStreamMessage> = Stream.callback<
 					event.metaKey ||
 					event.ctrlKey ||
 					event.altKey ||
-					isTyping(event.target)
+					isTyping(event.target) ||
+					isDialogOpen()
 				)
 					return
 				if (key === "Open" && isInteractive(event.target)) return
@@ -707,10 +709,7 @@ export const LogsStream = LogsStreamDef.make({
 				props.isBare === true
 					? { class: "contents" }
 					: {
-							class: cn(
-								"flex min-h-0 flex-1 flex-col",
-								props.isWaiting ? "opacity-60 transition-opacity" : "transition-opacity",
-							),
+							class: cn("flex min-h-0 flex-1 flex-col", props.isWaiting && "opacity-60"),
 							"aria-busy": props.isWaiting ? "true" : undefined,
 						},
 			)
@@ -736,7 +735,7 @@ export const LogsStream = LogsStreamDef.make({
 											height: `${model.totalSize}px`,
 											position: "relative",
 										}),
-										role: "log",
+										role: "list",
 									})
 									.children(findable.before, ...rows, findable.after),
 							),

@@ -13,10 +13,11 @@ import {
 } from "@maple/infra/cloudflare"
 import { selfObservabilityEnv } from "@maple/infra/env"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Stream, Array as Arr } from "effect"
+import { Effect, Stream, Array as Arr, Option } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import {
 	AuditArchiveForwardError,
@@ -41,6 +42,7 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("audit-archive", stack),
 		env,
+		build: mapleWorkerBuild(),
 		workersDev: false,
 	}
 })
@@ -77,7 +79,10 @@ export default class AuditArchiveWorker extends Cloudflare.Worker<AuditArchiveWo
 			queue,
 			{
 				...AUDIT_ARCHIVE_CONSUMER,
-				...(dlq.Props.name === undefined ? undefined : { deadLetterQueue: dlq.Props.name }),
+				...Option.match(Option.fromUndefinedOr(dlq.Props.name), {
+					onNone: () => undefined,
+					onSome: (name) => ({ deadLetterQueue: name }),
+				}),
 			},
 			(stream) =>
 				Effect.flatMap(Stream.runCollect(stream), (messages) =>

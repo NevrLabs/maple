@@ -16,17 +16,17 @@ import {
 } from "@maple/domain/http/v2"
 import { redactUrlCredentials } from "@maple/domain/url-redaction"
 import type { V2ScrapeTarget, V2ScrapeTargetCheck } from "@maple/domain/http/v2"
-import { DateTime, Number as Num, Effect, Array as Arr } from "effect"
+import { DateTime, Number as Num, Effect, Array as Arr, Option } from "effect"
 import { auditDiff, redactAuditUrl } from "@/routes/v2/audit-changes"
 import { toCamelKeys, toSnakeKeys } from "@/routes/v2/wire-keys"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { ScrapeTargetsService } from "@maple/backend/services/integrations/ScrapeTargetsService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { ScrapeTargetsService } from "@maple/backend-integrations/ScrapeTargetsService"
 import {
 	ScrapeTargetRuntimeService,
 	createAndProbeScrapeTarget,
-} from "@maple/backend/services/integrations/ScrapeTargetRuntimeService"
+} from "@maple/backend-integrations/ScrapeTargetRuntimeService"
 import * as Policy from "@maple/domain/policy"
-import { timestampMs } from "@maple/backend/platform/time"
+import { timestampMs } from "@maple/backend-platform/time"
 
 // Every write needs scrape_targets:manage: a scrape target stores credentials and makes
 // Maple's infrastructure fetch an operator-chosen URL, so `probe` (which sends
@@ -180,12 +180,14 @@ export const HttpV2ScrapeTargetsLive = HttpApiBuilder.group(MapleApiV2, "scrapeT
 					const page = yield* paginateOffsetQuery(query, ({ limit, offset }) =>
 						service
 							.listChecks(tenant.orgId, params.id, {
-								...(query.since !== undefined
-									? { startTime: timestampMs(query.since) }
-									: undefined),
-								...(query.until !== undefined
-									? { endTime: timestampMs(query.until) }
-									: undefined),
+								...Option.match(Option.fromUndefinedOr(query.since), {
+									onNone: () => undefined,
+									onSome: (since) => ({ startTime: timestampMs(since) }),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.until), {
+									onNone: () => undefined,
+									onSome: (until) => ({ endTime: timestampMs(until) }),
+								}),
 								limit,
 								offset,
 							})

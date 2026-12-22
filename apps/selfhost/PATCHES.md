@@ -2,6 +2,55 @@
 
 Keep this list minimal; every entry is a merge conflict risk.
 
+## Upstream merge reconciliation — run 29 (2026-12-23): upstream #3574 split `packages/backend` into thirteen layered packages, #3600 split the large factories
+
+Merge onto upstream `09cf004f09` (upstream side `9c9deafc32`). Per-patch outcomes:
+
+- Paths: every `packages/backend/src/<area>/…` the entries below name now reads as its split package:
+  `services/{warehouse,org}` and `queries/` → `backend-core`; `services/{alerts,status-pages,uptime}` →
+  `backend-alerting`; `services/cost` → `backend-cost`; `services/integrations` → `backend-integrations`;
+  `services/errors` → `backend-errors`; `services/security-audit` → `backend-security`; `services/vcs` →
+  `backend-vcs`; `services/org/setup-audit*` → `backend-lifecycle/src/services/lifecycle/setup-audit/` (one module
+  per check family); `platform/*` → `backend-platform`, the fork's `env-ports-worker` and `chat-sessions-worker` twins
+  with it. Every `@maple/backend/…` specifier in the fork's files was re-pointed the way upstream re-pointed its own.
+- #37 (model provider): `backend-core` may import only the layers below it (#3614's `scripts/workspace-layers.test.ts`
+  also checks manifests and cycles), so the generic signer (`makeOidcSigner`, `OidcSigner`, `oidcDiscovery`,
+  `MODEL_TOKEN_SECONDS`, `AwsOidcKeyError`) moved to `packages/backend-platform/src/platform/oidc-signer.ts`;
+  `backend-integrations/.../aws/oidc.ts` keeps `makeAwsOidcSigner` and re-exports the rest under the same names, and
+  `aws/errors.ts` re-exports the error (same tag). The test RSA keys (`MAPLE_TEST_OIDC_KEY`, `OTHER_TEST_OIDC_KEY`)
+  moved to `packages/backend-testing/src/testing/oidc-test-key.ts` for the same reason; `aws/fake-aws` re-exports them.
+- #16 (setup audit): re-applied inside the split engine with the same semantics — `types.ts` (`nativeSpanShape`),
+  `helpers.ts` (`nativeSpanProfiles`, `hasNativeSpans`, `nativeAuditPass`), `classifiers.ts` (LOG-02's traced set),
+  `checks-telemetry.ts` (LOG-01, STAT-02, STAT-04), `checks-traces.ts` (TRC-01's fixHint). The
+  `setup-audit.clickhouse.e2e.test.ts` suite sits in `backend-core/src/services/warehouse` beside the native-shape query.
+- #37 (security audit): upstream split the store; the failed-attempt sandbox fee (`:fail:` agent ids, the fee charged on
+  grant, `sandboxUsd`) lives in `backend-security/.../security-audit-spend.ts`, its doc line in `security-audit-views.ts`.
+- #24 / #37 wiring: `apps/api/src/runtime/service-graph.ts` is upstream's composition root again; the fork's services
+  ride `backend-core/src/layers.ts` (`CoreServicesLive`) and `apps/ai/src/runtime/mcp-service-graph.ts` as before. 154
+  import statements that upstream's version of a file no longer has and the body never used were dropped (149 in
+  `service-graph.ts`). Where upstream's `env-ports`/`chat-sessions` and the fork's `-worker` twins met in one file, the
+  fork's Worker-only module wins and the name leaves upstream's statement.
+- #14: the toolbar is upstream's `ListToolbar`; `DeadToggle` and the `N dead hidden` tally ride its `trailing`.
+- #38: `InvestigationService.ts` keeps `restoreAnomalyTriage` (fenced to `pending`); the settle path writes through
+  upstream's `alertHooks.setAnomalyTriageStatus`.
+- #32 / #31: the pod-inventory and liveness handlers upstream extracted from `query-engine.http.ts` live in
+  `apps/api/src/routes/internal/query-engine-k8s-infra.ts`, the hourly rollup fallback (`withInfraMetricsHourlyFallback`,
+  `podFacets`, `podFacetsRaw`) with them.
+- #29: `apps/ai/src/mcp/transport/stateless-http.ts` is upstream's again — the fork's three lines were earlier forms of
+  what #3542 ships (`isDiscoverMessage`, `nonInterruptCause`).
+- #40: upstream added an `ai_outbox_wake` minute lane that dispatches through `AlertingClusterWake` (unbound here, so a
+  no-op). It lists the triggers #40's minute `cluster_reconcile` seed already runs (`listOverdueAiAlertingTriggers`:
+  flow runs, escalations, smart alerts, verifications, custom domains), so nothing was ported.
+- Snapshots: upstream's four new migrations branch off the backfill (`error_notification_policy_scoping`,
+  `probe_revisions`) and merge again (`merge_probe_and_error_policy_migrations`). Both roots were relinked onto the
+  fork's recomputed backfill id `58c7b33fe9`, the 16 fork entities written into all four, ids recomputed in order
+  (`900502cc95`, `dcae24eb82`, `a3a601f7de`; leaf `194a2ac041`).
+- `gates.yml` typechecks the thirteen packages where it typechecked the monolith and runs the backend suites from
+  their new homes; new steps cover the pass fence, the chat runtime's fork cases and the audit's grants (all three met
+  upstream in this merge's conflicts). `.github/workflows/selfhost-regen.yml` (new; a push that touches the file runs it,
+  the images-workflow trick, since the fork's default branch is the upstream mirror) regenerates the route table and
+  the kit index on a branch and commits them back.
+
 ## Upstream merge reconciliation — run 28 (2026-12-20): upstream #3542 moved per-target work onto Effect Cluster, #3553 pruned the suites
 
 Merge onto upstream `9c9deafc32` (fork base `89480bf567`). Per-patch outcomes:
@@ -265,7 +314,7 @@ Upstream commit `5447a6c3` extracted the shared UI/charts into `@maple/views`:
 - #16/#17 retain native-scope/all-kind audit and capability-based Cloudflare recovery alongside upstream
   Effect collection refactors. Neither is replaced by suppressing disabled datasets.
 
-## 1. `packages/backend/src/services/warehouse/WarehouseQueryService.ts` — internal writes to ClickHouse
+## 1. `packages/backend-core/src/services/warehouse/WarehouseQueryService.ts` — internal writes to ClickHouse
 
 **Why:** upstream hard-routes every internal warehouse write (`purpose: "ingest"`) to Tinybird's
 Events API, and the ClickHouse client's `insert` always fails ("ClickHouse is read-only for Maple").
@@ -282,7 +331,7 @@ upstream. Reads still use the SELECT-only runtime user.
 **Where (since run 24):** `warehouse/clickhouse-client.ts` (the insert branch), `warehouse/route-resolution.ts`
 (the ingest route), `WarehouseQueryService.ts` (the write-credential read) — see the run-24 reconciliation above.
 
-**Verify after rebase:** `bun run --cwd packages/backend typecheck`; `bun run --cwd packages/backend test
+**Verify after rebase:** `bun run --cwd packages/backend-core typecheck`; `bun run --cwd packages/backend-core test
 src/services/warehouse` (the route test and the two driver tests are the fork's); alert rule
 `/v2/alerts/rules/:id/checks` returns 200 with rows; `SELECT count() FROM maple.alert_checks` grows each minute.
 
@@ -519,9 +568,9 @@ incident, so status-page auto incidents still work).
   `degraded`); `overallStatus` (banner) ignores informational components; `rowStatus` = row/group icon is at least
   degraded when today's bar has bad checks. (The `uptimePercent` fix — failed checks count against uptime — is
   upstream's since #3437, run 25: `badChecks = max(failures, downChecks)`; `rowStatus` reads it.)
-- `packages/backend/src/services/status-pages/auto-incidents.ts` — reads `group_name`; impact `minor` when every
+- `packages/backend-alerting/src/services/status-pages/auto-incidents.ts` — reads `group_name`; impact `minor` when every
   component of that monitor on the page is informational, else `major`.
-- `packages/backend/src/services/status-pages/StatusPageSnapshotBuilder.ts`, `packages/status-page/src/preview.ts`,
+- `packages/backend-alerting/src/services/status-pages/StatusPageSnapshotBuilder.ts`, `packages/status-page/src/preview.ts`,
   `apps/web/src/page/status-pages/shared/derive.ts` — pass `informational` to `deriveComponentStatus`.
 - `packages/status-page/src/{page,select,script,styles}.ts` — row/group icons from `rowStatus`; hero "Affected" lists
   core only; one `Informational · does not affect the overall status` divider before the first informational group;
@@ -530,12 +579,12 @@ incident, so status-page auto incidents still work).
   `flatMap` with an `onlyId` filter; the core-only "Affected" filter now lives in `renderPageHero`, and the divider
   renders only on the full panel (not the single-component preview). Upstream's new `statusReason` (editor) treats a
   down informational monitor's `degraded` as the monitor's own status, so it gives no reason (derive.test.ts).
-- Tests: `packages/domain/src/status-page.test.ts` (+ tier cases; the uptime expectations are upstream's own since run 25), `packages/status-page/src/render.test.ts` (divider/hero/icon), `packages/backend/src/services/alerts/
+- Tests: `packages/domain/src/status-page.test.ts` (+ tier cases; the uptime expectations are upstream's own since run 25), `packages/status-page/src/render.test.ts` (divider/hero/icon), `packages/backend-alerting/src/services/alerts/
   AlertsService.uptime.test.ts` (minor vs major auto incident). Negative controls: each of the 5 behaviours sabotaged
   -> a test went red.
 
 **Verify after rebase:** `vitest run` in packages/domain, packages/status-page, and
-`packages/backend src/services/alerts/AlertsService.uptime.test.ts src/services/status-pages`; `tsrs --noEmit` in
+`packages/backend-alerting test src/services/alerts/AlertsService.uptime.test.ts src/services/status-pages`; `tsrs --noEmit` in
 domain/status-page/backend/web; live: an info monitor down shows "Degraded performance" under Informational, banner
 stays operational, no Discord message.
 
@@ -585,8 +634,8 @@ upstream-created monitor).
 - `packages/domain/src/http/v2/uptime-monitors.ts` — `UptimeMonitorTier`; optional `tier` on the monitor, create and
   update params (optional on the response so older clients/fixtures still decode).
 - `apps/api/src/routes/v2/uptime-monitors.http.ts` — maps `tier` both ways.
-- `packages/backend/src/services/alerts/AlertRuleModel.ts` — `uptimeRuleFields({ tier })`.
-- `packages/backend/src/services/uptime/UptimeMonitorsService.ts` — reads/writes `tier`; a tier change rewrites the
+- `packages/backend-alerting/src/services/alerts/AlertRuleModel.ts` — `uptimeRuleFields({ tier })`.
+- `packages/backend-alerting/src/services/uptime/UptimeMonitorsService.ts` — reads/writes `tier`; a tier change rewrites the
   backing rule (through upstream's `writeUptimeRule` since run 24). (The rule backfill that also carried the tier
   left with upstream's removal of the backfill, run 25.)
 - Tests: `UptimeMonitorsService.test.ts` ("backs a core monitor with a critical rule and keeps an info monitor's rule
@@ -595,7 +644,7 @@ upstream-created monitor).
 
 **Config:** deploy repo `wiring/uptime-targets.yaml` `tier:` → `wiring/uptime-monitors.py` sends `tier`.
 
-**Verify after rebase:** in packages/backend `vitest run src/services/uptime/UptimeMonitorsService.test.ts
+**Verify after rebase:** in packages/backend-alerting `vitest run src/services/uptime/UptimeMonitorsService.test.ts
 src/services/alerts/AlertsService.uptime.test.ts`; `tsrs --noEmit` in backend/api/domain; live: an info dead-port
 monitor never appears under Alerts, a core one appears as Critical after `failures_to_down`.
 
@@ -727,7 +776,7 @@ raw across two inserts and a merge). If an upstream migration recreates a raw or
 
 **Why:** Cost Explorer nets credits into each service's `UnblendedCost`, so an account paid by promotional
 credits reads near zero (Noovoleum: ~$3.2k/month usage, ~$2.3k/month credits, Cloud Cost showed the ~$0.9k net).
-**Change:** `packages/backend/src/services/cost/providers/aws/`
+**Change:** `packages/backend-cost/src/services/cost/providers/aws/`
 
 - `cost-explorer.ts` — the by-region and by-usage-type pulls filter `Not RECORD_TYPE=Credit`; one more request
   per pull reads `RECORD_TYPE=Credit` by SERVICE x REGION.
@@ -742,7 +791,7 @@ Cost per pull: 1 request more (about +1 Cost Explorer request a day, $0.01). Row
 until their days are re-pulled (head 4 days, weekly settle of the open months; reset the source's
 `backfill_date` to re-pull older history).
 
-**Verify after rebase:** the `src/services/cost/providers/aws` tests in `packages/backend`; on a credited
+**Verify after rebase:** the `src/services/cost/providers/aws` tests in `packages/backend-cost`; on a credited
 account, Cloud Cost grouped by service shows `Credits` negative and the rest matching Cost Explorer with
 `RECORD_TYPE != Credit`.
 
@@ -757,7 +806,7 @@ gains `"mongodb"` and every exhaustive map gains one entry.
 - `packages/domain/src/cost.ts` — `"mongodb"` in `CostProvider`.
 - `packages/domain/src/http/mongodb-cost.ts` (new) — `MongodbCostApiGroup` (`PUT/DELETE /internal/cost/mongodb`),
   registered in `http/internal-api.ts`, exported from `http/index.ts`.
-- `packages/backend/src/services/cost/providers/mongodb/` (new) — `mongodb-costs-api.ts` (service-account
+- `packages/backend-cost/src/services/cost/providers/mongodb/` (new) — `mongodb-costs-api.ts` (service-account
   OAuth `POST /api/oauth/token` client_credentials, `GET /api/atlas/v2/orgs`, `invoices`, `invoices/:id/lineItems:search`;
   redirects never followed; every failure a `MongodbCostsError` with a `kind`), `normalize.ts`
   (`cost_daily` rows per usage day × `<project>/<cluster>` × SKU, cents → USD, newest 2 days `estimated`),
@@ -774,7 +823,7 @@ gains `"mongodb"` and every exhaustive map gains one entry.
   **Selfhost:** the two routes land in `route-table.generated.ts` (regenerated, 711 → 713) and are refused for
   viewers by the default non-GET rule; the sync lane reaches `cloud.mongodb.com` from the alerting worker (same
   egress as the other cloud providers).
-  **Verify after rebase:** `bun run --cwd packages/backend test src/services/cost`, `bun run --cwd apps/web test src/page/cost`,
+  **Verify after rebase:** `bun run --cwd packages/backend-cost test src/services/cost`, `bun run --cwd apps/web test src/page/cost`,
   `bun run --cwd apps/api typecheck`; after a sync: Cost page → Add a source → MongoDB Atlas → paste a service
   account → the source row shows the organization; next sync fills daily rows per cluster.
 
@@ -798,7 +847,7 @@ showed "Waiting for data" while `/infra/atlas` had three live members. The same 
   is provided `WarehouseQueryService.layer` (the same layer object as its sibling entry, so one instance).
   **Selfhost:** the company Maple's Sources row for MongoDB Atlas turns "Receiving" on the next list; no migration,
   no route (the route table is unchanged).
-  **Verify after rebase:** `bun run --cwd packages/backend test src/services/org/SourcesService`; on the company
+  **Verify after rebase:** `bun run --cwd packages/backend-core test src/services/org/SourcesService`; on the company
   Maple, Sources → MongoDB Atlas shows Receiving with a fresh time while the collector keeps sending under the
   default key.
 
@@ -811,7 +860,7 @@ the provider union gains `"twilio"` and every exhaustive map gains one entry.
 - `packages/domain/src/cost.ts` — `"twilio"` in `CostProvider`; `http/twilio-cost.ts` (new) —
   `TwilioCostApiGroup` (`PUT/DELETE /internal/cost/twilio`), registered in `http/internal-api.ts`, exported from
   `http/index.ts`.
-- `packages/backend/src/services/cost/providers/twilio/` (new) — `twilio-costs-api.ts` (classic REST API with
+- `packages/backend-cost/src/services/cost/providers/twilio/` (new) — `twilio-costs-api.ts` (classic REST API with
   Basic `AccountSid:AuthToken`: `GET /2010-04-01/Accounts/{Sid}.json`, `GET …/Usage/Records/Daily.json?StartDate&EndDate&PageSize=1000&Page=n`;
   redirects never followed; every failure a `TwilioCostsError` with a `kind`), `normalize.ts` (one `cost_daily`
   row per usage day × top-level product category; Twilio's usage records carry a charge as a **positive**
@@ -835,7 +884,7 @@ the provider union gains `"twilio"` and every exhaustive map gains one entry.
   `packages/views/src/ui/icons.generated.ts` gains `TwilioIcon` (brand mark, four dots).
   **Selfhost:** the two routes land in `route-table.generated.ts` (regenerated) and are refused for viewers by
   the default non-GET rule; the sync lane reaches `api.twilio.com` from the alerting worker.
-  **Verify after rebase:** `bun run --cwd packages/backend test src/services/cost`, `bun run --cwd apps/web test src/page/cost`;
+  **Verify after rebase:** `bun run --cwd packages/backend-cost test src/services/cost`, `bun run --cwd apps/web test src/page/cost`;
   after a sync: Cost page → Add a source → Twilio → paste the Account SID and auth token → the source row shows
   the account; compare the first month's total with the Twilio console's usage page (categories summed are the
   top-level ones only).
@@ -879,14 +928,14 @@ microseconds) therefore never matched, so its state flush was fenced out on ever
 that state from 2026-11-19 to 2026-11-30 (found during the run-18 CT130 acceptance); three disabled uptime rules
 carry the same `updated_at` shape.
 
-**Change:** `packages/backend/src/services/alerts/AlertsService.ts` (since run 23: `alert-rule-claims.ts`, where
+**Change:** `packages/backend-alerting/src/services/alerts/AlertsService.ts` (since run 23: `alert-rule-claims.ts`, where
 upstream #3326 moved `upsertStatesUnderClaim`) — the fence's two comparisons read "same
 value" as the same millisecond (`>= ms - 1 ms and < ms + 1 ms`, which holds whether the driver floors or rounds).
 The edit fence itself is unchanged: an edit moves `updated_at` by whole milliseconds and still drops the write
 (the scheduler suite's "edited before its flush" case). Test: `AlertsService.claim-fence.test.ts` (red on the
 old comparison: a microsecond `updated_at` and a microsecond claim touch both fence the flush out).
 
-**Verify after rebase:** `bun run --cwd packages/backend test src/services/alerts/AlertsService.claim-fence.test.ts`
+**Verify after rebase:** `bun run --cwd packages/backend-alerting test src/services/alerts/AlertsService.claim-fence.test.ts`
 (runs in the gates beside the status-page tier suite); live: a rule with a microsecond `updated_at` writes its
 state on its next tick after the deploy, then on every state change or the state heartbeat (4.5 minutes), and
 alerting logs no `claim lost mid-evaluation` for it.
@@ -898,7 +947,7 @@ Upstream fix candidate (`pr/` branch off upstream/main carrying only the fix and
 (`8595a64e48`, "#3239 + review fixes", 2026-12-05) together with #3275 (`f038356b11`, hosts, pods and
 workloads read from the new `infra_metrics_hourly` rollup). On every file the feature touched the fork now
 carries upstream's bytes: `packages/query-engine/src/ch/queries/{infra,containers}.ts` and their tests,
-`packages/backend/src/queries/registry.ts`, `packages/domain/src/http/query-engine.ts`, the `apps/ai` eval
+`packages/backend-core/src/queries/registry.ts`, `packages/domain/src/http/query-engine.ts`, the `apps/ai` eval
 world, `native/pages/infra/**`, `native/kit/{InfraCells,InfraRowParts,InfraCharts}.ts`,
 `native/pages/infra/kit/format.ts`, `views/lib/infra-chart-units.ts`, the Supabase health readers and the infra
 parity snapshots. The fork's own take on the same review round (`b88b649ed4`: per-scrape memory total, the
@@ -919,7 +968,7 @@ before run 21, `6794ee4f7e`/`644e1c57b5`), review rounds 1–3 as fork commits `
 `fbcd319f0c`, `ed39d51733`, `b88b649ed4`.
 
 **Verify after rebase:** `git diff upstream/main -- packages/query-engine/src/ch/queries/infra.ts
-packages/backend/src/queries/registry.ts packages/domain/src/http/query-engine.ts apps/web/src/native/pages/infra
+packages/backend-core/src/queries/registry.ts packages/domain/src/http/query-engine.ts apps/web/src/native/pages/infra
 apps/web/src/native/kit` stays empty; the gate's infra, containers and chart-unit suites stay green.
 
 ## #29 — `/mcp` served in-process: the MCP transport on the self-hosted ports
@@ -1079,7 +1128,7 @@ while the six-leg read stays under the raw-SQL cap.
 **Why:** the PlanetScale database page showed storage only as a percent and a few health gauges; PlanetScale's
 own dashboard shows the bytes behind the percent, queries/s, errors, latency p50/p95/p99, rows, IOPS and memory.
 
-**Change:** ingest (`packages/backend/.../planetscale/api-metrics.ts`) also asks the metrics API for the
+**Change:** ingest (`packages/backend-integrations/.../planetscale/api-metrics.ts`) also asks the metrics API for the
 workload/pod series (`planetscale_api_*`, latency `_ms`); `planetscale-infra.ts` returns capacity/used/WAL bytes
 and those series with per-family sample counts (a missing series is a gap, not 0); the database page gains a
 "Usage and workload" rail and six charts; a decimal `storage_bytes` chart unit (100 GB reads 100 GB, as
@@ -1089,7 +1138,7 @@ the usage charts zooms the URL as on the AWS and Railway pages.
 
 **Upstream files touched:** all of the above; generic, filed upstream from `pr/planetscale-absolute-metrics`.
 
-**Verify after rebase:** `bun run --cwd packages/backend test src/services/integrations/planetscale`,
+**Verify after rebase:** `bun run --cwd packages/backend-integrations test src/services/integrations/planetscale`,
 `bun run --cwd packages/query-engine-integrations test`, `bun run --cwd apps/web test src/pages/infra-integrations`;
 after deployment, the first PlanetScale poll per branch succeeds (`planetscale_api_queries` rows appear) — a
 rejected metric name would stall that branch's poll.
@@ -1136,7 +1185,7 @@ the org's provider (#37) or Maple's account; `mcp.ts` builds the chat router (`/
 `/internal/chat/*`) on its own graph beside `/mcp` (#29). Upstream files touched:
 `apps/ai/src/chat/{ChatSession,turn-runner,do-runtime}.ts` (the runtime layer and the evals take the shim's
 context), `apps/api/src/runtime/{http-graph,service-graph}.ts` and `apps/api/src/worker/bindings.ts` (the
-`AI_WORKER` port answered in-process), `packages/backend/src/platform/chat-sessions{,-worker}.ts`. PR #51
+`AI_WORKER` port answered in-process), `packages/backend-platform/src/platform/chat-sessions{,-worker}.ts`. PR #51
 wrapped the HTTP Effect in the database scope (the Worker callback path answered `program.pipe is not a
 function`) and verifies the investigation belongs to the caller's org before activation.
 
@@ -1165,7 +1214,7 @@ audience; ai-platform — `LlmProvider` gains `openai`/`anthropic` (native Anthr
 (`autonomous-settle.ts`, #38); web — Settings → AI (provider, protocol, endpoint, model, credential).
 
 **Upstream files touched:** `packages/ai-platform/src/Llm.ts`,
-`packages/backend/src/services/integrations/aws/oidc.ts`,
+`packages/backend-platform/src/platform/oidc-signer.ts` (the generic signer; `packages/backend-integrations/src/services/integrations/aws/oidc.ts` wraps it for AWS),
 `apps/ai/src/{chat/turn-runner.ts,routes/chat-sessions.http.ts,worker/bindings.ts}`, `apps/api/src/{runtime,
 worker}`, `apps/web/src/pages/settings/ai/*`, `packages/domain/package.json`, root `package.json`.
 
@@ -1220,7 +1269,7 @@ for the provider's own API on every pass (`no_diagnosis` on every investigation,
 recorded no reason. **Change:** PR #51 (self-host chat history and MCP in-process, pass fence), PR #52 (failure reasons in
 `autonomous-settle.ts`, the named row's per-turn `layerLlm(settings)` in `apps/ai/src/chat/turn-runner.ts`, blank
 endpoint/model = the provider's own, the settings-card fixes), PR #53 (this one): `org_model_providers.federation` jsonb
-(migration `20261216040436_model_provider_federation`, additive), `packages/backend/src/services/org/model-federation.ts`
+(migration `20261216040436_model_provider_federation`, additive), `packages/backend-core/src/services/org/model-federation.ts`
 (Anthropic `POST /v1/oauth/token` jwt-bearer with the row's rule/org/service account; OpenAI `auth.openai.com/oauth/token`
 token-exchange with the identity provider and service account; refusal = `ModelFederationExchangeError`, the run fails
 rather than falling back to Maple's account), `model-provider-choice.ts` exchanges after minting, `OrgModelProviderService`

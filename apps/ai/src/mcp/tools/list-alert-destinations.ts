@@ -1,15 +1,15 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { toMcpHttpError } from "../lib/map-http-error"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr, Option } from "effect"
 import { encodePublicId, PublicIdPrefixes, scopeAllows } from "@maple/domain/http/v2"
 import type { OrgId } from "@maple/primitives"
 import { CurrentMcpTenant } from "../tenant"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
-import { ErrorPolicyService } from "@maple/backend/services/errors/ErrorPolicyService"
-import { SlosService } from "@maple/backend/services/slos/SlosService"
-import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
+import { ErrorPolicyService } from "@maple/backend-errors/ErrorPolicyService"
+import { SlosService } from "@maple/backend-alerting/slos/SlosService"
+import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import { ALERT_DESTINATION_TYPES } from "../lib/alert-rules"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
@@ -153,8 +153,14 @@ export function registerListAlertDestinationsTool(server: McpToolRegistrar) {
 				})),
 				total: destinations.length,
 				...(users.notChecked.length === 0 ? undefined : { usageNotChecked: users.notChecked }),
-				...(params.type === undefined ? undefined : { type: params.type }),
-				...(params.enabled_only === undefined ? undefined : { enabledOnly: params.enabled_only }),
+				...Option.match(Option.fromUndefinedOr(params.type), {
+					onNone: () => undefined,
+					onSome: (type) => ({ type }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.enabled_only), {
+					onNone: () => undefined,
+					onSome: (enabled_only) => ({ enabledOnly: enabled_only }),
+				}),
 			}
 		}),
 		render: (output) => ({

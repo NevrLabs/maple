@@ -1,17 +1,17 @@
-import { VcsSourceService } from "@maple/backend/services/integrations/vcs/VcsSourceService"
-import type { SandboxError } from "@maple/backend/services/sandbox/contract"
-import { RepoSandboxService, type RepositoryTarget } from "@maple/backend/services/sandbox/RepoSandboxService"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { VcsSourceService } from "@maple/backend-vcs/VcsSourceService"
+import type { SandboxError } from "@maple/backend-security/sandbox/contract"
+import { RepoSandboxService, type RepositoryTarget } from "@maple/backend-security/sandbox/RepoSandboxService"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import type { DataSourcePersistenceError, ExternalDataSourceDocument } from "@maple/domain/data-sources"
-import { withoutInvocationContext } from "@maple/backend/platform/invocation-context"
-import { provideRequestTenant, withoutRequestTenant } from "@maple/backend/services/auth/request-tenant"
+import { withoutInvocationContext } from "@maple/backend-platform/invocation-context"
+import { provideRequestTenant, withoutRequestTenant } from "@maple/backend-core/auth/request-tenant"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 
 // BOUNDARY: This module owns unparsed external values and narrows them before domain use.
 import type { McpToolNotFoundError } from "@maple/domain/mcp-tool-contract"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import { Number as Num, Context, Effect, Layer, Predicate, Array as Arr, Record as Rec } from "effect"
+import { Number as Num, Context, Effect, Layer, Predicate, Array as Arr, Record as Rec, Option } from "effect"
 import {
 	FEEDBACK_TOOL,
 	type McpInvalidInputError,
@@ -27,9 +27,9 @@ import { mayReadDataSources } from "./lib/data-sources"
 import { formatNextCall } from "./lib/tool-doc"
 import { executeRegisteredTool, type McpToolLookup } from "./tools/registry-core"
 import { canonicalToolCall, enumSpelling } from "./tools/tool-name-aliases"
-import { McpToolFamilyActions } from "@maple/domain/mcp-outputs"
+import { McpToolFamilyActions } from "@maple/mcp-outputs"
 import { makeModuleToolLookup, mcpToolTitle } from "./tools/tool-lookup"
-import { recordMcpToolAudit } from "@maple/backend/services/audit/audit-access"
+import { recordMcpToolAudit } from "@maple/backend-core/audit/audit-access"
 import type { TenantContext } from "@maple/domain/http"
 import { productEventSpanAttributes } from "@maple/domain/tinybird/product-event-attributes"
 
@@ -158,9 +158,10 @@ const dispatchInSpan = Effect.fn("McpToolDispatcher.call")(function* (
 					Num.sum(total, block.text.length),
 				),
 				"maple.mcp.result.structured": result.structuredContent !== undefined,
-				...(result.failureCategory === undefined
-					? undefined
-					: { "maple.mcp.error.category": result.failureCategory }),
+				...Option.match(Option.fromUndefinedOr(result.failureCategory), {
+					onNone: () => undefined,
+					onSome: (failureCategory) => ({ "maple.mcp.error.category": failureCategory }),
+				}),
 			}),
 		),
 		// A real failure leaves the span through the error channel so it exports as Error; the caller
@@ -285,7 +286,10 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 				yield* Effect.annotateCurrentSpan({
 					"maple.mcp.tool": name,
 					"maple.mcp.surface": surface,
-					...(action === undefined ? undefined : { "maple.mcp.tool.action": action }),
+					...Option.match(Option.fromUndefinedOr(action), {
+						onNone: () => undefined,
+						onSome: (action) => ({ "maple.mcp.tool.action": action }),
+					}),
 				})
 				// A public MCP call is also Maple's own `mcp_tool_called` product event,
 				// projected from this span. Agent turns (`chat`, `bot`) are not: the
@@ -294,7 +298,10 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 					const base = {
 						tool: name,
 						source: "mcp",
-						...(action === undefined ? undefined : { action }),
+						...Option.match(Option.fromUndefinedOr(action), {
+							onNone: () => undefined,
+							onSome: (action) => ({ action }),
+						}),
 					}
 					const props =
 						tenant.mcpClientName === undefined ? base : { ...base, client: tenant.mcpClientName }
@@ -320,7 +327,10 @@ export class McpToolExecutor extends Context.Service<McpToolExecutor, McpToolExe
 					tenant,
 					name,
 					title: mcpToolTitle(name),
-					...(action === undefined ? undefined : { action }),
+					...Option.match(Option.fromUndefinedOr(action), {
+						onNone: () => undefined,
+						onSome: (action) => ({ action }),
+					}),
 					input,
 					surface,
 					isError: result.isError === true,

@@ -73,6 +73,13 @@ const lenientList = <T, E>(item: Schema.Codec<T, E>, fromText: (text: string) =>
 const lenientStrings = lenientList(Schema.String, (text) => text)
 
 export const AiTriageSubmission = Schema.Struct({
+	// Decode separately. A malformed suggestion must never discard a completed diagnosis.
+	probe: Schema.optionalKey(
+		Schema.Unknown.annotate({
+			description:
+				"Optional single probe proposal {service, environment, target, parameter, span_name, root_operation, trace_id, question, if_supported, if_refuted, comparison?, reference_trace_id?}. Include the affected trace_id and, for comparisons, reference_trace_id. Use the exact SDK span_name and request root_operation. State different actions for the two outcomes. Keep question to one sentence under 320 characters without trace IDs or background. For comparisons use {kind: error} or {kind: latency, threshold_ms: integer}. Only for a missing observation and an exact bound pair from list_probe_targets. Requires human approval.",
+		}),
+	),
 	headline: Schema.optionalKey(Schema.String),
 	summary: Schema.optionalKey(Schema.String),
 	suspectedCause: Schema.optionalKey(Schema.String),
@@ -144,7 +151,7 @@ export const normalizeTriageSubmission = (
 ): { readonly report: AiTriageResult; readonly filled: ReadonlyArray<string> } => {
 	const filled: Array<string> = []
 	const text = (value: string | undefined, field: string): string => {
-		const trimmed = value === undefined ? undefined : Str.trim(value)
+		const trimmed = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), Str.trim))
 		if (trimmed !== undefined && trimmed.length > 0) return trimmed
 		filled.push(field)
 		return MISSING_PROSE
@@ -188,17 +195,32 @@ export const normalizeTriageSubmission = (
 	const summary = text(submission.summary, "summary")
 	const suspectCommit = suspectCommitOf(submission.suspectCommit)
 	const report = new AiTriageResult({
-		...(submission.headline === undefined ? undefined : { headline: submission.headline }),
+		...Option.match(Option.fromUndefinedOr(submission.headline), {
+			onNone: () => undefined,
+			onSome: (headline) => ({ headline }),
+		}),
 		summary,
 		suspectedCause: text(submission.suspectedCause, "suspectedCause"),
-		...(severity === undefined ? undefined : { severityAssessment: severity }),
+		...Option.match(Option.fromUndefinedOr(severity), {
+			onNone: () => undefined,
+			onSome: (severity) => ({ severityAssessment: severity }),
+		}),
 		affectedScope: text(submission.affectedScope, "affectedScope"),
 		evidence,
 		suggestedActions: list(submission.suggestedActions, "suggestedActions"),
 		confidence,
-		...(submission.ruledOut === undefined ? undefined : { ruledOut: submission.ruledOut }),
-		...(submission.unchecked === undefined ? undefined : { unchecked: submission.unchecked }),
-		...(suspectCommit === undefined ? undefined : { suspectCommit }),
+		...Option.match(Option.fromUndefinedOr(submission.ruledOut), {
+			onNone: () => undefined,
+			onSome: (ruledOut) => ({ ruledOut }),
+		}),
+		...Option.match(Option.fromUndefinedOr(submission.unchecked), {
+			onNone: () => undefined,
+			onSome: (unchecked) => ({ unchecked }),
+		}),
+		...Option.match(Option.fromUndefinedOr(suspectCommit), {
+			onNone: () => undefined,
+			onSome: (suspectCommit) => ({ suspectCommit }),
+		}),
 	})
 	return { report, filled }
 }

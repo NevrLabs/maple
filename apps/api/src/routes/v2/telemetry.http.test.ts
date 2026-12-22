@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, afterEach, describe, expect, it } from "@effect/vitest"
-import { OrgId, UserId, WarehouseQueryError } from "@maple/domain/http"
-import { MapleApiV2 } from "@maple/domain/http/v2"
+import { OrgId, SessionId, UserId, WarehouseQueryError } from "@maple/domain/http"
+import { MapleApiV2, SessionReplayPublicId } from "@maple/domain/http/v2"
 import { QueryEngineExecuteResponse, type QueryEngineExecuteRequest } from "@maple/domain/query-engine"
 import {
 	ConfigProvider,
@@ -15,38 +15,42 @@ import {
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
 import {
 	WarehouseQueryService,
 	type WarehouseQueryServiceApi,
-} from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
-import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
+} from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
+import { MobileDevicesService } from "@maple/backend-notifications/push/MobileDevicesService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
 import {
 	QueryEngineService,
 	type QueryEngineServiceApi,
-} from "@maple/backend/services/warehouse/QueryEngineService"
+} from "@maple/backend-core/warehouse/QueryEngineService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-test-support"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { EdgeCacheService } from "@maple/cache"
-import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
+import { CacheBackendLive } from "@maple/backend-platform/CacheBackendLive"
 import {
 	fakeCompiledQuery,
 	type CompiledQueryFirstStub,
 	type CompiledQueryStub,
 	type WarehouseServiceStubOverrides,
-} from "@maple/backend/testing/warehouse-test-support"
-import { TelemetryReadService } from "@maple/backend/services/warehouse/TelemetryReadService"
-import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
-import { ReplayBlobStore } from "@maple/backend/services/session-replays/ReplayBlobStore"
+} from "@maple/backend-core/warehouse/warehouse-test-support"
+import { TelemetryReadService } from "@maple/backend-core/warehouse/TelemetryReadService"
+import { SessionReplayReadService } from "@maple/backend-observability/session-replays/SessionReplayReadService"
+import {
+	ReplayBlobStore,
+	replayObjectKey,
+} from "@maple/backend-observability/session-replays/ReplayBlobStore"
+import { type ObjectStore, ReplayBlobBucket } from "@maple/backend-platform/bindings"
 import {
 	HttpV2EnvironmentsLive,
 	HttpV2LogsLive,
@@ -57,15 +61,15 @@ import {
 } from "./telemetry.http"
 import { HttpV2SessionReplaysLive } from "./session-replays.http"
 import { HttpV2DashboardsLive } from "./dashboards.http"
-import { DashboardWidgetDataService } from "@maple/backend/services/dashboards/DashboardWidgetDataService"
-import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
-import { telemetryWorkload, timeTelemetryRead } from "@maple/backend/testing/telemetry-workload"
+import { DashboardWidgetDataService } from "@maple/backend-observability/dashboards/DashboardWidgetDataService"
+import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
+import { telemetryWorkload, timeTelemetryRead } from "@maple/backend-testing/telemetry-workload"
 import {
 	clickhouseE2eEnabled,
 	uniqueDatabase,
 	clickhouseExec,
 	applyRealMigrations,
-} from "@maple/backend/testing/clickhouse-e2e-support"
+} from "@maple/backend-testing/clickhouse-e2e-support"
 import { compiledQueryOf, normalizeSqlForClickHouseClient } from "@maple/query-engine/execution"
 
 const ORG = "org_telemetry_e2e"
@@ -384,9 +388,10 @@ const makeHarness = (
 	warehouseService: WarehouseQueryServiceApi = warehouseStub,
 	/** `"engine"` runs the real query engine over `warehouseService`. */
 	queryEngineService: QueryEngineServiceApi | "engine" = queryEngineStub,
+	replayBucket?: ObjectStore,
 ) => {
 	const testDb = createTestDb(createdDbs)
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -402,6 +407,7 @@ const makeHarness = (
 	const queryEngineLive =
 		queryEngineService === "engine"
 			? Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+					Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
 					Layer.provide(warehouseLive),
 					Layer.provide(edgeCacheLive),
 					Layer.provide(BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))),
@@ -441,7 +447,13 @@ const makeHarness = (
 				HttpV2SessionReplaysLive.pipe(
 					Layer.provide(
 						Layer.effect(SessionReplayReadService, SessionReplayReadService.make).pipe(
-							Layer.provide(ReplayBlobStore.layer),
+							Layer.provide(
+								replayBucket === undefined
+									? ReplayBlobStore.layer
+									: ReplayBlobStore.layer.pipe(
+											Layer.provide(Layer.succeed(ReplayBlobBucket, replayBucket)),
+										),
+							),
 						),
 					),
 				),
@@ -467,10 +479,16 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(org, user, {
 					name: "telemetry-test",
-					...(scopes === undefined ? undefined : { scopes }),
-					...(roles === undefined
-						? undefined
-						: { metadataJson: { source: "maple_cli", roles, deviceName: "laptop" } }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: { source: "maple_cli", roles, deviceName: "laptop" },
+						}),
+					}),
 				})
 			}),
 		)
@@ -1707,6 +1725,65 @@ describe("v2 replay migration parity", () => {
 			)
 			expect(transcript.status).toBe(200)
 			expect(transcript.body.data[0]).toMatchObject({ type: "custom", attributes: event.attributes })
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("paginates replay event chunks from the index before byte-budget checks and R2 hydration", async () => {
+		const gzip = async (text: string) => {
+			const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))
+			return new Uint8Array(await new Response(stream).arrayBuffer())
+		}
+		const sessionId = Schema.decodeSync(SessionId)("sess_pagination_test")
+		const publicSessionId = Schema.encodeSync(SessionReplayPublicId)(sessionId)
+		const chunkRow = (chunkSeq: number, byteSize: number) => ({
+			chunkSeq,
+			timestamp: "2026-07-15 12:00:00.000",
+			durationMs: 1_000,
+			eventCount: 1,
+			byteSize,
+			events: "",
+			isCheckpoint: chunkSeq === 0 ? 1 : 0,
+			retentionDays: 30,
+		})
+		// Three index rows for `limit=2`: page has chunks 0 + 1 (total 6_000_000 bytes, within budget),
+		// lookahead chunk 2 adds 2_000_000 bytes (would exceed 6 MB if checked before slicing).
+		const rows = [chunkRow(0, 3_000_000), chunkRow(1, 3_000_000), chunkRow(2, 2_000_000)]
+		const fetchedKeys: string[] = []
+		const chunk0Payload = '[{"type":2,"timestamp":1}]'
+		const objects = new Map<string, Uint8Array>([
+			// Chunk 1 is intentionally absent from R2; chunk 2 must never be fetched on page 1.
+			[replayObjectKey(30, ORG, sessionId, 0), await gzip(chunk0Payload)],
+			[replayObjectKey(30, ORG, sessionId, 2), await gzip('[{"type":3,"timestamp":2}]')],
+		])
+		const bucket: ObjectStore = {
+			getBytes: (key) =>
+				Effect.sync(() => {
+					fetchedKeys.push(key)
+					return Option.fromNullishOr(objects.get(key))
+				}),
+		}
+		const warehouse = makeWarehouseServiceStub({
+			compiledQueryBounded: (_tenant, compiled) =>
+				compiledQueryOf(compiled).decodeRows(rows).pipe(Effect.orDie),
+		})
+		const harness = makeHarness(warehouse, queryEngineStub, bucket)
+		try {
+			const key = await harness.bootstrapKey(["session_replays:read"])
+			const response = await harness.request(
+				"GET",
+				`/v2/session_replays/${publicSessionId}/events?limit=2`,
+				key.secret,
+			)
+			// Must NOT 413 from lookahead chunk 2, and missing chunk 1 must NOT erase has_more.
+			expect(response.status).toBe(200)
+			expect(response.body.has_more).toBe(true)
+			expect(response.body.next_cursor).toBeTruthy()
+			expect(response.body.data).toHaveLength(1)
+			expect(response.body.data[0]).toMatchObject({ chunk_seq: 0, events: chunk0Payload })
+			// Lookahead chunk 2 must not be hydrated.
+			expect(fetchedKeys).not.toContain(replayObjectKey(30, ORG, sessionId, 2))
 		} finally {
 			await harness.dispose()
 		}

@@ -10,12 +10,20 @@ import {
 	audit,
 	type Access,
 	type Audit,
+	type Factory,
 	type Service,
 	MAX_HELPER_DEPTH,
 	type Provision,
 	type Site,
 	type Write,
 } from "./lib/effect-audit-scan.ts"
+import {
+	type CoverageBaseline,
+	type CoverageReport,
+	formatCoverage,
+	reviewCoverage,
+} from "./lib/effect-coverage.ts"
+import { COVERAGE_BASELINE } from "./lib/effect-coverage-baseline.ts"
 import {
 	AuditReportSchema,
 	compareScoreReports,
@@ -33,7 +41,10 @@ const nodeAt = (graph: Audit["graph"], index: Graph.NodeIndex) =>
 const edgeAt = (graph: Audit["graph"], index: Graph.EdgeIndex) =>
 	Option.getOrThrow(Graph.getEdge(graph, index))
 
-type AuditInput = Omit<Audit, "provisions"> & { provisions?: Provision[] }
+type AuditInput = Omit<Audit, "provisions" | "factories"> & {
+	provisions?: Provision[]
+	factories?: Factory[] | undefined
+}
 
 interface Finding extends Site {
 	serviceId: string
@@ -250,6 +261,7 @@ export function jsonReport(result: AuditInput) {
 	return {
 		...data,
 		provisions: result.provisions ?? [],
+		factories: result.factories ?? [],
 		sharedTables,
 		writeSiteCount: writeSites.length,
 		provisionOnlyLinkCount,
@@ -395,6 +407,37 @@ export function scoreReport(
 	}
 }
 
+export function coverageReport(
+	{ graph, consumers, factories }: AuditInput,
+	baseline: CoverageBaseline = COVERAGE_BASELINE,
+): CoverageReport {
+	const accesses = [...consumers]
+	for (const [index] of graph)
+		for (const edge of Graph.outgoingEdges(graph, index)) accesses.push(edgeAt(graph, edge).data)
+	return reviewCoverage({ factories, accesses }, baseline)
+}
+
+// A clean score says nothing about offenders it does not measure, so they turn "stop" into "review".
+export function withCoverage(report: ScoreReport, unscored: CoverageReport) {
+	const open = Num.sum(unscored.offenders.length, unscored.failures.length)
+	if (open === 0 || report.action !== "stop") return { ...report, unscored }
+	const summary = `The scored rules pass, but ${open} ${open === 1 ? "offender remains" : "offenders remain"} outside the score.`
+	const check = {
+		id: "unscored-offenders" as const,
+		label: "Offenders outside the score",
+		passed: false,
+		actual: `${open} open`,
+		target: "0 open",
+	}
+	return {
+		...report,
+		unscored,
+		action: "review" as const,
+		headline: summary,
+		stoppingRule: { canAutoStop: false, summary, checks: [...report.stoppingRule.checks, check] },
+	}
+}
+
 // The exploratory stopping rule tolerates small penalties and gaps in attribution.
 // Check each score independently because overall rounds to the nearest point.
 export function scoreCheckFailures({ scores, coverage }: ScoreReport): string[] {
@@ -494,6 +537,7 @@ export const restoreSnapshot = Effect.fn("EffectAudit.restoreSnapshot")(function
 		consumers: [...data.consumers],
 		writes,
 		provisions,
+		factories: data.factories?.map((factory) => ({ ...factory, usedBy: [...factory.usedBy] })),
 	}
 })
 
@@ -518,6 +562,8 @@ const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 	const overview = yield* asset("effect-overview.js")
 	const css = yield* asset("effect-overview.css")
 	const nodes = yield* asset("effect-nodes.js")
+	const pickList = yield* asset("pick-list.js")
+	const suggest = yield* asset("suggest.js")
 	const queries = yield* asset("effect-graph.mjs")
 	const mark = yield* asset("../../apps/landing/public/favicon.svg")
 	// Only the visual report needs the Git inventory. Include local sources seen by tsrs as well.
@@ -542,6 +588,8 @@ const htmlReport = Effect.fn("EffectAudit.htmlReport")(function* (
 		.replace("<!--maple-mark-->", () => mark)
 		.replace("/* overview styles */", () => css)
 		.replace("/* overview script */", () => overview)
+		.replace("/* pick list */", () => pickList)
+		.replace("/* suggestions */", () => suggest)
 		.replace("/* graph queries */", () => queries)
 		.replace("/* node graph */", () => nodes)
 		.replace("<!--audit-data-->", () => data.replaceAll("<", "\\u003c"))
@@ -652,7 +700,7 @@ const command = Command.make(
 		check: Flag.Boolean("check").pipe(
 			Flag.withDefault(false),
 			Flag.withDescription(
-				"With --score, require perfect scores, high scan confidence and full attribution of a nonempty set of writes",
+				"With --score, require perfect scores, high scan confidence, full attribution of a nonempty set of writes and no new or grown offender outside the score",
 			),
 		),
 		snapshot: Flag.String("snapshot").pipe(
@@ -760,11 +808,14 @@ const command = Command.make(
 						? { path: baselinePath, report: yield* loadBaselineReport(baselinePath) }
 						: undefined
 				const result = yield* input()
-				const report = scoreReport(result, { limit, baseline, snapshot })
-				const output = flags.json ? yield* encodeReport(report) : formatScoreReport(report, limit)
+				const unscored = coverageReport(result)
+				const report = withCoverage(scoreReport(result, { limit, baseline, snapshot }), unscored)
+				const output = flags.json
+					? yield* encodeReport(report)
+					: `${formatScoreReport(report, limit)}\n\n${formatCoverage(unscored)}`
 				yield* Console.log(output)
 				if (flags.check) {
-					const failures = scoreCheckFailures(report)
+					const failures = [...scoreCheckFailures(report), ...unscored.failures]
 					if (failures.length > 0)
 						return yield* new AuditInputError({
 							message: `Effect architecture check failed:\n${failures.join("\n")}`,

@@ -7,20 +7,21 @@ import {
 	SmartAlertsEvidence,
 	SmartAlertsShadowDecisionKind,
 } from "@maple/domain/smart-alerts-shadow"
-import { Env } from "@maple/backend/platform/Env"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { isValidInternalBearer } from "@maple/backend/services/auth/internal-auth"
-import { systemTenant } from "@maple/backend/services/auth/system-tenant"
-import { shadowDirectory } from "@maple/backend/services/org/shadow-directory"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { SmartAlertsNotifier } from "@maple/backend/services/alerts/SmartAlertsNotifier"
+import { Env } from "@maple/backend-platform/Env"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { isValidInternalBearer } from "@maple/backend-core/auth/internal-auth"
+import { systemTenant } from "@maple/backend-core/auth/system-tenant"
+import { PaidOrgs } from "@maple/backend-core/billing/PaidOrgs"
+import { shadowDirectory } from "@maple/backend-core/org/shadow-directory"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { SmartAlertsNotifier } from "@maple/backend-alerting/SmartAlertsNotifier"
 import {
 	SmartAlertsShadowService,
 	type SmartAlertsShadowReport,
-} from "@maple/backend/services/alerts/SmartAlertsShadowService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeShadowRead, type ShadowInput } from "@maple/backend/services/warehouse/shadow-queries"
+} from "@maple/backend-alerting/SmartAlertsShadowService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { makeShadowRead, type ShadowInput } from "@maple/backend-core/warehouse/shadow-queries"
 import { SMART_ALERTS_INTERNAL_PATH } from "../http/api-observability"
 
 const integer = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))
@@ -215,7 +216,8 @@ export const shadowHandler =
 export const ShadowInternalRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {
 		const env = yield* Env
-		const directory = shadowDirectory(env)
+		const paid = yield* PaidOrgs
+		const directory = shadowDirectory(env, paid)
 		const token = Option.isSome(env.SHADOW_INTERNAL_TOKEN)
 			? Redacted.value(env.SHADOW_INTERNAL_TOKEN.value)
 			: undefined

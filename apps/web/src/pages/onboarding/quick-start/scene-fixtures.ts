@@ -2,11 +2,7 @@
 import { HtmlScene } from "effect/ui/html/testing"
 import { DrawDitherField } from "@maple/views/kit/DitherField"
 import { Effect, type Scope } from "effect"
-import {
-	DEFAULT_QUICK_START_STATE,
-	type QuickStartState,
-	type StepId,
-} from "../model/quick-start-state"
+import { DEFAULT_QUICK_START_STATE, type QuickStartState, type StepId } from "../model/quick-start-state"
 import { LoadQuickStartState, PeekOAuthReturn, QuickStartMessage } from "./messages"
 import type { QuickStartProps } from "./model"
 import { QuickStartPage } from "./QuickStartPage"
@@ -22,9 +18,12 @@ export const PROPS: QuickStartProps = {
 	hasPlan: true,
 	isPlanActive: true,
 	offer: "Trial",
+	trialEndsAt: null,
+	canManageBilling: true,
 	isCheckoutReturn: false,
 	orgName: "Acme",
 	timeZone: "UTC",
+	canEmailSetup: true,
 	connectContext: fixtureNativeContext({ orgId: "org_1", timeZone: "UTC" }),
 }
 

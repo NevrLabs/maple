@@ -9,13 +9,13 @@ import {
 	String as Str,
 } from "effect"
 import { aiCreditsUsd } from "@maple/domain/billing"
-import { InspectSecurityAuditRunOutput } from "@maple/domain/mcp-outputs"
+import { InspectSecurityAuditRunOutput } from "@maple/mcp-outputs"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { truncate } from "../lib/format"
 import { doc, type NextCall } from "../lib/tool-doc"
 import { auditAccess, runSummaryOf } from "../lib/security-audit-runs"
-import { codeSeverityOf, SEVERITY_RANK } from "@maple/backend/services/security/findings/rows"
+import { codeSeverityOf, SEVERITY_RANK } from "@maple/backend-security/security/findings/rows"
 import { McpInvalidInputError, McpQueryError, McpUnavailableError, type McpToolRegistrar } from "./types"
 
 const TOOL = "inspect_security_audit_run"

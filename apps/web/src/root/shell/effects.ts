@@ -6,6 +6,7 @@
 import { CustomerPortalRequest, InfraPresenceRequest } from "@maple/domain/http"
 import { formatWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { toEpochMs } from "@maple/ui/lib/time-format"
+import { displayError } from "@maple/web-data/lib/error-messages"
 import { Number as Num, Array as Arr, Clock, Effect, Option, Record as Rec } from "effect"
 import { lastHourWindow } from "../../data/infra-surfaces"
 import { loadAtlasPresence } from "../../pages/infra-integrations/model/atlas/data"
@@ -20,6 +21,7 @@ import { clearPersistedQueries } from "../../queries/persistence"
 import { ListSources } from "../../queries/sources"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import { clearSessionToken } from "../../platform/auth-api"
+import { clearLastApiTrace } from "../../platform/last-api-trace"
 import { readEffectiveTimeZone } from "../../platform/time-zone"
 import { isNoSchedulesFresh } from "./oncall"
 import { ShellMessage } from "./message"
@@ -153,10 +155,7 @@ export const openCustomerPortal = Effect.gen(function* () {
 	Effect.catch((error) =>
 		Effect.succeed(
 			ShellMessage.FailedOpenCustomerPortal({
-				message:
-					"message" in error && typeof error.message === "string" && error.message !== ""
-						? error.message
-						: "Couldn't open the billing portal.",
+				message: displayError(error).message,
 			}),
 		),
 	),
@@ -164,7 +163,13 @@ export const openCustomerPortal = Effect.gen(function* () {
 
 /** The guest menu's log out: drop the self-hosted token and reload into `/sign-in`. */
 export const logOut = completed(
-	Effect.andThen(Effect.andThen(clearPersistedQueries, clearSessionToken), leaveFor("/sign-in")),
+	Effect.andThen(
+		Effect.andThen(
+			Effect.andThen(Effect.sync(clearLastApiTrace), clearPersistedQueries),
+			clearSessionToken,
+		),
+		leaveFor("/sign-in"),
+	),
 )
 
 /** Moves DOM focus to the element, as Base UI does for the open popup and its items. */

@@ -4,24 +4,33 @@
  * every piece reads the app's resources and the page channels from the root's context.
  */
 import { Command, type Query } from "effect/ui"
-import { DashboardWidgetSchema } from "@maple/domain/http"
+import type { BillingCustomer } from "@maple/domain/http"
+import type { IsoDateTimeString } from "@maple/primitives"
+import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
+import { isChunkLoadError } from "@maple/web-data/lib/chunk-reload"
 import { Number as Num, Array as Arr, Clock, Duration, Effect, Option, Schema } from "effect"
 import { BillingCustomerCache } from "../data/billing-customer"
+import { clearRememberedBilling, saveRememberedBilling } from "../kit/billing/remembered-billing"
 import { identifySession } from "../data/analytics"
 import { OrgCollections } from "../data/collections/org-collections"
 import { IntegrationStatuses } from "../data/integration-statuses"
-import { errorMessageOf, mutateDashboard } from "../pages/dashboards/model/kit/store"
+import { type DocumentFields, errorMessageOf, mutateDashboard } from "../pages/dashboards/model/kit/store"
 import { saveSelectedPlanKnown } from "../pages/onboarding/model/plan-gate"
 import { clearSessionToken, MapleAuthApi, readSessionToken, saveSessionToken } from "../platform/auth-api"
+import { clearLastApiTrace, scopeLastApiTraceTo } from "../platform/last-api-trace"
 import { loadClerk } from "../platform/clerk"
 import type { Resources } from "../platform/resources"
 import type { SessionIdentity } from "../platform/session-identity"
 import { readSessionTimeRange, writeSessionTimeRange } from "../platform/session-time-range"
 import type { SessionTimeRange } from "../route/session-time-range"
+import type { NativePageEnvelope } from "../context"
 import type { IslandEvent } from "../outbox"
 import { signOutClearingSaved } from "../queries/persistence"
+import type { RootToastAction } from "../page-context"
+import type { AppRoute, RouteTag } from "../route"
 import { RootMessage } from "./model"
-import { PageChannels } from "./pages"
+import { entryFor, type LazyModule, type LazyPageEntry, PageChannels } from "./pages"
+import { runPreloads } from "./preload"
 
 /** What the root's work reads. */
 export type RootServices = Resources | PageChannels
@@ -66,8 +75,13 @@ export const waitForAuthSettle: RootEffect = Effect.as(
 	RootMessage.ElapsedAuthSettle(),
 )
 
-/** The saved query answers are the user's: they go before the session does. */
-export const signOut: RootEffect = completed(signOutClearingSaved)
+/** The saved query answers and last API trace are the user's: they go before the session does. */
+export const signOut: RootEffect = completed(
+	Effect.andThen(Effect.sync(clearLastApiTrace), signOutClearingSaved),
+)
+
+/** Drops any held API trace when a session expires or signs out before re-entering the same org. */
+export const resetLastApiTrace: RootEffect = completed(Effect.sync(clearLastApiTrace))
 
 export const identify = (identity: SessionIdentity | null): RootEffect => completed(identifySession(identity))
 
@@ -85,6 +99,12 @@ export const waitCustomerGrace = (orgId: string): RootEffect =>
 export const savePlanKnown = (orgId: string, mayRenderApp: boolean): RootEffect =>
 	completed(saveSelectedPlanKnown(orgId, mayRenderApp))
 
+export const saveBilling = (orgId: string, customer: BillingCustomer | null): RootEffect =>
+	completed(saveRememberedBilling(orgId, customer))
+
+/** Every org's remembered billing goes once the session has ended. */
+export const forgetBilling: RootEffect = completed(clearRememberedBilling)
+
 export const readTimeRange = (orgId: string): RootEffect =>
 	Effect.map(Effect.all([readSessionTimeRange(orgId), Clock.currentTimeMillis]), ([value, nowMs]) =>
 		RootMessage.LoadedSessionTimeRange({ orgId, value, nowMs }),
@@ -100,21 +120,40 @@ export const reconnectOrgCollections: RootEffect = completed(
 	Effect.flatMap(Effect.service(OrgCollections), (collections) => collections.recreate),
 )
 
-/** A dashboard toast's Undo: the removed widgets back on the board, wherever the user is now. */
+type RestoreAction = Extract<RootToastAction, { readonly _tag: "RestoreDashboardWidgets" }>
+
+/** The removed widgets back on the board, in their group when it was deleted with them. */
+export const withRestored = (
+	document: DocumentFields,
+	{ widgets, section }: Pick<RestoreAction, "widgets" | "section">,
+	nowIso: IsoDateTimeString,
+): DocumentFields => {
+	const missing = Arr.filter(widgets, (widget) => !Arr.some(document.widgets, (w) => w.id === widget.id))
+	if (missing.length === 0) return document
+	const sections = document.sections ?? []
+	return {
+		...document,
+		widgets: [...document.widgets, ...missing],
+		...(section !== undefined && !Arr.some(sections, (current) => current.id === section.group.id)
+			? {
+					sections: [
+						...Arr.take(sections, section.index),
+						section.group,
+						...Arr.drop(sections, section.index),
+					],
+				}
+			: undefined),
+		updatedAt: nowIso,
+	}
+}
+
+/** A dashboard toast's Undo, wherever the user is now. */
 export const restoreDashboardWidgets = (
-	orgId: string,
-	dashboardId: string,
-	widgets: ReadonlyArray<typeof DashboardWidgetSchema.Type>,
+	action: RestoreAction,
 ): Effect.Effect<string | null, never, RootServices> =>
-	mutateDashboard(orgId, dashboardId, (document, nowIso) => {
-		const missing = Arr.filter(
-			widgets,
-			(widget) => !Arr.some(document.widgets, (w) => w.id === widget.id),
-		)
-		return missing.length === 0
-			? document
-			: { ...document, widgets: [...document.widgets, ...missing], updatedAt: nowIso }
-	}).pipe(
+	mutateDashboard(action.orgId, action.dashboardId, (document, nowIso) =>
+		withRestored(document, action, nowIso),
+	).pipe(
 		Effect.as(null),
 		Effect.catch((error) => Effect.succeed(errorMessageOf(error))),
 	)
@@ -123,6 +162,7 @@ export const restoreDashboardWidgets = (
 export const scopeReadsTo = (orgId: string): RootEffect =>
 	completed(
 		Effect.gen(function* () {
+			scopeLastApiTraceTo(orgId)
 			yield* (yield* IntegrationStatuses).scopeTo(orgId)
 		}),
 	)
@@ -130,6 +170,56 @@ export const scopeReadsTo = (orgId: string): RootEffect =>
 /** One of the root's events for the page instance `islandKey` (dropped once it is gone). */
 export const publishToPage = (islandKey: string, event: IslandEvent): RootEffect =>
 	completed(Effect.flatMap(Effect.service(PageChannels), (channels) => channels.publish(islandKey, event)))
+
+class PageChunkLoadError extends Schema.TaggedError<PageChunkLoadError>()(
+	"@maple/web/root/PageChunkLoadError",
+	{ failure: LoadFailure, isStaleChunk: Schema.Boolean },
+) {}
+
+const importLazyModule = <A>(mod: LazyModule<A>) =>
+	Effect.tryPromise({
+		try: () => mod.load(),
+		catch: (cause) =>
+			new PageChunkLoadError({
+				failure: toLoadFailure(cause),
+				isStaleChunk: isChunkLoadError(cause),
+			}),
+	})
+
+/** Loads a lazy page or onboarding chunk; reports success or classified failure back to the root. */
+export const loadPageChunk = <A>(routeTag: RouteTag, mod: LazyModule<A>): Effect.Effect<RootMessage> =>
+	importLazyModule(mod).pipe(
+		Effect.match({
+			onFailure: (error) =>
+				RootMessage.FailedPageChunk({
+					routeTag,
+					failure: error.failure,
+					isStaleChunk: error.isStaleChunk,
+				}),
+			onSuccess: () => RootMessage.LoadedPageChunk({ routeTag }),
+		}),
+	)
+
+/** Warms a lazy page chunk and runs its route preloads; failures stay silent for speculative intent. */
+export const preloadLazyRoute = (
+	entry: LazyPageEntry,
+	route: AppRoute,
+	envelope: NativePageEnvelope,
+	nowMs: number,
+): RootEffect =>
+	importLazyModule(entry).pipe(
+		Effect.flatMap((loaded) =>
+			Option.match(entryFor(loaded, route), {
+				onNone: () => Effect.void,
+				onSome: ([page]) => {
+					const preloads = page.preload(route, envelope, nowMs)
+					return preloads.length === 0 ? Effect.void : runPreloads(preloads)
+				},
+			}),
+		),
+		Effect.as(RootMessage.Completed()),
+		Effect.catchTag("@maple/web/root/PageChunkLoadError", () => Effect.succeed(RootMessage.Completed())),
+	)
 
 /** Who hears each in-app navigation (the root's telemetry opens its `navigate` span); none in a lab. */
 interface NavigationListener {

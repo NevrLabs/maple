@@ -33,6 +33,7 @@ import { DetailTitle, DetailTitleSkeleton } from "../../../kit/DetailHeader"
 import { RuleTemplates } from "../../../kit/RuleTemplates"
 import { SentenceCard, SentenceChain } from "../../../kit/SentenceCard"
 import { grantsOf, type RuleEditorDef } from "./def"
+import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { RuleEditorMessage as Msg } from "./messages"
 import type { RuleEditorModel } from "./model"
 import { ActionBarView } from "./view-action-bar"
@@ -51,7 +52,7 @@ export const RULE_FORM_MAX_WIDTH = "max-w-[1400px]"
 
 const FormSkeleton = (h: H) =>
 	h.div
-		.class(cn("mx-auto w-full space-y-4", RULE_FORM_MAX_WIDTH))
+		.class(cn("w-full space-y-4", RULE_FORM_MAX_WIDTH))
 		.children(
 			Skeleton(h, { className: "h-64 w-full" }),
 			h.div
@@ -69,7 +70,7 @@ const FormSkeleton = (h: H) =>
 		)
 
 const Stopped = (h: H, title: string, message: string) =>
-	h.div.class(cn("mx-auto w-full", RULE_FORM_MAX_WIDTH)).children(
+	h.div.class(cn("w-full", RULE_FORM_MAX_WIDTH)).children(
 		ErrorState(h, {
 			failure: toLoadFailure(null),
 			title,
@@ -247,7 +248,7 @@ const Surface = (h: H, v: EditorView) => {
 	]
 	return [
 		h.div
-			.class(cn("mx-auto w-full space-y-6", RULE_FORM_MAX_WIDTH))
+			.class(cn("w-full space-y-6", RULE_FORM_MAX_WIDTH))
 			.children(
 				NoticeBanner(h, v.model.notices),
 				!isAnomaly && LiveChartHero(h, v, evaluated),
@@ -297,6 +298,16 @@ export const RuleEditorView = (h: ViewH, model: RuleEditorModel) => {
 	const dialog = model.destinationDialog
 	return h.div.class("contents").children(
 		DashboardPage(h, { titleContent: Title(h, model) }, Body(h, model)),
+		ConfirmDialog(h, {
+			id: "rule-editor-leave",
+			open: model.isLeaveOpen,
+			onClose: Msg.RequestedCloseLeaveDialog(),
+			title: "Unsaved changes",
+			description: "This rule has changes you have not saved. Leave without saving them?",
+			cancelLabel: "Stay",
+			confirmLabel: "Discard changes",
+			onConfirm: Msg.ClickedDiscard(),
+		}),
 		dialog !== null &&
 			DestinationDialog(h, {
 				key: `alert-rule-destination-${dialog.opening}`,

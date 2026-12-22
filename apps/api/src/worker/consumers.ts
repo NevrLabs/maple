@@ -5,8 +5,8 @@
  * layer graph and one Postgres socket for the batch.
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Effect, Layer, Stream } from "effect"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
+import { Effect, Layer, Stream, Option } from "effect"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
 import { AuditEventsDlq, AuditEventsQueue } from "@maple/infra/cloudflare"
 import {
 	CancellationReviewsQueue,
@@ -16,7 +16,7 @@ import {
 	VcsSyncQueue,
 } from "../resources/queues"
 import type { ApiPortsLayer } from "./bindings"
-import type { VcsSyncIsolateCaches } from "@maple/backend/services/integrations/vcs/vcs-sync-isolate-caches"
+import type { VcsSyncIsolateCaches } from "@maple/backend-vcs/vcs-sync-isolate-caches"
 import { runEvent } from "./events"
 import { auditEventsModule, cancellationReviewModule, planetScaleWebhookModule } from "./modules"
 import { consumeVcsSyncBatch } from "./vcs-sync"
@@ -29,6 +29,12 @@ const VCS_SYNC_CONSUMER = {
 	maxConcurrency: 2,
 	maxRetries: VCS_SYNC_MAX_RETRIES,
 	maxWaitTime: "5 seconds",
+} satisfies Cloudflare.Queues.MessagesProps
+// The 12-hourly sync enqueues thousands of jobs at once, and they share api's Postgres pool. A batch
+// runs in order, so `maxConcurrency` is also how many jobs run at the same time.
+const VCS_BACKFILL_CONSUMER = {
+	...VCS_SYNC_CONSUMER,
+	maxConcurrency: 8,
 } satisfies Cloudflare.Queues.MessagesProps
 // A repository scan runs gitleaks and Trivy in the sandbox for up to ~12 minutes: one per
 // invocation, so a batch never holds several back to back past the consumer's wall time.
@@ -75,7 +81,7 @@ export const registerQueueConsumers = (
 		)
 		// Same handler, own consumer: a scheduled sync's backlog drains here without holding up webhooks.
 		const vcsBackfillQueue = yield* VcsBackfillQueue
-		yield* Cloudflare.Queues.consumeQueueMessages(vcsBackfillQueue, VCS_SYNC_CONSUMER, (stream) =>
+		yield* Cloudflare.Queues.consumeQueueMessages(vcsBackfillQueue, VCS_BACKFILL_CONSUMER, (stream) =>
 			Effect.flatMap(Stream.runCollect(stream), (messages) =>
 				consumeVcsSyncBatch(ports, env, vcsSyncCaches, messages),
 			),
@@ -141,9 +147,10 @@ export const registerQueueConsumers = (
 			auditEventsQueue,
 			{
 				...AUDIT_EVENTS_CONSUMER,
-				...(auditEventsDlq.Props.name === undefined
-					? undefined
-					: { deadLetterQueue: auditEventsDlq.Props.name }),
+				...Option.match(Option.fromUndefinedOr(auditEventsDlq.Props.name), {
+					onNone: () => undefined,
+					onSome: (name) => ({ deadLetterQueue: name }),
+				}),
 			},
 			(stream) =>
 				Effect.flatMap(auditEventsModule, ({ AuditEventsLive, processAuditEventsBatch }) =>

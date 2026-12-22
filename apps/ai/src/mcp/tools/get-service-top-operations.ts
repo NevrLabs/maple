@@ -2,17 +2,17 @@ import type { McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_SEARCH_MAX_HOURS } from "../lib/time"
 import { formatMetricValue } from "../lib/format-query-result"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
-import { doc } from "../lib/tool-doc"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { doc, windowArgs } from "../lib/tool-doc"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { topOperations } from "@maple/query-engine/observability"
 import { TracesMetric } from "@maple/domain/query-engine"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import {
 	isMissingServiceOperationsRollup,
 	missingWarehouseTable,
-} from "@maple/backend/services/warehouse/missing-table"
+} from "@maple/backend-core/warehouse/missing-table"
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_SEARCH_MAX_HOURS })
 
@@ -73,7 +73,10 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 					timeRange: { startTime: st, endTime: et },
 					limit: params.limit,
 					rawOnly,
-					...(params.environment === undefined ? undefined : { environment: params.environment }),
+					...Option.match(Option.fromUndefinedOr(params.environment), {
+						onNone: () => undefined,
+						onSome: (environment) => ({ environment }),
+					}),
 				}).pipe(provideWarehouseExecutorFromTenant(tenant))
 			// A BYO cluster the capability probe could not inspect may lack the operation rollups.
 			const operations = yield* read(false).pipe(
@@ -86,13 +89,16 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 						Effect.andThen(read(true)),
 					),
 				),
-				Effect.mapError(toMcpQueryError("top_operations")),
+				Effect.catchTags(warehouseToMcpHandlers("top_operations")),
 			)
 
 			return {
 				timeRange: { start: st, end: et },
 				serviceName: params.service,
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 				metric,
 				total: operations.length,
 				operations: Arr.map(operations, (op) => ({ name: op.name, value: op.value })),
@@ -125,7 +131,7 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 					? [
 							doc.next(
 								"search_traces",
-								{ service: output.serviceName },
+								{ service: output.serviceName, ...windowArgs(output) },
 								"search for traces from this service",
 							),
 							doc.next("list_services", {}, "verify the service name"),
@@ -134,7 +140,11 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 							...Arr.map(output.operations.slice(0, 3), (op) =>
 								doc.next(
 									"search_traces",
-									{ service: output.serviceName, span_name: op.name },
+									{
+										service: output.serviceName,
+										span_name: op.name,
+										...windowArgs(output),
+									},
 									`find traces for ${op.name}`,
 								),
 							),
@@ -145,6 +155,14 @@ export function registerGetServiceTopOperationsTool(server: McpToolRegistrar) {
 									kind: "timeseries",
 									metric: output.metric,
 									service: output.serviceName,
+									environments: Option.getOrUndefined(
+										Option.map(
+											Option.fromUndefinedOr(output.environment),
+											(environment) => [environment],
+										),
+									),
+									start_time: output.timeRange.start,
+									end_time: output.timeRange.end,
 								},
 								"chart trend over time",
 							),

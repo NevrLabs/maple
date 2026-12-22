@@ -7,9 +7,16 @@ import * as Chart from "@maple/views/charts/chart"
 import { Number as Num, Clock, Duration, Effect, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { pollTicks } from "../../../data/poll"
+import { CONTEXT_RAIL, NO_RAILS } from "../../../outbox"
 import { AppRoute, hrefOf } from "../../../route"
-import { appRequestsLayer, Navigate, ReconnectOrgCollections, toast } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import {
+	appRequestsLayer,
+	CloseRailSheet,
+	Navigate,
+	ReconnectOrgCollections,
+	toast,
+} from "../../../app-requests"
+import { reportBreadcrumbs, reportRails } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import {
 	AlertAnomaly,
@@ -27,6 +34,7 @@ import {
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { ListIncidentSmartAlertDecisions } from "../../../queries/smart-alerts"
 import { Scope } from "../silence-dialog/form"
 import { SaveSilence } from "../silence-dialog/messages"
 import { investigationPayload, minuteOf, silenceScopeOf } from "./derive"
@@ -211,6 +219,28 @@ export const IncidentDef = Html.component({
 					),
 				),
 		},
+		smartAlertDecisions: {
+			query: ListIncidentSmartAlertDecisions,
+			args: ($) =>
+				Option.getOrUndefined(
+					Option.flatMap(viewOf($), ({ incident }) => {
+						if (
+							incident.signalType !== "smart_alert" ||
+							$.props.context.canReadSmartAlerts !== true
+						)
+							return Option.none()
+						const service = incident.labels?.service ?? incident.groupLabel ?? incident.groupKey
+						if (service === null || service === "") return Option.none()
+						return Option.some({
+							orgId: $.props.context.orgId,
+							service,
+							since: incident.firstTriggeredAt,
+							until: incident.resolvedAt,
+							version: anomalyVersion(incident),
+						})
+					}),
+				),
+		},
 	},
 })
 
@@ -389,11 +419,17 @@ export const incidentPageImpl: Parameters<typeof IncidentDef.make>[0] = {
 		GotAnomalyChartMessage: ($, { message }) =>
 			$.evolve({ anomalyChart: Chart.update($.model.anomalyChart, message) }),
 		ClickedReconnect: ($) => $.run(ReconnectOrgCollections.make({})),
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
-	subscriptions: ($) => [
-		reportBreadcrumbs(breadcrumbsOf($)),
-		clockTicks(Option.exists(viewOf($), ({ incident }) => incident.status === "open")),
-	],
+	subscriptions: ($) => {
+		const view = viewOf($)
+		return [
+			reportBreadcrumbs(breadcrumbsOf($)),
+			// The rail is drawn once the incident is known.
+			reportRails(Option.isSome(view) ? CONTEXT_RAIL : NO_RAILS),
+			clockTicks(Option.exists(view, ({ incident }) => incident.status === "open")),
+		]
+	},
 	view: (h, model) => IncidentPageView(h, model),
 }
 
@@ -418,6 +454,7 @@ export const incidentDataLayers = [
 	ListMonitors.layer,
 	AlertAnomaly.layer,
 	AlertAnomalyTimeseries.layer,
+	ListIncidentSmartAlertDecisions.layer,
 	SetAcknowledged.layer,
 	ResolveIncident.layer,
 	TrackAcknowledged.layer,

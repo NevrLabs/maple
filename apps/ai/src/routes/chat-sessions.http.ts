@@ -37,8 +37,8 @@ import {
 	type ChatSessionCallError,
 	type ChatSessionClient,
 } from "@maple/domain/chat-session-stub"
-import { ChatSessions } from "@maple/backend/platform/bindings"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { ChatSessions } from "@maple/backend-platform/bindings"
+import { Database } from "@maple/backend-platform/DatabaseLive"
 import {
 	Number as Num,
 	Array as Arr,
@@ -53,12 +53,12 @@ import {
 } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import * as SecureRandom from "effect/crypto/SecureRandom"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { Env } from "@maple/backend-platform/Env"
+import { readBoundedText } from "@maple/backend-platform/http/bounded-body"
 import { Investigations } from "@maple/db/tables"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { InvestigationId } from "@maple/primitives"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { Env } from "@maple/backend/platform/Env"
-import { readBoundedText } from "@maple/backend/http/bounded-body"
 import { resolveChatSessionTenantContext } from "../mcp/lib/resolve-tenant"
 import type { TenantContext } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
@@ -300,18 +300,10 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 				const { stub, fresh } = resolved.session
 				return yield* readWithRetry(
 					fresh,
-					(session) =>
-						Effect.all(
-							[
-								sessionCall("history", session.history()),
-								sessionCall("cursor", session.cursor()),
-								sessionCall("running", session.running()),
-							],
-							{ concurrency: "unbounded" },
-						),
+					(session) => sessionCall("historySnapshot", session.historySnapshot()),
 					stub,
 				).pipe(
-					Effect.map(([messages, cursor, running]) =>
+					Effect.map(({ messages, cursor, running }) =>
 						json(
 							encodeHistory(
 								new ChatHistoryResponse({ messages: [...messages], cursor, running }),
@@ -415,14 +407,20 @@ export const ChatSessionsRouter = HttpRouter.use((router) =>
 			Effect.gen(function* () {
 				const resolved = yield* resolveSession(request)
 				if (!resolved.ok) return resolved.failure
-				// No message id from the caller: the Durable Object knows which message holds the
-				// turn, and a caller-supplied one named a message that never existed — so the
-				// `turn-end` it recorded matched nothing and no client ever cleared its streaming
-				// state.
-				const aborted = yield* sessionCall("abort", resolved.session.stub.abort("user")).pipe(
-					Effect.result,
-				)
+				const { tenant, stub, url } = resolved.session
+				const aborted = yield* sessionCall(
+					"abort",
+					stub.abort("user", {
+						messageId: url.searchParams.get("messageId"),
+						mayStopProbe:
+							tenant.namespaces === undefined &&
+							Policy.can(tenant.permissions, "probes:manage"),
+					}),
+				).pipe(Effect.result)
 				if (Result.isFailure(aborted)) return yield* unavailable(aborted.failure)
+				if (aborted.success === "forbidden")
+					return problem(Policy.denialFor("probes:manage").message, 403)
+				if (aborted.success === "stale") return problem("The active turn has changed.", 409)
 				return HttpServerResponse.empty({ status: 204 })
 			}),
 		)

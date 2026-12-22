@@ -1,8 +1,13 @@
 import type { ChatConnectorManifest } from "@maple/chat-platform/manifests"
+import { formatDuration } from "@maple/ui/lib/format"
+import { shortId } from "@maple/ui/lib/ids"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
-import { Array as Arr, Option, Schema } from "effect"
+import type { LastApiTrace } from "../../platform/last-api-trace"
+import { WEB_SERVICE_NAME } from "../../platform/service-identity"
+import { Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { DashboardId } from "@maple/domain/http"
 import { CATALOG } from "../../pages/integrations/model/catalog"
+import { type SettingsTab, visibleSections } from "../../pages/settings/page/nav"
 import { AppRoute, hrefOf } from "../../route"
 import type { IconName } from "@maple/views/kit/icon.helpers"
 import type { PinnedDashboardRow } from "./dashboards-shape"
@@ -27,6 +32,12 @@ export type Target =
 	| Readonly<{ _tag: "Href"; href: string }>
 	| Readonly<{ _tag: "Action"; action: PaletteAction }>
 
+export type PaletteEntryMeta = Readonly<{
+	path: string
+	duration: string
+	status: number | null
+}>
+
 export type PaletteEntry = Readonly<{
 	id: string
 	title: string
@@ -34,8 +45,9 @@ export type PaletteEntry = Readonly<{
 	keywords: string
 	glyph: Glyph
 	target: Target
+	meta?: PaletteEntryMeta
 	shortcut?: string
-	/** A provider only advertised while browsing when it is new (`catalogEntry(id).isNew`). */
+	/** False keeps the row out of browse mode: a settings page, or a provider that is not new. */
 	isAdvertised?: boolean
 	/** The flagged nav row it opens (such as Status pages): listed only while the org's flag shows that row. */
 	flaggedBy?: string
@@ -47,6 +59,7 @@ export type EntryInputs = Readonly<{
 	dashboards: ReadonlyArray<PinnedDashboardRow>
 	favorites: ReadonlyArray<string>
 	theme: Theme
+	lastApiTrace?: LastApiTrace | null | undefined
 }>
 
 /** What fuse indexes (`FUSE_OPTIONS.keys`), sent to the search Command. */
@@ -57,7 +70,7 @@ export type SearchEntry = typeof SearchEntry.Type
 export const FLAGGED_HREFS: ReadonlySet<string> = new Set([
 	"/alerts/flows",
 	"/alerts/smart",
-	"/deployments",
+	"/code-review/deployments",
 	"/product-analytics",
 	"/security",
 	"/status-pages",
@@ -67,7 +80,7 @@ export const FLAGGED_HREFS: ReadonlySet<string> = new Set([
 const icon = (name: IconName): Glyph => ({ _tag: "Icon", name })
 const href = (url: string): Target => ({ _tag: "Href", href: url })
 
-const EVERY_FLAG = { security: true, alertFlows: true, smartAlertsShadow: true, deployments: true }
+const EVERY_FLAG = { security: true, alertFlows: true, smartAlerts: true, deployments: true }
 
 /** A page's palette row under each title the nav gives it: the section, its children, their views. */
 const navRowsOf = (groups: ReadonlyArray<NavGroup>) =>
@@ -129,6 +142,9 @@ export const entriesFor = (
 					: [{ ...entry, title, keywords: `${entry.keywords} ${title}` }]
 			})
 
+/** Other words people search a page by, beside its titles. */
+const PAGE_KEYWORDS: ReadonlyMap<string, string> = new Map([["/alerts/uptime", "uptime checks"]])
+
 /** Every section, its children and their views, deduplicated by title and href. */
 const navigationEntries = (): ReadonlyArray<PaletteEntry> => {
 	const rows = navRowsOf(APP.nav(EVERY_FLAG, "operator"))
@@ -145,7 +161,10 @@ const navigationEntries = (): ReadonlyArray<PaletteEntry> => {
 			id: row.id,
 			title: row.title,
 			group: "Navigation",
-			keywords: `go to ${Arr.join(titlesByHref(row.href), " ")}`,
+			keywords: Arr.join(
+				["go to", ...titlesByHref(row.href), ...Arr.fromNullishOr(PAGE_KEYWORDS.get(row.href))],
+				" ",
+			),
 			glyph: icon(row.icon),
 			target: href(row.href),
 		}
@@ -195,6 +214,49 @@ const footerEntries: ReadonlyArray<PaletteEntry> = [
 		: []),
 ]
 
+/** What a settings page holds beyond its name. */
+const SETTINGS_KEYWORDS = {
+	general: "organization name",
+	members: "invite team users",
+	billing: "plan invoice subscription",
+	keys: "api keys tokens",
+	ingestion: "ingest keys endpoint attribute mappings rules",
+	automation: "error notifications grouping escalation",
+} as const satisfies { readonly [Tab in SettingsTab]?: string }
+
+const settingsKeywords = (tab: SettingsTab): string =>
+	Option.getOrElse(Rec.get<string, string>(SETTINGS_KEYWORDS, tab), () => "")
+
+/** The settings pages every member's rail shows: the palette reads no grants or flags to confirm the others. */
+const settingsEntries: ReadonlyArray<PaletteEntry> = Arr.flatMap(
+	visibleSections({
+		isClerk: isClerkAuthEnabled,
+		grants: [],
+		canAccessDataPlatform: false,
+		hasDataSources: false,
+	}),
+	(section) =>
+		Arr.flatMap(section.items, (row) =>
+			row.kind === "link"
+				? []
+				: [
+						{
+							id: `settings:${row.id}`,
+							title: `${row.label} settings`,
+							group: "Navigation" as const,
+							keywords: `go to settings ${settingsKeywords(row.id)}`,
+							glyph: icon(row.icon),
+							target: href(
+								row.id === "mcp"
+									? hrefOf(AppRoute.Mcp())
+									: hrefOf(AppRoute.Settings({ search: { tab: row.id } })),
+							),
+							isAdvertised: false,
+						},
+					],
+		),
+)
+
 /** `entry.monoIcon ?? entry.icon`: the chat marks and Google Cloud have a single-colour variant. */
 const integrationGlyph = (entry: (typeof CATALOG)[number]): Glyph =>
 	entry.icon._tag === "Manifest"
@@ -238,9 +300,44 @@ const dashboardEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry> => {
 	)
 }
 
-const actionEntries = (theme: Theme): ReadonlyArray<PaletteEntry> => {
+/**
+ * Services emitting Maple's own API/web telemetry. Only an org whose trace warehouse ingests these
+ * (Maple's internal dogfood org, or a self-hosted org ingesting its own telemetry) can resolve
+ * `/traces/:traceId` for a dashboard API call; customer orgs would only hit "Trace not found".
+ */
+const SELF_TRACE_SERVICES: ReadonlySet<string> = new Set([WEB_SERVICE_NAME, "maple-api", "maple-web-worker"])
+
+const canInspectSelfTraces = (serviceNames: ReadonlyArray<string>): boolean =>
+	Arr.some(serviceNames, (name) => SELF_TRACE_SERVICES.has(name))
+
+const actionEntries = (
+	theme: Theme,
+	serviceNames: ReadonlyArray<string>,
+	lastApiTrace?: LastApiTrace | null,
+): ReadonlyArray<PaletteEntry> => {
 	const isDark = theme === "dark"
+	const traceRoute =
+		lastApiTrace == null || !canInspectSelfTraces(serviceNames)
+			? null
+			: AppRoute.Trace({ traceId: lastApiTrace.traceId, search: {} })
 	return [
+		...(lastApiTrace == null || traceRoute === null || Option.isSome(APP.redirect(traceRoute))
+			? []
+			: [
+					{
+						id: "action:inspect-last-api-trace",
+						title: "Inspect trace for last API request",
+						group: "Actions" as const,
+						keywords: `inspect trace last api request slow latency debug dogfood ${lastApiTrace.method} ${lastApiTrace.path} ${shortId(lastApiTrace.traceId, "trace")} ${lastApiTrace.traceId}`,
+						glyph: icon("PulseIcon"),
+						target: href(hrefOf(traceRoute)),
+						meta: {
+							path: lastApiTrace.path,
+							duration: formatDuration(lastApiTrace.durationMs),
+							status: lastApiTrace.status,
+						},
+					},
+				]),
 		{
 			id: "action:toggle-theme",
 			title: isDark ? "Switch to light mode" : "Switch to dark mode",
@@ -268,6 +365,7 @@ export const MAX_RESULTS = 12
 export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry> => [
 	...navigationEntries(),
 	...footerEntries,
+	...settingsEntries,
 	...Arr.map(inputs.serviceNames, (name): PaletteEntry => ({
 		id: `service:${name}`,
 		title: name,
@@ -278,7 +376,7 @@ export const paletteEntries = (inputs: EntryInputs): ReadonlyArray<PaletteEntry>
 	})),
 	...dashboardEntries(inputs),
 	...integrationEntries(),
-	...actionEntries(inputs.theme),
+	...actionEntries(inputs.theme, inputs.serviceNames, inputs.lastApiTrace),
 ]
 
 export const searchEntriesOf = (entries: ReadonlyArray<PaletteEntry>): ReadonlyArray<SearchEntry> =>

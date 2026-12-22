@@ -7,13 +7,13 @@ import {
 } from "@maple/domain/http"
 import type { AuditTrailEntry } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { AuditDetectionsService } from "@maple/backend/services/audit-trail/AuditDetectionsService"
-import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
-import { auditTrailSources } from "@maple/backend/services/audit-trail/audit-trail-sources"
-import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
-import type { OrgMember } from "@maple/backend/services/org/OrgMembersService"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { AuditDetectionsService } from "@maple/backend-alerting/AuditDetectionsService"
+import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailService"
+import { auditTrailSources } from "@maple/backend-core/audit-trail/audit-trail-sources"
+import { IntegrationInventoryService } from "@maple/backend-integrations/IntegrationInventoryService"
+import type { OrgMember } from "@maple/backend-core/org/OrgMembersService"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
 import { Number as Num, Clock, Effect, Array as Arr, Option, String as Str } from "effect"
 import { orgMemberDirectory, orgMemberDirectoryOrFail } from "@/routes/org-member-directory"
 import { auditDiff } from "@/routes/v2/audit-changes"
@@ -115,16 +115,43 @@ export const HttpAuditTrailLive = HttpApiBuilder.group(MapleInternalApi, "auditT
 							? Option.none()
 							: memberByEmail(filterDirectory, emailActor)
 					const page = yield* trail.list(tenant.orgId, {
-						...(query.provider !== undefined ? { provider: query.provider } : undefined),
-						...(query.account !== undefined ? { account: query.account } : undefined),
-						...(query.category !== undefined ? { category: query.category } : undefined),
-						...(query.outcome !== undefined ? { outcome: query.outcome } : undefined),
-						...(query.action !== undefined ? { action: query.action } : undefined),
-						...(query.actor !== undefined ? { actor: query.actor } : undefined),
+						...Option.match(Option.fromUndefinedOr(query.provider), {
+							onNone: () => undefined,
+							onSome: (provider) => ({ provider }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.account), {
+							onNone: () => undefined,
+							onSome: (account) => ({ account }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.category), {
+							onNone: () => undefined,
+							onSome: (category) => ({ category }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.outcome), {
+							onNone: () => undefined,
+							onSome: (outcome) => ({ outcome }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.action), {
+							onNone: () => undefined,
+							onSome: (action) => ({ action }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.actor), {
+							onNone: () => undefined,
+							onSome: (actor) => ({ actor }),
+						}),
 						...(Option.isSome(actorAlias) ? { actorAlias: actorAlias.value.userId } : undefined),
-						...(query.since !== undefined ? { sinceMs: query.since } : undefined),
-						...(query.until !== undefined ? { untilMs: query.until } : undefined),
-						...(query.cursor !== undefined ? { before: parseCursor(query.cursor) } : undefined),
+						...Option.match(Option.fromUndefinedOr(query.since), {
+							onNone: () => undefined,
+							onSome: (since) => ({ sinceMs: since }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.until), {
+							onNone: () => undefined,
+							onSome: (until) => ({ untilMs: until }),
+						}),
+						...Option.match(Option.fromUndefinedOr(query.cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({ before: parseCursor(cursor) }),
+						}),
 						limit: query.limit ?? DEFAULT_PAGE_LIMIT,
 					})
 					// Names are decoration: without a directory the page still shows every id.

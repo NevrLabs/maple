@@ -5,11 +5,12 @@ import { ChartRuntimeMessage, LoadChartRuntime } from "@maple/views/kit/charts/C
 import { ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { Array as Arr, Order, Predicate, Record as Rec, Schema } from "effect"
 import { describe, expect, it } from "vitest"
+import { AUTO, homeKey } from "../data/overview-layout"
 import { DEFAULT_HINT } from "../pages/overview/data"
 import { OVERVIEW_NOW } from "../pages/overview/fixture-data"
 import { overviewFixtureProps } from "../pages/overview/fixtures"
 import { OperatorOverviewNoDeps } from "../pages/overview/OperatorOverview"
-import { overviewPreload, overviewReadsAt } from "../pages/overview/preload"
+import { overviewPreload, overviewReadsAt, telemetryReads } from "../pages/overview/preload"
 import { errorsHubPreload, errorsHubReadsAt } from "../pages/errors"
 import { hubFixtureProps } from "../pages/errors/hub-fixtures"
 import { ErrorsHubPageNoDeps } from "../pages/errors/HubPage"
@@ -98,6 +99,22 @@ describe("page preloads warm the entries the page watches", () => {
 		expect(Arr.map(coverage(reads, s.queryInfo), (read) => read.query).length).toBe(hint.seen ? 8 : 4)
 	})
 
+	it("overview: a remembered order's reads start before the facets and the probes", () => {
+		const home = { layout: AUTO, visits: [], shown: ["services", "telemetry"] } as const
+		const props = overviewFixtureProps("org_preload", {}, { home })
+		const s = Story.start(OperatorOverviewNoDeps, props).resolve(
+			LoadChartRuntime,
+			ChartRuntimeMessage.CompletedLoadChartRuntime(),
+		)
+		const entry = { nowMs: OVERVIEW_NOW, hint: { ...DEFAULT_HINT, seen: true } }
+		s.loaded("entry", entry)
+		allWatched(overviewReadsAt(props.context, props.search, entry), s.queryInfo)
+		s.loaded("home", { key: homeKey("org_preload", "user_fixture"), state: home })
+		const reads = telemetryReads(props.context, props.search, entry, home.shown)
+		expect(reads.length).toBeGreaterThanOrEqual(5)
+		allWatched(reads, s.queryInfo)
+	})
+
 	it.each([{}, { timePreset: "1h", severities: ["ERROR"] }])(
 		"logs %j: the window, then the list, volume and facets",
 		(search) => {
@@ -115,7 +132,7 @@ describe("page preloads warm the entries the page watches", () => {
 	it("preloads page one, counts and the window summary for error searches", () => {
 		for (const search of [
 			{},
-			{ sort: "volume" as const, service: "api" },
+			{ sort: "last_seen" as const, service: "api" },
 			{ view: "all" as const, q: "timeout" },
 		] as const) {
 			const props = hubFixtureProps("org_preload", search, { requiresSession: true })
@@ -124,7 +141,7 @@ describe("page preloads warm the entries the page watches", () => {
 			const window = { window: WINDOW, nowMs: 1 }
 			s.loaded("window", window)
 			const reads = errorsHubReadsAt(props, window)
-			expect.soft(reads.length, JSON.stringify(search)).toBe(props.search.sort === "volume" ? 2 : 1)
+			expect.soft(reads.length, JSON.stringify(search)).toBe(props.search.sort === "last_seen" ? 1 : 2)
 			allWatched(reads, s.queryInfo)
 		}
 	})

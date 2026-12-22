@@ -28,12 +28,12 @@ import {
 	toV2OnCallLayer,
 	v2TimestampMs,
 } from "@maple/domain/http/v2"
-import { Number as Num, Array as Arr, Clock, Effect, Schema, String as Str } from "effect"
-import { Env } from "@maple/backend/platform/Env"
+import { Number as Num, Array as Arr, Clock, Effect, Schema, String as Str, Option } from "effect"
+import { Env } from "@maple/backend-platform/Env"
 import { onCallCalendarFeedUrl } from "@/routes/oncall-calendar.http"
 import { auditDiff } from "@/routes/v2/audit-changes"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { toCamelKeys } from "./wire-keys"
 
 const DEFAULT_SHIFTS_RANGE_MS = Num.multiply(14, 86_400_000)
@@ -159,7 +159,10 @@ export const HttpV2OnCallSchedulesLive = HttpApiBuilder.group(MapleApiV2, "oncal
 					const { layers, ...rest } = payload
 					const request = yield* decodeScheduleUpdate({
 						...toCamelKeys(rest),
-						...(layers === undefined ? undefined : { layers: Arr.map(layers, fromV2OnCallLayer) }),
+						...Option.match(Option.fromUndefinedOr(layers), {
+							onNone: () => undefined,
+							onSome: (layers) => ({ layers: Arr.map(layers, fromV2OnCallLayer) }),
+						}),
 					})
 					const current = yield* schedules.get(tenant.orgId, params.id)
 					const updated = yield* schedules.update(
@@ -269,7 +272,7 @@ export const HttpV2OnCallSchedulesLive = HttpApiBuilder.group(MapleApiV2, "oncal
 					const response = yield* schedules.listOverrides(
 						tenant.orgId,
 						params.id,
-						query.from === undefined ? undefined : v2TimestampMs(query.from),
+						Option.getOrUndefined(Option.map(Option.fromUndefinedOr(query.from), v2TimestampMs)),
 					)
 					const page = yield* paginateArray(Arr.map(response.overrides, toV2Override), query)
 					return { object: "list" as const, ...page }

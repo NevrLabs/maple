@@ -2,14 +2,16 @@ import { AlertIncidentDocument, AlertRuleDocument } from "@maple/domain/http"
 import { DateTime, Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 
-import { blindSpots, fireLanes, ruleConditionSummary, ruleHeadroom } from "./overview-derive"
+import { formatSignalValue } from "./form-utils"
+import { blindSpots, fireLanes, incidentValues, ruleConditionSummary, ruleHeadroom } from "./overview-derive"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 import type { DerivedRuleStatus } from "./rule-status"
 
 const decodeRule = Schema.decodeUnknownSync(AlertRuleDocument)
 const decodeIncident = Schema.decodeUnknownSync(AlertIncidentDocument)
 
-const NOW = Date.parse("2026-07-06T12:00:00.000Z")
+const NOW = parseEpochMs("2026-07-06T12:00:00.000Z")
 const HOUR = 60 * 60 * 1000
 const iso = (msAgo: number) => DateTime.formatIso(DateTime.makeUnsafe(NOW - msAgo))
 const RULE_ID = "00000000-0000-4000-8000-000000000000"
@@ -101,6 +103,14 @@ const derived = (overrides: Partial<DerivedRuleStatus> = {}): DerivedRuleStatus 
 	attention: { noDestinations: false, recentDeliveryFailure: false, slowedDown: false },
 	reason: null,
 	...overrides,
+})
+
+it("labels AI alerts by severity regardless of notification delivery", () => {
+	const incident = makeIncident({ signalType: "smart_alert", status: "open", resolvedAt: null })
+	expect(incidentValues(incident).now).toBe("Critical")
+	expect(incidentValues({ ...incident, severity: "warning" }).now).toBe("Warning")
+	expect(incidentValues({ ...incident, status: "resolved" }).now).toBe("Resolved")
+	expect(formatSignalValue("smart_alert", 2)).toBe("Critical")
 })
 
 describe("fireLanes", () => {

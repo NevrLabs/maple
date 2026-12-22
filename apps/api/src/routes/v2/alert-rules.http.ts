@@ -38,11 +38,12 @@ import { Number as Num, Array as Arr, DateTime, Effect, Option, Result, Schema, 
 import { Base64Url } from "effect/encoding"
 import { auditDiff } from "@/routes/v2/audit-changes"
 import { ruleReadFamilies } from "@/routes/v2/alert-rule-read-families"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
-import { timestampMs } from "@maple/backend/platform/time"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { AlertsService } from "@maple/backend-alerting/AlertsService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { recoveryValueFits } from "@maple/backend-alerting/alert-thresholds"
+import { timestampMs } from "@maple/backend-platform/time"
 import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
 const decodeIsoDateTime = Schema.decodeUnknownSync(IsoDateTimeString)
@@ -125,7 +126,10 @@ const ruleAuditDiff = auditDiff<keyof V2AlertRuleUpdateParams & keyof V2AlertRul
 
 const toV2RuleMutationResponse = (doc: AlertRuleDocument): V2AlertRuleMutationResponse => ({
 	...toV2Rule(doc),
-	...(doc.txid !== undefined ? { txid: doc.txid } : undefined),
+	...Option.match(Option.fromUndefinedOr(doc.txid), {
+		onNone: () => undefined,
+		onSome: (txid) => ({ txid }),
+	}),
 })
 
 const toV2Check = (check: AlertCheckDocument): V2AlertCheck => ({
@@ -159,9 +163,10 @@ const toUpsertRequest = (
 					: { queryBuilderDraft: yield* decodeDraft(query_builder_draft) }
 		return new AlertRuleUpsertRequest({
 			...toCamelKeys(rest),
-			...(thresholds !== undefined
-				? { thresholds: Arr.map(thresholds, fromV2Threshold) }
-				: undefined),
+			...Option.match(Option.fromUndefinedOr(thresholds), {
+				onNone: () => undefined,
+				onSome: (thresholds) => ({ thresholds: Arr.map(thresholds, fromV2Threshold) }),
+			}),
 			...draftField,
 		})
 	})
@@ -175,8 +180,14 @@ const mergeThresholds = (
 	patch: V2AlertRuleUpdateParams,
 	comparator: AlertRuleDocument["comparator"],
 ): Effect.Effect<AlertThresholds, ReturnType<typeof V2ParameterInvalid.make>> => {
-	const fitBound = (tier: AlertThreshold): AlertThreshold =>
-		isRangeComparator(comparator) ? tier : { ...tier, upper: null }
+	const fitBound = (tier: AlertThreshold, value: number = tier.value): AlertThreshold => ({
+		...tier,
+		upper: isRangeComparator(comparator) ? tier.upper : null,
+		// A stored recovery value invalidated by a comparator or threshold edit is dropped, not a dead end.
+		recoveryValue: recoveryValueFits(comparator, { value, recoveryValue: tier.recoveryValue })
+			? tier.recoveryValue
+			: null,
+	})
 	if (patch.thresholds !== undefined) {
 		// A tier that leaves out its chain keeps the one stored at the same severity.
 		return Effect.succeed(
@@ -210,7 +221,7 @@ const mergeThresholds = (
 		["severity", "threshold", "threshold_upper", "destination_ids"] as const,
 		(key) => patch[key] !== undefined && !echoed[key],
 	)
-	if (legacyKeys.length === 0) return Effect.succeed(Arr.map(doc.thresholds, fitBound))
+	if (legacyKeys.length === 0) return Effect.succeed(Arr.map(doc.thresholds, (tier) => fitBound(tier)))
 	const [only, ...rest] = doc.thresholds
 	if (rest.length > 0) {
 		return Effect.fail(
@@ -220,12 +231,16 @@ const mergeThresholds = (
 			),
 		)
 	}
+	const value = patch.threshold ?? only.value
 	return Effect.succeed(
 		Arr.of({
-			...fitBound(only),
+			...fitBound(only, value),
 			severity: patch.severity ?? only.severity,
-			value: patch.threshold ?? only.value,
-			...(patch.threshold_upper !== undefined ? { upper: patch.threshold_upper } : undefined),
+			value,
+			...Option.match(Option.fromUndefinedOr(patch.threshold_upper), {
+				onNone: () => undefined,
+				onSome: (threshold_upper) => ({ upper: threshold_upper }),
+			}),
 			destinationIds: patch.destination_ids ?? only.destinationIds,
 		}),
 	)
@@ -285,9 +300,11 @@ const mergeUpsertRequest = (
 			// Only an anomaly rule has a signal scope; a patch that omits it keeps the rule's.
 			...(signalType === "anomaly"
 				? { anomalySignals: patch.anomaly_signals ?? doc.anomalySignals ?? [] }
-				: patch.anomaly_signals !== undefined
-					? { anomalySignals: patch.anomaly_signals }
-					: undefined),
+				: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(patch.anomaly_signals), (anomaly_signals) => ({
+							anomalySignals: anomaly_signals,
+						})),
+					)),
 			tags: patch.tags ?? doc.tags,
 			groupBy: patch.group_by !== undefined ? patch.group_by : doc.groupBy,
 			signalType,
@@ -341,7 +358,10 @@ const toV2PreviewResult = (preview: AlertRulePreviewResponse): V2AlertRulePrevie
 			points: Arr.map(item.points, toSnakeKeys),
 		})),
 		would_fire: Arr.map(wouldFire, toSnakeKeys),
-		...(queryTiming === undefined ? undefined : { query_timing: toSnakeKeys(queryTiming) }),
+		...Option.match(Option.fromUndefinedOr(queryTiming), {
+			onNone: () => undefined,
+			onSome: (queryTiming) => ({ query_timing: toSnakeKeys(queryTiming) }),
+		}),
 	}
 }
 
@@ -411,9 +431,26 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 						request,
 					)
 
+					const before = toAuditedRule(current)
+					const after = toAuditedRule(updated)
+					// A comparator or legacy threshold edit can clear stored bounds (`upper` / `recovery_value`)
+					// even when `thresholds` was omitted from the PATCH payload.
+					const boundsCleared =
+						payload.thresholds === undefined &&
+						Arr.some(
+							before.thresholds,
+							(tier, index) =>
+								tier.recovery_value !== after.thresholds[index]?.recovery_value ||
+								(payload.threshold_upper === undefined &&
+									tier.upper !== after.thresholds[index]?.upper),
+						)
+					const auditPayload = boundsCleared
+						? { ...payload, thresholds: after.thresholds }
+						: payload
+
 					yield* recordHttpAudit("alert_rule.updated", {
 						resourceId: updated.id,
-						changes: ruleAuditDiff(payload, toAuditedRule(current), toAuditedRule(updated)),
+						changes: ruleAuditDiff(auditPayload, before, after),
 						metadata: { name: updated.name },
 					})
 
@@ -430,7 +467,10 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 						id: deleted.id,
 						object: "alert_rule" as const,
 						deleted: true as const,
-						...(deleted.txid !== undefined ? { txid: deleted.txid } : undefined),
+						...Option.match(Option.fromUndefinedOr(deleted.txid), {
+							onNone: () => undefined,
+							onSome: (txid) => ({ txid }),
+						}),
 					}
 				}),
 			)
@@ -499,12 +539,13 @@ export const HttpV2AlertRulesLive = HttpApiBuilder.group(MapleApiV2, "alertRules
 					const { cursor: _cursor, limit: _limit, ...filters } = query
 					const response = yield* readModels.listRuleChecks(tenant.orgId, params.id, {
 						...toCamelKeys(filters),
-						...(cursor !== undefined
-							? {
-									beforeTimestamp: cursor[0],
-									beforeGroupKey: cursor[1],
-								}
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(cursor), {
+							onNone: () => undefined,
+							onSome: (cursor) => ({
+								beforeTimestamp: cursor[0],
+								beforeGroupKey: cursor[1],
+							}),
+						}),
 						limit: Num.increment(limit),
 						publicApi: true,
 					})

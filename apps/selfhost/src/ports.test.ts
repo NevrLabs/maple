@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { CancellationReviewQueueProducer, RepoScanQueueProducer, ShareLinkRateLimit, VcsBackfillQueueProducer, VcsSyncQueueProducer } from "@maple/backend/platform/bindings"
-import { SourceMapBucket, SourceMapReadBucket } from "@maple/backend/platform/bindings"
+import { CancellationReviewQueueProducer, RepoScanQueueProducer, ShareLinkRateLimit, VcsBackfillQueueProducer, VcsSyncQueueProducer } from "@maple/backend-platform/bindings"
+import { SourceMapBucket, SourceMapReadBucket } from "@maple/backend-platform/bindings"
 import { Effect, Option, Result } from "effect"
 import { selfhostPorts } from "./ports"
 

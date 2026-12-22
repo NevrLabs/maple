@@ -1,9 +1,9 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { CreateDashboardOutput } from "@maple/domain/mcp-outputs"
+import { CreateDashboardOutput } from "@maple/mcp-outputs"
 import { quoteWhereValue } from "@maple/domain/where-clause"
 import { CurrentMcpTenant } from "../tenant"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
 import {
 	DashboardTemplateParameterKey,
 	PortableDashboardDocument,
@@ -16,12 +16,12 @@ import {
 	getTemplate,
 	unspellableTemplateParameters,
 	unspellableTemplateParametersMessage,
-} from "@maple/backend/dashboard-templates"
+} from "@maple/dashboard-templates"
 import {
 	convertGrafanaDashboardToPortable,
 	isGrafanaDashboardJson,
-} from "@maple/backend/services/dashboards/grafana-dashboard-import"
-import { convertPersesDashboardToPortable } from "@maple/backend/services/dashboards/perses-dashboard-import"
+} from "@maple/backend-observability/dashboards/grafana-dashboard-import"
+import { convertPersesDashboardToPortable } from "@maple/backend-observability/dashboards/perses-dashboard-import"
 import { QUERY_BUILDER_DATA_SOURCES, QUERY_BUILDER_METRIC_TYPES } from "@maple/query-model"
 import { GROUP_BY_TOKENS } from "@maple/query-engine/query-builder"
 import {
@@ -34,8 +34,8 @@ import {
 	makeQueryBuilderBreakdownDataSource,
 	makeQueryBuilderTimeseriesDataSource,
 	makeQueryDraft,
-} from "@maple/backend/dashboard-templates/helpers"
-import type { TemplateParameterValues, WidgetDef } from "@maple/backend/dashboard-templates"
+} from "@maple/dashboard-templates/helpers"
+import type { TemplateParameterValues, WidgetDef } from "@maple/dashboard-templates"
 import { validateDashboardTimeRange } from "../lib/resolve-dashboard-time-range"
 import { MAX_LIST_RANGE_SECONDS, MAX_QUERY_RANGE_SECONDS, formatRangeSeconds } from "@maple/query-engine"
 import { makeRouteDataSource, sanitizeDashboardSections } from "@maple/widgets/dashboard"
@@ -188,8 +188,14 @@ function simpleSpecToWidget(
 		aggregation: metric,
 		whereClause: where,
 		groupBy,
-		...(spec.metric_name === undefined ? undefined : { metricName: spec.metric_name }),
-		...(metricType === undefined ? undefined : { metricType }),
+		...Option.match(Option.fromUndefinedOr(spec.metric_name), {
+			onNone: () => undefined,
+			onSome: (metric_name) => ({ metricName: metric_name }),
+		}),
+		...Option.match(Option.fromUndefinedOr(metricType), {
+			onNone: () => undefined,
+			onSome: (metricType) => ({ metricType }),
+		}),
 	})
 
 	const unit = spec.unit ?? inferUnit(metric)
@@ -333,8 +339,14 @@ const TEMPLATE_IDS = [...Arr.map(DASHBOARD_TEMPLATES, (t) => t.id), "custom"]
 const invalid = (message: string, parameter?: string, example?: string) =>
 	new McpInvalidInputError({
 		message,
-		...(parameter === undefined ? undefined : { parameter }),
-		...(example === undefined ? undefined : { example }),
+		...Option.match(Option.fromUndefinedOr(parameter), {
+			onNone: () => undefined,
+			onSome: (parameter) => ({ parameter }),
+		}),
+		...Option.match(Option.fromUndefinedOr(example), {
+			onNone: () => undefined,
+			onSome: (example) => ({ example }),
+		}),
 	})
 
 /** A Grafana or Perses dashboard as a Maple document, with what the conversion changed. */
@@ -598,7 +610,12 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 					...(portable.sections ? { sections: portable.sections } : undefined),
 					widgets: portable.widgets,
 				},
-				warnings: [...(imported?.warnings ?? []), ...collectDocumentRenderWarnings(portable.widgets)],
+				warnings: [
+					...(imported?.warnings ?? []),
+					...collectDocumentRenderWarnings(portable.widgets, {
+						variableNames: Arr.map(portable.variables ?? [], (v) => v.name),
+					}),
+				],
 			}
 		}),
 		render: ({ draft, warnings }) => ({
@@ -662,17 +679,20 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 				...(validation.ran ? { validation } : undefined),
 				source,
 				...(source === "template" && templateName ? { template: templateName } : undefined),
-				...(imported === undefined
-					? undefined
-					: {
-							importWarnings: [...imported.warnings],
-							...Option.match(Option.fromUndefinedOr(imported.stats), {
-								onNone: () => undefined,
-								onSome: (importStats) => ({ importStats }),
-							}),
+				...Option.match(Option.fromUndefinedOr(imported), {
+					onNone: () => undefined,
+					onSome: (imported) => ({
+						importWarnings: [...imported.warnings],
+						...Option.match(Option.fromUndefinedOr(imported.stats), {
+							onNone: () => undefined,
+							onSome: (importStats) => ({ importStats }),
 						}),
+					}),
+				}),
 				// Advisory across every creation path, including `dashboard_json`.
-				renderWarnings: collectDocumentRenderWarnings(dashboard.widgets),
+				renderWarnings: collectDocumentRenderWarnings(dashboard.widgets, {
+					variableNames: Arr.map(dashboard.variables ?? [], (v) => v.name),
+				}),
 			}
 		}),
 		render: (output) => {

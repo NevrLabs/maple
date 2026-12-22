@@ -11,7 +11,7 @@ import { Label } from "@maple/views/kit/Label"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { SearchInput } from "@maple/views/kit/SearchInput"
 import { SwitchControl } from "@maple/views/kit/Switch"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { AsyncResult } from "effect/reactivity"
 import { type DetectedModel, detectLookup } from "../model/kit/detected-models"
@@ -23,6 +23,7 @@ import { ListToolbar, ToolbarCount } from "../../../kit/ListToolbar"
 import { SignalEmptyState } from "../../../kit/SignalEmptyState"
 import type { ListWindow } from "../../../queries/agent-sessions-list"
 import type { Breakdowns, TotalsResult } from "../../../queries/agent-tools"
+import { failureOf } from "../../../queries/result"
 import { AgentSessionsTabs, matchRead } from "../Parts"
 import { FiltersRail } from "./ListFilters"
 import { ListSkeleton, SessionsTable } from "./ListTable"
@@ -82,11 +83,15 @@ export const displayedRows = (reads: ListReads): ReadonlyArray<DisplayRow> => {
 	})
 }
 
-/** A next page is there to load (or loading); a failed page stops the paging. */
+/** A next page is there to load (or loading); a failed page waits for Try again. */
 export const hasNextPage = (list: SessionsResult): boolean =>
 	AsyncResult.isSuccess(list) &&
 	(list.value.more._tag === "Available" || list.value.more._tag === "Loading") &&
 	pageRowsOf(list).length < MAX_RETAINED_SESSIONS
+
+/** The next page failed: Try again asks for it, never the sentinel. */
+export const isMoreFailed = (list: SessionsResult): boolean =>
+	AsyncResult.isSuccess(list) && list.value.more._tag === "Failed"
 
 const isLoadingMore = (list: SessionsResult) =>
 	AsyncResult.isSuccess(list) && list.value.more._tag === "Loading"
@@ -145,6 +150,7 @@ const Toolbar = (h: H, model: ListModel, search: ListProps["search"], state: Too
 			size: "sm",
 			className: "w-full max-w-sm",
 			placeholder: "Session or trace ID…",
+			shortcutFocus: "search",
 			value: model.searchInput,
 			onInput: (value) => Msg.ChangedSearchInput({ value }),
 			onClear: Msg.ChangedSearchInput({ value: "" }),
@@ -164,8 +170,8 @@ const Toolbar = (h: H, model: ListModel, search: ListProps["search"], state: Too
 								inputId: "agent-sessions-errors-input",
 								isChecked: search.hasErrors === true,
 								labelledBy: ERRORS_LABEL_ID,
-								className:
-									"[--thumb-size:--spacing(3.5)] data-checked:bg-severity-error sm:[--thumb-size:--spacing(3.5)]",
+								size: "sm",
+								className: "data-checked:bg-severity-error",
 								onToggle: Msg.ToggledErrorsOnly(),
 							}),
 							"With errors",
@@ -180,9 +186,6 @@ const Toolbar = (h: H, model: ListModel, search: ListProps["search"], state: Too
 				),
 		],
 	})
-
-const failureOf = (result: SessionsResult) =>
-	AsyncResult.isFailure(result) ? Option.getOrUndefined(AsyncResult.error(result)) : undefined
 
 const ListArea = (h: H, model: ListModel, props: ListProps, reads: ListReads, nowMs: number) =>
 	matchRead(reads.list, {
@@ -214,6 +217,7 @@ const ListArea = (h: H, model: ListModel, props: ListProps, reads: ListReads, no
 				context: { nowMs, timeZone: props.context.timeZone, detect: detectOf(reads) },
 				hasMore: hasNextPage(reads.list),
 				isLoadingMore: isLoadingMore(reads.list),
+				isMoreFailed: isMoreFailed(reads.list),
 				isCapped: rows.length >= MAX_RETAINED_SESSIONS,
 				window: model.listWindow,
 				endKey: listEndKey(reads.list),
@@ -222,6 +226,7 @@ const ListArea = (h: H, model: ListModel, props: ListProps, reads: ListReads, no
 				onRowClick: (url) => Msg.ClickedSessionRow({ url }),
 				onWindow: (window) => Msg.ChangedListWindow({ window }),
 				onReachEnd: Msg.ReachedListEnd(),
+				onRetryMore: Msg.ClickedRetryMore(),
 			})
 		},
 	})
@@ -254,7 +259,7 @@ export const ListView = (h: H, model: ListModel, props: ListProps, reads: ListRe
 						evaluators: valueOf(reads.evaluators) ?? [],
 					},
 					reads.facets,
-					failureOf(reads.list),
+					failureOf(reads.list) ?? undefined,
 				),
 			),
 			tabs: AgentSessionsTabs(h, {
@@ -268,7 +273,6 @@ export const ListView = (h: H, model: ListModel, props: ListProps, reads: ListRe
 				isWaiting: reads.list.waiting || AsyncResult.isInitial(reads.list),
 				isFailed: AsyncResult.isFailure(reads.list),
 			}),
-			scrollClassName: "pt-0",
 			rails: railSheetsOf(props, Msg.ClosedRailSheet()),
 		},
 		[ListArea(h, model, props, reads, nowMs)],

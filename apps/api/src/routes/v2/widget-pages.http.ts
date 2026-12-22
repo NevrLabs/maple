@@ -9,13 +9,13 @@ import {
 	displayGroup,
 	formatSignalMetric,
 	formatThresholdSummary,
-} from "@maple/backend/services/alerts/alert-formatting"
-import { resolveSignalDisplay } from "@maple/backend/services/alerts/alert-signal-display"
-import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
-import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
+} from "@maple/backend-notifications/alert-formatting"
+import { resolveSignalDisplay } from "@maple/backend-notifications/alert-signal-display"
+import { AlertIncidentAckService } from "@maple/backend-alerting/AlertIncidentAckService"
+import { AlertIncidentPagesService } from "@maple/backend-alerting/AlertIncidentPagesService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
 import { loadIncidentEscalations, type IncidentEscalations } from "./incident-escalations"
 
 /** How a person without a name in the directory reads on a widget row. */
@@ -75,6 +75,11 @@ export const HttpV2WidgetPagesLive = HttpApiBuilder.group(MapleApiV2, "widgetPag
 		const rowsOf = (orgId: OrgId, viewer: UserId, docs: ReadonlyArray<AlertIncidentDocument>) =>
 			Effect.map(loadIncidentEscalations(readModels, pagesService, orgId, docs), (escalations) =>
 				Arr.map(docs, (doc) => toWidgetPage(doc, escalations, viewer)),
+			)
+
+		const rowOf = (orgId: OrgId, viewer: UserId, doc: AlertIncidentDocument) =>
+			Effect.map(loadIncidentEscalations(readModels, pagesService, orgId, [doc]), (escalations) =>
+				toWidgetPage(doc, escalations, viewer),
 			)
 
 		return handlers
@@ -140,9 +145,7 @@ export const HttpV2WidgetPagesLive = HttpApiBuilder.group(MapleApiV2, "widgetPag
 					if (result.changed) {
 						yield* recordHttpAudit("alert_incident.acknowledged", { resourceId: params.id })
 					}
-					const rows = yield* rowsOf(tenant.orgId, tenant.userId, [result.incident])
-					// oxlint-disable-next-line maple/no-effect-or-die -- the incident was just acknowledged, so its row exists
-					return yield* Effect.fromNullishOr(rows[0]).pipe(Effect.orDie)
+					return yield* rowOf(tenant.orgId, tenant.userId, result.incident)
 				}).pipe(Effect.withSpan("HttpV2WidgetPages.acknowledge")),
 			)
 	}),

@@ -16,7 +16,7 @@ import { StatRail, StatRailItem } from "../../kit/StatRail"
 import { AnalyticsMessage as Message, type FilterKey } from "./messages"
 import type { AiCrawlers } from "./rows"
 import type { Model } from "./Parts"
-import { filtersOf } from "./reads"
+import { CRAWLED_PAGES_LIMIT, filtersOf } from "./reads"
 import { type BreakdownCard, breakdownPanel } from "./Breakdown"
 import { aiEmpty, aiProductCard, contentFormats, crawlerTable, plural, rankingTable } from "./AiParts"
 import { analyticsPanel, CARD_SURFACE, DIALOG_SURFACE } from "./AnalyticsPanel"
@@ -67,6 +67,7 @@ export const crawledPagesCard = (model: Model, crawlers: AiCrawlers): BreakdownC
 		dimensions: [
 			{
 				tab: "Pages read by AI crawlers",
+				limit: CRAWLED_PAGES_LIMIT,
 				rows: Arr.map(crawlers.pages, (page) => ({
 					name: page.path,
 					count: page.requests,
@@ -157,13 +158,12 @@ export const AiTab = (h: H, model: Model, timeZone: string) => {
 				h.div
 					.class("grid gap-3 @min-[560px]/page:grid-cols-2 @min-[880px]/page:grid-cols-3")
 					.children(
-						Arr.map(CARD_PRODUCTS, (product, index) =>
+						Arr.map(CARD_PRODUCTS, (product) =>
 							aiProductCard(
 								h,
 								product,
 								referrals?.get(product.id),
 								crawls?.get(product.id),
-								Num.multiply(Num.remainder(index, 3), 60),
 								clock,
 							),
 						),

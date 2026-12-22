@@ -7,6 +7,7 @@ import { CommandEmpty, CommandListbox, CommandOption } from "@maple/views/kit/Co
 import { Kbd } from "@maple/views/kit/Display"
 import { Icon } from "@maple/views/kit/Icon"
 import { Popover, PopoverEvents, PopoverPortal, PopoverWithTrigger } from "@maple/views/kit/Popover"
+import { popupSurfaceStyles } from "@maple/views/kit/popup-surface.styles"
 import { ScrollArea } from "@maple/views/kit/ScrollArea"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
@@ -14,13 +15,13 @@ import { anchoredPopupMotion } from "@maple/views/kit/overlay/motion"
 import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { IssueSeverityIcon } from "./AlertMarks"
 import { SeverityPickerTrigger, StatePickerTrigger } from "./IssueTriage"
-import { WorkflowRingIcon } from "./WorkflowRing"
+import { WorkflowStateIcon } from "./WorkflowStateIcon"
 
 // A quick-pick menu (Effect UI), as `page/errors/kit/quick-pick`: a popover opened at once with a
 // type-to-filter input, first match highlighted, and one row per choice; a digit picks a row while
 // nothing is typed. The parent owns whether it is drawn; `Closed` and `Picked` end it.
 
-/** A row's mark: a severity's bars or a workflow state's ring. */
+/** A row's mark: a severity's bars or a workflow state's glyph. */
 export const QuickPickIcon = Schema.Union([
 	Schema.TaggedStruct("Severity", { severity: Schema.NullOr(IssueSeverity) }),
 	Schema.TaggedStruct("Workflow", { state: WorkflowState, size: Schema.Number }),
@@ -109,7 +110,7 @@ type H = Html.H<typeof QuickPickMessage.Type>
 const iconOf = (h: H, icon: QuickPickIcon) =>
 	icon._tag === "Severity"
 		? IssueSeverityIcon(h, icon.severity)
-		: WorkflowRingIcon(h, icon.state, icon.size)
+		: WorkflowStateIcon(h, icon.state, icon.size)
 
 export const QuickPick = QuickPickDef.make({
 	init: () => ({ query: "", highlighted: 0 }),
@@ -165,7 +166,7 @@ export const QuickPick = QuickPickDef.make({
 				h,
 				{
 					className:
-						"gap-2 rounded-md px-2 py-1.5 text-xs text-foreground data-disabled:opacity-64",
+						"min-h-8 gap-2 rounded-sm-inset px-2 py-1 text-xs text-foreground data-disabled:opacity-64 sm:min-h-7",
 				},
 				[
 					HStack(h, {
@@ -272,7 +273,8 @@ export const QuickPick = QuickPickDef.make({
 							bare: {
 								positionerClassName: "isolate z-55 outline-none",
 								popupClassName: cn(
-									"w-60 overflow-hidden rounded-xl border bg-popover not-dark:bg-clip-padding text-popover-foreground shadow-popup outline-none",
+									popupSurfaceStyles,
+									"relative w-60 overflow-hidden rounded-lg before:rounded-lg-inset outline-none",
 									anchoredPopupMotion,
 								),
 							},

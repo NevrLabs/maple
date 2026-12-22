@@ -13,14 +13,22 @@ import { kubernetesBreadcrumbs } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraKubernetesNodeSearch } from "../../../route/search"
 import { idSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs, reportSource } from "../../../chrome"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL } from "../../../outbox"
 import { HeroChip, PageHeroParts } from "../../../kit/InfraDetailParts"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadInstallIngestKey, RefreshInfra, ResolveInfraWindow } from "../../../queries/infra"
-import { ListInfraPods, NodeMetric, ReadNodeSeries, ReadNodeSummary } from "../../../queries/kubernetes"
+import {
+	ListInfraPods,
+	NodeMetric,
+	ReadNodeSeries,
+	ReadNodeSummary,
+	RetryInfraPods,
+	RetryNodeSummary,
+} from "../../../queries/kubernetes"
 import { ClickableHeroChip, effectiveTimeSearch } from "../kit/DetailPivots"
 import { InstallModal } from "../kit/InstallModal"
 import {
@@ -42,6 +50,9 @@ export const NodeDetailProps = nativePageProps({ nodeName: Schema.String, search
 export type NodeDetailProps = typeof NodeDetailProps.Type
 
 export const NodeDetailMessage = UiSchema.TaggedEnum({
+	ClosedRailSheet: {},
+	ClickedRetrySummary: {},
+	ClickedRetryPods: {},
 	ClickedOpenInstall: {},
 	ClosedInstall: {},
 	GotLinkedCursor: { message: LinkedCursorMessage },
@@ -181,6 +192,9 @@ const INIT_CHART = Chart.init()
 export const NodeDetailPageNoDeps = NodeDetailDef.make({
 	init: ($) => $.set({ charts: {}, isInstallOpen: false, ...initFrame() }),
 	update: {
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
+		ClickedRetrySummary: ($) => $.run(RetryNodeSummary.make({})),
+		ClickedRetryPods: ($) => $.run(RetryInfraPods.make({})),
 		ClickedOpenInstall: ($) => $.evolve({ isInstallOpen: true }),
 		ClosedInstall: ($) => $.evolve({ isInstallOpen: false }),
 		GotLinkedCursor: ($, { message }) =>
@@ -208,6 +222,7 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 	},
 	subscriptions: ($) => [
 		reportBreadcrumbs(kubernetesBreadcrumbs("nodes", $.props.search, [{ label: $.props.nodeName }])),
+		reportRails(CONTEXT_RAIL),
 		reportSource(idSource(valueOf($.queries.summary)?.sourceId ?? "")),
 	],
 	view: (h, model) => {
@@ -254,55 +269,57 @@ export const NodeDetailPageNoDeps = NodeDetailDef.make({
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: false,
 						messages: Msg,
 					}),
+					rails: railSheetsOf(h.props, Msg.ClosedRailSheet()),
 					rightPanel: RightPanel(h, {
 						nodeName: props.nodeName,
 						cluster,
 						summary: queries.summary,
 						timeSearch,
 					}),
+					gap: "md",
 				},
 				[
-					h.div.class("space-y-6").children(
-						hero.body,
-						SummaryArea(h, queries.summary),
-						MetricsArea(h, {
-							nodeName: props.nodeName,
-							cluster,
+					SummaryArea(h, queries.summary, Msg.ClickedRetrySummary()),
+					MetricsArea(h, {
+						nodeName: props.nodeName,
+						cluster,
+						timeSearch,
+						summary,
+						series: {
+							cpu_utilization: queries.cpu_utilization,
+							memory_utilization: queries.memory_utilization,
+							cpu_usage: queries.cpu_usage,
+							memory_usage: queries.memory_usage,
+							uptime: queries.uptime,
+						},
+						charts: model.charts,
+						initChart: INIT_CHART,
+						theme:
+							AsyncResult.isSuccess(queries.themeColors) && isChartReady
+								? queries.themeColors.value
+								: null,
+						runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
+						timeZone: props.context.timeZone,
+						onOpenInstall: Msg.ClickedOpenInstall(),
+						onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
+						onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
+						onRetry: Msg.ClickedReload(),
+					}),
+					PodsOnNode(
+						h,
+						{
 							timeSearch,
-							summary,
-							series: {
-								cpu_utilization: queries.cpu_utilization,
-								memory_utilization: queries.memory_utilization,
-								cpu_usage: queries.cpu_usage,
-								memory_usage: queries.memory_usage,
-								uptime: queries.uptime,
-							},
-							charts: model.charts,
-							initChart: INIT_CHART,
-							theme:
-								AsyncResult.isSuccess(queries.themeColors) && isChartReady
-									? queries.themeColors.value
-									: null,
-							runtime: isChartReady ? ChartRuntime.Ready() : ChartRuntime.Loading(),
+							referenceTime: window?.window.endTime ?? "",
+							nowMs: window?.nowMs ?? 0,
 							timeZone: props.context.timeZone,
-							onOpenInstall: Msg.ClickedOpenInstall(),
-							onChart: (metric, message) => Msg.GotChartMessage({ metric, message }),
-							onLinkedCursor: (message) => Msg.GotLinkedCursor({ message }),
-						}),
-						PodsOnNode(
-							h,
-							{
-								timeSearch,
-								referenceTime: window?.window.endTime ?? "",
-								nowMs: window?.nowMs ?? 0,
-								timeZone: props.context.timeZone,
-							},
-							queries.pods,
-						),
+							onRetry: Msg.ClickedRetryPods(),
+						},
+						queries.pods,
 					),
 					InstallModal(h, {
 						key: "infra-node-install",
@@ -326,6 +343,8 @@ export const NodeDetailPage = NodeDetailPageNoDeps.pipe(
 		ReadNodeSummary.layer,
 		ListInfraPods.layer,
 		ReadNodeSeries.layer,
+		RetryNodeSummary.layer,
+		RetryInfraPods.layer,
 		ReadInstallIngestKey.layer,
 		LoadChartRuntime.layer,
 		ReadThemeColors.layer,

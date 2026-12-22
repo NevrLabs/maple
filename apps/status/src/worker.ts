@@ -8,19 +8,21 @@
 import {
 	MapleStack,
 	mapleWorkerProps,
+	optionalDomain,
 	StatusSnapshotsBucket,
 	StatusSnapshotsKv,
 } from "@maple/infra/cloudflare"
+import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { selfObservabilityEnv } from "@maple/infra/env"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Clock, Effect } from "effect"
+import { Clock, Effect, Option } from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { FetchHttpClient, HttpClient, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { handleRequest, sharedHostMatcher } from "./handler"
-import { nativeOgImage } from "./og-image"
 import { nativeStorage } from "./storage"
 
 /** `__ALCHEMY_RUNTIME__` folds to `true` in the bundle, so the stack-side branch is tree-shaken. */
@@ -34,10 +36,14 @@ const props = Effect.gen(function* () {
 		// The status domain serves `/s/<org key>/<slug>`; every other host but workers.dev is a custom domain.
 		env: {
 			...env,
-			...(stack.domains.status === undefined ? undefined : { MAPLE_STATUS_HOST: stack.domains.status }),
+			...Option.match(Option.fromUndefinedOr(stack.domains.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ MAPLE_STATUS_HOST: status }),
+			}),
 		},
 		// Pages are served at `/s/<org key>/<slug>`; prd and previews on their status domain, dev stages on workers.dev.
-		...(stack.domains.status === undefined ? undefined : { domain: stack.domains.status }),
+		...optionalDomain(stack.domains.status),
+		build: mapleWorkerBuild(),
 		workersDev: true,
 		// The link preview's fonts, as Data modules: this Worker has no static assets.
 		rules: [{ globs: ["**/*.ttf"] }],
@@ -62,6 +68,8 @@ export default class StatusWorker extends Cloudflare.Worker<StatusWorker>()(
 		})
 		// Fetches the page's logo for its link preview; nothing in Maple.
 		const httpClient = yield* HttpClient.HttpClient
+		// Lazy-loaded so Node importing the stack for plan/destroy never evaluates `.ttf` font assets.
+		const ogImageModule = yield* cachedRecoverable(Effect.promise(() => import("./og-image")))
 
 		return {
 			fetch: Effect.gen(function* () {
@@ -85,7 +93,10 @@ export default class StatusWorker extends Cloudflare.Worker<StatusWorker>()(
 					storage,
 					nowMs,
 					randomId: () => SecureRandom.uuidV4Unsafe(),
-					ogImage: nativeOgImage(caches.open("status-og"), httpClient),
+					ogImage: (key, card) =>
+						Effect.flatMap(ogImageModule, ({ nativeOgImage }) =>
+							nativeOgImage(caches.open("status-og"), httpClient)(key, card),
+						),
 					isSharedHost: sharedHostMatcher(
 						typeof workerEnv.MAPLE_STATUS_HOST === "string" ? workerEnv.MAPLE_STATUS_HOST : null,
 					),

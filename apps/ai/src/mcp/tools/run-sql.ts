@@ -1,5 +1,5 @@
 import { McpInvalidInputError, McpQueryBudgetError, McpQueryError, type McpToolRegistrar } from "./types"
-import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { Number as Num, Effect, Schema, Array as Arr, Record as Rec, String as Str, Option } from "effect"
 import { RawSqlValidationError } from "@maple/domain/http"
 import { WarehouseInvalidSqlError } from "@maple/domain/http/warehouse-errors"
 import { CurrentMcpTenant } from "../tenant"
@@ -12,10 +12,7 @@ import { MAX_RAW_SQL_RESULT_ROWS, maskLiteralsAndComments } from "@maple/domain/
 import { rawSqlErrorText } from "../lib/raw-sql-error-text"
 import { withTraceIndexSeek } from "../lib/trace-seek"
 import { doc, type NextCall } from "../lib/tool-doc"
-import {
-	listWarehouseTables,
-	suggestWarehouseTables,
-} from "@maple/backend/services/warehouse/warehouse-catalog"
+import { listWarehouseTables, suggestWarehouseTables } from "@maple/backend-core/warehouse/warehouse-catalog"
 import {
 	identifierText,
 	type IdentifierRewrite,
@@ -31,6 +28,7 @@ import {
 	fixOrgFilterOr,
 	guardSelectStar,
 	orgFilterHint,
+	rewritePrewhere,
 } from "../lib/sql-fixes"
 import { attributeScanOf, checkAttributeScanBudget, withLowerBound } from "../lib/run-sql-span-budget"
 
@@ -245,6 +243,7 @@ const runSqlDescription =
 	"Rollups (*_hourly/*_minutely) keep time in Hour/Minute and counts in SpanCount; merge their AggregateFunction columns. " +
 	"Compare timestamps to 'YYYY-MM-DD HH:MM:SS', not ISO T/Z strings; bucket with toStartOfInterval. " +
 	"Call describe_warehouse_tables for a table's columns, units and enum casing before guessing names. " +
+	"Freshly ingested telemetry takes ~30s to appear in SQL queries. " +
 	"It cannot reach databases or APIs the org connected as data sources: query_data_source does, for an org that has them."
 
 /** Twelve significant digits: hides binary float noise (8282.599999999999) without losing real precision. */
@@ -307,6 +306,23 @@ export const withRollupHintOnBudget = (
 			})
 		: error
 
+const CORRELATED_SUBQUERY_HINT =
+	"A subquery cannot use the outer query's columns. If it only names its own table, that table also has an alias " +
+	"in this statement, and the alias replaces the table's name everywhere: give the inner read an alias of its own " +
+	"(`FROM traces AS inner_traces`) and write its columns as `inner_traces.TraceId`."
+
+/** The warehouse reports a clash of table name and alias as a correlated subquery the SQL does not show. */
+const withAliasHintOnCorrelated = (
+	error: McpQueryError | McpQueryBudgetError,
+): McpQueryError | McpQueryBudgetError =>
+	isQueryError(error) && /correlated subquer/i.test(error.message)
+		? new McpQueryError({
+				message: `${error.message}\n\n${CORRELATED_SUBQUERY_HINT}`,
+				pipeName: error.pipeName,
+				cause: error.cause,
+			})
+		: error
+
 /**
  * SQL the database rejected as written (a typo, `StatusCode = 2` on a String column) is the
  * caller's to fix: an expected 400, not a query failure that opens an error issue.
@@ -358,7 +374,11 @@ const narrowedRunSql = (
 			NARROWED_WHY,
 		)
 	const sql = withLowerBound(params.sql, window.startTime)
-	return sql === undefined ? undefined : doc.next("run_sql", { sql, limit: params.limit }, NARROWED_WHY)
+	return Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(sql), (sql) =>
+			doc.next("run_sql", { sql, limit: params.limit }, NARROWED_WHY),
+		),
+	)
 }
 
 /** Says which query a failure belongs to when the server already rewrote the agent's SQL. */
@@ -465,9 +485,11 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 				)
 
 			// Aggregate states are bytes no client can read; leave them out before the first run.
+			// Managed warehouse tables are wrapped in org-scoped subqueries where PREWHERE is illegal.
 			const guarded = guardSelectStar(params.sql)
-			const sql = guarded?.sql ?? params.sql
-			const initial = guarded?.rewrites ?? []
+			const prewhereFixed = rewritePrewhere(guarded?.sql ?? params.sql)
+			const sql = prewhereFixed?.sql ?? guarded?.sql ?? params.sql
+			const initial = [...(guarded?.rewrites ?? []), ...(prewhereFixed?.rewrites ?? [])]
 
 			// A raw attribute scan too large for the time limit fails now, naming a window that fits.
 			const scan = attributeScanOf(sql, {
@@ -482,7 +504,10 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 				return yield* new McpInvalidInputError({
 					message,
 					parameter: scan.literalWindow ? "sql" : "start_time",
-					...(next === undefined ? undefined : { next: [next] }),
+					...Option.match(Option.fromUndefinedOr(next), {
+						onNone: () => undefined,
+						onSome: (next) => ({ next: [next] }),
+					}),
 				})
 			}
 
@@ -519,11 +544,15 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 								// Execution failures surface the warehouse message so the agent can fix the SQL,
 								// plus the real table (or column) names when the one it named does not exist:
 								// the warehouse message never says what they are.
-								withRollupHintOnBudget(
-									withColumnListOnUnknownColumn(sql)(
-										withTableListOnUnknownTable(
-											withCallerErrorText(rewrites)(toMcpQueryError("run_sql")(error)),
-											sql,
+								withAliasHintOnCorrelated(
+									withRollupHintOnBudget(
+										withColumnListOnUnknownColumn(sql)(
+											withTableListOnUnknownTable(
+												withCallerErrorText(rewrites)(
+													toMcpQueryError("run_sql")(error),
+												),
+												sql,
+											),
 										),
 									),
 								),
@@ -555,7 +584,10 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 				!limitedWithinCap(params.sql)
 					? { atRowCap: true }
 					: undefined),
-				...(limit === undefined ? undefined : { limit }),
+				...Option.match(Option.fromUndefinedOr(limit), {
+					onNone: () => undefined,
+					onSome: (limit) => ({ limit }),
+				}),
 				...(rewrites.length === 0 ? undefined : { rewrites: [...rewrites] }),
 				...(params.show_sql === true ? { expandedSql } : undefined),
 				...(rowCount === 0 ? managedOnlyTablesOf(sql) : undefined),
@@ -598,20 +630,18 @@ export function registerRunSqlTool(server: McpToolRegistrar) {
 					? {
 							empty: {
 								message: "No rows returned.",
-								...(output.managedOnlyTables === undefined
-									? undefined
-									: {
-											hints: [
-												`${Arr.join(output.managedOnlyTables, ", ")} is filled only in Maple's managed warehouse; if this org runs its own ClickHouse, run_sql reads that cluster, where it stays empty.${
-													Arr.contains(
-														output.managedOnlyTables,
-														"search_console_daily",
-													)
-														? " search_console_queries and search_console_pages read it on any setup."
-														: ""
-												}`,
-											],
-										}),
+								...Option.match(Option.fromUndefinedOr(output.managedOnlyTables), {
+									onNone: () => undefined,
+									onSome: (managedOnlyTables) => ({
+										hints: [
+											`${Arr.join(managedOnlyTables, ", ")} is filled only in Maple's managed warehouse; if this org runs its own ClickHouse, run_sql reads that cluster, where it stays empty.${
+												Arr.contains(managedOnlyTables, "search_console_daily")
+													? " search_console_queries and search_console_pages read it on any setup."
+													: ""
+											}`,
+										],
+									}),
+								}),
 							},
 						}
 					: undefined),

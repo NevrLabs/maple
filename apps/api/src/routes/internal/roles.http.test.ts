@@ -12,12 +12,12 @@ import {
 	RolesApiGroup,
 	UserId,
 } from "@maple/domain/http"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { AuditLogService, type AuditLogRecordInput } from "@maple/backend/services/audit/AuditLogService"
-import { RolesService } from "@maple/backend/services/roles/RolesService"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { AuditLogService, type AuditLogRecordInput } from "@maple/backend-core/audit/AuditLogService"
+import { RolesService } from "@/services/roles/RolesService"
 import { HttpRolesLive } from "./roles.http"
 
 class RolesOnlyApi extends HttpApi.make("MapleInternalApi")
@@ -85,8 +85,14 @@ const makeHarness = (role: string) => {
 				() =>
 					void audited.push({
 						action: input.action,
-						...(input.metadata === undefined ? undefined : { metadata: input.metadata }),
-						...(input.changes !== undefined ? { changes: input.changes } : undefined),
+						...Option.match(Option.fromUndefinedOr(input.metadata), {
+							onNone: () => undefined,
+							onSome: (metadata) => ({ metadata }),
+						}),
+						...Option.match(Option.fromUndefinedOr(input.changes), {
+							onNone: () => undefined,
+							onSome: (changes) => ({ changes }),
+						}),
 					}),
 			),
 		list: () => Effect.die("unused"),

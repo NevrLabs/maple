@@ -2,11 +2,11 @@
  * SLOs: a target share of good entry-point spans for one service over a rolling window, with a
  * hidden burn-rate alert rule. Anyone may read them; writes need `alerts:manage`, like the REST routes.
  */
-import { Effect, Order, Result, Schema, Array as Arr } from "effect"
-import { type SloConfigRow, type SloListRow } from "@maple/domain/mcp-outputs"
+import { Effect, Order, Result, Schema, Array as Arr, Option } from "effect"
+import { type SloConfigRow, type SloListRow } from "@maple/mcp-outputs"
 import type { AlertDestinationId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
-import { SlosService } from "@maple/backend/services/slos/SlosService"
+import { SlosService } from "@maple/backend-alerting/slos/SlosService"
 import { McpInvalidInputError, McpUnavailableError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { warehouseReadToMcpHandlers } from "../lib/map-warehouse-error"
@@ -71,9 +71,18 @@ const alertingInput = Effect.fnUntraced(function* (params: {
 		return undefined
 	}
 	return {
-		...(params.alerting_enabled === undefined ? undefined : { enabled: params.alerting_enabled }),
-		...(critical === undefined ? undefined : { criticalDestinationIds: critical }),
-		...(warning === undefined ? undefined : { warningDestinationIds: warning }),
+		...Option.match(Option.fromUndefinedOr(params.alerting_enabled), {
+			onNone: () => undefined,
+			onSome: (alerting_enabled) => ({ enabled: alerting_enabled }),
+		}),
+		...Option.match(Option.fromUndefinedOr(critical), {
+			onNone: () => undefined,
+			onSome: (critical) => ({ criticalDestinationIds: critical }),
+		}),
+		...Option.match(Option.fromUndefinedOr(warning), {
+			onNone: () => undefined,
+			onSome: (warning) => ({ warningDestinationIds: warning }),
+		}),
 	}
 })
 
@@ -214,7 +223,10 @@ export function registerSloTools(server: McpToolRegistrar) {
 			return {
 				slos: sorted,
 				total: sorted.length,
-				...(params.service === undefined ? undefined : { serviceFilter: params.service }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ serviceFilter: service }),
+				}),
 			}
 		}),
 		render: (output) => ({
@@ -351,7 +363,12 @@ export function registerSloTools(server: McpToolRegistrar) {
 					...ruleNext(output.slo),
 					doc.next(
 						"diagnose_service",
-						{ service: output.slo.serviceName },
+						{
+							service: output.slo.serviceName,
+							// The tool reads one environment; an SLO over several is diagnosed across all.
+							environment:
+								output.slo.environments.length === 1 ? output.slo.environments[0] : undefined,
+						},
 						`what is wrong with ${output.slo.serviceName}`,
 					),
 				],
@@ -392,14 +409,22 @@ export function registerSloTools(server: McpToolRegistrar) {
 						serviceName: params.service,
 						sli,
 						targetPercent: params.target_percent,
-						...(params.description === undefined
-							? undefined
-							: { description: params.description }),
-						...(params.environments === undefined
-							? undefined
-							: { environments: params.environments }),
-						...(windowDays === undefined ? undefined : { windowDays }),
-						...(alerting === undefined ? undefined : { alerting }),
+						...Option.match(Option.fromUndefinedOr(params.description), {
+							onNone: () => undefined,
+							onSome: (description) => ({ description }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.environments), {
+							onNone: () => undefined,
+							onSome: (environments) => ({ environments }),
+						}),
+						...Option.match(Option.fromUndefinedOr(windowDays), {
+							onNone: () => undefined,
+							onSome: (windowDays) => ({ windowDays }),
+						}),
+						...Option.match(Option.fromUndefinedOr(alerting), {
+							onNone: () => undefined,
+							onSome: (alerting) => ({ alerting }),
+						}),
 						createdBy: tenant.userId,
 					})
 					.pipe(Effect.mapError(toMcpSloError(TOOL)))
@@ -435,22 +460,41 @@ export function registerSloTools(server: McpToolRegistrar) {
 				const alerting = yield* alertingInput(params)
 				const updated = yield* service
 					.update(tenant.orgId, current.id, {
-						...(params.name === undefined ? undefined : { name: params.name }),
+						...Option.match(Option.fromUndefinedOr(params.name), {
+							onNone: () => undefined,
+							onSome: (name) => ({ name }),
+						}),
 						...(params.clear_description === true
 							? { description: null }
-							: params.description === undefined
-								? undefined
-								: { description: params.description }),
-						...(params.service === undefined ? undefined : { serviceName: params.service }),
-						...(params.environments === undefined
-							? undefined
-							: { environments: params.environments }),
-						...(sli === undefined ? undefined : { sli }),
-						...(params.target_percent === undefined
-							? undefined
-							: { targetPercent: params.target_percent }),
-						...(windowDays === undefined ? undefined : { windowDays }),
-						...(alerting === undefined ? undefined : { alerting }),
+							: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(params.description), (description) => ({
+										description,
+									})),
+								)),
+						...Option.match(Option.fromUndefinedOr(params.service), {
+							onNone: () => undefined,
+							onSome: (service) => ({ serviceName: service }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.environments), {
+							onNone: () => undefined,
+							onSome: (environments) => ({ environments }),
+						}),
+						...Option.match(Option.fromUndefinedOr(sli), {
+							onNone: () => undefined,
+							onSome: (sli) => ({ sli }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.target_percent), {
+							onNone: () => undefined,
+							onSome: (target_percent) => ({ targetPercent: target_percent }),
+						}),
+						...Option.match(Option.fromUndefinedOr(windowDays), {
+							onNone: () => undefined,
+							onSome: (windowDays) => ({ windowDays }),
+						}),
+						...Option.match(Option.fromUndefinedOr(alerting), {
+							onNone: () => undefined,
+							onSome: (alerting) => ({ alerting }),
+						}),
 						updatedBy: tenant.userId,
 					})
 					.pipe(Effect.mapError(toMcpSloError(TOOL)))

@@ -12,12 +12,12 @@ import {
 	V2ParameterInvalid,
 	type V2IngestRule,
 } from "@maple/domain/http/v2"
-import { Number as Num, Clock, Effect, Schema, Array as Arr } from "effect"
-import { timestampMs } from "@maple/backend/platform/time"
+import { Number as Num, Clock, Effect, Schema, Array as Arr, Option } from "effect"
+import { timestampMs } from "@maple/backend-platform/time"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { IngestRuleService } from "@maple/backend/services/org/IngestRuleService"
-import { IngestRulePreviewService } from "@maple/backend/services/org/IngestRulePreviewService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { IngestRuleService } from "@maple/backend-core/org/IngestRuleService"
+import { IngestRulePreviewService } from "@maple/backend-core/org/IngestRulePreviewService"
 import { diffAuditChanges, pickPresentFields } from "@/routes/v2/audit-changes"
 
 const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
@@ -230,8 +230,14 @@ export const HttpV2IngestRulesLive = HttpApiBuilder.group(MapleApiV2, "ingestRul
 					yield* requireRuleWrite(tenant)
 					const created = yield* service.create(tenant.orgId, {
 						name: payload.name,
-						...(payload.enabled === undefined ? undefined : { enabled: payload.enabled }),
-						...(payload.position === undefined ? undefined : { position: payload.position }),
+						...Option.match(Option.fromUndefinedOr(payload.enabled), {
+							onNone: () => undefined,
+							onSome: (enabled) => ({ enabled }),
+						}),
+						...Option.match(Option.fromUndefinedOr(payload.position), {
+							onNone: () => undefined,
+							onSome: (position) => ({ position }),
+						}),
 						spec: {
 							signals: payload.signals,
 							conditions: payload.conditions ?? [],

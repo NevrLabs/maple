@@ -6,6 +6,7 @@
 // asserted — see `serviceMapEdgeJoinQuery` for why that distinction earned its
 // own paragraph.
 
+import { SERVICE_EDGE_ROW_LIMIT } from "@maple/domain/query-engine"
 import { finiteOrZero } from "./format"
 import { utcHourCeil, utcHourFloor } from "./query-helpers"
 import {
@@ -28,7 +29,7 @@ import {
 	EXTERNAL_TARGET_TYPE_SQL,
 } from "@maple/domain/tinybird/external-edge-sql"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
-import { Number as Num, type DateTime, Schema, Effect } from "effect"
+import { Number as Num, type DateTime, Schema, Effect, Option } from "effect"
 import { utcAsWireString } from "./utc-bridge"
 import { compile, type CompiledQuery } from "@maple-dev/effect-orm/clickhouse"
 import { defineCondFn, defineFn } from "@maple-dev/effect-orm/clickhouse"
@@ -288,11 +289,7 @@ export function serviceDependenciesSQL(
 // Output shape matches `ServiceDependenciesOutput` so callers can reuse the
 // same row-transform code.
 
-/**
- * Rows each edge read returns at most, busiest first. A read that returns this many may have
- * dropped quieter edges, and nothing in its rows says so.
- */
-export const SERVICE_EDGE_ROW_LIMIT = 200
+export { SERVICE_EDGE_ROW_LIMIT }
 
 export interface ServiceDependenciesForServiceOpts {
 	serviceName: string
@@ -871,7 +868,11 @@ const signaturesHourlyFilters = (
 	// `undefined` = unscoped; `''` is a real value (the legacy/unknown node).
 	// Collapse sealed hex → sentinel so a `dbNamespace: "hyperdrive"` filter also
 	// matches pre-migration rows that still carry the raw Hyperdrive config ID.
-	params.dbNamespace !== undefined ? collapseHyperdriveNs($.DbNamespace).eq(params.dbNamespace) : undefined,
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(params.dbNamespace), (dbNamespace) =>
+			collapseHyperdriveNs($.DbNamespace).eq(dbNamespace),
+		),
+	),
 	params.sourceService ? $.ServiceName.eq(params.sourceService) : undefined,
 	params.deploymentEnv ? $.DeploymentEnv.eq(params.deploymentEnv) : undefined,
 ]
@@ -904,7 +905,11 @@ const serviceDbRawFilters = (
 	$.ServiceName.neq(""),
 	dbSystemExpr().eq(canonicalDbSystem(params.dbSystem)),
 	// Same undefined-vs-'' semantics as `signaturesHourlyFilters`.
-	params.dbNamespace !== undefined ? dbNamespaceExpr($).eq(params.dbNamespace) : undefined,
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(params.dbNamespace), (dbNamespace) =>
+			dbNamespaceExpr($).eq(dbNamespace),
+		),
+	),
 	params.sourceService ? $.ServiceName.eq(params.sourceService) : undefined,
 	params.deploymentEnv ? deploymentEnvExpr($.ResourceAttributes).eq(params.deploymentEnv) : undefined,
 ]

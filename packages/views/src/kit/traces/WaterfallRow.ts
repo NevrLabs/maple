@@ -1,7 +1,7 @@
 import type { Html } from "effect/ui/html"
 import { cacheResultStyles, getCacheInfo } from "@maple/ui/lib/cache"
 import { CLOUDFLARE_ACCENT_CLASS } from "@maple/ui/lib/cloud-platforms/accents"
-import { getServiceColor } from "@maple/ui/lib/colors"
+import { getServiceColor, getServiceInk } from "@maple/ui/lib/colors"
 import { formatDuration } from "@maple/ui/lib/format"
 import { getHttpInfo, httpStatusTone } from "@maple/ui/lib/http"
 import { getSpanKindLabel } from "@maple/ui/lib/span-kind"
@@ -24,6 +24,7 @@ import { countDescendants, type TreeRow, treeLevel } from "../../traces/waterfal
 import { typographyClass } from "../typography.helpers"
 import { Badge } from "../Display"
 import { HttpMethodBadge } from "../HttpMethodBadge"
+import { DisclosureChevron } from "../DisclosureChevron"
 import { Icon } from "../Icon"
 import { IconButton } from "../IconButton"
 import { Pressable } from "../Pressable"
@@ -129,11 +130,13 @@ const Toggle = <M>(h: Html.H<M>, span: SpanNodeData, isExpanded: boolean, events
 						label: isExpanded ? "Collapse span" : "Expand span",
 						size: "icon-2xs",
 						variant: "ghost-muted",
-						className: "z-10",
+						className: "z-10 after:absolute after:size-6",
 						hasTooltip: false,
 					},
-					[Icon(h, isExpanded ? "ChevronDownIcon" : "ChevronRightIcon", { className: "size-3.5" })],
-				).on("click", events.clickedToggle(span.spanId))
+					[DisclosureChevron(h, { isOpen: isExpanded, className: "size-3.5" })],
+				)
+					.attr("aria-expanded", isExpanded ? "true" : "false")
+					.on("click", events.clickedToggle(span.spanId))
 			: h.span.attrs({
 					class: leafMark(span.statusCode),
 					title: span.statusCode === "" ? "Unset" : span.statusCode,
@@ -237,7 +240,7 @@ const MissingRow = <M>(h: Html.H<M>, row: TreeRow, ctx: RowContext, events: Wate
 				TruncatedId(h, {
 					value: span.spanId,
 					kind: "span",
-					className: "w-16 text-right text-3xs text-foreground-faint truncate",
+					className: "w-16 text-right text-3xs text-foreground-subtle truncate",
 				}),
 				h.div.class("w-14"),
 			),
@@ -276,7 +279,7 @@ const ServiceEntry = <M>(h: Html.H<M>, row: TreeRow) => {
 				h.span
 					.class("hidden shrink-0 text-foreground-subtle @min-[720px]/row:inline")
 					.children(getSpanKindLabel(span.spanKind)),
-			]).attr("style", styleText({ color: getServiceColor(span.serviceName) })),
+			]).attr("style", styleText({ color: getServiceInk(span.serviceName) })),
 		),
 	]
 }
@@ -544,7 +547,7 @@ export const WaterfallRow = <M>(
 	})
 		.on("click", events.clickedRow(span.spanId))
 		.children(
-			Pressable(h, { label: span.spanName, stretched: true }).on(
+			Pressable(h, { label: span.spanName, stretched: true, isSelected: ctx.isSelected }).on(
 				"click",
 				events.clickedRow(span.spanId),
 			),

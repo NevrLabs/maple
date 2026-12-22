@@ -1,8 +1,8 @@
 import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
 import { Effect, Option } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
-import { Env } from "@maple/backend/platform/Env"
-import { makeOidcSigner, type OidcSigner, oidcDiscovery } from "@maple/backend/services/integrations/aws/oidc"
+import { Env } from "@maple/backend-platform/Env"
+import { makeOidcSigner, type OidcSigner, oidcDiscovery } from "@maple/backend-integrations/aws/oidc"
 
 /**
  * Maple's OIDC issuer for model endpoints, `{MAPLE_API_BASE_URL}/oidc/models`: a gateway (or a

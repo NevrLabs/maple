@@ -25,29 +25,29 @@ import {
 } from "@maple/domain/http"
 import { AlertRuleId } from "@maple/primitives"
 import * as Policy from "@maple/domain/policy"
-import { alertChartId } from "@maple/backend/platform/signed-ids"
+import { alertChartId } from "@maple/backend-platform/signed-ids"
 import { DashboardPublicId, DashboardTemplatePublicId, MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb, executeSql, queryFirstRow } from "@maple/backend/testing/test-pglite"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb, executeSql, queryFirstRow } from "@maple/backend-testing/test-pglite"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
 	TelemetryServiceStubsLayer,
 	WarehouseServiceStubLayer,
 } from "./v2-test-support"
-import { DashboardWidgetDataService } from "@maple/backend/services/dashboards/DashboardWidgetDataService"
-import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
+import { DashboardWidgetDataService } from "@maple/backend-observability/dashboards/DashboardWidgetDataService"
+import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
 import { HttpV2DashboardsLive } from "./dashboards.http"
 import { HttpV2SharePublicLive } from "./share.http"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
-import { nodeExporterDashboard } from "@maple/backend/services/dashboards/grafana-dashboard-import.fixtures"
-import { ShareRateLimiter } from "@maple/backend/services/auth/ShareRateLimiter"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
+import { nodeExporterDashboard } from "@maple/backend-observability/dashboards/grafana-dashboard-import.fixtures"
+import { ShareRateLimiter } from "@maple/backend-core/auth/ShareRateLimiter"
 
 const freshDb = useFreshTestDb()
 const encodeDashboardPublicId = Schema.encodeUnknownSync(DashboardPublicId)
@@ -108,7 +108,7 @@ const SharePublicLive = HttpV2SharePublicLive.pipe(
 /** `viewer` stands in for a signed-in Clerk session holding those permissions; a self-hosted one holds all. */
 const makeHarness = (viewer?: Policy.Grants) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	// Passthrough unless a test arms a failure: the real store cannot fail a read
 	// on demand, nor keep a share live once its dashboard row is gone.
 	const dashboardGetFailure = Ref.makeUnsafe(Option.none<DashboardGetFailure>())
@@ -215,19 +215,26 @@ const makeHarness = (viewer?: Policy.Grants) => {
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "dashboard-test",
-					...(scopes === undefined ? undefined : { scopes }),
-					...(roles === undefined
-						? undefined
-						: {
-								metadataJson: {
-									source: "maple_cli",
-									roles,
-									deviceName: "laptop",
-									...(permissions === undefined
-										? undefined
-										: { permissions: Policy.encodePermissions(permissions) }),
-								},
-							}),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: {
+								source: "maple_cli",
+								roles,
+								deviceName: "laptop",
+								...Option.match(Option.fromUndefinedOr(permissions), {
+									onNone: () => undefined,
+									onSome: (permissions) => ({
+										permissions: Policy.encodePermissions(permissions),
+									}),
+								}),
+							},
+						}),
+					}),
 				})
 			}),
 		)
@@ -248,10 +255,16 @@ const makeHarness = (viewer?: Policy.Grants) => {
 			new Request(`http://maple.test${path}`, {
 				method,
 				headers: {
-					...(token === undefined ? undefined : { authorization: `Bearer ${token}` }),
+					...Option.match(Option.fromUndefinedOr(token), {
+						onNone: () => undefined,
+						onSome: (token) => ({ authorization: `Bearer ${token}` }),
+					}),
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -534,7 +547,10 @@ describe("v2 dashboards over HTTP", () => {
 			data_source: { kind: "query", result_shape: "timeseries", queries: [] },
 			display: { title: id },
 			layout: { x: 0, y: 0, w: 3, h: 3 },
-			...(timeRange !== undefined ? { time_range: timeRange } : undefined),
+			...Option.match(Option.fromUndefinedOr(timeRange), {
+				onNone: () => undefined,
+				onSome: (timeRange) => ({ time_range: timeRange }),
+			}),
 		})
 
 		const created = await harness.request("POST", "/v2/dashboards", key.secret, {

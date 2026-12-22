@@ -9,7 +9,8 @@ import { incidentRow, NOW, ruleId, ruleRow, stateRow } from "../../../kit/alert-
 import { ShowToast } from "../../../app-requests"
 import { HubMessage as Msg } from "./messages"
 import { button, given, heading, link, run, story, text } from "./scene"
-import { LOADED, MEMBER } from "./states"
+import { LOADED, MAPLE_AI, MEMBER, ROUTING } from "./states"
+import { RefreshHubReads } from "../../../queries/alerts-hub"
 import { AcknowledgeIncident, TrackAcknowledged } from "./writes"
 
 const INCIDENT = Schema.decodeSync(AlertIncidentId)(incidentRow().id)
@@ -25,6 +26,40 @@ const ROWS = {
 const BOOM = toLoadFailure(new globalThis.Error("boom"))
 
 describe("alerts hub", () => {
+	it("groups shared AI routes and counts a disabled destination only once", async () => {
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const separate = yield* given(MAPLE_AI)
+					separate.expect(text("Slack #alerts-api")).toExist()
+					separate.expect(text("Critical")).toExist()
+					separate.expect(text("Warnings")).toExist()
+					separate.expect(text("Critical & warning alerts")).toBeAbsent()
+
+					const settings = MAPLE_AI.smartAlertsSettings.ok
+					const ids = [...settings.page_destination_ids, ...settings.warning_destination_ids]
+					const shared = yield* given({
+						...MAPLE_AI,
+						destinations: Arr.map(MAPLE_AI.destinations, (d) => ({
+							...d,
+							enabled: d.id === ids[0],
+						})),
+						smartAlertsSettings: {
+							ok: { ...settings, page_destination_ids: ids, warning_destination_ids: ids },
+						},
+						smartAlertsStatus: { ok: { ...MAPLE_AI.smartAlertsStatus.ok, status: "stalled" } },
+					})
+					shared.expect(text("Stalled")).toExist()
+					shared.expect(text("4 spikes filtered")).toExist()
+					shared.expect(text("Critical & warning alerts")).toExist()
+					shared.expect(text("Slack #alerts-api")).toHaveCount(1)
+					shared.expect(text("1 destination disabled")).toExist()
+					shared.expect(link("Decision log & settings")).toHaveAttribute("href", "/alerts/smart")
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
 	it("each section reads only what it shows: the overview everywhere, its own list while open", async () => {
 		await expect(
 			run(
@@ -233,4 +268,28 @@ describe("alerts hub", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
+	it("a destination is not called never delivered while its history is unread, failed or cut off", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const routing = { ...ROUTING, at: { tab: "routing" } } as const
+					const loading = yield* given({ ...routing, routingDeliveries: undefined })
+					loading.expect(text("never")).toBeAbsent()
+					loading.expect(text("No deliveries yet")).toBeAbsent()
+
+					const failed = yield* given({ ...routing, routingDeliveries: { failed: "boom" } })
+					failed.expect(text("never")).toBeAbsent()
+					failed.expect(text("No deliveries yet")).toBeAbsent()
+					failed.expect(text("Couldn't load delivery history")).toExist()
+					failed.click(button("Try again"))
+					failed.expectExact(RefreshHubReads.make({ section: "deliveries" }))
+					failed.resolve(RefreshHubReads, Component.noop)
+
+					const empty = yield* given({ ...routing, routingDeliveries: { ok: [] } })
+					empty.expect(text("never")).toExist()
+					empty.expect(text("No deliveries yet")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
 })

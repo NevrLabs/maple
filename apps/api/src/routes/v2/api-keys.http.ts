@@ -11,12 +11,12 @@ import {
 } from "@maple/domain/http/v2"
 import type { V2ApiKey, V2ApiKeyMutationResponse, V2ApiKeyWithSecret } from "@maple/domain/http/v2"
 import { Number as Num, Clock, Effect, Option, Array as Arr, String as Str } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import * as Policy from "@maple/domain/policy"
-import { pinAuthority } from "@maple/backend/services/auth/pinned-authority"
+import { pinAuthority } from "@maple/backend-core/auth/pinned-authority"
 import { toCamelKeys } from "./wire-keys"
 
 const beyondCallerScopes = () =>
@@ -35,7 +35,7 @@ const requireApiKeyRead = (permissions: Policy.Grants) =>
 		? Effect.void
 		: Effect.fail(
 				V2InsufficientPermissions.make(
-					"You need Read telemetry or an API key permission to view API keys.",
+					"This needs the Read telemetry permission or an API key permission. Ask an admin for access.",
 				),
 			)
 
@@ -51,6 +51,7 @@ const withinCallerScopes = (
 	if (granted == null || granted.length === 0) return false
 	return Arr.every(granted, (scope) => {
 		if (scope === "*") return caller.includes("*")
+		if (Policy.isProbeReportScope(scope)) return caller.includes("*") || caller.includes(scope)
 		const parts = Str.split(":")(scope)
 		if (parts.length !== 2) return false
 		const [family, access] = parts
@@ -98,13 +99,19 @@ const toV2ApiKey = (key: ApiKeyFields): V2ApiKey => ({
 
 const toV2ApiKeyWithSecret = (key: ApiKeyCreatedResponse): V2ApiKeyWithSecret => ({
 	...toV2ApiKey(key),
-	...(key.txid !== undefined ? { txid: key.txid } : undefined),
+	...Option.match(Option.fromUndefinedOr(key.txid), {
+		onNone: () => undefined,
+		onSome: (txid) => ({ txid }),
+	}),
 	secret: key.secret,
 })
 
 const toV2ApiKeyMutationResponse = (key: ApiKeyResponse): V2ApiKeyMutationResponse => ({
 	...toV2ApiKey(key),
-	...(key.txid !== undefined ? { txid: key.txid } : undefined),
+	...Option.match(Option.fromUndefinedOr(key.txid), {
+		onNone: () => undefined,
+		onSome: (txid) => ({ txid }),
+	}),
 })
 
 export const HttpV2ApiKeysLive = HttpApiBuilder.group(MapleApiV2, "apiKeys", (handlers) =>

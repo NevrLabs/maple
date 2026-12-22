@@ -36,17 +36,29 @@ export const turnSpanAttributes = (
 	signal: AbortSignal | undefined,
 ): Record<string, string | number> => ({
 	"maple.chat.outcome": observability.outcome ?? "unknown",
-	...(observability.compactions === undefined
-		? undefined
-		: { "maple.chat.compactions": observability.compactions }),
-	...(observability.failureReason === undefined
-		? undefined
-		: { "maple.chat.failure_reason": observability.failureReason }),
+	...Option.match(Option.fromUndefinedOr(observability.compactions), {
+		onNone: () => undefined,
+		onSome: (compactions) => ({ "maple.chat.compactions": compactions }),
+	}),
+	...Option.match(Option.fromUndefinedOr(observability.failureReason), {
+		onNone: () => undefined,
+		onSome: (failureReason) => ({ "maple.chat.failure_reason": failureReason }),
+	}),
 	...Option.match(abortReasonOf(observability, signal), {
 		onNone: () => undefined,
 		onSome: (reason) => ({ "maple.chat.abort_reason": reason }),
 	}),
 })
+
+/** The session can release a turn before the abort signal wins the race with a normal return. */
+export const annotateConversationExit = (
+	observability: TurnObservability,
+	signal: AbortSignal | undefined,
+	claim: { readonly recordedTerminal: boolean; readonly holdsTurn: () => boolean },
+) => {
+	if (!claim.recordedTerminal && !claim.holdsTurn()) observability.outcome = "aborted"
+	return Effect.annotateCurrentSpan(turnSpanAttributes(observability, signal))
+}
 
 const aborted = (signal: AbortSignal): Effect.Effect<void> =>
 	Effect.callback<void>((resume) => {

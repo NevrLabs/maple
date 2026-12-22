@@ -33,6 +33,7 @@ export type FrameInputs<M> = SidebarInputs<M> &
 		onRetryConnection: M
 		onRetryStaleData: M
 		onDismissMobileNav: M
+		onSkipToMain: M
 	}>
 
 /** Section links carry the cross-cutting context: the service filter and the range. */
@@ -84,6 +85,13 @@ export const Frame = <M, R>(h: Html.H<M>, inputs: FrameInputs<M>, page: View.Con
 			// A modal sheet hides the page behind it from assistive tech, like Base UI's `aria-hidden` root.
 			.attr("aria-hidden", isSheetOpen ? "true" : undefined)
 			.children(
+				h.a
+					.attrs({
+						class: "sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:top-2 focus-visible:start-2 focus-visible:z-60 focus-visible:rounded-md focus-visible:bg-background focus-visible:px-3 focus-visible:py-2 focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+						href: "#main-content",
+					})
+					.on("click", inputs.onSkipToMain, { preventDefault: true })
+					.children("Skip to main content"),
 				!inputs.isMobile && AppSidebar(h, inputs),
 				SidebarInset(h, "h-dvh text-foreground").children(
 					HStack(h, {
@@ -97,7 +105,9 @@ export const Frame = <M, R>(h: Html.H<M>, inputs: FrameInputs<M>, page: View.Con
 						}).on("click", inputs.onToggleSidebar),
 						Lockup(h),
 					),
-					FillRegion(h).children(MainContent(h, inputs, page)),
+					FillRegion(h)
+						.attrs({ id: "main-content", role: "main", tabindex: "-1" })
+						.children(MainContent(h, inputs, page)),
 				),
 			),
 		// Base UI's sheet portals, after the frame.

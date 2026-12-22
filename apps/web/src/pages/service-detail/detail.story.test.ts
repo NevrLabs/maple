@@ -2,7 +2,7 @@
 // deploy and endpoint drawers, the tabs, the tables and the URL writes.
 import { Component } from "effect/ui"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
-import { Locator, Story } from "effect/ui/testing"
+import { Locator, Scene, Story } from "effect/ui/testing"
 import { toEpochMs } from "@maple/ui/lib/time-format"
 
 import {
@@ -21,12 +21,22 @@ import { V2SourceMap } from "@maple/domain/http/v2"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 
 import { Navigate } from "../../app-requests"
-import type { Endpoint, Operation, OverviewData, RuntimeMetrics, ServiceDeploys } from "./data"
+import { TimeRangePicker, TimeRangePickerProps } from "../../kit/TimeRangePicker"
+import type {
+	Endpoint,
+	EndpointDetail,
+	Operation,
+	OverviewData,
+	RuntimeMetrics,
+	ServiceDeploys,
+} from "./data"
+import { MountEndpointPeekKeys } from "./EndpointPeek"
 import { serviceDetailFixtureProps } from "./fixtures"
 import { ServiceDetailMessage as Msg } from "./messages"
 import { ServiceDetailPageNoDeps } from "./ServiceDetailPage"
-import { initialModel, type Search } from "./state"
+import { initialModel, type Search, serviceIssuesHref } from "./state"
 import { tabOf } from "./derive"
+import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MountLinkedZoom } from "@maple/views/kit/charts/LinkedCursor"
 
 const run = <E>(steps: Effect.Effect<void, E, Scope.Scope>) => Effect.runPromise(Effect.scoped(steps))
@@ -37,8 +47,15 @@ const SHA = "f8f3f66ef8f3f66ef8f3f66ef8f3f66ef8f3f66e"
 
 type Results = Readonly<Record<string, unknown>>
 
-const props = (search: Search = {}, extra: Readonly<{ serviceName?: string }> = {}) =>
-	serviceDetailFixtureProps("org_acme", { serviceName: extra.serviceName ?? "payment-svc", search })
+const props = (search: Search = {}, extra: Readonly<{ serviceName?: string; timeZone?: string }> = {}) => {
+	const base = serviceDetailFixtureProps("org_acme", {
+		serviceName: extra.serviceName ?? "payment-svc",
+		search,
+	})
+	return extra.timeZone === undefined
+		? base
+		: { ...base, context: { ...base.context, timeZone: extra.timeZone } }
+}
 
 /** The names of the reads the page asks for now (a `queryMany` with keys counts). */
 const enabled = (s: {
@@ -103,7 +120,7 @@ const drawn = (search: Search = {}, results: Results = {}, extra: Parameters<typ
 		keepRest(s, given)
 		// The golden-signal grid's linked cursor, on every Overview that draws it.
 		if (tabOf(search, props(search, extra).context) === "overview")
-			s.expectMount(MountLinkedZoom({ timeZone: "UTC" }))
+			s.expectMount(MountLinkedZoom({ timeZone: extra.timeZone ?? "UTC" }))
 		return s
 	})
 
@@ -362,6 +379,19 @@ describe("service detail Overview", () => {
 		vercelProjectId: "",
 	}
 
+	it("View all opens the error hub on this service and its one environment", () => {
+		expect(serviceIssuesHref("payment-svc", { environments: ["production"] })).toBe(
+			"/errors?service=payment-svc&env=production",
+		)
+		expect(serviceIssuesHref("payment-svc", { environments: ["production", "staging"] })).toBe(
+			"/errors?service=payment-svc",
+		)
+		expect(serviceIssuesHref("payment-svc", {})).toBe("/errors?service=payment-svc")
+		expect(serviceIssuesHref("payment-svc", { environments: ["unknown"] })).toBe(
+			"/errors?service=payment-svc&env=unknown",
+		)
+	})
+
 	it("a service on Cloud Run lists it under Runs on, linked to its Google Cloud page", () =>
 		ok(
 			Effect.gen(function* () {
@@ -400,6 +430,26 @@ describe("service detail tabs", () => {
 				).toExist()
 			}),
 		))
+
+	it("the Operations tab drills down when pressing Enter or Space on a focused row", async () => {
+		for (const key of ["Enter", " "] as const) {
+			await ok(
+				Effect.gen(function* () {
+					const s = yield* drawn(
+						{ tab: "operations" },
+						{ operations: [operation("GET /charges", 0)] },
+					)
+					const row = Locator.and(Locator.tag("tr"), Locator.attr("tabindex", "0"))
+					s.keydown(row, key).expectDefaultPrevented()
+					const [opened] = navigated(s)
+					assert.isTrue(Str.startsWith("/traces?")(opened?.url ?? ""))
+					const params = new URLSearchParams(Str.slice("/traces?".length)(opened?.url ?? ""))
+					assert.strictEqual(params.get("spanNames"), '["GET /charges"]')
+					assert.strictEqual(params.get("rootOnly"), "false")
+				}),
+			)
+		}
+	})
 
 	const DEPENDENCY_EDGE = {
 		callCount: 10,
@@ -440,6 +490,84 @@ describe("service detail tabs", () => {
 			}),
 		)
 
+		for (const key of ["Enter", " "] as const) {
+			await ok(
+				Effect.gen(function* () {
+					const s = yield* drawn({ tab: "dependencies" })
+					s.loaded("dependencies", DEPENDENCIES)
+					const row = Locator.and(Locator.tag("tr"), Locator.attr("tabindex", "0"))
+					s.keydown(row, key).expectDefaultPrevented()
+					const [asked] = navigated(s)
+					assert.include(asked?.url, '/traces?services=["payment-svc"]')
+					assert.include(asked?.url, "db.system.name")
+					assert.include(asked?.url, "postgresql")
+				}),
+			)
+		}
+
+		// sampled dependency rows explain their multiplier on hover
+		await ok(
+			Effect.gen(function* () {
+				const s = yield* drawn({ tab: "dependencies" })
+				s.loaded("dependencies", {
+					...DEPENDENCIES,
+					serviceEdges: [
+						{
+							...DEPENDENCIES.serviceEdges[0]!,
+							callCount: 8640,
+							estimatedCallCount: 86_400,
+							hasSampling: true,
+							samplingWeight: 10,
+						},
+					],
+					dbEdges: [
+						{
+							...DEPENDENCIES.dbEdges[0]!,
+							callCount: 4320,
+							estimatedCallCount: 43_200,
+							hasSampling: true,
+							samplingWeight: 10,
+						},
+					],
+					externalEdges: [
+						{
+							sourceService: "payment-svc",
+							targetType: "http",
+							targetName: "ledger-svc.internal",
+							targetSystem: "",
+							p95DurationMs: 8,
+							...DEPENDENCY_EDGE,
+							callCount: 8640,
+							estimatedCallCount: 17_280,
+							hasSampling: true,
+							samplingWeight: 2,
+						},
+					],
+				})
+				s.expect(Locator.attr("title", "Estimated ×10 from 0.1 traced req/s")).toExist()
+				s.expect(Locator.attr("title", "Estimated ×6 from 0.4 traced req/s")).toExist()
+				s.expect(Locator.attr("aria-label", "Open ledger-svc, 2.4 req/s estimated")).toExist()
+			}),
+		)
+
+		// custom absolute time range labels format in the selected time zone rather than the browser zone
+		await ok(
+			Effect.gen(function* () {
+				const s = yield* drawn(
+					{
+						tab: "dependencies",
+						startTime: "2026-10-01 00:00:00",
+						endTime: "2026-10-01 02:30:00",
+					},
+					{},
+					{ timeZone: "Asia/Tokyo" },
+				)
+				const picker = Scene.children(s.view, TimeRangePicker)[0]
+				const pickerProps = Schema.decodeUnknownSync(TimeRangePickerProps)(picker?.props)
+				assert.strictEqual(pickerProps.label, "Oct 1, 09:00 - 11:30")
+			}),
+		)
+
 		// the Rejecting filter hides endpoints that answered every request below 400
 		await ok(
 			Effect.gen(function* () {
@@ -456,6 +584,14 @@ describe("service detail tabs", () => {
 })
 
 describe("the API tab's endpoint drawer", () => {
+	const ENDPOINT_DETAIL: EndpointDetail = {
+		latencyQuantileLevels: [0.5, 0.99],
+		latencyQuantilesMs: [10, 40],
+		body: null,
+		userAgents: [],
+		slowest: [],
+	}
+
 	it("a deep link into the unrouted paths opens that group and the drawer", () =>
 		ok(
 			Effect.gen(function* () {
@@ -482,6 +618,31 @@ describe("the API tab's endpoint drawer", () => {
 				assert.include(enabled(s), "peekSeries")
 				const series = argsOf(s, "endpointSeries", SeriesArgs)
 				assert.deepStrictEqual(series?.input.spanNames, ["GET /health"])
+			}),
+		))
+
+	it("status codes that are loading or failed do not read as none recorded", () =>
+		ok(
+			Effect.gen(function* () {
+				const input = {
+					serviceName: "payment-svc",
+					spanName: "GET /health",
+					...WINDOW,
+					environments: undefined,
+				}
+				const none = Locator.text("No status codes recorded in this window")
+				const s = yield* drawn(
+					{ tab: "api", endpoint: "GET /health" },
+					{
+						endpoints: [endpoint("/health")],
+						endpointDetails: [{ args: { orgId: "org_acme", input }, value: ENDPOINT_DETAIL }],
+					},
+				)
+				s.expectMount(MountEndpointPeekKeys())
+				s.expect(Locator.text("Status codes")).toExist()
+				s.expect(none).toBeAbsent()
+				s.loadFailed("statusBreakdown", toLoadFailure(new Error("down")))
+				s.expect(none).toBeAbsent()
 			}),
 		))
 })

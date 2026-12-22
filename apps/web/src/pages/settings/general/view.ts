@@ -5,6 +5,7 @@ import { initialsFrom } from "@maple/ui/lib/initials"
 import { Button } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { AvatarFallback } from "@maple/views/kit/Display"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Input } from "@maple/views/kit/Input"
 import { SettingRow } from "@maple/views/kit/SettingRow"
 import { HStack } from "@maple/views/kit/Stack"
@@ -19,6 +20,7 @@ import { ImageDropzone, TypeToConfirmField } from "../../../kit/ImageDropzone"
 import { SaveBar } from "../../../kit/SaveBar"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import type { OrgInfo } from "../../../queries/settings-general"
+import { failureOf } from "../../../queries/result"
 import {
 	canManage,
 	type GeneralQueries,
@@ -74,13 +76,14 @@ const DeletionFacts = (h: H) =>
 		),
 	)
 
-/** The logo preview: the initials until images are rendered. */
-const OrgAvatar = (h: H, name: string) =>
+/** The logo preview, else the initials. */
+const OrgAvatar = (h: H, name: string, imageUrl: string) =>
 	AvatarFallback(
 		h,
 		{
 			corners: "square",
 			fill: "none",
+			imageUrl,
 			className: "size-full",
 			fallbackClassName: `font-semibold ${warmAvatarTone(name)}`,
 		},
@@ -119,7 +122,7 @@ const OrganizationSection = (h: H, { model, props, queries }: Ctx, org: OrgInfo)
 						ImageDropzone(h, {
 							inputId: LOGO_INPUT_ID,
 							hint: null,
-							preview: OrgAvatar(h, org.name),
+							preview: OrgAvatar(h, org.name, org.imageUrl),
 							isUploading: model.isSavingLogo,
 							isDragging: model.isDragging,
 							isReadOnly: !canManage(props),
@@ -275,11 +278,17 @@ export const generalTabView = (
 	model: GeneralTabModel,
 	props: GeneralTabProps,
 	queries: GeneralQueries,
-) =>
-	AsyncResult.isSuccess(queries.org)
+) => {
+	const orgFailure = failureOf(queries.org)
+	return AsyncResult.isSuccess(queries.org)
 		? queries.org.value === null
 			? NoOrganization(h, NO_ORG)
 			: Loaded(h, { model, props, queries }, queries.org.value)
-		: AsyncResult.isFailure(queries.org)
-			? NoOrganization(h, NO_ORG)
+		: orgFailure !== null
+			? ErrorState(h, {
+					failure: orgFailure,
+					title: "Couldn't load organization",
+					onRetry: Msg.ClickedRetryOrg(),
+				})
 			: AccountSectionSkeleton(h)
+}

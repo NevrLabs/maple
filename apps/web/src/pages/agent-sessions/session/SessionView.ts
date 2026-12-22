@@ -58,8 +58,7 @@ export const SessionViews = (h: H, ctx: SessionCtx) => {
 			variant: "underline",
 			labels: TAB_LABELS,
 			className: "flex grow flex-col gap-0",
-			// A phone scrolls the tabs sideways rather than cut the last one off.
-			listClassName: "min-w-0 max-w-full shrink-0 overflow-x-auto [scrollbar-width:none]",
+			listClassName: "min-w-0 shrink-0",
 			panelClassName:
 				view === "flow" ? "flex flex-[1_1_auto] flex-col" : "flex flex-[1_1_auto] flex-col pb-4",
 			tabContent: (value, label) => [
@@ -119,8 +118,9 @@ export const SessionPageView = (
 	return AsyncResult.matchWithError(first, {
 		onInitial: () =>
 			DashboardPage(h, { titleContent: DetailTitleSkeleton(h), fill: true }, [LoadingBody(h)]),
-		onError: (failure) => DashboardPage(h, {}, [FailureBody(h, failure)]),
-		onDefect: (defect) => DashboardPage(h, {}, [FailureBody(h, toLoadFailure(defect))]),
+		onError: (failure) => DashboardPage(h, {}, [FailureBody(h, failure, Msg.ClickedRetrySession())]),
+		onDefect: (defect) =>
+			DashboardPage(h, {}, [FailureBody(h, toLoadFailure(defect), Msg.ClickedRetrySession())]),
 		onSuccess: () =>
 			DashboardPage(h, { titleContent: DetailTitleSkeleton(h), fill: true }, [LoadingBody(h)]),
 	})

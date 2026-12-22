@@ -11,20 +11,20 @@ import { CurrentTenant, isAlertNotificationEventType } from "@maple/domain/http"
 import type { V2AlertIncident, V2AlertIncidentEscalation, V2AlertIncidentEvent } from "@maple/domain/http/v2"
 import { MapleApiV2, paginateOffsetQuery, timestampOrNull } from "@maple/domain/http/v2"
 import { Number as Num, Duration, Effect, Option, Array as Arr } from "effect"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { AlertIncidentResolver } from "@maple/backend-alerting/AlertIncidentResolver"
 import {
 	AlertIncidentAckService,
 	type AlertIncidentActor,
-} from "@maple/backend/services/alerts/AlertIncidentAckService"
+} from "@maple/backend-alerting/AlertIncidentAckService"
 import {
 	AlertIncidentPagesService,
 	mergePagesIntoEvents,
 	type AlertIncidentNextStepPeople,
-} from "@maple/backend/services/alerts/AlertIncidentPagesService"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { CurrentAuditActor, MOBILE_CLIENT_HEADER } from "@maple/backend/services/auth/audit-actor"
+} from "@maple/backend-alerting/AlertIncidentPagesService"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { CurrentAuditActor, MOBILE_CLIENT_HEADER } from "@maple/backend-core/auth/audit-actor"
 import { loadIncidentEscalations } from "./incident-escalations"
 import { toSnakeKeys } from "./wire-keys"
 
@@ -108,9 +108,7 @@ const toV2Incident = (
 				? lastDeliveredEventType
 				: null,
 		acknowledged_by:
-			doc.acknowledgedAt === null
-				? null
-				: { user_id: acknowledgedByUserId, name: acknowledgedByName },
+			doc.acknowledgedAt === null ? null : { user_id: acknowledgedByUserId, name: acknowledgedByName },
 		acknowledged_via: client.ackSource(acknowledgedVia),
 		escalation:
 			escalation === undefined
@@ -130,8 +128,14 @@ const toV2Event = (doc: AlertIncidentEventDocument, client: WireClient): V2Alert
 			? null
 			: { user_id: doc.actorUserId, name: doc.actorName },
 	source: client.ackSource(doc.source),
-	...(doc.page === undefined ? undefined : { page: toSnakeKeys(doc.page) }),
-	...(doc.detail === undefined ? undefined : { detail: doc.detail }),
+	...Option.match(Option.fromUndefinedOr(doc.page), {
+		onNone: () => undefined,
+		onSome: (page) => ({ page: toSnakeKeys(page) }),
+	}),
+	...Option.match(Option.fromUndefinedOr(doc.detail), {
+		onNone: () => undefined,
+		onSome: (detail) => ({ detail }),
+	}),
 	created_at: doc.createdAt,
 })
 
@@ -192,11 +196,18 @@ export const HttpV2AlertIncidentsLive = HttpApiBuilder.group(MapleApiV2, "alertI
 					const page = yield* paginateOffsetQuery(query, ({ limit, offset }) =>
 						readModels
 							.listIncidents(tenant.orgId, {
-								...(query.status !== undefined ? { status: query.status } : undefined),
-								...(query.rule_id !== undefined ? { ruleId: query.rule_id } : undefined),
-								...(query.acknowledged !== undefined
-									? { acknowledged: query.acknowledged === "true" }
-									: undefined),
+								...Option.match(Option.fromUndefinedOr(query.status), {
+									onNone: () => undefined,
+									onSome: (status) => ({ status }),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.rule_id), {
+									onNone: () => undefined,
+									onSome: (rule_id) => ({ ruleId: rule_id }),
+								}),
+								...Option.match(Option.fromUndefinedOr(query.acknowledged), {
+									onNone: () => undefined,
+									onSome: (acknowledged) => ({ acknowledged: acknowledged === "true" }),
+								}),
 								...(query.paged === "me" ? { pagedUserId: tenant.userId } : undefined),
 								limit,
 								offset,

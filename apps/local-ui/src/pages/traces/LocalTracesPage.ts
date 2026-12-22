@@ -36,7 +36,6 @@ import {
 	durationDraftOf,
 	durationDraftShown,
 	durationKey,
-	hashSearchOf,
 	LocalTracesDef,
 	type LocalTracesModel,
 	LocalTracesMessage,
@@ -52,7 +51,13 @@ import {
 import { activeFilterCount, clearedFilters, filtersOf, type TraceFilters } from "./filters"
 import { TracesToolbar, TraceTableRow } from "./TraceListParts"
 import { TracesRail } from "./TracesRail"
-import { replaceHash as replace } from "../page-helpers"
+import {
+	initialSearch,
+	replaceHash as replace,
+	searchSubscription,
+	searchTextOf,
+	settledSearch,
+} from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalTracesDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalTracesMessage>
@@ -124,18 +129,24 @@ export const LocalTracesView = (h: H, model: LocalTracesModel, props: NativePage
 	const rows = AsyncResult.isSuccess(list) ? list.value.items : []
 	const hasNextPage = AsyncResult.isSuccess(list) && list.value.more._tag !== "End"
 	const windowNowMs = AsyncResult.isSuccess(queries.window) ? queries.window.value.nowMs : 0
+	const facetsResult = queries.facets
+	const facetsFailure =
+		AsyncResult.isFailure(facetsResult) && Option.isNone(AsyncResult.value(facetsResult))
+			? Option.getOrElse(AsyncResult.error(facetsResult), () => toLoadFailure(facetsResult.cause))
+			: null
 	return PageShell(
 		h,
 		{
 			sidebar: TracesRail(h, model, {
 				filters,
 				facets: Option.getOrNull(AsyncResult.value(queries.facets)),
+				facetsFailure,
 				isWaiting: queries.facets.waiting,
 				activeFilterCount: count,
 				durationDraft: durationDraftShown(model, props),
 			}),
 			toolbar: TracesToolbar(h, filters, {
-				searchText: model.searchText,
+				searchText: searchTextOf(model, props),
 				isReloading: model.isReloading,
 				rowCount: rows.length,
 				hasNextPage,
@@ -185,9 +196,7 @@ const ReadTracesSections = () =>
 export const initialLocalTracesModel = (props: NativePageProps): LocalTracesModel => {
 	const filters = traceFiltersOf(props)
 	return {
-		searchText: hashSearchOf(props),
-		searchSent: hashSearchOf(props),
-		searchVersion: 0,
+		...initialSearch(props),
 		durationDraft: durationDraftOf(filters),
 		durationFor: durationKey(filters),
 		durationVersion: 0,
@@ -246,10 +255,11 @@ export const LocalTracesPageNoDeps = LocalTracesDef.make({
 			const { next, wait } = typed($.model, "")
 			return $.evolve(next).run(wait)
 		},
+		SettledSearch: ($, { q }) => $.evolve(settledSearch($.model, q)),
 		ElapsedSearchDebounce: ($, { version }) => {
 			if (version !== $.model.searchVersion) return $.model
 			const trimmed = Str.trim($.model.searchText)
-			return $.evolve({ searchSent: trimmed }).run(
+			return $.evolve({ searchSent: [...$.model.searchSent, trimmed] }).run(
 				replace(paramsHash($.props, { q: trimmed === "" ? null : trimmed })),
 			)
 		},
@@ -313,6 +323,7 @@ export const LocalTracesPageNoDeps = LocalTracesDef.make({
 	subscriptions: ($) => [
 		// The stale-data notice's Try again refetches as Refresh does.
 		onRefreshRequested(LocalTracesMessage.ClickedRefresh()),
+		searchSubscription($.props, (q) => LocalTracesMessage.SettledSearch({ q })),
 		emptyListSubscription($.props, $.queries),
 	],
 	view: (h, model) => LocalTracesView(h, model, h.props, h.queries),

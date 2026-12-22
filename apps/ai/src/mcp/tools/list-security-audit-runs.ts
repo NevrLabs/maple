@@ -1,7 +1,7 @@
 import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { ListSecurityAuditRunsOutput } from "@maple/domain/mcp-outputs"
+import { ListSecurityAuditRunsOutput } from "@maple/mcp-outputs"
 import { securityAuditSpendWindow } from "@maple/domain/security-audit"
-import { securityAuditLimits } from "@maple/backend/services/security-audit/limits"
+import { securityAuditLimits } from "@maple/backend-security/security-audit/limits"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc, type NextCall } from "../lib/tool-doc"
@@ -52,7 +52,11 @@ export function registerListSecurityAuditRunsTool(server: McpToolRegistrar) {
 						params.repository === undefined ||
 						Str.toLowerCase(t.repository) === Str.toLowerCase(params.repository),
 				)
-				const statuses = params.status === undefined ? undefined : { statuses: Arr.of(params.status) }
+				const statuses = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(params.status), (status) => ({
+						statuses: Arr.of(status),
+					})),
+				)
 				// A repository can have one target per branch: page each, so a busier target elsewhere cannot crowd them out.
 				const pages =
 					params.repository === undefined
@@ -129,8 +133,14 @@ export function registerListSecurityAuditRunsTool(server: McpToolRegistrar) {
 			return {
 				generatedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
 				filters: {
-					...(params.repository === undefined ? undefined : { repository: params.repository }),
-					...(params.status === undefined ? undefined : { status: params.status }),
+					...Option.match(Option.fromUndefinedOr(params.repository), {
+						onNone: () => undefined,
+						onSome: (repository) => ({ repository }),
+					}),
+					...Option.match(Option.fromUndefinedOr(params.status), {
+						onNone: () => undefined,
+						onSome: (status) => ({ status }),
+					}),
 				},
 				spend: {
 					spentUsd: Num.divideUnsafe(Num.round(Num.multiply(spentUsd, 100), 0), 100),

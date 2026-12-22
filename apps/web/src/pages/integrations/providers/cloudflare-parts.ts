@@ -16,6 +16,7 @@ import { DividedList } from "@maple/views/kit/Rule"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { Spinner } from "@maple/views/kit/Spinner"
 import { TextLink } from "@maple/views/kit/TextLink"
+import { tooltipTrigger } from "@maple/views/kit/TooltipTrigger"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
@@ -164,13 +165,15 @@ export const AccountBanner = (h: H, status: CloudflareIntegrationStatus, isStart
 		Icon(h, "CircleWarningIcon"),
 		AlertTitle(h).children("Traffic collection paused"),
 		AlertDescription(h).children(
-			h.span.children(error.summary),
+			h.p.children(error.summary),
 			error.summary !== error.raw
-				? h.span
+				? h.div
 						.attrs({
 							"data-base-ui-tooltip-trigger": "",
 							class: TOOLTIP_TRIGGER_CLASS,
 							"data-slot": "tooltip-trigger",
+							tabindex: "0",
+							...tooltipTrigger(error.raw),
 						})
 						.children("Error details")
 				: null,

@@ -9,13 +9,24 @@ import { McpServersSearch } from "../../route/search"
 import { appRequestsLayer, Navigate } from "../../app-requests"
 import { nativePageProps } from "../../context"
 import { DashboardPage } from "../../kit/DashboardPage"
+import type { TimeWindow } from "../../data/time-range"
 import { LoadChartRuntime, ReadThemeColors } from "../../queries/chart-env"
 import { GetMcpServers, ResolveMcpWindow } from "../../queries/mcp"
-import { ListBody } from "./ListView"
+import { ListBody, ServersLoading } from "./ListView"
 import { OpenMcpConventions, RefreshMcp, reloadSpin, TimeMessages } from "./messages"
-import { ChartsReady, matchRead, PageLoading, TimeActions } from "./Parts"
-import { DEFAULT_MCP_PRESET, hrefOfView, type Search, windowArgs, windowSearch } from "./shared"
-import { NoServersState } from "./States"
+import { ChartsReady, matchRead, TimeActions } from "./Parts"
+import {
+	DEFAULT_MCP_PRESET,
+	hrefOfView,
+	type Search,
+	widenedSearch,
+	widenLabel,
+	windowArgs,
+	windowPhrase,
+	windowSearch,
+	windowWordsOf,
+} from "./shared"
+import { NoServersState, type Widen } from "./States"
 import { MCP_CHART_TOKENS } from "./view-data"
 import { quietFrameHandlers } from "../../kit/time-frame"
 
@@ -41,6 +52,20 @@ const Model = Schema.Struct({
 
 const DESCRIPTION =
 	"Every service that answers MCP requests: the tools agents call, the clients calling them, and why calls fail."
+
+/** A longer window to look in, picked like one from the range menu. */
+const widenOf = (window: TimeWindow | null, search: Search): Widen<McpServersMessage> | undefined => {
+	const label = widenLabel(window, search)
+	const wider = widenedSearch(window, search)
+	return label === undefined || wider === undefined
+		? undefined
+		: {
+				label,
+				onWiden: McpServersMessage.PickedTimeRange({
+					patch: { startTime: undefined, endTime: undefined, timePreset: wider.timePreset },
+				}),
+			}
+}
 
 const navigate = (search: Search) =>
 	Navigate.make({ url: hrefOfView({ _tag: "Servers" }, search), isReplace: false })
@@ -98,6 +123,7 @@ export const McpServersPageNoDeps = McpServersDef.make({
 		const { search, context } = h.props
 		const { queries } = h
 		const window = AsyncResult.isSuccess(queries.window) ? queries.window.value : null
+		const words = windowWordsOf(search, window?.window ?? null)
 		const onInstrument = McpServersMessage.ClickedInstrument()
 		return h.div.class("contents").children(
 			DashboardPage(
@@ -108,6 +134,7 @@ export const McpServersPageNoDeps = McpServersDef.make({
 					actions: TimeActions(h, {
 						search,
 						window: window?.window ?? null,
+						timeZone: h.props.context.timeZone,
 						isReloading: model.isReloading,
 						onReset: McpServersMessage.ClickedResetTimeRange(),
 						onReload: McpServersMessage.ClickedReload(),
@@ -121,7 +148,7 @@ export const McpServersPageNoDeps = McpServersDef.make({
 						typeof queries.servers extends AsyncResult.AsyncResult<infer A, infer _E> ? A : never,
 						View.Content<McpServersMessage>
 					>(queries.servers, {
-						onEmpty: () => PageLoading(h),
+						onEmpty: () => ServersLoading(h),
 						onFailure: (failure) =>
 							h.div.class("p-4").children(
 								ErrorState(h, {
@@ -132,19 +159,28 @@ export const McpServersPageNoDeps = McpServersDef.make({
 							),
 						onData: (data) =>
 							data.servers.length === 0
-								? NoServersState(h, { onInstrument })
-								: ChartsReady(h, queries.chartRuntime, queries.themeColors, (theme) =>
-										ListBody(h, data.servers, {
-											onOpenServer: (service) =>
-												McpServersMessage.ClickedOpenServer({ service }),
-											onInstrument,
-											nowMs: window?.nowMs ?? 0,
-											timeZone: context.timeZone,
-											spark: {
-												color: resolveColor(theme, "--primary"),
-												onMessage: () => McpServersMessage.Ignored(),
-											},
-										}),
+								? NoServersState(h, {
+										onInstrument,
+										window: words === undefined ? "selected range" : windowPhrase(words),
+										widen: widenOf(window?.window ?? null, search),
+									})
+								: ChartsReady(
+										h,
+										queries.chartRuntime,
+										queries.themeColors,
+										(theme) =>
+											ListBody(h, data.servers, {
+												onOpenServer: (service) =>
+													McpServersMessage.ClickedOpenServer({ service }),
+												onInstrument,
+												nowMs: window?.nowMs ?? 0,
+												timeZone: context.timeZone,
+												spark: {
+													color: resolveColor(theme, "--primary"),
+													onMessage: () => McpServersMessage.Ignored(),
+												},
+											}),
+										ServersLoading(h),
 									),
 					}),
 				],

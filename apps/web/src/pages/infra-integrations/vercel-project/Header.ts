@@ -8,10 +8,7 @@ import { TextLink } from "@maple/views/kit/TextLink"
 import { Typography } from "@maple/views/kit/Typography"
 import { Array as Arr } from "effect"
 import { deployLabel } from "../model/vercel/deploy-signals"
-import {
-	type VercelProjectRow,
-	vercelProjectTracesWhere,
-} from "../model/vercel/list-model"
+import { type VercelProjectRow, vercelProjectTracesWhere } from "../model/vercel/list-model"
 import type { Clock } from "../model/vercel/view-parts"
 import type { TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
@@ -25,7 +22,7 @@ type H<M> = Html.H<M>
 
 /** `production · main · 71bd04f "message" · deployed 1h ago by maya`. */
 const ProductionLine = <M>(h: H<M>, production: VercelDeploymentSummary, clock: Clock) =>
-	Typography(h, { size: "2xs", tone: "muted", mono: true, truncate: true, className: "min-w-0" }).children(
+	Typography(h, { size: "2xs", tone: "muted", mono: true, className: "min-w-0" }).children(
 		Arr.join(
 			[
 				"production",

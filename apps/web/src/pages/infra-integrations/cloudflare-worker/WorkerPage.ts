@@ -13,15 +13,17 @@ import { pollTicks } from "../../../data/poll"
 import { ingestPhaseOf } from "../model/cloudflare/ingest"
 import { untracedExceptions, workerOutcomeTotals } from "../model/cloudflare/worker-signals"
 import { PROVIDERS } from "../../../kit/providers"
+import { shownTimeSearch, type TimeSearch } from "../../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraCloudflareWorkerSearch } from "../../../route/search"
 import type { WorkerDetail } from "../model/cloudflare/data"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs, reportSource } from "../../../chrome"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails, reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { CorrelationStrips } from "../../../kit/CorrelationStrips"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import {
 	ReadCloudflareReleases,
@@ -59,6 +61,7 @@ export const WorkerProps = nativePageProps({ scriptName: Schema.String, search: 
 export type WorkerProps = typeof WorkerProps.Type
 
 export const WorkerMessage = UiSchema.TaggedEnum({
+	ClosedRailSheet: {},
 	/** The poll reads the clock so the phase can advance to "stalled". */
 	TickedIngestPoll: { nowMs: Schema.Number },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
@@ -152,6 +155,8 @@ type LoadedInputs = Readonly<{
 	timeZone: string
 	charts: Readonly<Record<string, Chart.Model>>
 	isWaiting: boolean
+	/** The page's range, for its links into Logs and the service. */
+	linkWindow: TimeSearch
 }>
 
 /** The trace gap (when spans missed most exceptions), the strips, then the outcomes. */
@@ -162,7 +167,7 @@ const LoadedBody = (h: Html.H<WorkerMessage>, inputs: LoadedInputs) => {
 	return h.div.class("space-y-6").children(
 		untraced === null || data.traced === null
 			? null
-			: TraceGapCallout(h, exceptions, data.traced.errors, data.traced.service),
+			: TraceGapCallout(h, exceptions, data.traced.errors, data.traced.service, inputs.linkWindow),
 		CorrelationStrips(h, {
 			strips: buildStrips(h, detail, data),
 			xDomain: Arr.sort(
@@ -195,6 +200,7 @@ const LoadedBody = (h: Html.H<WorkerMessage>, inputs: LoadedInputs) => {
 export const WorkerPageNoDeps = WorkerDef.make({
 	init: ($) => $.set({ charts: {}, tickedMs: null, ...initFrame() }),
 	update: {
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		TickedIngestPoll: ($, { nowMs }) =>
 			$.evolve({ tickedMs: nowMs }).run(RefreshCloudflareIngest.make({})),
 		GotChartMessage: ($, { chartId, message }) =>
@@ -233,6 +239,7 @@ export const WorkerPageNoDeps = WorkerDef.make({
 						: Stream.empty,
 			),
 			reportBreadcrumbs(breadcrumbsOf($.props.scriptName)),
+			reportRails(CONTEXT_RAIL),
 			reportSource(platformSource("cloudflare")),
 		]
 	},
@@ -251,7 +258,8 @@ export const WorkerPageNoDeps = WorkerDef.make({
 			releases: valueOf(queries.releases),
 		})
 		const theme = AsyncResult.isSuccess(queries.chartRuntime) ? valueOf(queries.themeColors) : null
-		const hero = Header(h, props.scriptName, data)
+		const linkWindow = shownTimeSearch(props.search, DEFAULT_PRESET)
+		const hero = Header(h, props.scriptName, data, linkWindow)
 		const loading = h.div
 			.class("space-y-6")
 			.children(Skeleton(h, { className: "h-96 w-full" }), Skeleton(h, { className: "h-32 w-full" }))
@@ -261,7 +269,11 @@ export const WorkerPageNoDeps = WorkerDef.make({
 			detail === null
 				? failure === null
 					? loading
-					: ErrorState(h, { failure })
+					: ErrorState(h, {
+							failure,
+							title: "Couldn't load this Worker's metrics",
+							onRetry: Msg.ClickedReload(),
+						})
 				: theme === null
 					? loading
 					: LoadedBody(h, {
@@ -271,6 +283,7 @@ export const WorkerPageNoDeps = WorkerDef.make({
 							timeZone,
 							charts: model.charts,
 							isWaiting: queries.detail.waiting,
+							linkWindow,
 						})
 		return h.div.class("contents").children(
 			DashboardPage(
@@ -283,11 +296,13 @@ export const WorkerPageNoDeps = WorkerDef.make({
 						search: props.search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: false,
 						messages: Msg,
 					}),
-					rightPanel: Rail(h, data, timeZone),
+					rails: railSheetsOf(h.props, Msg.ClosedRailSheet()),
+					rightPanel: Rail(h, data, timeZone, linkWindow),
 				},
 				[hero.body, body],
 			),

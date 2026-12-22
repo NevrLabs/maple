@@ -279,7 +279,7 @@ sweep.
 No consumer, no MV. `error_spans` was materialized from every error span for the lifetime of
 the product and **never read once**. No query in the DSL ever called `from(ErrorSpans)`.
 It was also described to LLM agents in
-`packages/backend/src/services/warehouse/warehouse-catalog.ts` as "use this instead of
+`packages/backend-core/src/services/warehouse/warehouse-catalog.ts` as "use this instead of
 `traces WHERE StatusCode = 'Error'`", so `run_sql` agents were actively steered onto it.
 
 ### Any MV that fans out over unbounded values must carry a cardinality bound
@@ -331,7 +331,7 @@ looked at them.
 
 Both are closed now. `unsplicedTwoTierQueries` in `packages/query-engine/src/benchmark/catalog.ts` fails any query naming both
 a rollup table and a raw table whose boundary is not a computed `firstFullBucket`, and
-`packages/backend/src/services/warehouse/service-map-parity.clickhouse.e2e.test.ts` compares the spliced result against a flat scan
+`packages/backend-core/src/services/warehouse/service-map-parity.clickhouse.e2e.test.ts` compares the spliced result against a flat scan
 with spans seeded exactly on each seam. **There is no allowlist on that gate.** A single-tier
 query never trips it, and a deliberately-approximate one (`serviceHealthSnapshot` floors to
 the hour on purpose) reads only its rollup and never trips it either. If a new query seems to
@@ -362,6 +362,8 @@ like a real alert rule as well as a dashboard query.
 5. Write the numbered migration in `packages/domain/src/clickhouse/migrations/`.
    **`DROP VIEW` before `DROP TABLE`, always**. The inverse leaves an MV pointing at a
    missing target and wedges ingest with `Code: 60 UNKNOWN_TABLE`.
+   A view whose columns stay the same needs no drop: `ALTER TABLE <view> MODIFY QUERY` swaps it in
+   place, so rows inserted meanwhile are not missed. Migration 0087 is the example.
 6. Set `requiredForIngest: false` unless the Rust gateway writes the table directly.
    Bumping `clickHouseSchemaVersion` un-readies ingest routing for every BYO-ClickHouse org.
 7. `bun run local-schema:bump <slug>` to bump `LOCAL_SCHEMA_VERSION`, retain the snapshot,
@@ -372,6 +374,12 @@ like a real alert rule as well as a dashboard query.
 8. A one-shot `forwardQuery` (a re-key copy, a defaulted new column) is removed in the
    PR right after its deploy goes live. Left in, the next rebuild of that table runs it
    again.
+
+A view's query is analysed on every insert into its source, whether or not a row matches, and most
+inserts are small. Aliases that build on each other in one `WITH` block are expanded wherever they
+are used, so the cost grows with the depth: the three error views took 1,605 ms of CPU for a
+one-row insert, and 568 ms with the same expressions in nested subqueries. Use `steppedSelectSql`
+(`packages/domain/src/tinybird/stepped-select.ts`) for a view like that.
 
 Steps 5 and 6 are expensive, so **batch removals into one migration** instead of shipping
 them one at a time. Migration `0019_mv_sweep` is the worked example.

@@ -8,7 +8,7 @@ import {
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { MIN_RETENTION_DAYS } from "@maple/domain/retention"
-import { RetentionService } from "@maple/backend/services/retention/RetentionService"
+import { RetentionService } from "@maple/backend-core/retention/RetentionService"
 import { CurrentMcpTenant } from "../tenant"
 import { withTenantExecutor } from "../lib/query-warehouse"
 import { resolveComparisonWindows, type Period } from "../lib/deploys"
@@ -21,8 +21,8 @@ import {
 } from "../lib/format"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
-import { Number as Num, Clock, Effect, Schema, Array as Arr } from "effect"
-import { ComparePeriodsOutput } from "@maple/domain/mcp-outputs"
+import { Number as Num, Clock, Effect, Schema, Array as Arr, Option } from "effect"
+import { ComparePeriodsOutput } from "@maple/mcp-outputs"
 
 type Output = typeof ComparePeriodsOutput.Type
 type RegressionFlag = NonNullable<Output["services"][number]["flags"]>[number]
@@ -173,7 +173,11 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 						CH.compilePeriodCompare(
 							CH.servicePeriodQuery({
 								serviceName: service,
-								environments: environment === undefined ? undefined : [environment],
+								environments: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(environment), (environment) => [
+										environment,
+									]),
+								),
 							}),
 							{
 								orgId: executor.orgId,
@@ -209,8 +213,9 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 					const previous = statsOf(previousSvcMap.get(name), previousSeconds)
 					const flags: Array<RegressionFlag> = []
 					if (
-						previous.errorRate > 0 &&
-						Num.divideUnsafe(current.errorRate, previous.errorRate) > 1.5
+						(previous.errorRate > 0 &&
+							Num.divideUnsafe(current.errorRate, previous.errorRate) > 1.5) ||
+						(previous.throughput > 0 && previous.errorRate === 0 && current.errorRate > 0.01)
 					)
 						flags.push("error_rate_up")
 					if (previous.p95Ms > 0 && Num.divideUnsafe(current.p95Ms, previous.p95Ms) > 2)
@@ -224,8 +229,14 @@ export function registerComparePeriodsTool(server: McpToolRegistrar) {
 						flags.push("throughput_drop")
 					return { name, current, previous, flags }
 				}),
-				...(service === undefined ? undefined : { service }),
-				...(environment === undefined ? undefined : { environment }),
+				...Option.match(Option.fromUndefinedOr(service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 			}
 		}),
 		render: (output) => {

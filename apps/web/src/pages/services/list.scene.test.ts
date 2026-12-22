@@ -10,7 +10,7 @@ import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 
 import type { ServicesSearch } from "../../route/search"
-import { PinNamespace } from "../../app-requests"
+import {PinNamespace, Navigate} from "../../app-requests"
 import { BaselineArgs, OverviewArgs } from "../../queries/services"
 
 import type { ServiceRow, ServicesFacets, Sparklines } from "./list-data"
@@ -20,7 +20,6 @@ import { initFilterSections, ReadRememberedFilterSections } from "@maple/views/k
 import { MountServicesTable } from "./ListView"
 import { CompleteServicesReloadSpin, RefreshServices, ServicesListMessage as Msg } from "./list-messages"
 import { overviewInput, ServicesListPageNoDeps, type ServicesListModel } from "./ServicesListPage"
-import { Navigate } from "../../app-requests";
 
 type Search = typeof ServicesSearch.Type
 

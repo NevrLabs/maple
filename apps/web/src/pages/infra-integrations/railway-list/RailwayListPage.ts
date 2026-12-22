@@ -43,6 +43,7 @@ import {
 import { valueOf } from "../../infra/kit/results"
 import { RailwayFleetBand, RailwayFleetBandLoading } from "./RailwayFleetBand"
 import { type Clock, NOTE, RailwayTable, RailwayTableLoading, triggerIds } from "./RailwayTable"
+import { pickTimeSearch } from "../../../kit/view-tabs"
 
 export const DEFAULT_PRESET = "6h"
 
@@ -59,6 +60,7 @@ export const RailwayListMessage = UiSchema.TaggedEnum({
 	ClickedSort: { key: SortKey },
 	...FrameMessageFields,
 	ClickedRetryServices: {},
+	ClickedRetryStatus: {},
 	/** While the list is empty (and the status while environments sync). */
 	TickedEmptyRefresh: { includeStatus: Schema.Boolean },
 })
@@ -187,6 +189,7 @@ const ServicesList = (
 								sort: state.model.sort,
 								clock: state.clock,
 								tooltip,
+								timeSearch: pickTimeSearch(state.search),
 								onSort: (key) => RailwayListMessage.ClickedSort({ key }),
 							}),
 					TooltipPortal(h, tooltip)?.children(...TooltipContent(h, filtered, tooltip.triggerId)) ??
@@ -253,11 +256,17 @@ const StatusView = (
 		return loaded.connected
 			? ServicesView(h, { ...state, status: loaded }, services)
 			: RailwayConnectCta(h)
+	const failed = (failure: LoadFailure) =>
+		ErrorState(h, {
+			failure,
+			title: "Couldn't load the Railway integration",
+			onRetry: RailwayListMessage.ClickedRetryStatus(),
+		})
 	return AsyncResult.matchWithError(status, {
-		onInitial: () => RailwayFleetBandLoading(h),
-		onError: (failure) => ErrorState(h, { failure }),
-		onDefect: (defect) => ErrorState(h, { failure: toLoadFailure(defect) }),
-		onSuccess: () => RailwayFleetBandLoading(h),
+		onInitial: () => ServicesLoading(h),
+		onError: failed,
+		onDefect: (defect) => failed(toLoadFailure(defect)),
+		onSuccess: () => ServicesLoading(h),
 	})
 }
 
@@ -278,6 +287,7 @@ export const RailwayListPageNoDeps = RailwayListDef.make({
 			completeSpin: (version) => CompleteRailwayReloadSpin.make({ version }),
 		}),
 		ClickedRetryServices: ($) => $.run(RefreshRailway.make({})),
+		ClickedRetryStatus: ($) => $.run(RefreshRailwayStatus.make({})),
 		TickedEmptyRefresh: ($, { includeStatus }) =>
 			includeStatus
 				? $.run(RefreshRailway.make({})).run(RefreshRailwayStatus.make({}))
@@ -321,6 +331,7 @@ export const RailwayListPageNoDeps = RailwayListDef.make({
 					search,
 					defaultPreset: DEFAULT_PRESET,
 					window,
+					timeZone: props.context.timeZone,
 					isReloading: model.isReloading,
 					isFailed: false,
 					messages: RailwayListMessage,

@@ -1,4 +1,4 @@
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 /**
  * The `metric` and `group_by` tokens `query_data` accepts, per `source` × `kind`.
  *
@@ -238,7 +238,10 @@ const metricAlias = (
 			}
 		: {
 				value: {
-					...(input.metric === undefined ? undefined : { metric: input.metric }),
+					...Option.match(Option.fromUndefinedOr(input.metric), {
+						onNone: () => undefined,
+						onSome: (metric) => ({ metric }),
+					}),
 					errorsOnly: false,
 				},
 			}
@@ -249,11 +252,23 @@ const groupByAlias = (
 ): Alias<{ group_by?: string; attribute_key?: string }> => {
 	const unchanged = {
 		value: {
-			...(input.group_by === undefined ? undefined : { group_by: input.group_by }),
-			...(input.attribute_key === undefined ? undefined : { attribute_key: input.attribute_key }),
+			...Option.match(Option.fromUndefinedOr(input.group_by), {
+				onNone: () => undefined,
+				onSome: (group_by) => ({ group_by }),
+			}),
+			...Option.match(Option.fromUndefinedOr(input.attribute_key), {
+				onNone: () => undefined,
+				onSome: (attribute_key) => ({ attribute_key }),
+			}),
 		},
 	}
 	const token = input.group_by
+	// Before the attribute guard: beside this grouping, attribute_key is a filter to keep.
+	if (token === "status" && valid.groupBys.includes("status_code"))
+		return {
+			value: { ...unchanged.value, group_by: "status_code" },
+			decision: `group_by: "status" read as group_by="status_code", the span status (Ok, Error, Unset); for HTTP statuses use group_by="attribute" with the key your spans store: attribute_key="http.response.status_code", or "http.status_code" on older ones`,
+		}
 	// A stray attribute_value stays an error ("requires attribute_key") rather than becoming a filter.
 	if (
 		token === undefined ||

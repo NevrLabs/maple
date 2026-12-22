@@ -17,7 +17,7 @@ import {
 } from "./tools/types"
 import type { McpToolModule } from "./tools/registry-core"
 import { MCP_TOOL_MODULES } from "./tool-modules.generated"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import type { McpToolDescriptor } from "@maple/domain/mcp-tool-contract"
 import { enumSpelling } from "./tools/tool-name-aliases"
 
@@ -32,9 +32,10 @@ const toCallToolResult = (result: McpToolResult): McpSchema.CallToolResult =>
 			type: "text" as const,
 			text: entry.text,
 		})),
-		...(result.structuredContent === undefined
-			? undefined
-			: { structuredContent: result.structuredContent }),
+		...Option.match(Option.fromUndefinedOr(result.structuredContent), {
+			onNone: () => undefined,
+			onSome: (structuredContent) => ({ structuredContent }),
+		}),
 	})
 
 /** How long a `tools/list` or an `initialize` waits for an org's rollout flags. */
@@ -89,9 +90,10 @@ const annotateToolFailure = (result: McpToolResult) =>
 	result.isError === true
 		? Effect.annotateCurrentSpan({
 				"error.message": failureGroupMessage(result.content[0]?.text ?? ""),
-				...(result.failureCategory === undefined
-					? undefined
-					: { "maple.mcp.error.category": result.failureCategory }),
+				...Option.match(Option.fromUndefinedOr(result.failureCategory), {
+					onNone: () => undefined,
+					onSome: (failureCategory) => ({ "maple.mcp.error.category": failureCategory }),
+				}),
 			})
 		: Effect.void
 
@@ -172,12 +174,14 @@ export class McpToolRegistration extends Context.Service<
 					title: descriptor.title,
 					description: descriptor.description,
 					inputSchema: descriptor.inputSchema,
-					...(descriptor.outputSchema === undefined
-						? undefined
-						: { outputSchema: descriptor.outputSchema }),
-					...(descriptor.annotations === undefined
-						? undefined
-						: { annotations: descriptor.annotations }),
+					...Option.match(Option.fromUndefinedOr(descriptor.outputSchema), {
+						onNone: () => undefined,
+						onSome: (outputSchema) => ({ outputSchema }),
+					}),
+					...Option.match(Option.fromUndefinedOr(descriptor.annotations), {
+						onNone: () => undefined,
+						onSome: (annotations) => ({ annotations }),
+					}),
 				}),
 				annotations: Context.empty(),
 				handle: (payload: unknown) =>

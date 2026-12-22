@@ -33,7 +33,7 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"`EventName` (LowCardinality String) is the OTel event name of a log record that is an event (`browser.click`, `gen_ai.choice`), '' on an ordinary log. It is computed from `LogAttributes['event.name']`, where the ingest gateway also writes the OTLP `EventName` field, so it reads right on every row: `EventName != ''` finds events, `GROUP BY EventName` counts them by name.",
 		"`DroppedAttributesCount` (Nullable UInt32) is how many attributes the SDK left off the record at its limits. 0 is none dropped, NULL is unknown: a row stored before the column, or a self-managed cluster the gateway does not write it to. Count truncated records with `DroppedAttributesCount > 0`, which skips NULL.",
 		"`ObservedTimestamp`, `EventName` and `DroppedAttributesCount` exist from migration 0085 (Maple Local schema v77). A self-managed cluster below it has no such columns: a query that names one fails, it does not read NULL. Read the event name as `LogAttributes['event.name']` there.",
-		"Sorting key: `(OrgId, toStartOfFiveMinutes(Timestamp), ServiceName, Timestamp)`: filter on a `Timestamp` window and `ServiceName = '…'`. Partitions are daily on `TimestampTime` (DateTime), so `$__timeFilter(TimestampTime)` also skips whole days. `Timestamp` is DateTime64 (nanosecond precision).",
+		"Sorting key: `(OrgId, toStartOfFiveMinutes(Timestamp), ServiceName, Timestamp)`: use `$__timeFilter(Timestamp)` and `ServiceName = '…'`. Partitions are daily on `TimestampTime` (DateTime), so a hand-written bound on `Timestamp` alone reads every retained day. Keep that bound and add `TimestampTime >= toDateTime(<start>) AND TimestampTime <= toDateTime(<end>)`, always with `>=` and `<=`: `TimestampTime` drops the fraction of a second that `Timestamp` (DateTime64, nanoseconds) keeps, so a copied `>` loses rows.",
 	],
 	traces: [
 		"`StatusCode` values are Title Case: 'Ok', 'Error', 'Unset'. Filter with `StatusCode = 'Error'` (NOT `'ERROR'`).",
@@ -49,6 +49,7 @@ const TABLE_NOTES: Record<string, ReadonlyArray<string>> = {
 		"`ResourceSchemaUrl` / `ScopeSchemaUrl` are the semantic-convention schema URL the SDK declared for the resource and the scope (`https://opentelemetry.io/schemas/1.27.0`), often ''.",
 		"`DroppedAttributesCount`, `DroppedEventsCount` and `DroppedLinksCount` (Nullable UInt32) are how many attributes, events and links the SDK left off the span at its limits: the stored span is incomplete where one is above 0. 0 is none dropped, NULL is unknown (a row stored before the columns, or a self-managed cluster the gateway does not write them to), and `> 0` skips NULL.",
 		"`Flags` (Nullable UInt32) is the span's OTLP flags: the W3C trace flags in the low byte (`bitAnd(Flags, 1) = 1` is sampled), `bitAnd(Flags, 256) != 0` says the next bit is meaningful and `bitAnd(Flags, 512) != 0` then says the parent span is in another process. NULL as for the dropped counts.",
+		"`DeploymentEnv` (LowCardinality String) is the deployment environment, '' where the resource names none. It is computed from `ResourceAttributes['deployment.environment.name']`, then `ResourceAttributes['deployment.environment']`, so it reads right on every row. Filter with `DeploymentEnv = 'production'`: spans stored since the column was added do not read the attribute map for it, older ones still do. It exists from migration 0088 (Maple Local schema v80); a self-managed cluster below it has no such column, so read the two attributes there.",
 		"`Flags` and the three dropped counts exist from migration 0085 (Maple Local schema v77). A self-managed cluster below it has no such columns: a query that names one fails, it does not read NULL.",
 		"Sorting key: `(OrgId, ServiceName, toStartOfFiveMinutes(Timestamp), TraceId)` — filter on `ServiceName` and a `Timestamp` window first.",
 		"To read whole traces by id, seek them through `trace_index`: `(ServiceName, toStartOfFiveMinutes(Timestamp), TraceId) IN (SELECT ServiceName, Bucket, TraceId FROM trace_index WHERE OrgId = … AND TraceId IN (…))`. A bare `TraceId = …` probes every daily partition.",
@@ -377,9 +378,15 @@ export function listWarehouseTables(): ReadonlyArray<TableSummary> {
 		const description = ds.options.description
 		return {
 			name: ds._name,
-			...(description === undefined ? undefined : { description }),
+			...Option.match(Option.fromUndefinedOr(description), {
+				onNone: () => undefined,
+				onSome: (description) => ({ description }),
+			}),
 			columnCount: Rec.keys(ds._schema).length,
-			...(timeColumn === undefined ? undefined : { timeColumn }),
+			...Option.match(Option.fromUndefinedOr(timeColumn), {
+				onNone: () => undefined,
+				onSome: (timeColumn) => ({ timeColumn }),
+			}),
 		}
 	}).sort((a, b) => Str.localeCompare(b.name)(a.name))
 }
@@ -454,7 +461,9 @@ export function describeWarehouseTable(name: string): TableInfo | null {
 	const engine = ds.options.engine
 	const keys = engine === undefined || engine.type === "Null" ? undefined : engine
 	const timeColumn = timeColumnOf(Arr.map(columns, (c) => c.name))
-	const engineNote = engine?.type === undefined ? undefined : ENGINE_NOTES.get(engine.type)
+	const engineNote = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(engine?.type), (type) => ENGINE_NOTES.get(type)),
+	)
 	const notes = [
 		...(timeColumn === undefined
 			? []
@@ -468,12 +477,24 @@ export function describeWarehouseTable(name: string): TableInfo | null {
 	const partitionKey = keys?.partitionKey
 	return {
 		name: ds._name,
-		...(description === undefined ? undefined : { description }),
+		...Option.match(Option.fromUndefinedOr(description), {
+			onNone: () => undefined,
+			onSome: (description) => ({ description }),
+		}),
 		columnCount: columns.length,
-		...(timeColumn === undefined ? undefined : { timeColumn }),
+		...Option.match(Option.fromUndefinedOr(timeColumn), {
+			onNone: () => undefined,
+			onSome: (timeColumn) => ({ timeColumn }),
+		}),
 		columns,
 		...(notes.length > 0 ? { notes } : undefined),
-		...(sortingKey === undefined ? undefined : { sortingKey }),
-		...(partitionKey === undefined ? undefined : { partitionKey }),
+		...Option.match(Option.fromUndefinedOr(sortingKey), {
+			onNone: () => undefined,
+			onSome: (sortingKey) => ({ sortingKey }),
+		}),
+		...Option.match(Option.fromUndefinedOr(partitionKey), {
+			onNone: () => undefined,
+			onSome: (partitionKey) => ({ partitionKey }),
+		}),
 	}
 }

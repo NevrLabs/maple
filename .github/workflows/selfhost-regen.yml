@@ -1,0 +1,66 @@
+name: selfhost regen
+
+# NevrLabs selfhost fork: regenerate the derived lists a sync merge leaves stale, on the branch
+# you name, and commit them back so the gate runs on the final head (run 29; the MacBook route
+# is not always reachable). Route table first (PATCHES #5: `gate.ts` reads it and the graph
+# changes with every upstream range), then the kit index upstream checks in its own CI.
+# Refuse to be clever: no matrix, no artifacts, two files.
+
+on:
+    # Dispatching by name needs the file on the default branch, which this fork keeps as a pure
+    # upstream mirror; a push that touches this file runs it on its own branch instead (the
+    # selfhost-images trick). workflow_dispatch still works from the Actions tab on `selfhost`.
+    push:
+        paths: [".github/workflows/selfhost-regen.yml"]
+    workflow_dispatch:
+        inputs:
+            ref:
+                description: "Branch to regenerate on (the workflow pushes the result back to it)"
+                required: false
+                type: string
+
+permissions:
+    contents: write
+
+concurrency:
+    group: selfhost-regen-${{ inputs.ref }}
+    cancel-in-progress: false
+
+jobs:
+    regen:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              with:
+                  ref: ${{ inputs.ref || github.ref_name }}
+                  fetch-depth: 0
+
+            - uses: jdx/mise-action@8418fedb1110381a0d3ba51a7a415d7c1b884550 # v5.2.2
+              with:
+                  install_args: bun node
+
+            - name: Install
+              run: bun install
+
+            - name: Regenerate the selfhost route table (PATCHES #5)
+              working-directory: apps/selfhost
+              run: bun src/gen-route-table.ts
+
+            - name: Regenerate the kit index
+              run: bun run ui:index
+
+            - name: Commit back when either moved
+              env:
+                  REF: ${{ inputs.ref }}
+              run: |
+                  set -euo pipefail
+                  if git diff --quiet -- apps/selfhost/src/route-table.generated.ts packages/views/src/ui/INDEX.md; then
+                      echo "generated files already current"
+                      exit 0
+                  fi
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git add apps/selfhost/src/route-table.generated.ts packages/views/src/ui/INDEX.md
+                  git commit -m "chore(selfhost): regenerate the route table and the kit index (run 29)"
+                  git push origin "HEAD:${REF}"

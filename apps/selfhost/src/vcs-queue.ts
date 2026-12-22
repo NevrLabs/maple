@@ -11,7 +11,7 @@
  * Fork-only file (PATCHES #6). Upstream files are not edited.
  */
 import { Effect, Layer } from "effect"
-import { QueueSendError, type QueueProducer } from "@maple/backend/platform/bindings"
+import { QueueSendError, type QueueProducer } from "@maple/backend-platform/bindings"
 
 export const LEASE_SECONDS = 300
 export const BATCH_SIZE = 10
@@ -164,7 +164,7 @@ export const startVcsQueue = (opts: {
 }) => {
 	const log = opts.log ?? ((line: string) => console.log(line))
 	const runtime = import("../../api/src/vcs-sync-runtime")
-	const caches = import("@maple/backend/services/integrations/vcs/vcs-sync-isolate-caches").then((m) =>
+	const caches = import("@maple/backend-vcs/vcs-sync-isolate-caches").then((m) =>
 		Effect.runPromise(m.makeVcsSyncIsolateCaches),
 	)
 	const events = import("../../api/src/worker/events")

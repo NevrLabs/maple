@@ -61,9 +61,9 @@ export const RolesDescription = <M>(h: Html.H<M>) =>
 
 // Below `sm` the type and permissions columns give their width to the role's name.
 const COLUMN = {
-	type: "w-28 max-sm:hidden",
+	type: "hidden w-28 @min-[660px]/page:table-cell",
 	members: "w-32",
-	permissions: "w-40 max-sm:hidden",
+	permissions: "hidden w-40 @min-[550px]/page:table-cell",
 	actions: "w-12",
 } as const
 
@@ -265,7 +265,7 @@ const DeleteDialog = (h: H, ctx: RolesCtx, entries: ReadonlyArray<RoleEntry>) =>
 		title: `Delete ${deleting?.name ?? "role"}?`,
 		description:
 			count === 0
-				? "Nobody holds it. This can't be undone."
+				? "Nobody holds it. This cannot be undone."
 				: "Its members keep working on the role you pick.",
 		children: count === 0 ? [] : [ReassignControls(h, ctx, entries, count)],
 		confirmLabel: "Delete role",

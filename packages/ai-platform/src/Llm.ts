@@ -23,7 +23,7 @@ import { MAPLE_NATIVE_SESSION_ID_ATTR, MAPLE_NATIVE_TURN_ID_ATTR } from "@maple/
 import { PR_REVIEW_MODELS, type PrReviewModel } from "@maple/domain/http"
 import { EU_DEFAULT_OPENROUTER_MODEL } from "@maple/domain/organization-regions"
 import { DEFAULT_AUDIT_MODELS, securityAuditModelOption } from "@maple/domain/security-audit"
-import { FindingEmbedder, PrReviewEmbeddingError } from "@maple/backend/services/pr-review/FindingEmbedder"
+import { FindingEmbedder, PrReviewEmbeddingError } from "@maple/backend-pr-review/FindingEmbedder"
 import {
 	Number as Num,
 	Config,
@@ -206,7 +206,11 @@ const optionalTrimmed = (key: string): Config.Config<string | undefined> =>
 	)
 
 const optionalSecret = (key: string): Config.Config<Redacted.Redacted | undefined> =>
-	optionalTrimmed(key).pipe(Config.map((value) => (value === undefined ? undefined : Redacted.make(value))))
+	optionalTrimmed(key).pipe(
+		Config.map((value) =>
+			Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), Redacted.make)),
+		),
+	)
 
 /** The deployment's LLM configuration from Effect `Config`, keyed by the variable each field reads. */
 export const llmSettingsConfig = Config.all({
@@ -287,8 +291,10 @@ const MODEL_LIMITS: Record<string, { readonly context: number; readonly output: 
 	"openai/gpt-6-luna": { context: 1_000_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_050_000, max_completion_tokens 128_000.
 	"openai/gpt-6.1-sol": { context: 1_000_000, output: 128_000 },
-	// OpenRouter's US catalogue: context_length 1_050_000, max_completion_tokens 128_000. Not in the EU one.
+	// OpenRouter's catalogue (US and EU): context_length 1_050_000, max_completion_tokens 128_000.
 	"openai/gpt-6.3-astra": { context: 1_000_000, output: 128_000 },
+	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
+	"anthropic/claude-sonnet-5.6": { context: 950_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
 	"anthropic/claude-sonnet-5.5": { context: 950_000, output: 128_000 },
 	// OpenRouter's catalogue (US and EU): context_length 1_000_000, max_completion_tokens 128_000.
@@ -323,7 +329,7 @@ const readString = (settings: LlmSettings, key: StringKey): string | undefined =
 
 const readLowerString = (settings: LlmSettings, key: StringKey): string | undefined => {
 	const value = readString(settings, key)
-	return value === undefined ? undefined : Str.toLowerCase(value)
+	return Option.getOrUndefined(Option.map(Option.fromUndefinedOr(value), Str.toLowerCase))
 }
 
 const readSecret = (
@@ -403,14 +409,21 @@ export const resolveLlmProvider = (settings: LlmSettings): LlmProvider => {
  */
 const openRouterConfig = (effort: ReasoningEffort | undefined, tags: LlmCallTags | undefined) => ({
 	cache_control: { type: "ephemeral" as const },
-	...(effort === undefined ? undefined : { reasoning: { effort } }),
-	...(tags === undefined
-		? undefined
-		: {
-				user: tags.orgId,
-				...(tags.sessionId === undefined ? undefined : { session_id: sessionIdOf(tags.sessionId) }),
-				trace: { trace_name: tags.surface },
+	...Option.match(Option.fromUndefinedOr(effort), {
+		onNone: () => undefined,
+		onSome: (effort) => ({ reasoning: { effort } }),
+	}),
+	...Option.match(Option.fromUndefinedOr(tags), {
+		onNone: () => undefined,
+		onSome: (tags) => ({
+			user: tags.orgId,
+			...Option.match(Option.fromUndefinedOr(tags.sessionId), {
+				onNone: () => undefined,
+				onSome: (sessionId) => ({ session_id: sessionIdOf(sessionId) }),
 			}),
+			trace: { trace_name: tags.surface },
+		}),
+	}),
 })
 
 /** The session as OpenRouter accepts it. The span carries the same value, so the two never diverge. */
@@ -430,12 +443,18 @@ const sessionIdOf = (sessionId: string): string => Str.slice(0, 256)(sessionId)
 export const agentSessionSpanAttributes = (
 	tags: LlmCallTags | undefined,
 ): Readonly<Record<string, string>> => {
-	const sessionId = tags?.sessionId === undefined ? undefined : sessionIdOf(tags.sessionId)
+	const sessionId = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(tags?.sessionId), sessionIdOf))
 	if (tags === undefined || sessionId === undefined) return {}
 	return {
 		[MAPLE_NATIVE_SESSION_ID_ATTR]: sessionId,
-		...(tags.turnId === undefined ? undefined : { [MAPLE_NATIVE_TURN_ID_ATTR]: tags.turnId }),
-		...(tags.workflowName === undefined ? undefined : { "gen_ai.workflow.name": tags.workflowName }),
+		...Option.match(Option.fromUndefinedOr(tags.turnId), {
+			onNone: () => undefined,
+			onSome: (turnId) => ({ [MAPLE_NATIVE_TURN_ID_ATTR]: turnId }),
+		}),
+		...Option.match(Option.fromUndefinedOr(tags.workflowName), {
+			onNone: () => undefined,
+			onSome: (workflowName) => ({ "gen_ai.workflow.name": workflowName }),
+		}),
 	}
 }
 
@@ -504,6 +523,7 @@ const REVIEW_REASONING_EFFORTS = {
 	"openai/gpt-6-luna": "high",
 	"openai/gpt-6.1-sol": "medium",
 	"openai/gpt-6.3-astra": "medium",
+	"anthropic/claude-sonnet-5.6": "medium",
 	"anthropic/claude-sonnet-5.5": "medium",
 	"anthropic/claude-haiku-5.5": "high",
 	"meta/muse-ember-1.1:free": "high",
@@ -522,6 +542,7 @@ const REVIEW_MODEL_FALLBACKS = {
 	"openai/gpt-6-luna": "anthropic/claude-haiku-5.5",
 	"openai/gpt-6.1-sol": "anthropic/claude-sonnet-5.5",
 	"openai/gpt-6.3-astra": "openai/gpt-6.1-sol",
+	"anthropic/claude-sonnet-5.6": "openai/gpt-6.1-sol",
 	"anthropic/claude-sonnet-5.5": "openai/gpt-6.1-sol",
 	"anthropic/claude-haiku-5.5": "openai/gpt-6-luna",
 	// The free route rate-limits under a few concurrent reviews (benchmark, 2026-12-09).
@@ -583,7 +604,10 @@ const openRouterProviderOrder = (settings: LlmSettings): ReadonlyArray<string> |
  */
 export const openRouterDataPolicy = (order: ReadonlyArray<string> | undefined) => ({
 	data_collection: "deny" as const,
-	...(order === undefined ? undefined : { order, allow_fallbacks: true }),
+	...Option.match(Option.fromUndefinedOr(order), {
+		onNone: () => undefined,
+		onSome: (order) => ({ order, allow_fallbacks: true }),
+	}),
 })
 
 /** Whether a run for these tags records its conversation on its spans: only Maple's own org does. */
@@ -630,12 +654,18 @@ const openRouterModel = (
 					...openRouterConfig(effort, tags),
 					max_tokens: maxTokens,
 					provider: openRouterDataPolicy(providerOrder),
-					...(fallback === undefined ? undefined : { models: [name, fallback] }),
+					...Option.match(Option.fromUndefinedOr(fallback), {
+						onNone: () => undefined,
+						onSome: (fallback) => ({ models: [name, fallback] }),
+					}),
 				},
 			}),
 			{
 				providerName: genAiProviderName("openrouter"),
-				...(effort === undefined ? undefined : { reasoningLevel: effort }),
+				...Option.match(Option.fromUndefinedOr(effort), {
+					onNone: () => undefined,
+					onSome: (effort) => ({ reasoningLevel: effort }),
+				}),
 				sessionAttributes: agentSessionSpanAttributes(tags),
 				content,
 			},
@@ -644,9 +674,15 @@ const openRouterModel = (
 				: { coalesceDeltas: false },
 		),
 		limits,
-		...(tags === undefined ? undefined : { tags }),
+		...Option.match(Option.fromUndefinedOr(tags), {
+			onNone: () => undefined,
+			onSome: (tags) => ({ tags }),
+		}),
 		content,
-		...(fallback === undefined ? undefined : { fallback }),
+		...Option.match(Option.fromUndefinedOr(fallback), {
+			onNone: () => undefined,
+			onSome: (fallback) => ({ fallback }),
+		}),
 	}
 }
 
@@ -672,7 +708,7 @@ const openAiCompatModel = (
 		content,
 	}),
 	limits: limitsFor(name),
-	...(tags === undefined ? undefined : { tags }),
+	...Option.match(Option.fromUndefinedOr(tags), { onNone: () => undefined, onSome: (tags) => ({ tags }) }),
 	content,
 })
 

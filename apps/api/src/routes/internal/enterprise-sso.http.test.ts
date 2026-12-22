@@ -12,15 +12,15 @@ import {
 	ScimTokenIssued,
 	UserId,
 } from "@maple/domain/http"
-import { Array as Arr, Context, Effect, Layer, Schema } from "effect"
+import { Array as Arr, Context, Effect, Layer, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { AuditLogService, type AuditLogRecordInput } from "@maple/backend/services/audit/AuditLogService"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { AuditLogService, type AuditLogRecordInput } from "@maple/backend-core/audit/AuditLogService"
 import {
 	EnterpriseSsoService,
 	type EnterpriseSsoServiceApi,
-} from "@maple/backend/services/org/enterprise-sso/EnterpriseSsoService"
+} from "@maple/backend-core/org/enterprise-sso/EnterpriseSsoService"
 import { HttpEnterpriseSsoLive } from "./enterprise-sso.http"
 
 class SsoOnlyApi extends HttpApi.make("MapleInternalApi")
@@ -88,7 +88,10 @@ const makeHarness = (role: string) => {
 				() =>
 					void audited.push({
 						action: input.action,
-						...(input.metadata === undefined ? undefined : { metadata: input.metadata }),
+						...Option.match(Option.fromUndefinedOr(input.metadata), {
+							onNone: () => undefined,
+							onSome: (metadata) => ({ metadata }),
+						}),
 					}),
 			),
 		list: () => Effect.die("unused"),

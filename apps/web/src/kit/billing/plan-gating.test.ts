@@ -17,6 +17,7 @@ import {
 	getTrialNotice,
 	hasEndedNoCardTrial,
 	hasPaidPlan,
+	isCheckoutConfirmed,
 	getLegacyPlanInfo,
 	getPastDueSubscription,
 	getProfilesAccess,
@@ -478,15 +479,15 @@ describe("the no-card trial", () => {
 				NOW,
 			)
 			expect.soft(notice?._tag).toBe("Capped")
-			expect
-				.soft(notice !== null && notice._tag !== "Ending" ? notice.featureIds : [])
-				.toEqual(["logs", "metrics"])
+			expect.soft(notice?._tag === "Capped" ? notice.featureIds : []).toEqual(["logs", "metrics"])
 		}
 
 		// asks in the last days, before a cap only nears
 		expect.soft(getTrialNotice(onTrial(3, { logs: used(85) }), NOW)?._tag).toBe("Ending")
 		expect.soft(getTrialNotice(onTrial(10, { logs: used(85) }), NOW)?._tag).toBe("Approaching")
-		expect.soft(getTrialNotice(onTrial(10, { logs: used(10) }), NOW)).toBeNull()
+		expect.soft(getTrialNotice(onTrial(10, { logs: used(10) }), NOW)?._tag).toBe("Flowing")
+		// a test trace is not data flowing
+		expect.soft(getTrialNotice(onTrial(10, { traces: used(0.0001) }), NOW)).toBeNull()
 
 		{
 			// counts a bought plan or add-on as paid, never the trial, the free row or an auto-enabled one
@@ -496,6 +497,15 @@ describe("the no-card trial", () => {
 			expect.soft(paid({ planId: "trial" })).toBe(false)
 			expect.soft(paid({ planId: "bringyourowncloud", addOn: true })).toBe(true)
 			expect.soft(paid({ planId: "startup", status: "expired" })).toBe(false)
+		}
+		{
+			// a checkout for an add-on waits for the add-on, not the plan it is bought on top of
+			const startup = buildSubscription({ planId: "startup" })
+			const addOn = buildSubscription({ planId: "bringyourowncloud", addOn: true })
+			const before = buildCustomer([startup])
+			expect.soft(isCheckoutConfirmed(before, "bringyourowncloud")).toBe(false)
+			expect.soft(isCheckoutConfirmed(before, null)).toBe(true)
+			expect.soft(isCheckoutConfirmed(buildCustomer([startup, addOn]), "bringyourowncloud")).toBe(true)
 		}
 		{
 			// tells an ended trial from an ended subscription

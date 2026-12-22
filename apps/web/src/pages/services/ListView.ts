@@ -30,7 +30,6 @@ import { PinnedNamespaceNotice } from "@maple/views/kit/filters/PinnedNamespaceN
 import { HoverCard, type HoverCardParts, HoverCardPortal } from "@maple/views/kit/HoverCard"
 import { Meter } from "@maple/views/kit/Meter"
 import { Pressable } from "@maple/views/kit/Pressable"
-import { RollingNumber } from "@maple/views/kit/RollingNumber"
 import { stripClass } from "@maple/views/kit/rule.helpers"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { SelectableRow } from "@maple/views/kit/SelectableRow"
@@ -63,6 +62,7 @@ import { isResolvableSha } from "../../kit/commit-card"
 import { AppRoute, hrefOf } from "../../route"
 import type { ServicesSortKey } from "../../route/search"
 import { CommitCardBody, CommitCardBodyEvents } from "../../kit/CommitCard"
+import { ListToolbar, ToolbarCount } from "../../kit/ListToolbar"
 import { RelativeTime } from "../../kit/RelativeTime"
 import { SetupPrompt } from "../../kit/SetupPrompt"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
@@ -629,7 +629,7 @@ const HoveredTimeLine = (h: H, time: Option.Option<string>) =>
 			Typography(h, {
 				size: "4xs",
 				tone: "muted",
-				mono: true,
+				numeric: true,
 				className: cn("whitespace-nowrap", TEXT_HALO),
 			}).children(label),
 		],
@@ -638,14 +638,18 @@ const HoveredTimeLine = (h: H, time: Option.Option<string>) =>
 const truncateCommitSha = (sha: string): string =>
 	sha === "N/A" || sha === "unknown" || !sha ? "N/A" : shortId(sha, "sha")
 
-const HealthDot = (h: H, health: ServiceHealth | undefined) =>
+const HEALTH_LABEL = { degraded: "Degraded", unhealthy: "Unhealthy" } as const
+
+/** The dot with its word, so the state never rests on colour alone. */
+const HealthMark = (h: H, health: ServiceHealth | undefined) =>
 	health === undefined || health === "healthy"
 		? null
-		: StatusDot(h, { tone: HEALTH_TONE[health] }).attrs({
-				"aria-hidden": "false",
-				"aria-label": health,
-				title: health,
-			})
+		: HStack(h, { as: "span", gap: "1", align: "center", className: "shrink-0" }).children(
+				StatusDot(h, { tone: HEALTH_TONE[health] }),
+				Typography(h, { size: "xs", weight: "normal", statusTone: HEALTH_TONE[health] }).children(
+					HEALTH_LABEL[health],
+				),
+			)
 
 const EnvironmentBadge = (h: H, environment: string) => {
 	const lower = Str.toLowerCase(environment)
@@ -686,7 +690,6 @@ const SparklineCell = (
 				color: resolveColor(ctx.theme, color),
 				className: "absolute inset-0 h-full w-full",
 				revision: 0,
-				animatesEntrance: false,
 				onMessage: (message: Chart.Message) => Msg.GotSparkline({ slotId, message }),
 			}).key(slotId)
 
@@ -704,13 +707,8 @@ const DeployCell = (h: H, ctx: TableContext, service: ServiceRow, overlays: Over
 	const hasAge = info.firstSeen !== ""
 	const message = isResolvableSha(info.sha) ? (ctx.commitSummaries[info.sha]?.subject ?? "") : ""
 	const shortSha = truncateCommitSha(info.sha)
-	const meta = !hasAge
-		? message !== ""
-			? [shortSha]
-			: []
-		: message !== ""
-			? [shortSha, " · ", age()]
-			: [age()]
+	const sha = () => Typography(h, { mono: true }).children(shortSha)
+	const meta = !hasAge ? (message !== "" ? [sha()] : []) : message !== "" ? [sha(), " · ", age()] : [age()]
 	const stateLine = info.errorsSince
 		? Typography(h, { size: "3xs", tone: "error", truncate: true }).children(
 				...(hasAge ? [age(), " · "] : []),
@@ -734,7 +732,7 @@ const DeployCell = (h: H, ctx: TableContext, service: ServiceRow, overlays: Over
 							className: "h-[3px] w-10 shrink-0",
 							fillClassName: "bg-primary",
 						}),
-						Typography(h, { size: "3xs", tone: "primary", mono: true }).children(
+						Typography(h, { size: "3xs", tone: "primary", numeric: true }).children(
 							String(info.rollout.percentage),
 							"% · +",
 							String(info.rollout.others.length),
@@ -758,11 +756,16 @@ const DeployCell = (h: H, ctx: TableContext, service: ServiceRow, overlays: Over
 		stateLine ??
 			(meta.length === 0
 				? null
-				: Typography(h, { size: "3xs", tone: "muted", mono: true, truncate: true }).children(
+				: Typography(h, { size: "3xs", tone: "muted", numeric: true, truncate: true }).children(
 						...meta,
 					)),
 	)
 }
+
+// Columns join as the page column widens, so the name never gives up its room for them.
+const THROUGHPUT_LANE = "hidden @min-[480px]/page:table-cell"
+const DEPLOY_LANE = "hidden @min-[700px]/page:table-cell"
+const WIDE_LANE = "hidden @min-[860px]/page:table-cell"
 
 const rowKeyOf = (groupPath: string, service: ServiceRow): string =>
 	`${groupPath}/${service.serviceName}-${service.serviceNamespace}-${service.environment}`
@@ -848,7 +851,7 @@ const ServiceRowView = (
 							isUnnamedService(service.serviceName)
 								? overlays.tooltip("unnamed", rowIdOf(service), UnnamedServiceHint(h))
 								: null,
-							HealthDot(h, health),
+							HealthMark(h, health),
 						]),
 					),
 				serviceRuntime(h, ctx, service),
@@ -859,7 +862,7 @@ const ServiceRowView = (
 						)
 					: null,
 			),
-			TableCell(h, "hidden lg:table-cell text-xs").children(
+			TableCell(h, cn(WIDE_LANE, "text-xs")).children(
 				LatencyValue(h, { ms: service.p50LatencyMs, scale: "p50" }),
 			),
 			TableCell(h, "text-xs").children(
@@ -868,7 +871,7 @@ const ServiceRowView = (
 					? null
 					: h.div.class(cn("text-3xs tabular-nums", delta.className)).children(delta.label),
 			),
-			TableCell(h, "hidden lg:table-cell text-xs").children(
+			TableCell(h, cn(WIDE_LANE, "text-xs")).children(
 				LatencyValue(h, { ms: service.p99LatencyMs, scale: "p99" }),
 			),
 			TableCell(h).children(
@@ -896,14 +899,13 @@ const ServiceRowView = (
 						}).children(
 							ErrorRateValue(h, {
 								rate: Option.getOrElse(hoveredErrorRate, () => service.errorRate),
-								isRolling: true,
 								className: cn("text-xs font-semibold", TEXT_HALO),
 							}),
 							...HoveredTimeLine(h, errorTime),
 						),
 					),
 			),
-			TableCell(h, "hidden md:table-cell").children(
+			TableCell(h, THROUGHPUT_LANE).children(
 				(service.hasSampling
 					? overlays.tooltip("sampling", rowIdOf(service), throughputTrigger)
 					: throughputTrigger
@@ -917,15 +919,13 @@ const ServiceRowView = (
 						Typography(h, {
 							size: "xs",
 							weight: "semibold",
-							mono: true,
+							numeric: true,
 							className: TEXT_HALO,
 						}).children(
 							service.hasSampling ? "~" : null,
-							RollingNumber(h, {
-								text: Option.match(hoveredThroughput, {
-									onNone: () => throughputText,
-									onSome: (value) => formatThroughput(value, "/s"),
-								}),
+							Option.match(hoveredThroughput, {
+								onNone: () => throughputText,
+								onSome: (value) => formatThroughput(value, "/s"),
 							}),
 						),
 						...(Option.isSome(throughputTime)
@@ -935,7 +935,7 @@ const ServiceRowView = (
 										Typography(h, {
 											size: "4xs",
 											tone: "muted",
-											mono: true,
+											numeric: true,
 											className: TEXT_HALO,
 										}).children(
 											"~",
@@ -947,20 +947,21 @@ const ServiceRowView = (
 					),
 				),
 			),
-			TableCell(h, "hidden lg:table-cell").children(DeployCell(h, ctx, service, overlays)),
+			TableCell(h, DEPLOY_LANE).children(DeployCell(h, ctx, service, overlays)),
 		)
 }
 
 const COLUMNS: ReadonlyArray<
-	readonly [label: string, sortKey: ServicesSortKey, className: string | undefined]
+	readonly [label: string, sortKey: ServicesSortKey, className: string, skeleton: string]
 > = [
-	["Service", "serviceName", undefined],
-	["P50", "p50LatencyMs", "hidden lg:table-cell w-[6%]"],
-	["P95", "p95LatencyMs", "w-[9%]"],
-	["P99", "p99LatencyMs", "hidden lg:table-cell w-[7%]"],
-	["Error rate", "errorRate", "w-[12%]"],
-	["Throughput", "throughput", "hidden md:table-cell w-[12%]"],
-	["Last deploy", "lastDeploy", "hidden lg:table-cell w-[18%]"],
+	// `w-full` keeps the free space here: a group row's colspan counts the hidden columns too.
+	["Service", "serviceName", "w-full", "w-32"],
+	["P50", "p50LatencyMs", cn(WIDE_LANE, "w-18"), "w-12"],
+	["P95", "p95LatencyMs", "w-22", "w-14"],
+	["P99", "p99LatencyMs", cn(WIDE_LANE, "w-18"), "w-12"],
+	["Error rate", "errorRate", "w-24", "h-8 w-full"],
+	["Throughput", "throughput", cn(THROUGHPUT_LANE, "w-26"), "h-8 w-full"],
+	["Last deploy", "lastDeploy", cn(DEPLOY_LANE, "w-36"), "w-24"],
 ]
 
 const SortableHead = (
@@ -988,7 +989,7 @@ const GroupHeaderRow = (h: H, key: string, children: View.Children<Msg>, classNa
 		.key(key)
 		.children(
 			TableCell(h, "py-2")
-				.attr("colspan", "7")
+				.attr("colspan", String(COLUMNS.length))
 				.children(HStack(h, { gap: "2", className }).children(...children)),
 		)
 
@@ -1035,7 +1036,7 @@ const DesktopTable = (
 			? [
 					TableRow(h).children(
 						TableCell(h, "p-0")
-							.attr("colspan", "7")
+							.attr("colspan", String(COLUMNS.length))
 							.children(EmptyStateView(h, ctx, !ctx.isMobile)),
 					),
 				]
@@ -1126,7 +1127,7 @@ const MobileList = (
 							isUnnamedService(service.serviceName)
 								? overlays.tooltip("unnamed", rowIdOf(service, true), UnnamedServiceHint(h))
 								: null,
-							HealthDot(h, healthOf(ctx.summary, service)),
+							HealthMark(h, healthOf(ctx.summary, service)),
 						],
 					),
 					serviceRuntime(h, ctx, service),
@@ -1200,18 +1201,20 @@ const MobileList = (
 	)
 }
 
-const SKELETON_COLUMNS = [
-	{ header: "Service", skeleton: "w-32" },
-	{ header: "P50", headClassName: "w-[6%]", skeleton: "w-12" },
-	{ header: "P95", headClassName: "w-[9%]", skeleton: "w-14" },
-	{ header: "P99", headClassName: "w-[7%]", skeleton: "w-12" },
-	{ header: "Error rate", headClassName: "w-[12%]", skeleton: "h-8 w-full" },
-	{ header: "Throughput", headClassName: "w-[12%]", skeleton: "h-8 w-full" },
-	{ header: "Last deploy", headClassName: "w-[18%]", skeleton: "w-24" },
-]
+const SKELETON_COLUMNS = Arr.map(COLUMNS, ([header, , className, skeleton]) => ({
+	header,
+	headClassName: className,
+	cellClassName: className,
+	skeleton,
+}))
 
 export const LoadingState = (h: H) =>
 	h.div.class("space-y-4").children(
+		ListToolbar(h, {
+			className: "pb-0",
+			leading: Skeleton(h, { className: "h-7 w-50 rounded-md" }),
+			trailing: [Skeleton(h, { className: "h-3 w-16" })],
+		}),
 		TableSkeleton(h, {
 			columns: SKELETON_COLUMNS,
 			rows: 5,
@@ -1307,64 +1310,46 @@ export const ServicesTable = (
 	const mode = resolveGroupBy(ctx.search.groupBy, services, ctx.isNamespacePinned)
 	const unhealthy = Arr.filter(services, (s) => healthOf(ctx.summary, s) === "unhealthy").length
 	const degraded = Arr.filter(services, (s) => healthOf(ctx.summary, s) === "degraded").length
-	const healthFilter = ctx.search.health
+	const tally = Arr.join(
+		[
+			overview.length >= SERVICE_OVERVIEW_ROW_CAP
+				? `First ${SERVICE_OVERVIEW_ROW_CAP} services`
+				: countLabel(services.length, "service"),
+			...(unhealthy > 0 ? [`${unhealthy} unhealthy`] : []),
+			...(degraded > 0 ? [`${degraded} degraded`] : []),
+			// NevrLabs selfhost (PATCHES #14): how many dead services the list is hiding.
+			...(deadCount > 0 && !isShowingDead ? [`${deadCount} dead hidden`] : []),
+		],
+		" · ",
+	)
 	return WithOverlays(
 		h,
 		{ orgId: ctx.orgId, nowMs: ctx.nowMs, timeZone: ctx.timeZone },
 		services,
 		(overlayKey) => [
-			hasNamespaces || deadCount > 0 || isShowingDead
-				? HStack(h, {
-						align: "center",
-						justify: "end",
-						gap: deadCount > 0 || isShowingDead ? "3" : undefined,
-					}).children(
-						deadCount > 0 || isShowingDead ? DeadToggle(h, isShowingDead, deadCount) : null,
-						hasNamespaces
-							? SegmentedSelect<"namespace" | "environment", Msg>(h, {
-									options: [
-										{ value: "namespace", label: "Namespace" },
-										{ value: "environment", label: "Environment" },
-									],
-									value: mode,
-									onChange: (groupBy) => Msg.ClickedGroupBy({ groupBy }),
-									size: "sm",
-									ariaLabel: "Group services by",
-									className: "shrink-0",
-								})
-							: null,
-					)
-				: null,
+			ListToolbar(h, {
+				className: "pb-0",
+				leading: hasNamespaces
+					? SegmentedSelect<"namespace" | "environment", Msg>(h, {
+							options: [
+								{ value: "namespace", label: "Namespace" },
+								{ value: "environment", label: "Environment" },
+							],
+							value: mode,
+							onChange: (groupBy) => Msg.ClickedGroupBy({ groupBy }),
+							size: "sm",
+							ariaLabel: "Group services by",
+							className: "shrink-0",
+						})
+					: null,
+				// NevrLabs selfhost (PATCHES #14): the "Show dead" toggle sits beside the count, only when some are hidden or shown.
+				trailing: [
+					...(deadCount > 0 || isShowingDead ? [DeadToggle(h, isShowingDead, deadCount)] : []),
+					ToolbarCount(h).children(tally),
+				],
+			}),
 			// A re-render that leaves the rows' inputs alone (a reload's busy state) reuses every row.
 			...memoRows(h, ctx, services, mode, overlayKey),
-			HStack(h, {
-				align: "center",
-				justify: "between",
-				className: typographyClass({ size: "sm", tone: "muted" }),
-			}).children(
-				h.span.children(
-					overview.length >= SERVICE_OVERVIEW_ROW_CAP
-						? `Showing first ${SERVICE_OVERVIEW_ROW_CAP} services`
-						: `Showing ${Arr.join(
-								Arr.filter(
-									[
-										String(services.length),
-										healthFilter,
-										pluralize(services.length, "service"),
-									],
-									(part): part is string => part !== undefined && part !== "",
-								),
-								" ",
-							)}${deadCount > 0 && !isShowingDead ? ` · ${deadCount} dead hidden` : ""}`,
-				),
-				unhealthy > 0 || degraded > 0
-					? Typography(h, { size: "xs" }).children(
-							...(unhealthy > 0 ? [`${unhealthy} unhealthy`] : []),
-							...(unhealthy > 0 && degraded > 0 ? [" · "] : []),
-							...(degraded > 0 ? [`${degraded} degraded`] : []),
-						)
-					: null,
-			),
 		],
 		(children) =>
 			h.div

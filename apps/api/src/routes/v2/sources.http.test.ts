@@ -1,25 +1,25 @@
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { DateTime, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { SourceUsageService } from "@maple/backend/services/org/SourceUsageService"
-import { SourcesService } from "@maple/backend/services/org/SourcesService"
-import { SourceRemovalService } from "@maple/backend/services/integrations/SourceRemovalService"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { SourceUsageService } from "@maple/backend-core/org/SourceUsageService"
+import { SourcesService } from "@maple/backend-core/org/SourcesService"
+import { SourceRemovalService } from "@maple/backend-integrations/SourceRemovalService"
 import type { SourceId } from "@maple/primitives"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { compiledQueryOf } from "@maple/query-engine/execution"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
-import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
+import { MobileDevicesService } from "@maple/backend-notifications/push/MobileDevicesService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
@@ -63,7 +63,7 @@ const recordedUsageSql: string[] = []
 
 const makeHarness = () => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -135,7 +135,10 @@ const makeHarness = () => {
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

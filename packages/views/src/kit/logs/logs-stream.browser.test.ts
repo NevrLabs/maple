@@ -24,6 +24,14 @@ const CSS = `
 
 const HostMessage = UiSchema.TaggedEnum({ OpenedLog: { index: Schema.Number }, ReceivedBatch: {} })
 
+let batchListenerReady = false
+const batchBus = new EventTarget()
+const addBatchListener = batchBus.addEventListener.bind(batchBus)
+batchBus.addEventListener = (...args: Parameters<EventTarget["addEventListener"]>) => {
+	batchListenerReady = true
+	return addBatchListener(...args)
+}
+
 const Host = Html.component({
 	name: "LogsStreamHost",
 	model: Schema.Struct({ opened: Schema.Array(Schema.Number), batch: Schema.Number }),
@@ -33,7 +41,9 @@ const Host = Html.component({
 	subscriptions: () => [
 		Subscription.make(
 			"LogBatches",
-			Stream.map(Stream.fromEventListener(window, "test-log-batch"), () => HostMessage.ReceivedBatch()),
+			Stream.map(Stream.fromEventListener(batchBus, "test-log-batch"), () =>
+				HostMessage.ReceivedBatch(),
+			),
 		),
 	],
 	update: {
@@ -77,21 +87,29 @@ const start = () => {
 
 afterEach(async () => {
 	await Effect.runPromise(Effect.forEach(launched.splice(0), Fiber.interrupt, { discard: true }))
+	batchListenerReady = false
 	document.body.replaceChildren()
 	document.head.querySelectorAll("style").forEach((style) => style.remove())
 })
 
 const scroller = () => document.querySelector<HTMLElement>("[data-log-stream]")
 const renderedIndices = () =>
-	Arr.map(Arr.fromIterable(document.querySelectorAll<HTMLElement>("[role='log'] > [data-index]")), (row) =>
-		Number(row.dataset.index),
+	Arr.map(
+		Arr.fromIterable(
+			document.querySelectorAll<HTMLElement>("[data-log-stream] [role='list'] > [data-index]"),
+		),
+		(row) => Number(row.dataset.index),
 	)
 const rowItem = (index: number) =>
-	document.querySelector<HTMLElement>(`[role='log'] > [data-index="${index}"] > [role='listitem']`)
+	document.querySelector<HTMLElement>(
+		`[data-log-stream] [role='list'] > [data-index="${index}"] > [role='listitem']`,
+	)
 const press = (key: string) =>
 	document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
 const logHeight = () =>
-	Number.parseFloat(document.querySelector<HTMLElement>("[role='log']")?.style.height ?? "0")
+	Number.parseFloat(
+		document.querySelector<HTMLElement>("[data-log-stream] [role='list']")?.style.height ?? "0",
+	)
 
 describe("logs stream in the browser", () => {
 	test("streamed empty and populated batches remeasure the same list after a resize", async () => {
@@ -99,12 +117,13 @@ describe("logs stream in the browser", () => {
 		await vi.waitFor(() => expect(logHeight()).toBeGreaterThan(ROWS.length * 30))
 		const original = scroller()
 		expect(rowItem(0)?.textContent).toContain("Synthetic wide log row 0:")
-		window.dispatchEvent(new Event("test-log-batch"))
+		await vi.waitFor(() => expect(batchListenerReady).toBe(true))
+		batchBus.dispatchEvent(new Event("test-log-batch"))
 		await vi.waitFor(() => expect(logHeight()).toBe(0))
 		expect(renderedIndices()).toEqual([])
 		expect(document.querySelector('[aria-busy="true"]')).not.toBeNull()
 		document.getElementById("frame")?.style.setProperty("height", "175.5px")
-		window.dispatchEvent(new Event("test-log-batch"))
+		batchBus.dispatchEvent(new Event("test-log-batch"))
 		await vi.waitFor(() => expect(rowItem(0)?.textContent).toContain("Synthetic wide log row 17:"))
 		expect(scroller()).toBe(original)
 		expect(document.querySelector('[aria-busy="true"]')).toBeNull()
@@ -129,7 +148,9 @@ describe("logs stream in the browser", () => {
 		await vi.waitFor(() => expect(Num.ReducerMin.combineAll(renderedIndices())).toBeGreaterThan(500))
 		expect(renderedIndices()).not.toContain(0)
 		const middle = Num.ReducerMin.combineAll(renderedIndices())
-		const row = document.querySelector<HTMLElement>(`[role='log'] > [data-index="${middle}"]`)
+		const row = document.querySelector<HTMLElement>(
+			`[data-log-stream] [role='list'] > [data-index="${middle}"]`,
+		)
 		expect(row?.style.transform).toMatch(/^translateY\(\d+(\.\d+)?px\)$/)
 	})
 
@@ -158,12 +179,14 @@ describe("logs stream in the browser", () => {
 		press("j")
 		press("ArrowRight")
 		await vi.waitFor(() => expect(rowItem(0)?.getAttribute("data-expanded")).toBe("true"))
-		const expanded = document.querySelector<HTMLElement>(`[role='log'] > [data-index="0"]`)
+		const expanded = document.querySelector<HTMLElement>(
+			`[data-log-stream] [role='list'] > [data-index="0"]`,
+		)
 		expect(expanded?.textContent).toContain("Log Attributes")
 		expect(expanded?.querySelector("input[placeholder='Search attributes…']")).not.toBeNull()
 		await vi.waitFor(() => expect(logHeight()).toBeGreaterThan(before))
 		// The row below starts where the expanded row now ends.
-		const next = document.querySelector<HTMLElement>(`[role='log'] > [data-index="1"]`)
+		const next = document.querySelector<HTMLElement>(`[data-log-stream] [role='list'] > [data-index="1"]`)
 		await vi.waitFor(() =>
 			expect(
 				Number(/translateY\((\d+(?:\.\d+)?)px\)/.exec(next?.style.transform ?? "")?.[1]),
@@ -177,7 +200,7 @@ describe("logs stream in the browser", () => {
 		start()
 		const chip = () =>
 			document.querySelector<HTMLElement>(
-				`[role='log'] > [data-index="0"] button[aria-label^="Copy attribute.0="]`,
+				`[data-log-stream] [role='list'] > [data-index="0"] button[aria-label^="Copy attribute.0="]`,
 			)
 		await vi.waitFor(() => expect(chip()).not.toBeNull())
 		const target = chip()
@@ -202,5 +225,25 @@ describe("logs stream in the browser", () => {
 		target.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }))
 		target.dispatchEvent(new PointerEvent("pointerleave"))
 		await vi.waitFor(() => expect(portal()).toBeNull(), { timeout: 2000 })
+	})
+
+	test("ignores navigation keys while a dialog is open", async () => {
+		start()
+		await vi.waitFor(() => expect(rowItem(0)).not.toBeNull())
+		const dialog = document.createElement("div")
+		dialog.setAttribute("role", "dialog")
+		dialog.setAttribute("data-open", "")
+		document.body.append(dialog)
+		try {
+			const event = new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true })
+			document.dispatchEvent(event)
+			expect(event.defaultPrevented).toBe(false)
+			await new Promise((resolve) => requestAnimationFrame(resolve))
+			expect(rowItem(0)?.getAttribute("data-focused")).toBeNull()
+		} finally {
+			dialog.remove()
+		}
+		press("j")
+		await vi.waitFor(() => expect(rowItem(0)?.getAttribute("data-focused")).toBe("true"))
 	})
 })

@@ -8,6 +8,7 @@ import { encodeJson } from "@maple/views/data/request-key"
 import { TimeRangeSchema } from "@maple/domain/http"
 import { resolveTimeRangeWindow } from "@maple/query-client"
 import { presetLabel } from "@maple/ui/lib/time-preset"
+import { formatTimeRangeInTimezone } from "@maple/ui/lib/timezone-format"
 import { Number as Num, Array as Arr, Option, Record as Rec, Schema } from "effect"
 import { resolveRefreshIntervalSeconds, variableValuesFromSearch } from "../../route/dashboard-controls"
 import { validTimeZone } from "../../platform/time-zone"
@@ -49,9 +50,19 @@ export const resolveShareWindow = (
 		nowMs: model.nowMs,
 		timeZone: shareTimeZoneOf(search, pageTimeZone),
 	}
-	if (search.from !== undefined && search.to !== undefined)
-		// TODO(range-label): format an absolute window with `formatTimeRangeDisplay`.
-		return { startTime: search.from, endTime: search.to, label: `${search.from} - ${search.to}` }
+	// A link sent after a drag-zoom carries ISO bounds, which the share API refuses.
+	const pinned = Option.flatMapNullishOr(
+		decodeTimeRange({ type: "absolute", startTime: search.from, endTime: search.to }),
+		(range) => resolveTimeRangeWindow(range, options),
+	)
+	if (Option.isSome(pinned)) {
+		const { startTime, endTime } = pinned.value
+		return {
+			startTime,
+			endTime,
+			label: formatTimeRangeInTimezone(startTime, endTime, { timeZone: options.timeZone }),
+		}
+	}
 	if (search.range !== undefined) {
 		const range = resolveTimeRangeWindow({ type: "relative", value: search.range }, options)
 		if (range !== null) return { ...range, label: presetLabel(search.range) }
@@ -69,7 +80,9 @@ export const resolveShareWindow = (
 		label:
 			timeRange.type === "relative"
 				? presetLabel(timeRange.value)
-				: `${resolved.startTime} - ${resolved.endTime}`,
+				: formatTimeRangeInTimezone(resolved.startTime, resolved.endTime, {
+						timeZone: options.timeZone,
+					}),
 	}
 }
 

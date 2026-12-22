@@ -41,7 +41,6 @@ import {
 } from "../../requests"
 import {
 	CompleteMetricsReloadSpin,
-	hashSearchOf,
 	LocalMetricsDef,
 	type LocalMetricsModel,
 	LocalMetricsMessage,
@@ -54,7 +53,13 @@ import {
 	WaitMetricsSearch,
 } from "./def"
 import { MetricGrid } from "./MetricGrid"
-import { replaceHash as replace } from "../page-helpers"
+import {
+	initialSearch,
+	replaceHash as replace,
+	searchSubscription,
+	searchTextOf,
+	settledSearch,
+} from "../page-helpers"
 
 type Queries = Parameters<Parameters<typeof LocalMetricsDef.view>[0]>[0]["queries"]
 type H = Html.H<LocalMetricsMessage>
@@ -70,7 +75,12 @@ const Rail = (
 	filters: Filters,
 	activeFilterCount: number,
 ) => {
-	const summary = Option.getOrElse(AsyncResult.value(queries.summary), () => [])
+	const summaryResult = queries.summary
+	const summary = Option.getOrElse(AsyncResult.value(summaryResult), () => [])
+	const summaryFailure =
+		AsyncResult.isFailure(summaryResult) && Option.isNone(AsyncResult.value(summaryResult))
+			? Option.getOrElse(AsyncResult.error(summaryResult), () => toLoadFailure(summaryResult.cause))
+			: null
 	// A stable sort: equal counts keep the summary's order.
 	const typeFacets = Arr.sort(
 		Arr.map(summary, (row) => ({ name: row.metricType, count: row.metricCount })),
@@ -86,16 +96,23 @@ const Rail = (
 			activeFilterCount > 0 ? { onClear: LocalMetricsMessage.ClickedClearSidebarFilters() } : {},
 		),
 		...FilterSidebarBody(h, "metrics-filters", [
-			FilterSection(h, {
-				title: "Type",
-				options: typeFacets,
-				selected: filters.type ? [filters.type] : [],
-				sections: model.sections,
-				toSectionsMessage: toSections,
-				onToggle: (name) => LocalMetricsMessage.ToggledFacetOption({ param: "type", name }),
-				getOptionLabel: metricTypeLabel,
-				colorOf: (name) => METRIC_TYPE_COLORS.get(name),
-			}),
+			summaryFailure !== null
+				? ErrorState(h, {
+						failure: summaryFailure,
+						title: "Couldn't load metric types",
+						variant: "inline",
+						onRetry: LocalMetricsMessage.ClickedRefresh(),
+					})
+				: FilterSection(h, {
+						title: "Type",
+						options: typeFacets,
+						selected: filters.type ? [filters.type] : [],
+						sections: model.sections,
+						toSectionsMessage: toSections,
+						onToggle: (name) => LocalMetricsMessage.ToggledFacetOption({ param: "type", name }),
+						getOptionLabel: metricTypeLabel,
+						colorOf: (name) => METRIC_TYPE_COLORS.get(name),
+					}),
 			FilterSection(h, {
 				title: "Service",
 				options: serviceFacets,
@@ -186,8 +203,13 @@ export const LocalMetricsView = (
 	const range = rangeOf(props.context)
 	const entries = visibleEntriesOf(props, queries.list)
 	const activeFilterCount = Arr.filter([filters.service, filters.type], Boolean).length
+	const summaryResult = queries.summary
+	const summaryFailure =
+		AsyncResult.isFailure(summaryResult) && Option.isNone(AsyncResult.value(summaryResult))
+			? Option.getOrElse(AsyncResult.error(summaryResult), () => toLoadFailure(summaryResult.cause))
+			: null
 	const totalDataPoints = Arr.reduce(
-		Option.getOrElse(AsyncResult.value(queries.summary), () => []),
+		Option.getOrElse(AsyncResult.value(summaryResult), () => []),
 		0,
 		(sum, row) => Num.sum(sum, row.dataPointCount),
 	)
@@ -200,7 +222,7 @@ export const LocalMetricsView = (
 				toolbar: Toolbar(h).children(
 					ToolbarSearch(h, {
 						id: "metrics-search",
-						value: model.searchText,
+						value: searchTextOf(model, props),
 						placeholder: "Filter by metric name…",
 						onInput: (text) => LocalMetricsMessage.ChangedSearch({ text }),
 						onClear: LocalMetricsMessage.ClickedClearSearch(),
@@ -208,7 +230,14 @@ export const LocalMetricsView = (
 					}),
 					ToolbarStats(h, "shrink-0").children(
 						ToolbarStat(h, { value: entries.length, label: "metrics" }),
-						ToolbarStat(h, { value: totalDataPoints, label: "datapoints" }),
+						summaryFailure !== null
+							? ErrorState(h, {
+									failure: summaryFailure,
+									title: "Couldn't load datapoints",
+									variant: "quiet",
+									onRetry: LocalMetricsMessage.ClickedRefresh(),
+								})
+							: ToolbarStat(h, { value: totalDataPoints, label: "datapoints" }),
 						RefreshButton(h, {
 							isSpinning: model.isReloading,
 							hasNewData: hasNewDataSince(props.context, windowNowMs),
@@ -243,9 +272,7 @@ const ReadMetricsSections = () =>
 	)
 
 export const initialLocalMetricsModel = (props: NativePageProps): LocalMetricsModel => ({
-	searchText: hashSearchOf(props),
-	searchSent: hashSearchOf(props),
-	searchVersion: 0,
+	...initialSearch(props),
 	refreshVersion: 0,
 	isReloading: false,
 	sections: initFilterSections(),
@@ -298,10 +325,11 @@ export const LocalMetricsPageNoDeps = LocalMetricsDef.make({
 			const { next, wait } = typed($.model, "")
 			return $.evolve(next).run(wait)
 		},
+		SettledSearch: ($, { q }) => $.evolve(settledSearch($.model, q)),
 		ElapsedSearchDebounce: ($, { version }) => {
 			if (version !== $.model.searchVersion) return $.model
 			const trimmed = Str.trim($.model.searchText)
-			return $.evolve({ searchSent: trimmed }).run(
+			return $.evolve({ searchSent: [...$.model.searchSent, trimmed] }).run(
 				replace(paramsHash($.props, { q: trimmed === "" ? null : trimmed })),
 			)
 		},
@@ -331,6 +359,7 @@ export const LocalMetricsPageNoDeps = LocalMetricsDef.make({
 	subscriptions: ($) => [
 		// The stale-data notice's Try again refetches as Refresh does.
 		onRefreshRequested(LocalMetricsMessage.ClickedRefresh()),
+		searchSubscription($.props, (q) => LocalMetricsMessage.SettledSearch({ q })),
 		emptyGridSubscription($.props, $.queries),
 	],
 	view: (h, model) => LocalMetricsView(h, model, h.props, h.queries),

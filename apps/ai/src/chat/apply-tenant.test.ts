@@ -11,7 +11,7 @@
  */
 import { assert, describe, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
-import { Effect, Layer, Schema } from "effect"
+import { Array as Arr, Effect, Layer, Schema, Option } from "effect"
 import {
 	ActorDocument,
 	AuthorizationUnavailableError,
@@ -25,9 +25,9 @@ import {
 	type ChatConnectorOrigin,
 } from "@maple/domain/chat-session"
 import { ActorId, OrgId, UserId } from "@maple/primitives"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
-import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
-import { auditAttribution } from "@maple/backend/services/audit/audit-access"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
+import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
+import { auditAttribution } from "@maple/backend-core/audit/audit-access"
 import { resolveTenant } from "./apply-proposal"
 import { toTenantContext, turnTenant } from "./turn-actor"
 
@@ -94,7 +94,10 @@ const proposal = (actingUserId?: string) => ({
 	approver: APPROVER,
 	tool: "create_alert_rule",
 	input: {},
-	...(actingUserId === undefined ? undefined : { actingUserId }),
+	...Option.match(Option.fromUndefinedOr(actingUserId), {
+		onNone: () => undefined,
+		onSome: (actingUserId) => ({ actingUserId }),
+	}),
 })
 
 describe("whose authority an approval runs under", () => {
@@ -160,12 +163,55 @@ describe("whose authority an approval runs under", () => {
 				orgId: ORG,
 				userId: ADA,
 				roles,
-				...(permissions === undefined ? undefined : { permissions }),
+				...Option.match(Option.fromUndefinedOr(permissions), {
+					onNone: () => undefined,
+					onSome: (permissions) => ({ permissions }),
+				}),
 				authMode: "clerk",
 			},
 			tool,
 			input: {},
 		}).pipe(Effect.provide([memberships(die), noActors]))
+
+	it.effect(
+		"refuses probe publication without every follow-up grant even if the directory grants more",
+		() =>
+			Effect.gen(function* () {
+				const required = [
+					"telemetry:read",
+					"probes:read",
+					"probes:manage",
+					"ai:act",
+					"ai:ask",
+					"investigations:run",
+				] as const
+				const approve = (permissions: Policy.Grants) =>
+					resolveTenant(ORG, {
+						env: {},
+						sessionId: `${ORG}:inv-1`,
+						approver: { kind: "app" },
+						tenant: { orgId: ORG, userId: ADA, roles: [CUSTOM], authMode: "clerk", permissions },
+						tool: "investigate_probe",
+						input: {},
+					})
+				for (const missing of required) {
+					const refusal = yield* approve(Arr.filter(required, (grant) => grant !== missing)).pipe(
+						Effect.flip,
+					)
+					assert.equal(refusal.message, Policy.denialFor(missing).message)
+				}
+				const allowed = yield* approve(required)
+				assert.deepStrictEqual(allowed.permissions, required)
+			}).pipe(
+				Effect.provide(
+					Layer.mock(OrgMembershipService)({
+						directory: "clerk",
+						currentMembership: () =>
+							Effect.succeedSome({ id: "membership", grants: Policy.grantsOf([ADMIN]) }),
+					}),
+				),
+			),
+	)
 
 	it.effect(
 		"lets an analyst approve a dashboard change, which needs dashboards:edit rather than ai:act",
@@ -248,7 +294,10 @@ describe("whose authority an approval runs under", () => {
 describe("whose authority a connector turn reads under", () => {
 	const asking = (actingUserId?: UserId): ChatConnectorOrigin => ({
 		...APPROVER,
-		...(actingUserId === undefined ? undefined : { actingUserId }),
+		...Option.match(Option.fromUndefinedOr(actingUserId), {
+			onNone: () => undefined,
+			onSome: (actingUserId) => ({ actingUserId }),
+		}),
 	})
 	const run = (origin: ChatConnectorOrigin) =>
 		turnTenant(toTenantContext(connectorTurnTenant(ORG), origin), origin)

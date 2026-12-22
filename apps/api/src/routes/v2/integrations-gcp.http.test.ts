@@ -8,23 +8,25 @@ import {
 	ManagedRuntime,
 	Schema,
 	Record as Rec,
+	Option,
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, encodePublicId } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
-import { GcpConnectorService } from "@maple/backend/services/integrations/GcpConnectorService"
+import { GcpConnectorService } from "@maple/backend-integrations/GcpConnectorService"
 import { HttpV2GcpIntegrationsLive } from "./integrations-gcp.http"
+import { IntegrationSecurityLifecycle } from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 /**
  * `/v2/integrations/gcp` over an embedded PGlite with the real connector service: the wire shape
@@ -61,7 +63,7 @@ const testConfig = (metricsAvailable: boolean) =>
 const makeHarness = (options: { readonly metricsAvailable: boolean } = { metricsAvailable: true }) => {
 	const testDb = freshDb()
 	const auditLog = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig(options.metricsAvailable)))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig(options.metricsAvailable)))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -72,7 +74,12 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 	const routes = HttpApiBuilder.layer(
 		HttpApi.make("MapleApiV2").add(MapleApiV2.groups.gcpIntegration),
 	).pipe(
-		Layer.provide(HttpV2GcpIntegrationsLive.pipe(Layer.provide(GcpConnectorService.layer))),
+		Layer.provide(
+			HttpV2GcpIntegrationsLive.pipe(
+				Layer.provide(GcpConnectorService.layer),
+				Layer.provide(IntegrationSecurityLifecycle.noop),
+			),
+		),
 		Layer.provide(V2TransportErrorBoundaryLive),
 		Layer.provideMerge(ApiAuthorizationV2Live),
 		Layer.provideMerge(Layer.succeed(AuditLogService, auditLog)),
@@ -92,7 +99,10 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "gcp-admin",
-					...(scopes === undefined ? undefined : { scopes }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
 				})
 			}),
 		)
@@ -116,7 +126,10 @@ const makeHarness = (options: { readonly metricsAvailable: boolean } = { metrics
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

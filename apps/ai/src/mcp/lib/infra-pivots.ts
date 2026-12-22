@@ -3,7 +3,7 @@
  * resource names the entity, and the services running there. Each is a typed next call with the
  * resource filter filled in, so the registry checks it against its target tool before it is shown.
  */
-import type { InfraEntityKind } from "@maple/domain/mcp-outputs"
+import type { InfraEntityKind } from "@maple/mcp-outputs"
 import { Option, Record as Rec } from "effect"
 import { stringifyJson } from "./json"
 import { doc, type NextCall } from "./tool-doc"
@@ -126,9 +126,11 @@ export const tracesCall = (
 
 /** The qualifier as query_data's extra condition, which that tool takes as JSON. */
 const withinArg = (filter: ResourceFilter) =>
-	filter.within === undefined
-		? undefined
-		: stringifyJson([{ key: filter.within.key, value: filter.within.value, scope: "resource" }])
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(filter.within), (within) =>
+			stringifyJson([{ key: within.key, value: within.value, scope: "resource" }]),
+		),
+	)
 
 /** The services whose spans carry the entity's resource attribute, busiest first. */
 export const servicesCall = (filter: ResourceFilter, window: PivotWindow, why: string): NextCall =>

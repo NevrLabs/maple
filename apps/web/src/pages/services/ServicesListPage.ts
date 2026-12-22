@@ -509,7 +509,7 @@ const runtimeIndex = (() => {
 			last = topology
 			kinds =
 				AsyncResult.isSuccess(topology) && !topology.waiting
-					? serviceKinds(topology.value)
+					? serviceKinds(topology.value.deployments)
 					: undefined
 		}
 		return kinds
@@ -797,6 +797,7 @@ export const ServicesListPageNoDeps = ServicesListDef.make({
 						search,
 						defaultPreset: DEFAULT_PRESET,
 						window,
+						timeZone: props.context.timeZone,
 						onReset: Msg.ClickedResetTimeRange(),
 						onReload: Msg.ClickedReload(),
 						isReloading: model.isReloading,

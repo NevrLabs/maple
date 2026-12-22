@@ -209,6 +209,7 @@ export const pullRequestsImpl: Impl = {
 		const filters = CodeReviewFilters(h, {
 			id: FRAME_ID,
 			search,
+			timeZone: context.timeZone,
 			githubStatus: valueOf(queries.github),
 			reviewedOnly: true,
 			kind: "author",
@@ -230,7 +231,6 @@ export const pullRequestsImpl: Impl = {
 			h,
 			{
 				active: "pull-requests",
-				search,
 				notice: context.aiCardGate === null ? undefined : AiCardNotice(h, context.aiCardGate),
 				toolbar: filters.actions,
 				filters: [

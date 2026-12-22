@@ -3,8 +3,8 @@
  * heartbeat pings. Anyone may list them; creating, changing and deleting needs an engineer or admin, like
  * the REST routes, since a monitor makes Maple request an operator-chosen host on a schedule.
  */
-import { Number as Num, Effect, Schema, Array as Arr, String as Str } from "effect"
-import { type UptimeMonitorRow } from "@maple/domain/mcp-outputs"
+import { Number as Num, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
+import { type UptimeMonitorRow } from "@maple/mcp-outputs"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import {
 	UptimeIntervalSeconds,
@@ -14,7 +14,7 @@ import {
 	type OrgId,
 } from "@maple/primitives"
 import { UptimeDnsRecordType, UptimeHttpMethod } from "@maple/domain/uptime"
-import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
+import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
@@ -158,7 +158,12 @@ const renderMonitor = (title: string, row: typeof UptimeMonitorRow.Type) => ({
 				row.kind === "heartbeat" ? undefined : `${row.failuresToDown} failed checks in a row`,
 			],
 			["Service", row.serviceName ?? undefined],
-			["Destinations", row.destinationIds.length === 0 ? "none" : Arr.join(row.destinationIds, ", ")],
+			[
+				"Destinations",
+				row.destinationIds.length === 0
+					? "none (incidents still open in the inbox)"
+					: Arr.join(row.destinationIds, ", "),
+			],
 			["Last check", lastCheckCell(row)],
 			[
 				"Recent uptime",
@@ -253,13 +258,15 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 				.pipe(Effect.mapError(toMcpUptimeError("list_uptime_monitors")))
 			const canWrite = canWriteUptimeMonitors(tenant)
 			const rows = Arr.map(monitors, (monitor) => toMonitorRow(monitor, canWrite))
-			const count = (status: keyof typeof STATUS_ORDER) =>
-				Arr.filter(rows, (row) => row.status === status).length
-			const shown = Arr.filter(
+			const serviceScoped = Arr.filter(
 				rows,
-				(row) =>
-					(params.status === undefined || row.status === params.status) &&
-					(params.service === undefined || row.serviceName === params.service),
+				(row) => params.service === undefined || row.serviceName === params.service,
+			)
+			const count = (status: keyof typeof STATUS_ORDER) =>
+				Arr.filter(serviceScoped, (row) => row.status === status).length
+			const shown = Arr.filter(
+				serviceScoped,
+				(row) => params.status === undefined || row.status === params.status,
 			).toSorted((a, b) => Num.subtract(STATUS_ORDER[a.status], STATUS_ORDER[b.status]))
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "result.rowCount": shown.length })
 			return {
@@ -271,8 +278,14 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 					pending: count("pending"),
 					paused: count("paused"),
 				},
-				...(params.status === undefined ? undefined : { statusFilter: params.status }),
-				...(params.service === undefined ? undefined : { serviceFilter: params.service }),
+				...Option.match(Option.fromUndefinedOr(params.status), {
+					onNone: () => undefined,
+					onSome: (status) => ({ statusFilter: status }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ serviceFilter: service }),
+				}),
 			}
 		}),
 		render: (output) => ({
@@ -349,7 +362,7 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 				...configParameters,
 				destination_ids: P.optionalResourceIdList(
 					"alertDestination",
-					"Alert destinations notified when the monitor goes down (list_alert_destinations lists them)",
+					"Alert destinations notified when down (list_alert_destinations lists them); omit or [] to open inbox incidents without notifying anyone",
 				),
 			}),
 			aliases: ALIASES,
@@ -368,12 +381,22 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 						name: params.name,
 						kind: params.kind,
 						config,
-						...(intervalSeconds === undefined ? undefined : { intervalSeconds }),
-						...(params.failures_to_down === undefined
-							? undefined
-							: { failuresToDown: params.failures_to_down }),
-						...(params.service === undefined ? undefined : { serviceName: params.service }),
-						...(destinationIds === undefined ? undefined : { destinationIds }),
+						...Option.match(Option.fromUndefinedOr(intervalSeconds), {
+							onNone: () => undefined,
+							onSome: (intervalSeconds) => ({ intervalSeconds }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.failures_to_down), {
+							onNone: () => undefined,
+							onSome: (failures_to_down) => ({ failuresToDown: failures_to_down }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.service), {
+							onNone: () => undefined,
+							onSome: (service) => ({ serviceName: service }),
+						}),
+						...Option.match(Option.fromUndefinedOr(destinationIds), {
+							onNone: () => undefined,
+							onSome: (destinationIds) => ({ destinationIds }),
+						}),
 						createdBy: tenant.userId,
 					})
 					.pipe(Effect.mapError(toMcpUptimeError("manage_uptime_monitor")))
@@ -405,7 +428,7 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 				clear_expected: P.optionalFlag("dns: true removes the expected answer; not with `expected`"),
 				destination_ids: P.optionalResourceIdList(
 					"alertDestination",
-					"Replaces the alert destinations notified when the monitor goes down; [] notifies none",
+					"Replaces alert destinations notified when down; [] still opens inbox incidents without notifying anyone",
 				),
 			}),
 			aliases: ALIASES,
@@ -437,15 +460,34 @@ export function registerUptimeMonitorTools(server: McpToolRegistrar) {
 					yield* decodeDestinations(params.destination_ids)
 				const updated = yield* service
 					.update(tenant.orgId, current.id, {
-						...(params.name === undefined ? undefined : { name: params.name }),
-						...(config === undefined ? undefined : { config }),
-						...(intervalSeconds === undefined ? undefined : { intervalSeconds }),
-						...(params.failures_to_down === undefined
-							? undefined
-							: { failuresToDown: params.failures_to_down }),
-						...(serviceName === undefined ? undefined : { serviceName }),
-						...(params.enabled === undefined ? undefined : { enabled: params.enabled }),
-						...(destinationIds === undefined ? undefined : { destinationIds }),
+						...Option.match(Option.fromUndefinedOr(params.name), {
+							onNone: () => undefined,
+							onSome: (name) => ({ name }),
+						}),
+						...Option.match(Option.fromUndefinedOr(config), {
+							onNone: () => undefined,
+							onSome: (config) => ({ config }),
+						}),
+						...Option.match(Option.fromUndefinedOr(intervalSeconds), {
+							onNone: () => undefined,
+							onSome: (intervalSeconds) => ({ intervalSeconds }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.failures_to_down), {
+							onNone: () => undefined,
+							onSome: (failures_to_down) => ({ failuresToDown: failures_to_down }),
+						}),
+						...Option.match(Option.fromUndefinedOr(serviceName), {
+							onNone: () => undefined,
+							onSome: (serviceName) => ({ serviceName }),
+						}),
+						...Option.match(Option.fromUndefinedOr(params.enabled), {
+							onNone: () => undefined,
+							onSome: (enabled) => ({ enabled }),
+						}),
+						...Option.match(Option.fromUndefinedOr(destinationIds), {
+							onNone: () => undefined,
+							onSome: (destinationIds) => ({ destinationIds }),
+						}),
 						updatedBy: tenant.userId,
 					})
 					.pipe(Effect.mapError(toMcpUptimeError("manage_uptime_monitor")))

@@ -32,14 +32,14 @@ import {
 	readCustomerFresh,
 	resolveAttachConflict,
 	summariseSubscriptions,
-} from "@maple/backend/services/billing/autumn-client"
-import { AutumnClient, type AutumnResult } from "@maple/backend/services/billing/autumn-http"
+} from "@maple/backend-core/billing/autumn-client"
+import { AutumnClient, type AutumnResult } from "@maple/backend-core/billing/autumn-http"
 import {
 	AI_CREDIT_MODEL_PROPERTY,
 	AI_CREDIT_SOURCE_PROPERTY,
 	aiCreditUsageOf,
 	AutumnGroupedAggregate,
-} from "@maple/backend/services/billing/ai-credit-usage"
+} from "@maple/backend-core/billing/ai-credit-usage"
 import {
 	AI_CREDITS_FEATURE_ID,
 	hasPlanHistory,
@@ -48,7 +48,7 @@ import {
 	TRIAL_DURATION_DAYS,
 	TRIAL_PLAN_ID,
 } from "@maple/domain/billing"
-import { StripeClient } from "@maple/backend/services/billing/stripe-http"
+import { StripeClient } from "@maple/backend-core/billing/stripe-http"
 import {
 	ensureStripeCustomerId,
 	failIfCustomerMissing,
@@ -56,19 +56,19 @@ import {
 	readBillingProfile,
 	readStripeCustomerId,
 	unlinkedProfile,
-} from "@maple/backend/services/billing/billing-profile"
-import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
-import { emitPlanStartedFromAttach } from "@maple/backend/services/billing/plan-events"
-import { ProductEventsService } from "@maple/backend/services/product-events/ProductEventsService"
+} from "@maple/backend-core/billing/billing-profile"
+import { forkRequestScoped } from "@maple/backend-platform/fork-request-scoped"
+import { emitPlanStartedFromAttach } from "@maple/backend-core/billing/plan-events"
+import { ProductEventsService } from "@maple/backend-core/product-events/ProductEventsService"
 import * as Policy from "@maple/domain/policy"
-import { DailySpendService } from "@maple/backend/services/billing/DailySpendService"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
-import { BillingOrgService } from "@maple/backend/services/billing/BillingOrgService"
-import { PrReviewAnalyticsService } from "@maple/backend/services/pr-review/PrReviewAnalyticsService"
-import { Env } from "@maple/backend/platform/Env"
-import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend/services/auth/system-tenant"
+import { DailySpendService } from "@maple/backend-core/billing/DailySpendService"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
+import { BillingOrgService } from "@maple/backend-core/billing/BillingOrgService"
+import { PrReviewAnalyticsService } from "@maple/backend-pr-review/PrReviewAnalyticsService"
+import { Env } from "@maple/backend-platform/Env"
+import { ALERTING_SYSTEM_USER_ID, systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { type CallbackOriginConfig, isTrustedCallbackOrigin } from "../../http/callback-origin"
 
 const validateBillingRedirectUrl = (
@@ -239,7 +239,10 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 				)
 				const identity = {
 					...(org.name ? { name: org.name } : undefined),
-					...(email !== undefined ? { email } : undefined),
+					...Option.match(Option.fromUndefinedOr(email), {
+						onNone: () => undefined,
+						onSome: (email) => ({ email }),
+					}),
 				}
 				yield* Effect.annotateCurrentSpan({ "maple.billing.customer_email_set": email !== undefined })
 				if (identity.name === undefined && identity.email === undefined) return
@@ -507,9 +510,10 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 								current.billingControls?.spendLimits ?? [],
 								payload.spendLimits,
 							),
-							...(payload.usageAlerts !== undefined
-								? { usageAlerts: payload.usageAlerts }
-								: undefined),
+							...Option.match(Option.fromUndefinedOr(payload.usageAlerts), {
+								onNone: () => undefined,
+								onSome: (usageAlerts) => ({ usageAlerts }),
+							}),
 						})
 						// Caller input: a rejected control is about what THEY asked for, so
 						// the classified 4xx survives to the client instead of a blanket 502.
@@ -667,8 +671,14 @@ export const HttpBillingLive = HttpApiBuilder.group(MapleInternalApi, "billing",
 						const tenant = yield* CurrentTenant.Context
 						const stripeCustomerId = yield* stripeCustomerForWrite(tenant)
 						const result = yield* stripe.updateCustomer(stripeCustomerId, {
-							...(payload.name === undefined ? undefined : { name: payload.name }),
-							...(payload.address === undefined ? undefined : { address: payload.address }),
+							...Option.match(Option.fromUndefinedOr(payload.name), {
+								onNone: () => undefined,
+								onSome: (name) => ({ name }),
+							}),
+							...Option.match(Option.fromUndefinedOr(payload.address), {
+								onNone: () => undefined,
+								onSome: (address) => ({ address }),
+							}),
 						})
 						yield* failIfCustomerMissing(result)
 						// Caller input: Stripe's rejection (a bad country code, say) is about

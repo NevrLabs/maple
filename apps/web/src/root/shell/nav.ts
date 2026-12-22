@@ -189,10 +189,10 @@ const alertsItem: NavItem = {
 			href: "/alerts/rules",
 			icon: "ChartLineIcon",
 			paletteTitle: "Alert rules",
-			alsoActive: ["/alerts/create"],
+			alsoActive: ["/alerts/create", "/alerts/smart"],
 			startsGroup: true,
 		},
-		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime checks" },
+		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime monitors" },
 		{ title: "SLOs", href: "/alerts/slos", icon: "GaugeIcon", badge: "New" },
 		{ title: "Silences", href: "/alerts/silences", icon: "BellSlashIcon", startsGroup: true },
 		{
@@ -228,22 +228,21 @@ const flowsSubItem: NavSubItem = {
 	badge: "Beta",
 }
 
-const smartAlertsSubItem: NavSubItem = {
-	title: "Smart Alerts",
+const mapleAiAlertsView = {
+	title: "Maple AI Alerts",
 	href: "/alerts/smart",
-	icon: "RadarIcon",
-	badge: "Beta",
-}
+	paletteTitle: "Maple AI Alerts",
+	paletteIcon: "SquareSparkleIcon",
+} as const
 
-/** The Alerts row; after Rules, `alertFlows` adds Flows and `smartAlertsShadow` Smart Alerts. */
-const alertsItemFor = (flags: Pick<NavFlags, "alertFlows" | "smartAlertsShadow">): NavItem => ({
+/** The Alerts row; `alertFlows` adds Flows after Rules, and `smartAlerts` wires Maple AI Alerts under Rules. */
+const alertsItemFor = (flags: Pick<NavFlags, "alertFlows" | "smartAlerts">): NavItem => ({
 	...alertsItem,
 	subItems: Arr.flatMap(alertsItem.subItems ?? [], (sub) =>
 		sub.href === "/alerts/rules"
 			? [
-					sub,
+					flags.smartAlerts === true ? { ...sub, views: [mapleAiAlertsView] } : sub,
 					...(flags.alertFlows ? [flowsSubItem] : []),
-					...(flags.smartAlertsShadow === true ? [smartAlertsSubItem] : []),
 				]
 			: [sub],
 	),
@@ -264,7 +263,7 @@ const analystIncidentsItem: NavItem = {
 			alsoActive: ["/anomalies"],
 			count: "alertsInbox",
 		},
-		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime checks" },
+		{ title: "Uptime", href: "/alerts/uptime", icon: "GlobeIcon", paletteTitle: "Uptime monitors" },
 		{ title: "SLOs", href: "/alerts/slos", icon: "GaugeIcon" },
 	],
 }
@@ -283,8 +282,8 @@ export type NavFlags = Readonly<{
 	security: boolean
 	/** Multi-step alert flows: the Flows row under Alerts. */
 	alertFlows: boolean
-	/** The org is in the Smart Alerts shadow pilot: the Smart Alerts row under Alerts. */
-	smartAlertsShadow?: boolean | undefined
+	/** The reader holds `telemetry:read`: wires Maple AI Alerts under Alerts → Rules. */
+	smartAlerts?: boolean | undefined
 	/** The org is in the `deployments` rollout and the reader holds `deployments:read`. */
 	deployments?: boolean | undefined
 }>
@@ -338,19 +337,55 @@ const scopedNavGroups = (): ReadonlyArray<NavGroup> => [
 	},
 ]
 
+/** Review & CI's pages; Deployments only with the `deployments` rollout and `deployments:read`. */
+const reviewItemFor = (flags: NavFlags): NavItem => ({
+	title: "Review & CI",
+	href: "/code-review",
+	icon: "PullRequestIcon",
+	alsoActive: flags.security ? [] : ["/security"],
+	subItems: [
+		{ title: "Analytics", href: "/code-review", icon: "ChartBarIcon", paletteTitle: "Review analytics" },
+		{ title: "Pull requests", href: "/code-review/pull-requests", icon: "PullRequestIcon" },
+		{
+			title: "Issues",
+			href: "/code-review/issues",
+			icon: "CircleWarningIcon",
+			paletteTitle: "Review issues",
+		},
+		{ title: "Team", href: "/code-review/team", icon: "UsersIcon", paletteTitle: "Review team" },
+		{
+			title: "CI",
+			href: "/code-review/ci",
+			icon: "PlayRotateClockwiseIcon",
+			paletteTitle: "CI runs",
+			startsGroup: true,
+		},
+		...(flags.deployments === true
+			? [
+					{
+						title: "Deployments",
+						href: "/code-review/deployments",
+						icon: "RocketIcon",
+						badge: "Beta",
+					} as const,
+				]
+			: []),
+		{
+			title: "Settings",
+			href: "/code-review/settings",
+			icon: "GearIcon",
+			paletteTitle: "Review settings",
+			startsGroup: true,
+		},
+	],
+})
+
 const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 	{ id: "overview", items: [{ title: "Overview", href: "/", icon: "HouseIcon" }] },
 	{
 		id: "monitor",
 		label: "Monitor",
-		items: [
-			servicesItem,
-			infrastructureItem,
-			...(flags.deployments === true
-				? [{ title: "Deployments", href: "/deployments", icon: "RocketIcon", badge: "Beta" } as const]
-				: []),
-			costItem,
-		],
+		items: [servicesItem, infrastructureItem, costItem],
 	},
 	{
 		id: "analyze",
@@ -368,12 +403,7 @@ const operatorNavGroups = (flags: NavFlags): ReadonlyArray<NavGroup> => [
 		items: [
 			{ title: "Errors", href: "/errors", icon: "CircleWarningIcon" },
 			alertsItemFor(flags),
-			{
-				title: "Review & CI",
-				href: "/code-review",
-				icon: "PullRequestIcon",
-				alsoActive: flags.security ? [] : ["/security"],
-			},
+			reviewItemFor(flags),
 			...(flags.security
 				? [{ title: "Security", href: "/security", icon: "ShieldCheckIcon", badge: "Beta" } as const]
 				: []),

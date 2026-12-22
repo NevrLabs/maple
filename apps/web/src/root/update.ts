@@ -2,9 +2,11 @@
  * The native root's `update` (pure): the Foldkit root's `update.ts` for the session, the route, the
  * shell and toasts, with native pages' reports in place of `PageOutMessage`s.
  */
-import { Number as Num, Clock, Duration, Effect, Option, Schema } from "effect"
+import { Number as Num, Clock, Duration, Effect, Option, Record as Rec, Schema } from "effect"
 import { fromString as urlFromString } from "@/route/url"
+import type { BillingCustomer } from "@maple/domain/http"
 import { getActivePlan } from "../kit/billing/plan-gating"
+import { rememberedCustomerOf } from "../kit/billing/remembered-billing"
 import { accessOf, customerOf, CustomerData, type CustomerSlot } from "../pages/onboarding/model/plan-gate"
 import { ClerkSnapshot } from "../platform/clerk"
 import { identityOf, isSameIdentity, type SessionIdentity } from "../platform/session-identity"
@@ -12,19 +14,24 @@ import { hrefOf, isPublicRoute, urlToAppRoute } from "../route"
 import { type IslandReport } from "../outbox"
 import {
 	checkSession,
+	forgetBilling,
 	identify,
+	preloadLazyRoute,
 	publishToPage,
 	reconnectOrgCollections,
+	resetLastApiTrace,
 	restoreDashboardWidgets,
 	run,
+	saveBilling,
 	saveToken,
 	savePlanKnown,
 	waitForAuthSettle,
 } from "./commands"
-import { ClerkPhase, RootMessage, type RootModel, Session } from "./model"
-import { entryFor, type NativePageEntry } from "./pages"
+import { ClerkPhase, PageChunkLoad, RootMessage, type RootModel, Session } from "./model"
+import { entryFor, lazyEntryFor, type PageEntry } from "./pages"
 import * as Preload from "./preload"
 import { runPreloads } from "./preload"
+import { BUILT_COMMIT } from "./shell/version"
 import {
 	andThen,
 	foldShell,
@@ -46,7 +53,7 @@ import { routeChanged } from "./shell/update"
 const isSameClerkSnapshot = Schema.toEquivalence(ClerkSnapshot)
 
 /** A new URL: the route and the page it enters. Leaving `/sign-in` and back remounts its form. */
-const changedUrl = (model: RootModel, href: string, entries: ReadonlyArray<NativePageEntry>): Step =>
+const changedUrl = (model: RootModel, href: string, entries: ReadonlyArray<PageEntry>): Step =>
 	Option.match(urlFromString(href), {
 		onNone: () => stay(model),
 		onSome: (url) => {
@@ -75,21 +82,31 @@ const sessionIdentityOf = (model: RootModel): SessionIdentity | null | undefined
 					: null,
 			)
 
-const signedIn = (
-	model: RootModel,
-	maybeOrgId: RootModel["session"],
-	entries: ReadonlyArray<NativePageEntry>,
-) => settle(entries)({ ...model, session: maybeOrgId })
+const signedIn = (model: RootModel, maybeOrgId: RootModel["session"], entries: ReadonlyArray<PageEntry>) =>
+	settle(entries)({ ...model, session: maybeOrgId })
 
-const signedOut = (model: RootModel, entries: ReadonlyArray<NativePageEntry>) =>
-	settle(entries)({ ...model, session: Session.SignedOut() })
+const signedOut = (model: RootModel, entries: ReadonlyArray<PageEntry>) =>
+	andThen(
+		stay(
+			{
+				...model,
+				session: Session.SignedOut(),
+				shell: { ...model.shell, lastApiTrace: null, rememberedBilling: {} },
+			},
+			// Billing is cleared again here: a read still out when sign-out began may have saved its answer.
+			model.session._tag === "SignedOut"
+				? []
+				: [run("ClearLastApiTrace", resetLastApiTrace), run("ClearRememberedBilling", forgetBilling)],
+		),
+		settle(entries),
+	)
 
 /** `useClerkAuthSettled`: a signed-out first answer waits for a refreshing session, except on public pages. */
 const appliedClerkSnapshot = (
 	previous: RootModel,
 	snapshot: ClerkSnapshot,
 	isFirstAnswer: boolean,
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 ): Step => {
 	const model = { ...previous, clerkSnapshot: snapshot }
 	const identity = sessionIdentityOf(model)
@@ -113,12 +130,32 @@ const appliedClerkSnapshot = (
 		: stay(model, [run("WaitForAuthSettle", waitForAuthSettle)])
 }
 
+/** The banners' memory of the org, brought up to a fresh answer; an org with nothing to say has none. */
+const rememberedBilling = (
+	model: RootModel,
+	orgId: string,
+	customer: BillingCustomer,
+	readAtMs: number,
+): Step => {
+	const { shell } = model
+	if (model.session._tag !== "SignedIn") return stay(model)
+	const kept = rememberedCustomerOf(customer, readAtMs)
+	const next =
+		kept === null
+			? Rec.remove(shell.rememberedBilling, orgId)
+			: Rec.set(shell.rememberedBilling, orgId, { customer: kept, readAtMs })
+	// Written even when this tab holds none: another tab may have saved one since it opened.
+	return stay({ ...model, shell: { ...shell, rememberedBilling: next } }, [
+		run("SaveRememberedBilling", saveBilling(orgId, kept)),
+	])
+}
+
 /** A customer read for the current org settled: remember the access, then re-run the gates. */
 const settledCustomer = (
 	model: RootModel,
 	orgId: string,
 	data: CustomerSlot["data"],
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 	readAtMs?: number,
 ): Step => {
 	if (model.customer.orgId !== orgId) return stay(model)
@@ -148,7 +185,7 @@ const reported = (
 	model: RootModel,
 	islandKey: string,
 	report: IslandReport,
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 ): Step => {
 	const page = model.page !== null && model.page.islandKey === islandKey ? model.page : null
 	const withPage = (patch: Partial<NonNullable<RootModel["page"]>>) =>
@@ -188,7 +225,7 @@ const reported = (
 
 type PageRequest = Extract<IslandReport, { readonly _tag: "Request" }>["out"]
 
-const requested = (model: RootModel, out: PageRequest, entries: ReadonlyArray<NativePageEntry>): Step => {
+const requested = (model: RootModel, out: PageRequest, entries: ReadonlyArray<PageEntry>): Step => {
 	switch (out._tag) {
 		case "RequestedNavigation": {
 			const toasted = out.toast === undefined ? stay(model) : showToast(model, out.toast)
@@ -245,9 +282,8 @@ const clickedToastAction = (model: RootModel, toastId: string): Step => {
 	return stay(model, [
 		run(
 			"RestoreDashboardWidgets",
-			Effect.map(
-				restoreDashboardWidgets(rootAction.orgId, rootAction.dashboardId, rootAction.widgets),
-				(error) => RootMessage.CompletedRestoreDashboardWidgets({ error }),
+			Effect.map(restoreDashboardWidgets(rootAction), (error) =>
+				RootMessage.CompletedRestoreDashboardWidgets({ error }),
 			),
 		),
 	])
@@ -271,39 +307,47 @@ const shellMessage = (model: RootModel, message: ShellMessage): Step => {
 	}
 }
 
-/** The delay ran out on a link still intended: its route's page preloads under that route's context. */
+/** The delay ran out on a link still intended: its route's chunk and page preloads run under that route's context. */
 const preloadLink = (
 	model: RootModel,
 	href: string,
 	nowMs: number,
-	entries: ReadonlyArray<NativePageEntry>,
+	entries: ReadonlyArray<PageEntry>,
 ): Step =>
 	Option.match(
 		Option.flatMap(urlFromString(new URL(linkTargetOf(model, href), href).href), (url) => {
 			const route = urlToAppRoute(url)
-			return Option.flatMap(pageContextOf({ ...model, route }), (context) =>
-				Option.map(entryFor(entries, route), ([entry]) =>
-					entry.preload(route, { context, media: mediaOf(model) }, nowMs),
-				),
-			)
+			return Option.map(pageContextOf({ ...model, route }), (context) => ({
+				route,
+				envelope: { context, media: mediaOf(model) },
+			}))
 		}),
 		{
 			onNone: () => stay(model),
-			onSome: (preloads) =>
-				preloads.length === 0
-					? stay(model)
-					: stay(model, [
-							run("Preload", Effect.as(runPreloads(preloads), RootMessage.Completed())),
-						]),
+			onSome: ({ route, envelope }) =>
+				Option.match(entryFor(entries, route), {
+					onSome: ([entry]) => {
+						const preloads = entry.preload(route, envelope, nowMs)
+						return preloads.length === 0
+							? stay(model)
+							: stay(model, [
+									run("Preload", Effect.as(runPreloads(preloads), RootMessage.Completed())),
+								])
+					},
+					onNone: () =>
+						Option.match(lazyEntryFor(entries, route), {
+							onNone: () => stay(model),
+							onSome: (lazyEntry) =>
+								stay(model, [
+									run("Preload", preloadLazyRoute(lazyEntry, route, envelope, nowMs)),
+								]),
+						}),
+				}),
 		},
 	)
 
 /** The root's `update`, over the registered pages. */
-export const update = (
-	model: RootModel,
-	message: RootMessage,
-	entries: ReadonlyArray<NativePageEntry>,
-): Step => {
+export const update = (model: RootModel, message: RootMessage, entries: ReadonlyArray<PageEntry>): Step => {
 	switch (message._tag) {
 		case "ChangedUrl":
 			return changedUrl(model, message.href, entries)
@@ -366,15 +410,24 @@ export const update = (
 		case "ElapsedAuthSettle":
 			return model.session._tag === "Resolving" ? signedOut(model, entries) : stay(model)
 		case "SucceededLoadCustomer":
-			return settledCustomer(
-				model,
-				message.orgId,
-				CustomerData.Success({ data: message.customer }),
-				entries,
-				message.readAtMs,
-			)
+			return model.customer.orgId !== message.orgId
+				? stay(model)
+				: andThen(
+						rememberedBilling(model, message.orgId, message.customer, message.readAtMs),
+						(next) =>
+							settledCustomer(
+								next,
+								message.orgId,
+								CustomerData.Success({ data: message.customer }),
+								entries,
+								message.readAtMs,
+							),
+					)
 		case "FailedLoadCustomer":
-			return settledCustomer(model, message.orgId, CustomerData.Failure({ error: "Failed" }), entries)
+			// A failed re-read keeps the plan already read: it says nothing about the org.
+			return model.customer.orgId === message.orgId && accessOf(model.customer) === "app"
+				? stay(model)
+				: settledCustomer(model, message.orgId, CustomerData.Failure({ error: "Failed" }), entries)
 		case "ElapsedCustomerGrace":
 			// A first visit's slow read no longer holds the app: render it as a known org would, in memory.
 			return model.customer.orgId !== message.orgId || accessOf(model.customer) !== "loading"
@@ -461,6 +514,24 @@ export const update = (
 				onNone: () => stay(model),
 				onSome: (preload) => preloadLink({ ...model, preload }, message.href, message.nowMs, entries),
 			})
+		case "LoadedPageChunk":
+			return settle(entries)(model)
+		case "FailedPageChunk": {
+			if (model.session._tag === "Resolving" || model.route._tag !== message.routeTag)
+				return stay(model)
+			const next: RootModel = {
+				...model,
+				pageChunkLoad: PageChunkLoad.Failed({
+					routeTag: message.routeTag,
+					failure: message.failure,
+				}),
+			}
+			return message.isStaleChunk && BUILT_COMMIT.length > 0 && !model.shell.isAppOutdated
+				? foldShell(next, ShellMessage.CheckVersion())
+				: stay(next)
+		}
+		case "RetriedPageChunk":
+			return settle(entries)({ ...model, pageChunkLoad: PageChunkLoad.Idle() })
 		case "Completed":
 			return stay(model)
 	}

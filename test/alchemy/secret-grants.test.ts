@@ -10,8 +10,9 @@ import { managedDbSecrets, type MapleStage, workersObservabilitySecrets } from "
 import { selfObservabilityEnv } from "@maple/infra/env"
 import type { SecretConsumer } from "@maple/infra/secret"
 import { resolveAs, resolveDerived } from "@maple/infra/secret-guard"
-import { webSourceMapsApiKey } from "@maple/infra/self-source-maps"
+import { opsApiKey, webSourceMapsApiKey } from "@maple/infra/self-source-maps"
 import { webDeploymentsApiKey } from "@maple/infra/self-deployments"
+import { tinybirdDeployAdminToken } from "@maple/infra/tinybird"
 import * as Catalog from "@maple/infra/secrets"
 import { aiConfiguredEnv } from "../../apps/ai/src/resources/env.ts"
 import { alertingConfiguredEnv } from "../../apps/alerting/src/resources/env.ts"
@@ -30,6 +31,7 @@ import {
 import { landingBuildSecrets } from "../../apps/landing/src/resources/env.ts"
 import { sandboxSecrets } from "../../apps/sandbox/alchemy/secrets.ts"
 import { scraperSecrets } from "../../apps/scraper/alchemy/secrets.ts"
+import { smartAlertsSecrets } from "../../apps/smart-alerts/alchemy/secrets.ts"
 
 const catalog = Rec.values(Catalog)
 const catalogKeys = new Set<string>(Arr.map(catalog, (secret) => secret.envKey))
@@ -111,19 +113,16 @@ const DEPLOYABLES = {
 	sandbox: [sandboxSecrets],
 	status: onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
 	"audit-archive": onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
-	// Its Worker env, and the deploy's source map upload key (`@maple/infra/self-source-maps`).
-	web: [
-		...onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
-		webSourceMapsApiKey,
-		webDeploymentsApiKey,
-	],
+	web: onEveryStage((stage) => selfObservabilityEnv(stage, "us")),
 	landing: [landingBuildSecrets],
 	ingest: [ingestSecrets],
 	scraper: [scraperSecrets],
-	"smart-alerts": [],
+	"smart-alerts": [smartAlertsSecrets],
 	electric: [electricSecrets],
 	"workers-observability": [workersObservabilitySecrets],
 	"managed-db": [managedDbSecrets],
+	// Deploy-time tooling: Tinybird schema/token deploys, source map uploads, deploy recording, self-monitoring.
+	deploy: [tinybirdDeployAdminToken, webSourceMapsApiKey, webDeploymentsApiKey, opsApiKey],
 } satisfies Record<SecretConsumer, ReadonlyArray<Config.Config<unknown>>>
 
 test.each(Rec.toEntries(DEPLOYABLES))(

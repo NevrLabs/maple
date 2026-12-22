@@ -13,7 +13,7 @@ import { formatSignalValue } from "@maple/web-data/alerts/form-utils"
 import { conditionPhrase, incidentGroup, signalTitle } from "@maple/web-data/alerts/incident-timeline"
 import type { AlertRuleStateRow } from "@maple/web-data/collections/alerts"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { DetailRailGroup } from "@maple/views/kit/DetailRail"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLink } from "@maple/views/kit/TextLink"
@@ -24,6 +24,7 @@ import { AsyncResult } from "effect/reactivity"
 import { AppRoute, hrefOf } from "../../../route"
 import { createHref, incidentHref, ruleHref } from "../../../kit/alert-links"
 import { routingTabHref, runView } from "../model/shared/escalation-chains"
+import { smartAlertsHref } from "../model/smart/data"
 
 const GROUP_ROW_LIMIT = 8
 const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
@@ -32,14 +33,8 @@ const RailSection = <M>(
 	h: Html.H<M>,
 	title: string,
 	action: View.Content<M> | null,
-	children: View.Children<M>,
-) =>
-	h.section
-		.class("space-y-3 border-b pb-5 last:border-b-0")
-		.children(
-			HStack(h, { gap: "2", justify: "between" }).children(Eyebrow(h, { as: "h2" }, [title]), action),
-			children,
-		)
+	children: View.Children<M, never>,
+) => DetailRailGroup(h, title).children(children, action)
 
 const byBreachThenValue = Order.combine(
 	Order.mapInput(Order.Number, (row: AlertRuleStateRow) => Number(row.last_status !== "breached")),
@@ -121,6 +116,34 @@ const incidentServices = (
 	return rule?.serviceNames ?? []
 }
 
+const incidentEnvironments = (
+	rule: AlertRuleDocument | null,
+	incident: AlertIncidentDocument,
+): ReadonlyArray<string> =>
+	incident.labels?.environment === undefined ? (rule?.environments ?? []) : [incident.labels.environment]
+
+/**
+ * The spans the rule measured. A signal reads entry spans, and most services never own a trace's root,
+ * so the list is per span. A latency incident opens on the spans over its threshold, slowest first.
+ */
+export const evidenceSearch = (rule: AlertRuleDocument | null, incident: AlertIncidentDocument) => {
+	const services = incidentServices(rule, incident)
+	const environments = incidentEnvironments(rule, incident)
+	const isSlow =
+		(incident.signalType === "p95_latency" || incident.signalType === "p99_latency") &&
+		(incident.comparator === "gt" || incident.comparator === "gte")
+	return {
+		...(services.length > 0 && { services: [...services], rootOnly: false }),
+		...(environments.length > 0 && { deploymentEnvs: [...environments] }),
+		...(incident.signalType === "error_rate" && { hasError: true }),
+		...(isSlow && {
+			minDurationMs: incident.threshold,
+			sortBy: "durationMs" as const,
+			sortDir: "desc" as const,
+		}),
+	}
+}
+
 const EvidenceSection = <M>(
 	h: Html.H<M>,
 	rule: AlertRuleDocument | null,
@@ -132,8 +155,10 @@ const EvidenceSection = <M>(
 		startTime: formatWarehouseDateTime(window.start),
 		endTime: formatWarehouseDateTime(window.end),
 	}
-	const scope = services.length > 0 ? Arr.join(services, ", ") : "all services"
-	const servicesSearch = services.length > 0 ? [...services] : undefined
+	const environments = incidentEnvironments(rule, incident)
+	const named = services.length > 0 ? Arr.join(services, ", ") : "all services"
+	const scope = environments.length > 0 ? `${named} in ${Arr.join(environments, ", ")}` : named
+	const tracesSearch = evidenceSearch(rule, incident)
 	const isErrorRate = incident.signalType === "error_rate"
 	return RailSection(h, "Evidence", null, [
 		h.ul.class("space-y-3 text-sm").children(
@@ -142,7 +167,7 @@ const EvidenceSection = <M>(
 					h,
 					"The error issue behind this alert",
 					TextLink(h, {
-						href: hrefOf(AppRoute.ErrorIssue({ issueId: incident.errorIssueId, search: {} })),
+						href: hrefOf(AppRoute.ErrorIssue({ issueId: incident.errorIssueId, search: range })),
 						tone: "inherit",
 					}).children("Linked error issue"),
 				),
@@ -150,15 +175,7 @@ const EvidenceSection = <M>(
 				h,
 				`${scope}, incident window`,
 				TextLink(h, {
-					href: hrefOf(
-						AppRoute.Traces({
-							search: {
-								services: servicesSearch,
-								hasError: isErrorRate ? true : undefined,
-								...range,
-							},
-						}),
-					),
+					href: hrefOf(AppRoute.Traces({ search: { ...tracesSearch, ...range } })),
 					tone: "inherit",
 				}).children(isErrorRate ? "Error traces" : "Traces"),
 			),
@@ -166,7 +183,15 @@ const EvidenceSection = <M>(
 				h,
 				`${scope}, incident window`,
 				TextLink(h, {
-					href: hrefOf(AppRoute.Logs({ search: { services: servicesSearch, ...range } })),
+					href: hrefOf(
+						AppRoute.Logs({
+							search: {
+								services: tracesSearch.services,
+								deploymentEnvs: tracesSearch.deploymentEnvs,
+								...range,
+							},
+						}),
+					),
 					tone: "inherit",
 				}).children("Logs"),
 			),
@@ -179,6 +204,7 @@ const RuleSection = <M>(
 	rule: AlertRuleDocument,
 	ruleIncidents: ReadonlyArray<AlertIncidentDocument>,
 	now: number,
+	hasSmartAlerts: boolean,
 ) => {
 	const recent = Arr.filter(
 		ruleIncidents,
@@ -208,34 +234,64 @@ const RuleSection = <M>(
 			? `Pages on anomalies in ${anomalyScopeSummary(rule)}.`
 			: `${signalTitle(rule.signalType)} ${conditionPhrase(rule)} over ${rule.windowMinutes}m, ${breaches} ${breaches === 1 ? "check" : "checks in a row"} to open${scope.length > 0 ? `, ${Arr.join(scope, ", ")}` : ""}.`
 	// A monitor's or SLO's rule is edited through its owner, so it keeps only the history.
+	const isSmartAlert = rule.signalType === "smart_alert"
 	const isManaged = isManagedSignalType(rule.signalType)
 	return RailSection(
 		h,
 		"Rule",
-		isManaged
-			? null
-			: TextLink(h, {
-					href: createHref({ ruleId: rule.id }),
-					tone: "primary",
-					weight: "normal",
-					size: "xs",
-				}).children("Edit rule"),
+		isSmartAlert
+			? hasSmartAlerts
+				? TextLink(h, {
+						href: smartAlertsHref(),
+						tone: "primary",
+						weight: "normal",
+						size: "xs",
+						className: "w-fit",
+					}).children("Configure")
+				: null
+			: isManaged
+				? null
+				: TextLink(h, {
+						href: createHref({ ruleId: rule.id }),
+						tone: "primary",
+						weight: "normal",
+						size: "xs",
+						className: "w-fit",
+					}).children("Edit rule"),
 		[
 			h.div.class("space-y-2").children(
-				!isManaged &&
-					TextLink(h, {
-						href: ruleHref(rule.id),
-						tone: "inherit",
-						size: "sm",
-						className: "block",
-					}).children(rule.name),
-				!isManaged &&
-					Typography(h, {
-						size: "xs",
-						tone: "muted",
-						as: "p",
-						className: "leading-relaxed",
-					}).children(summary),
+				isSmartAlert
+					? hasSmartAlerts
+						? TextLink(h, {
+								href: smartAlertsHref(),
+								tone: "inherit",
+								size: "sm",
+								className: "block",
+							}).children("Maple AI Alerts")
+						: Typography(h, { size: "sm", weight: "medium", as: "p" }).children("Maple AI Alerts")
+					: !isManaged &&
+							TextLink(h, {
+								href: ruleHref(rule.id),
+								tone: "inherit",
+								size: "sm",
+								className: "block",
+							}).children(rule.name),
+				isSmartAlert
+					? Typography(h, {
+							size: "xs",
+							tone: "muted",
+							as: "p",
+							className: "leading-relaxed",
+						}).children(
+							"Checks every service against its learned baseline each minute and raises critical alerts or warnings.",
+						)
+					: !isManaged &&
+							Typography(h, {
+								size: "xs",
+								tone: "muted",
+								as: "p",
+								className: "leading-relaxed",
+							}).children(summary),
 				Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
 					"Fired ",
 					String(recent.length),
@@ -268,7 +324,9 @@ export const EscalationSection = <M>(
 	return RailSection(
 		h,
 		"Escalation",
-		TextLink(h, { size: "xs", href: routingTabHref(), tone: "muted" }).children("View chains"),
+		TextLink(h, { size: "xs", href: routingTabHref(), tone: "muted", className: "w-fit" }).children(
+			"View chains",
+		),
 		[
 			VStack(h, { gap: "1.5" }).children(
 				HStack(h, { gap: "2" }).children(
@@ -324,11 +382,12 @@ export const IncidentRail = <M>(
 		now: number
 		escalation: EscalationResult
 		timeZone: string
+		hasSmartAlerts?: boolean
 	}>,
 ) => {
 	const { rule, incident, states } = options
 	const isGrouped = rule != null && rule.groupBy != null && rule.groupBy.length > 0 && states.length > 1
-	return h.aside.class("space-y-5 lg:border-l lg:pl-6").children(
+	return VStack(h, {}).children(
 		EscalationBlock(h, options.escalation, incident, options.timeZone, options.now),
 		isGrouped &&
 			rule !== null &&
@@ -340,6 +399,7 @@ export const IncidentRail = <M>(
 				Arr.filter(options.ruleIncidents, (i) => i.status === "open"),
 			),
 		EvidenceSection(h, rule, incident, options.window),
-		rule !== null && RuleSection(h, rule, options.ruleIncidents, options.now),
+		rule !== null &&
+			RuleSection(h, rule, options.ruleIncidents, options.now, options.hasSmartAlerts === true),
 	)
 }

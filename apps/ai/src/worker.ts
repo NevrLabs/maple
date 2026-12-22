@@ -9,13 +9,14 @@ import { aiZoneRoutes } from "@maple/infra/ai-routes"
 import { createMapleAwsOidcKey, mapleDbEnv, MapleStack, mapleWorkerProps, SandboxWorker } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { isolateContext } from "@maple/infra/worker-http"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as AlchemyTelemetry from "alchemy/Telemetry"
 import { Effect, Layer, Option } from "effect"
-import { ChatSessionObject } from "@maple/backend/platform/chat-sessions-worker"
+import { ChatSessionObject } from "@maple/backend-platform/chat-sessions-worker"
 import { ChatSessionLive } from "./chat/ChatSessionLive"
 import { aiConfiguredEnv } from "./resources/env"
 import { MCP_ANTICIPATED_ERROR_IDENTIFIERS, isAnticipatedMcpFailure } from "./mcp/expected-failures"
@@ -46,9 +47,12 @@ const props = Effect.gen(function* () {
 		// No hostname of its own. Its paths on api's hostname run here by zone route, ahead of
 		// api's custom domain, so they skip api's isolate; stages without one go through api's forward.
 		workersDev: false,
-		...(stack.domains.api !== undefined && { routes: aiZoneRoutes(stack.domains.api) }),
+		...Option.match(Option.fromUndefinedOr(stack.domains.api), {
+			onNone: () => undefined,
+			onSome: (api) => ({ routes: aiZoneRoutes(api) }),
+		}),
 		// Same as api: keeps DB graph init off the first Postgres dial (docs/infra.md).
-		build: { output: { strictExecutionOrder: false } },
+		build: mapleWorkerBuild({ strictExecutionOrder: false }),
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
 		env: {
 			...mapleDbEnv(db, "ai"),

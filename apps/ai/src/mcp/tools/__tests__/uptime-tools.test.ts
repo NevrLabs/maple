@@ -5,11 +5,11 @@ import {
 	DeleteUptimeMonitorOutput,
 	ListUptimeMonitorsOutput,
 	UptimeMonitorMutationOutput,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import { UptimeMonitorLimitReachedError } from "@maple/domain/http"
 import { UptimeMonitorConfig } from "@maple/domain/uptime"
 import { RoleName } from "@maple/primitives"
-import { executeSql } from "@maple/backend/testing/test-pglite"
+import { executeSql } from "@maple/backend-testing/test-pglite"
 import type { McpToolResult } from "../types"
 import { makeEvalRuntime, markdown, runToolDirect, type EvalRuntime } from "../../__evals__/eval-runtime"
 import {
@@ -86,6 +86,7 @@ it("create_uptime_monitor enforces permissions and returns defaults for HTTP and
 		// Rendered text may be relayed to chat channels: the credential stays out of it.
 		expect(markdown(result)).not.toContain("/hb/")
 		expect(markdown(result)).toContain("structured output")
+		expect(markdown(result)).toContain("none (incidents still open in the inbox)")
 	}
 })
 
@@ -226,12 +227,13 @@ it("list_uptime_monitors sorts failing monitors first and filters by service", a
 	}
 
 	{
-		// filters by service
+		// filters by service and scopes status counts to that service
 		const output = decode(
 			ListUptimeMonitorsOutput,
 			await runToolDirect(member, "list_uptime_monitors", { service: "checkout" }),
 		)
 		expect(Arr.map(output.monitors, (monitor) => monitor.name)).toEqual(["checkout-api"])
+		expect(output.counts).toEqual({ up: 0, down: 0, pending: 1, paused: 0 })
 	}
 })
 

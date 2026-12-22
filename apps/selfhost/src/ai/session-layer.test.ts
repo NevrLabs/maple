@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ChatSessions } from "@maple/backend/platform/bindings"
+import { ChatSessions } from "@maple/backend-platform/bindings"
 import { Context, Effect, Layer } from "effect"
 import { chatSessionsWithoutClients } from "./session-layer"
 

@@ -1,13 +1,13 @@
 import { expect, it } from "@effect/vitest"
-import { Array as Arr, Context, Effect, Layer, Result, Schema } from "effect"
+import { Array as Arr, Context, Effect, Layer, Result, Schema, Option } from "effect"
 import * as Policy from "@maple/domain/policy"
 import { OrgId, RoleName, UserId, type TenantContext } from "@maple/domain/http"
 import { ApiKeyId } from "@maple/primitives"
-import { GetIngestSetupOutput, OnboardingStatusUpdateOutput } from "@maple/domain/mcp-outputs"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { IngestSetupService } from "@maple/backend/services/onboarding/IngestSetupService"
-import { OnboardingAgentRunService } from "@maple/backend/services/onboarding/OnboardingAgentRunService"
-import { testEnv } from "@maple/backend/services/integrations/vcs/__tests__/harness"
+import { GetIngestSetupOutput, OnboardingStatusUpdateOutput } from "@maple/mcp-outputs"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { IngestSetupService } from "@maple/backend-core/onboarding/IngestSetupService"
+import { OnboardingAgentRunService } from "@maple/backend-core/onboarding/OnboardingAgentRunService"
+import { testEnv } from "@maple/backend-vcs/__tests__/harness"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"
 
@@ -24,7 +24,10 @@ const tenant = (readOnly: boolean, role: string, apiKeyId?: ApiKeyId): TenantCon
 	permissions: Policy.grantsOf([role]),
 	authMode: "self_hosted",
 	...(readOnly ? { readOnly: true as const } : undefined),
-	...(apiKeyId === undefined ? undefined : { apiKeyId }),
+	...Option.match(Option.fromUndefinedOr(apiKeyId), {
+		onNone: () => undefined,
+		onSome: (apiKeyId) => ({ apiKeyId }),
+	}),
 })
 
 const layer = (

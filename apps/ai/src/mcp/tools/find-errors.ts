@@ -1,18 +1,18 @@
-import { Number as Num, Effect, Schema, Array as Arr } from "effect"
-import { FindErrorsOutput } from "@maple/domain/mcp-outputs"
+import { Number as Num, Effect, Schema, Array as Arr, Option } from "effect"
+import { FindErrorsOutput } from "@maple/mcp-outputs"
 import {
 	findErrors,
 	findErrorsTotals,
 	isUnlabelledError,
 	labelExceptionlessFingerprints,
 } from "@maple/query-engine/observability"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import type { McpToolRegistrar } from "./types"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
 import { formatNumber, truncate } from "../lib/format"
 import * as P from "../lib/params"
-import { doc } from "../lib/tool-doc"
+import { doc, windowArgs } from "../lib/tool-doc"
 import { emptyResultHints } from "../lib/empty-result-hints"
 import { orFallback } from "../lib/fallback"
 
@@ -78,12 +78,22 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 
 			const input = {
 				timeRange: { startTime: st, endTime: et },
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
-				...(params.identity === undefined ? undefined : { identity: params.identity }),
-				...(params.namespace_prefix === undefined
-					? undefined
-					: { namespacePrefix: params.namespace_prefix }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.identity), {
+					onNone: () => undefined,
+					onSome: (identity) => ({ identity }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.namespace_prefix), {
+					onNone: () => undefined,
+					onSome: (namespace_prefix) => ({ namespacePrefix: namespace_prefix }),
+				}),
 			}
 			const [errors, totals] = yield* Effect.all(
 				[
@@ -94,7 +104,7 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 				{ concurrency: "unbounded" },
 			).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("errors_by_type")),
+				Effect.catchTags(warehouseToMcpHandlers("errors_by_type")),
 			)
 
 			const emptyHints =
@@ -102,8 +112,11 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 					? yield* emptyResultHints(
 							{
 								service: params.service,
-								environments:
-									params.environment === undefined ? undefined : [params.environment],
+								environments: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(params.environment), (environment) => [
+										environment,
+									]),
+								),
 							},
 							{ startTime: st, endTime: et },
 						)
@@ -134,7 +147,10 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 					lastSeen: error.lastSeen,
 				})),
 				...(emptyHints.length > 0 ? { emptyHints } : undefined),
-				...(totals === undefined ? undefined : { totals }),
+				...Option.match(Option.fromUndefinedOr(totals), {
+					onNone: () => undefined,
+					onSome: (totals) => ({ totals }),
+				}),
 			}
 		}),
 		render: (output) => {
@@ -183,7 +199,7 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 					...Arr.map(output.errors.slice(0, 3), (error) =>
 						doc.next(
 							"error_detail",
-							{ fingerprint: error.fingerprintHash },
+							{ fingerprint: error.fingerprintHash, ...windowArgs(output) },
 							`sample traces and logs for "${error.label}"`,
 						),
 					),
@@ -192,7 +208,12 @@ export function registerFindErrorsTool(server: McpToolRegistrar) {
 						: [
 								doc.next(
 									"query_data",
-									{ source: "traces", kind: "timeseries", metric: "error_rate" },
+									{
+										source: "traces",
+										kind: "timeseries",
+										metric: "error_rate",
+										...windowArgs(output),
+									},
 									"chart the error rate trend",
 								),
 							]),

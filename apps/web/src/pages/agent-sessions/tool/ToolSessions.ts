@@ -9,7 +9,7 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { AppRoute, hrefOf } from "../../../route"
 import { orderedSearch } from "../../../route/tanstack-search"
 import { vendorLabel } from "@maple/views/lib/ai-vendor"
-import type { ToolMessage as Message } from "./messages"
+import { ToolMessage as Message } from "./messages"
 import { Array as Arr } from "effect"
 import type { Html } from "effect/ui/html"
 import { RelativeTime } from "../../../kit/RelativeTime"
@@ -32,7 +32,7 @@ const sessionRow = (h: H, session: SessionRow, tool: string, nowMs: number, time
 	return SelectableRow(h, {
 		isSelected: false,
 		className:
-			"flex w-full items-center gap-4 border-b border-border px-3 py-2.5 text-left last:border-0 hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-sunken focus-visible:outline-none",
+			"flex w-full items-center gap-4 border-b border-border px-3 py-2.5 text-left last:border-0 hover:bg-surface-sunken active:bg-surface-sunken outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
 		href: `${hrefOf(AppRoute.AgentSession({ sessionId: session.sessionId, search: {} }))}${orderedSearch([
 			["t", sessionLinkWindow(session).t],
 			["end", sessionLinkWindow(session).end],
@@ -101,6 +101,8 @@ const sessionRow = (h: H, session: SessionRow, tool: string, nowMs: number, time
 export type SessionsPanelInputs = Readonly<{
 	rows: ReadonlyArray<SessionRow>
 	tool: string
+	/** The sessions list under the same filters. */
+	listHref: string
 	isCapped: boolean
 	isLoading: boolean
 	failure: LoadFailure | undefined
@@ -111,7 +113,7 @@ export type SessionsPanelInputs = Readonly<{
 
 export const sessionsPanel = (h: H, inputs: SessionsPanelInputs) =>
 	h.section
-		.class("@container/panel border-b border-border px-6 pt-5 pb-6")
+		.class("@container/panel border-b border-border px-(--page-gutter) pt-5 pb-6")
 		.attr("aria-label", `Sessions running ${inputs.tool}`)
 		.children(
 			HStack(h, {
@@ -126,12 +128,14 @@ export const sessionsPanel = (h: H, inputs: SessionsPanelInputs) =>
 						"Sessions running ",
 						inputs.tool,
 					),
-					Typography(h, {
-						size: "2xs",
-						tone: "subtle",
-						numeric: true,
-						className: "leading-3.5",
-					}).children(countLabel(inputs.rows.length, "session")),
+					!inputs.isLoading &&
+						inputs.failure === undefined &&
+						Typography(h, {
+							size: "2xs",
+							tone: "subtle",
+							numeric: true,
+							className: "leading-3.5",
+						}).children(countLabel(inputs.rows.length, "session")),
 				),
 				LinkButton(
 					h,
@@ -139,7 +143,7 @@ export const sessionsPanel = (h: H, inputs: SessionsPanelInputs) =>
 						variant: "outline",
 						size: "2xs",
 						mono: true,
-						href: hrefOf(AppRoute.AgentSessions({ search: { tools: [inputs.tool] } })),
+						href: inputs.listHref,
 					},
 					[
 						"Open in Sessions",
@@ -159,6 +163,7 @@ export const sessionsPanel = (h: H, inputs: SessionsPanelInputs) =>
 								ErrorState(h, {
 									failure: inputs.failure,
 									title: `Couldn't load sessions running ${inputs.tool}`,
+									onRetry: Message.ClickedReload(),
 								}),
 							]
 						: inputs.isLoading

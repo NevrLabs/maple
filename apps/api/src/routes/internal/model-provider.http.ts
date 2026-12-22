@@ -2,8 +2,8 @@ import { HttpApiBuilder } from "effect/http-api"
 import { CurrentTenant, MapleInternalApi, ModelProviderForbiddenError } from "@maple/domain/http"
 import { Effect } from "effect"
 import * as Policy from "@maple/domain/policy"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { OrgModelProviderService } from "@maple/backend/services/org/OrgModelProviderService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { OrgModelProviderService } from "@maple/backend-core/org/OrgModelProviderService"
 
 /** The roles grant what the permission list may predate: a stale membership must not lock an admin
  * out of the org's own provider settings while the page shows them the cards.

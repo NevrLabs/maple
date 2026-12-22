@@ -1,28 +1,32 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { Array as Arr, ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Option } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { MAPLE_TEST_OIDC_KEY } from "@maple/backend/services/integrations/aws/fake-aws"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { MAPLE_TEST_OIDC_KEY } from "@maple/backend-integrations/aws/fake-aws"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
 import { DISABLED_ORGANIZATION_FEATURE_FLAGS } from "@maple/domain/organization-feature-flags"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
-import { AwsConnectionService } from "@maple/backend/services/integrations/AwsConnectionService"
-import { AwsIngestService } from "@maple/backend/services/integrations/AwsIngestService"
+import { AwsConnectionService } from "@maple/backend-integrations/AwsConnectionService"
+import { AwsIngestService } from "@maple/backend-integrations/AwsIngestService"
 import { HttpV2AwsIntegrationsLive } from "./integrations-aws.http"
+import {
+	IntegrationCostLifecycle,
+	IntegrationSecurityLifecycle,
+} from "@maple/backend-integrations/integration-lifecycle-hooks"
 
 /**
  * `/v2/integrations/aws` over an embedded PGlite with the real connection service: the wire shape a
@@ -81,7 +85,7 @@ const makeHarness = (
 	const testDb = freshDb()
 	const warehouse = makeWarehouse(options.warehouseRows ?? [])
 	const auditLog = makeMemoryAuditLog()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig(options.awsAvailable)))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig(options.awsAvailable)))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -100,6 +104,8 @@ const makeHarness = (
 						Layer.effect(AwsConnectionService, AwsConnectionService.make).pipe(
 							Layer.provide([
 								FetchHttpClient.layer,
+								IntegrationCostLifecycle.noop,
+								IntegrationSecurityLifecycle.noop,
 								options.rolledOut === true
 									? OrganizationFeatureFlagsService.allEnabled
 									: OrganizationFeatureFlagsService.fixed(
@@ -132,7 +138,10 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(org, USER, {
 					name: "aws-admin",
-					...(scopes === undefined ? undefined : { scopes }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
 				})
 			}),
 		)
@@ -156,7 +165,10 @@ const makeHarness = (
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

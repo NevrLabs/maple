@@ -409,7 +409,7 @@ const update: Update = {
 		}).run(RefreshDataSources.make({ read: "list" })),
 	FailedTest: ($, { id, error }) =>
 		$.evolve({ testingIds: Arr.filter($.model.testingIds, (testing) => testing !== id) }).run(
-			toast("error", "Could not run the test", error.message),
+			toast("error", "Couldn't run the test", error.message),
 		),
 	ClickedRefreshCatalog: ($) =>
 		$.model.refreshingId !== null
@@ -425,6 +425,8 @@ const update: Update = {
 							}),
 						),
 				}),
+	ClickedRetrySources: ($) => $.run(RefreshDataSources.make({ read: "list" })),
+	ClickedRetryCatalog: ($) => $.run(RefreshDataSources.make({ read: "catalog" })),
 	RefreshedCatalog: ($, { id }) => {
 		const pending = $.model.refreshingId === id ? null : $.model.refreshingId
 		// A refresh for a source the admin left only clears its pending state.
@@ -439,7 +441,7 @@ const update: Update = {
 	FailedRefreshCatalog: ($, { id, error }) =>
 		$.evolve({ refreshingId: $.model.refreshingId === id ? null : $.model.refreshingId }).run(
 			RefreshDataSources.make({ read: "list" }),
-			toast("error", "Could not refresh the catalog", error.message),
+			toast("error", "Couldn't refresh the catalog", error.message),
 		),
 	ToggledEntryExposed: ($, { name }) =>
 		Option.match(entryNamed($, name), {
@@ -477,7 +479,6 @@ const update: Update = {
 	ClickedSaveEntry: ($) => {
 		const draft = $.model.entryDraft
 		if (draft === null || isSavingEntry({ model: $.model, props: $.props }, draft.name)) return $.model
-		const fieldNotes = Rec.filter(draft.fieldNotes, (note) => Str.trim(note) !== "")
 		// The draft stays until the write lands, so a failure keeps the edits.
 		return curate(
 			$,
@@ -485,7 +486,8 @@ const update: Update = {
 			{
 				...notePatch(entryNamed($, draft.name), draft.note),
 				time_field: draft.timeField,
-				field_notes: fieldNotes,
+				// An emptied note is sent as "", which hides the source's own comment.
+				field_notes: Rec.map(draft.fieldNotes, Str.trim),
 			},
 			true,
 			{ entryError: null },
@@ -495,17 +497,21 @@ const update: Update = {
 		const key = savingKey(id, name)
 		const savingEntries = Arr.filter($.model.savingEntries, (saving) => saving !== key)
 		const isEditorSave = isOpenDetail($, id) && fromEditor && $.model.entryDraft?.name === name
-		return $.evolve(
+		const saved = $.evolve(
 			isEditorSave ? { savingEntries, entryDraft: null, entryError: null } : { savingEntries },
 		)
+		// Each save writes the catalog as it was at its click, so of several at once the last to land undoes the others.
+		return savingEntries.length === 0 ? saved.run(RefreshDataSources.make({ read: "catalog" })) : saved
 	},
 	FailedUpdateEntry: ($, { id, name, fromEditor, error }) => {
 		const key = savingKey(id, name)
 		const savingEntries = Arr.filter($.model.savingEntries, (saving) => saving !== key)
 		const isEditorSave = isOpenDetail($, id) && fromEditor && $.model.entryDraft?.name === name
-		return isEditorSave
+		const failed = isEditorSave
 			? $.evolve({ savingEntries, entryError: error })
-			: $.evolve({ savingEntries }).run(toast("error", `Could not update ${name}`, error.message))
+			: $.evolve({ savingEntries }).run(toast("error", `Couldn't update ${name}`, error.message))
+		// A save that landed while this one ran left the read to it.
+		return savingEntries.length === 0 ? failed.run(RefreshDataSources.make({ read: "catalog" })) : failed
 	},
 	ClickedDelete: ($) => $.evolve({ isDeleteOpen: true }),
 	ClosedDelete: ($) => ($.model.isDeleting ? $.model : $.evolve({ isDeleteOpen: false })),
@@ -533,7 +539,7 @@ const update: Update = {
 	},
 	FailedDelete: ($, { error }) =>
 		$.evolve({ isDeleting: false, isDeleteOpen: false }).run(
-			toast("error", "Could not delete the data source", error.message),
+			toast("error", "Couldn't delete the data source", error.message),
 		),
 }
 

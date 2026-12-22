@@ -1,4 +1,4 @@
-/** The incident's body: its signal (chart, evidence or a note on what opened it), timeline and rail. */
+/** The incident's body: its signal (chart, evidence or a note on what opened it) and timeline. */
 import type {
 	AlertCheckDocument,
 	AlertIncidentDocument,
@@ -13,7 +13,6 @@ import {
 	type IncidentTimelineEntry,
 	signalTitle,
 } from "@maple/web-data/alerts/incident-timeline"
-import type { AlertRuleStateRow } from "@maple/web-data/collections/alerts"
 import type * as Chart from "@maple/views/charts/chart"
 import { LinkButton } from "@maple/views/kit/Button"
 import type { ThemeColors } from "@maple/views/kit/charts/ChartEnv"
@@ -27,15 +26,13 @@ import { slosTabHref } from "../model/shared/slo-commands"
 import { uptimeTabHref } from "../../../kit/uptime/commands"
 import { RuleChart } from "../../../kit/RuleChart"
 import { AnomalyEvidenceSection, type AnomalyEvidenceInputs } from "./anomaly"
-import { type EscalationResult, IncidentRail } from "./rail"
+import { SmartAlertEvidenceSection, type SmartAlertEvidenceInputs } from "./smart-alert"
 import { IncidentTimeline } from "./timeline"
 
 /** What `IncidentBody` draws: the page reads it off its queries, the lab off a fixture. */
 export type IncidentBodyInputs<M> = Readonly<{
 	incident: AlertIncidentDocument
 	rule: AlertRuleDocument | null
-	ruleIncidents: ReadonlyArray<AlertIncidentDocument>
-	states: ReadonlyArray<AlertRuleStateRow>
 	preview: AlertRulePreviewResponse | null
 	/** The evaluator's recorded checks: the line when the preview has none, else its dashed comparison. */
 	checks: ReadonlyArray<AlertCheckDocument>
@@ -47,7 +44,6 @@ export type IncidentBodyInputs<M> = Readonly<{
 	entries: ReadonlyArray<IncidentTimelineEntry>
 	isEntriesLoading: boolean
 	isEntriesFailed: boolean
-	escalation: EscalationResult
 	/** An SLO or uptime incident's SLO or monitor page; its tab stands in until it is known. */
 	sourceHref: string | null
 	/** Whether the viewer may open the audit log; null until the session answers. */
@@ -57,6 +53,8 @@ export type IncidentBodyInputs<M> = Readonly<{
 	colors: ThemeColors
 	/** An anomaly rule's incident: the detector's evidence, in place of the rule's chart. */
 	anomaly: AnomalyEvidenceInputs<M> | null
+	/** A Maple AI Alerts incident: the scorer's evidence and decisions in place of a threshold chart. */
+	smartAlert?: SmartAlertEvidenceInputs | null
 }>
 
 /** Where an audit detection's events are listed; only roles with `audit_log:read` can open it. */
@@ -125,6 +123,11 @@ const SignalContent = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => {
 				href: budgetsHref(),
 				label: "Open budgets",
 			})
+		case "smart_alert":
+			return muted(
+				h,
+				"Maple AI Alerts opened this incident after detecting abnormal behavior on this service.",
+			)
 		default:
 			return rule === null
 				? muted(h, "The rule behind this incident was deleted, so its signal cannot be replayed.")
@@ -149,15 +152,17 @@ const SignalContent = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => {
 	}
 }
 
-/** Signal chart, timeline and rail. */
+/** Signal chart, then the timeline. */
 export const IncidentBody = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => {
-	const { incident, rule } = inputs
+	const { incident } = inputs
 	const group = incidentGroup(incident)
 	const heading = `${signalTitle(incident.signalType)}${group != null ? ` · ${group}` : ""}`
 	const anomaly = inputs.anomaly
-	return h.div.class("grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]").children(
-		h.div.class("min-w-0 space-y-8").children(
-			incident.signalType === "anomaly" && anomaly !== null
+	const smartAlert = inputs.smartAlert ?? null
+	return h.div.class("min-w-0 space-y-8").children(
+		incident.signalType === "smart_alert" && smartAlert !== null
+			? SmartAlertEvidenceSection(h, heading, smartAlert)
+			: incident.signalType === "anomaly" && anomaly !== null
 				? AnomalyEvidenceSection(h, heading, anomaly)
 				: h.section
 						.class("space-y-3")
@@ -170,23 +175,12 @@ export const IncidentBody = <M>(h: Html.H<M>, inputs: IncidentBodyInputs<M>) => 
 							]),
 							SignalContent(h, inputs),
 						),
-			IncidentTimeline(h, {
-				entries: inputs.entries,
-				timeZone: inputs.timeZone,
-				nowMs: inputs.now,
-				isLoading: inputs.isEntriesLoading,
-				isFailed: inputs.isEntriesFailed,
-			}),
-		),
-		IncidentRail(h, {
-			rule,
-			incident,
-			states: inputs.states,
-			ruleIncidents: inputs.ruleIncidents,
-			window: inputs.range,
-			now: inputs.now,
-			escalation: inputs.escalation,
+		IncidentTimeline(h, {
+			entries: inputs.entries,
 			timeZone: inputs.timeZone,
+			nowMs: inputs.now,
+			isLoading: inputs.isEntriesLoading,
+			isFailed: inputs.isEntriesFailed,
 		}),
 	)
 }

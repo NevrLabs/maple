@@ -56,6 +56,7 @@ export type ToolsTableOptions<M> = Readonly<{
 	onSpark: (message: Chart.Message) => M
 	isLoading: boolean
 	failure: LoadFailure | undefined
+	onRetry: M
 	isWaiting: boolean
 	nowMs: number
 	timeZone: string
@@ -65,16 +66,16 @@ const Head = <M>(h: Html.H<M>, options: ToolsTableOptions<M>) => {
 	const sortable = (label: string, width: string, key: string, align?: "right", hidden?: string) =>
 		Th(h, { label, width, sortKey: key, sort: options.sort, onSort: options.onSort, align, hidden })
 	return ToolTableHead(h).children(
-		sortable("Tool", columnClass({ min: "0" }), "key"),
+		sortable("Tool", columnClass({ min: "32" }), "key"),
 		Th(h, { label: "Volume", width: "w-28 shrink-0", hidden: "hidden @min-[720px]/panel:flex" }),
 		sortable("Calls", "w-20 shrink-0", "calls", "right"),
-		sortable("P50", "w-20 shrink-0", "p50", "right", "hidden @min-[900px]/panel:flex"),
+		sortable("P50", "w-20 shrink-0", "p50", "right", "hidden @min-[1120px]/panel:flex"),
 		sortable("P90", "w-20 shrink-0", "p90", "right"),
-		sortable("P95", "w-20 shrink-0", "p95", "right", "hidden @min-[900px]/panel:flex"),
+		sortable("P95", "w-20 shrink-0", "p95", "right", "hidden @min-[1120px]/panel:flex"),
 		sortable("Error rate", columnClass({ width: "36", shrink: false, inset: "6" }), "errorRate"),
-		sortable("Errors", "w-20 shrink-0", "errors", "right", "hidden @min-[640px]/panel:flex"),
-		sortable("Sessions", "w-20 shrink-0", "sessions", "right", "hidden @min-[640px]/panel:flex"),
-		sortable("Last call", "w-24 shrink-0", "lastSeen", "right", "hidden @min-[800px]/panel:flex"),
+		sortable("Errors", "w-20 shrink-0", "errors", "right", "hidden @min-[828px]/panel:flex"),
+		sortable("Sessions", "w-20 shrink-0", "sessions", "right", "hidden @min-[828px]/panel:flex"),
+		sortable("Last call", "w-24 shrink-0", "lastSeen", "right", "hidden @min-[940px]/panel:flex"),
 		h.span.attrs({ "aria-hidden": "true", class: "w-3.5 shrink-0" }),
 	)
 }
@@ -113,7 +114,7 @@ const Cells = <M>(
 	const color = options.colorFor(row.key)
 	const label = breakdownKeyLabel(row.key)
 	return [
-		HStack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0" }).children(
+		HStack(h, { gap: "2", shrink: true, grow: true, as: "span", className: "w-0 min-w-32" }).children(
 			Swatch(h, {
 				ariaHidden: true,
 				color,
@@ -139,9 +140,9 @@ const Cells = <M>(
 		h.span
 			.class("w-20 shrink-0 text-right text-xs tabular-nums text-foreground")
 			.children(formatNumber(row.calls)),
-		Duration(h, row.p50, options.percentile === "p50", "hidden @min-[900px]/panel:block"),
+		Duration(h, row.p50, options.percentile === "p50", "hidden @min-[1120px]/panel:block"),
 		Duration(h, row.p90, options.percentile === "p90"),
-		Duration(h, row.p95, options.percentile === "p95", "hidden @min-[900px]/panel:block"),
+		Duration(h, row.p95, options.percentile === "p95", "hidden @min-[1120px]/panel:block"),
 		ShareCell(h, {
 			ratio: row.errorRate,
 			max: maxErrorRate,
@@ -151,7 +152,7 @@ const Cells = <M>(
 		h.span
 			.class(
 				cn(
-					"hidden w-20 shrink-0 text-right text-xs tabular-nums @min-[640px]/panel:block",
+					"hidden w-20 shrink-0 text-right text-xs tabular-nums @min-[828px]/panel:block",
 					// The count takes the rate's tone, so one threshold colours both.
 					row.errors > 0 ? errorTone(row.errorRate).text : "text-foreground-subtle",
 				),
@@ -159,7 +160,7 @@ const Cells = <M>(
 			.children(formatNumber(row.errors)),
 		h.span
 			.class(
-				"hidden w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground @min-[640px]/panel:block",
+				"hidden w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground @min-[828px]/panel:block",
 			)
 			.children(formatNumber(row.sessions)),
 		RelativeTime(h, {
@@ -168,7 +169,7 @@ const Cells = <M>(
 			nowMs: options.nowMs,
 			timeZone: options.timeZone,
 			className:
-				"hidden w-24 shrink-0 text-right text-2xs tabular-nums text-foreground-subtle @min-[800px]/panel:block",
+				"hidden w-24 shrink-0 text-right text-2xs tabular-nums text-foreground-subtle @min-[940px]/panel:block",
 		}),
 		HStack(h, {
 			justify: "end",
@@ -180,9 +181,15 @@ const Cells = <M>(
 
 const Body = <M>(h: Html.H<M>, options: ToolsTableOptions<M>): ReadonlyArray<View.Content<M>> => {
 	if (options.failure !== undefined)
-		return [ErrorState(h, { failure: options.failure, title: "Couldn't load tools" })]
+		return [
+			ErrorState(h, {
+				failure: options.failure,
+				title: "Couldn't load tools",
+				onRetry: options.onRetry,
+			}),
+		]
 	if (options.isLoading)
-		return [SkeletonList(h, { rows: 3, rowClassName: "h-[38px]", className: "gap-1.5 px-2.5 py-3" })]
+		return [SkeletonList(h, { rows: 3, rowClassName: "h-[38px]", className: "gap-1.5 px-3 py-3" })]
 	if (options.rows.length === 0)
 		return [EmptyMessage(h, { mono: true, className: "py-12" }).children("No tool calls in this window")]
 	const prepared: ReadonlyArray<Prepared> = Arr.map(options.rows, (row) => ({
@@ -210,9 +217,9 @@ export const ToolsTable = <M>(h: Html.H<M>, options: ToolsTableOptions<M>) => {
 	// Totals of rows that have not arrived are not totals: drawn once the read answered.
 	const footer = toolsTableFooter(options.rows)
 	return h.section
-		.attrs({ "aria-label": "Tools", class: "@container/panel min-w-0 px-6 pt-5 pb-6" })
+		.attrs({ "aria-label": "Tools", class: "@container/panel min-w-0 px-(--page-gutter) pt-5 pb-6" })
 		.children(
-			HStack(h, { gap: "2.5", align: "baseline", className: "pb-3 font-mono" }).children(
+			HStack(h, { gap: "2.5", align: "baseline", className: "pb-3" }).children(
 				Typography(h, { size: "xs", tone: "foreground", weight: "medium" }).children("Tools"),
 				Typography(h, {
 					size: "2xs",

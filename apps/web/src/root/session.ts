@@ -29,7 +29,15 @@ import {
 	smartAlertsRouteRedirect,
 	urlToAppRoute,
 } from "../route"
-import { canReadDeployments, presenceOf, type ShellClerk, shellAudience } from "./shell/state"
+import {
+	canReadDeployments,
+	canReadSmartAlerts,
+	hasSmartAlerts,
+	presenceOf,
+	canManageBilling,
+	type ShellClerk,
+	shellAudience,
+} from "./shell/state"
 import { type NativePageContext, sessionRequired } from "../context"
 import type { RootModel } from "./model"
 import { APP } from "@/app"
@@ -91,21 +99,33 @@ export const shellClerkOf = (model: RootModel): ShellClerk | null =>
 		: isClerkAuthEnabled
 			? Option.match(onboardingInputsOf(model), {
 					onNone: () => null,
-					onSome: (inputs) => ({
-						maybeUserId: Option.flatMap(
-							Option.fromNullishOr(model.clerkSnapshot),
-							(s) => s.maybeUserId,
-						),
-						maybeUser: inputs.maybeUser,
-						maybeOrganization: inputs.maybeOrganization,
-						memberships: inputs.memberships,
-						customer: customerOf(model.customer),
-						customerReadAtMs: model.customer.readAtMs ?? 0,
-						maybeGrants: Option.flatMap(
-							Option.fromNullishOr(model.clerkSnapshot),
-							(s) => s.maybeGrants,
-						),
-					}),
+					onSome: (inputs) => {
+						const live = customerOf(model.customer)
+						const billing =
+							live === undefined
+								? Option.getOrUndefined(
+										Option.flatMapNullishOr(
+											inputs.maybeOrgId,
+											(orgId) => model.shell.rememberedBilling[orgId],
+										),
+									)
+								: { customer: live, readAtMs: model.customer.readAtMs ?? 0 }
+						return {
+							maybeUserId: Option.flatMap(
+								Option.fromNullishOr(model.clerkSnapshot),
+								(s) => s.maybeUserId,
+							),
+							maybeUser: inputs.maybeUser,
+							maybeOrganization: inputs.maybeOrganization,
+							memberships: inputs.memberships,
+							customer: billing?.customer,
+							customerReadAtMs: billing?.readAtMs ?? 0,
+							maybeGrants: Option.flatMap(
+								Option.fromNullishOr(model.clerkSnapshot),
+								(s) => s.maybeGrants,
+							),
+						}
+					},
 				})
 			: null
 
@@ -163,6 +183,10 @@ const overviewViewer = (clerk: ShellClerk | null) => {
 	}
 }
 
+/** Read from the live customer only, so everything the plan gates on a page agrees. */
+const aiCardGateIn = (model: RootModel) =>
+	isClerkAuthEnabled && !isLabMode() ? (getAiCardGate(customerOf(model.customer)) ?? null) : null
+
 /** What every page reads from the root: a signed-in org on a shell route, or a bare public page. */
 const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext => ({
 	orgId,
@@ -181,6 +205,9 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 	hasSecurityPosture: flagOf(model, "securityPosture"),
 	hasSecurityAudit: flagOf(model, "securityAudit"),
 	hasAlertFlows: flagOf(model, "alertFlows"),
+	hasSmartAlerts: hasSmartAlerts(shellClerkOf(model), aiCardGateIn(model)),
+	canReadSmartAlerts: canReadSmartAlerts(shellClerkOf(model)),
+	canManageBilling: canManageBilling(shellClerkOf(model)),
 	canReadDeployments:
 		!isLabMode() &&
 		flagOf(model, "deployments") &&
@@ -189,12 +216,12 @@ const signedInPageContext = (model: RootModel, orgId: OrgId): NativePageContext 
 				Option.flatMap(Option.fromNullishOr(model.clerkSnapshot), (s) => s.maybeGrants),
 				(grants) => Policy.can(grants, "deployments:read") && !Policy.isScoped(grants),
 			)),
-	aiCardGate:
-		isClerkAuthEnabled && !isLabMode() ? (getAiCardGate(customerOf(model.customer)) ?? null) : null,
+	aiCardGate: aiCardGateIn(model),
 	profilesAccess:
 		isClerkAuthEnabled && !isLabMode() ? getProfilesAccess(customerOf(model.customer)) : "unknown",
 	// NevrLabs selfhost (PATCHES #5): a viewer's grants come from the session too.
 	requiresSession: sessionRequired(),
+	platform: model.shell.platform,
 })
 
 export const pageContextOf = (model: RootModel): Option.Option<NativePageContext> => {
@@ -208,10 +235,12 @@ export const pageContextOf = (model: RootModel): Option.Option<NativePageContext
 		hasSecurityPosture: false,
 		hasSecurityAudit: false,
 		hasAlertFlows: false,
+		hasSmartAlerts: false,
 		aiCardGate: null,
 		profilesAccess: "unknown" as const,
 		// NevrLabs selfhost (PATCHES #5): a viewer's grants come from the session too.
 		requiresSession: sessionRequired(),
+		platform: model.shell.platform,
 	})
 	if (model.session._tag === "Resolving") return Option.none()
 	if (isBarePageRoute(model.route))

@@ -20,6 +20,8 @@ import {
 	PrReviewSubmission,
 	PrReviewTelemetryDismissalSubmission,
 	PrReviewTestSignal,
+	PrReviewTraceStep,
+	PrReviewTraceStepSubmission,
 	PrReviewVerdict,
 } from "./pr-review"
 import {
@@ -213,6 +215,9 @@ const MAX_KEY_CHANGES = 4
 const MAX_CHECKED = 3
 const MAX_BEFORE_MERGE = 6
 const MAX_BULLET = 200
+const MAX_TRACE_STEPS = 5
+/** A step is one line of a preformatted block: longer ones scroll sideways on GitHub. */
+const MAX_TRACE_TEXT = 90
 /** Removed names the reviewer may claim are still emitted; one per contract break is plenty. */
 const MAX_DISMISSALS = 20
 
@@ -232,6 +237,9 @@ const decodeFindings = Schema.decodeUnknownOption(
 )
 const decodeCoverage = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Array(PrReviewCoverageSubmission)),
+)
+const decodeTrace = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Array(PrReviewTraceStepSubmission)),
 )
 const decodeHandles = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
 const decodeDismissals = Schema.decodeUnknownOption(
@@ -290,6 +298,28 @@ const bulletsOf = (
 		(item) => clip(item, MAX_BULLET),
 	)
 
+/** Repo-relative with no `.` or `..` segment, which a browser would resolve out of the file link. */
+const isPlainPath = (path: string): boolean =>
+	Arr.every(Str.split("/")(path), (segment) => segment !== "" && segment !== "." && segment !== "..")
+
+/**
+ * The steps to a failure that name a line and say what happens there. Fewer than two is no trace,
+ * and a trace over the cap keeps its end, where the failure is.
+ */
+const failureTraceOf = (
+	value: PrReviewFindingSubmission["failureTrace"],
+): ReadonlyArray<PrReviewTraceStep> => {
+	const steps = Arr.flatMap(listOf(value, decodeTrace), (raw) => {
+		const path = trimmedPath(raw.path)
+		const line = toNumber(raw.line)
+		const what = trimmed(raw.what)
+		return !path || !isPlainPath(path) || line === undefined || line < 1 || !what
+			? []
+			: [new PrReviewTraceStep({ path, line: Math.floor(line), what: clip(what, MAX_TRACE_TEXT) })]
+	})
+	return steps.length < 2 ? [] : steps.slice(-MAX_TRACE_STEPS)
+}
+
 /**
  * One submitted finding as a postable one, or `undefined` when it has no path and positive line,
  * or is an observability finding without a check id from the audit.
@@ -319,14 +349,21 @@ export const normalizePrReviewFinding = (raw: PrReviewFindingSubmission): PrRevi
 	const startLine = Math.floor(line)
 	const suggestion = trimmed(raw.suggestion)
 	const source = trimmed(raw.source)
+	const failureTrace = failureTraceOf(raw.failureTrace)
 	const endLine =
 		rawEndLine !== undefined && Math.floor(rawEndLine) > startLine ? Math.floor(rawEndLine) : undefined
 	return new PrReviewFinding({
 		path,
 		line: startLine,
-		...(endLine === undefined ? undefined : { endLine }),
+		...Option.match(Option.fromUndefinedOr(endLine), {
+			onNone: () => undefined,
+			onSome: (endLine) => ({ endLine }),
+		}),
 		category,
-		...(keptCheckId === undefined ? undefined : { checkId: keptCheckId }),
+		...Option.match(Option.fromUndefinedOr(keptCheckId), {
+			onNone: () => undefined,
+			onSome: (keptCheckId) => ({ checkId: keptCheckId }),
+		}),
 		severity: isSeverity(raw.severity) ? raw.severity : "warn",
 		title: clip(trimmed(raw.title) || "Review finding", 200),
 		body: clip(trimmed(raw.body) || ""),
@@ -335,6 +372,7 @@ export const normalizePrReviewFinding = (raw: PrReviewFindingSubmission): PrRevi
 		...(typeof raw.replacement === "string" && raw.replacement.length <= MAX_TEXT
 			? { replacement: Str.replace(/\n+$/, "")(raw.replacement) }
 			: undefined),
+		...(failureTrace.length > 0 ? { failureTrace } : undefined),
 		// Not clipped for display: a citation past the first 200 characters must survive the check.
 		...(source ? { source: clip(source) } : undefined),
 	})
@@ -463,13 +501,14 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 		typeof submission.tests === "string" ? Str.toLowerCase(Str.trim(submission.tests)) : undefined
 	const risk = typeof submission.risk === "string" ? Str.toLowerCase(Str.trim(submission.risk)) : undefined
 	const rawConfidence = toNumber(submission.confidence)
-	const confidence =
-		rawConfidence === undefined
-			? undefined
-			: Num.ReducerMin.combine(
-					PR_REVIEW_CONFIDENCE_MAX,
-					Num.ReducerMax.combine(1, Num.round(rawConfidence, 0)),
-				)
+	const confidence = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(rawConfidence), (rawConfidence) =>
+			Num.ReducerMin.combine(
+				PR_REVIEW_CONFIDENCE_MAX,
+				Num.ReducerMax.combine(1, Num.round(rawConfidence, 0)),
+			),
+		),
+	)
 	const confidenceReason = trimmed(submission.confidenceReason)
 	const telemetryDismissals = Arr.flatMap(
 		listOf(submission.telemetryDismissals, decodeDismissals),
@@ -499,7 +538,10 @@ export const normalizePrReviewSubmission = (submission: PrReviewSubmission): Nor
 			...(beforeMerge.length > 0 ? { beforeMerge } : undefined),
 			...(isTestSignal(tests) ? { tests } : undefined),
 			...(isRisk(risk) ? { risk } : undefined),
-			...(confidence === undefined ? undefined : { confidence }),
+			...Option.match(Option.fromUndefinedOr(confidence), {
+				onNone: () => undefined,
+				onSome: (confidence) => ({ confidence }),
+			}),
 			...(confidenceReason ? { confidenceReason: clip(confidenceReason, MAX_BULLET) } : undefined),
 			coverage,
 			findings,
@@ -835,7 +877,9 @@ const escapeRegExp = (value: string) => Str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
  */
 const mentionPattern = (mention: string | undefined): RegExp => {
 	const handles = ["maple", "maplelabsapp"]
-	const own = mention === undefined ? undefined : Str.replace(/^@/, "")(mention)
+	const own = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(mention), (mention) => Str.replace(/^@/, "")(mention)),
+	)
 	if (own !== undefined && own !== "" && !handles.includes(Str.toLowerCase(own)))
 		handles.push(escapeRegExp(own))
 	return new RegExp(`(^|[^\\w@./-])@(?:${Arr.join(handles, "|")})(?![\\w-])`, "i")
@@ -843,9 +887,14 @@ const mentionPattern = (mention: string | undefined): RegExp => {
 
 /** The comment without quoted lines or fenced code: a quote-reply of `@maple fix` is not a new request. */
 const addressedText = (body: string): string =>
-	Arr.join(
-		Arr.filter(Str.split("\n")(Str.replace(/```[\s\S]*?```/g, "")(body)), (line) => !/^\s*>/.test(line)),
-		"\n",
+	Str.replace(
+		/```[\s\S]*?(?:```|$)/g,
+		"",
+	)(
+		Arr.join(
+			Arr.filter(Str.split("\n")(body), (line) => !/^\s*>/.test(line)),
+			"\n",
+		),
 	)
 
 /** Whether a comment mentions the reviewer at all, outside quotes and code. */
@@ -866,7 +915,7 @@ export const parseReplyCommand = (
 		match === null
 			? undefined
 			: /^\s*([a-z]+)\b/i.exec(Str.slice(Num.sum(match.index, match[0].length))(cleaned))?.[1]
-	const lowerWord = word === undefined ? undefined : Str.toLowerCase(word)
+	const lowerWord = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(word), Str.toLowerCase))
 	const command: PrReviewReplyCommand =
 		lowerWord === "review" ? "review" : lowerWord === "fix" ? "fix" : "ask"
 	return { command, text: Str.trim(body) }

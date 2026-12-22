@@ -9,9 +9,10 @@ import { gcpWorkloadLocation, gcpWorkloadName, gcpWorkloadProject } from "../mod
 import { AppRoute, hrefOf } from "../../../route"
 import { zoomSearchPatch } from "../../../kit/chart-zoom"
 import { platformSource } from "../../../root/shell/source-link"
-import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs, reportSource } from "../../../chrome"
-import { DashboardPage } from "../../../kit/DashboardPage"
+import { appRequestsLayer, CloseRailSheet, Navigate } from "../../../app-requests"
+import { reportBreadcrumbs, reportRails, reportSource } from "../../../chrome"
+import { DashboardPage, railSheetsOf } from "../../../kit/DashboardPage"
+import { CONTEXT_RAIL } from "../../../outbox"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
 import { ReadGcpFleet, ReadGcpResources, RefreshGcpInfra } from "../../../queries/gcp-infra"
 import {
@@ -41,6 +42,7 @@ import { LoadingGrid } from "./view"
 import { Header } from "./view"
 import { isMetricsFailed, NodesSection, type Read, WorkloadBody } from "./WorkloadBody"
 import { Option } from "effect"
+import { shownTimeSearch } from "../../../kit/view-tabs"
 
 const INIT_CHART = Chart.init()
 
@@ -75,6 +77,7 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 			: next
 	},
 	update: {
+		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 		GotChartMessage: ($, { chartId, message }) =>
 			$.evolve({
 				charts: {
@@ -103,7 +106,11 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 			completeSpin: (version) => CompleteWorkloadReloadSpin.make({ version }),
 		}),
 	},
-	subscriptions: ($) => [reportBreadcrumbs(breadcrumbsOf($.props)), reportSource(platformSource("gcp"))],
+	subscriptions: ($) => [
+		reportBreadcrumbs(breadcrumbsOf($.props)),
+		reportRails(CONTEXT_RAIL),
+		reportSource(platformSource("gcp")),
+	],
 	view: (h, model) => {
 		const props = h.props
 		const queries = h.queries
@@ -128,11 +135,7 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 			traceSide: traceSide.value,
 			statements,
 		})
-		const timeSearch = {
-			startTime: props.search.startTime,
-			endTime: props.search.endTime,
-			timePreset: props.search.timePreset,
-		}
+		const timeSearch = shownTimeSearch(props.search, DEFAULT_PRESET)
 		const timeZone = props.context.timeZone
 		const theme = AsyncResult.isSuccess(queries.chartRuntime) ? valueOf(queries.themeColors) : null
 		const databases = data.traceSide?.databases ?? []
@@ -172,10 +175,12 @@ export const WorkloadPageNoDeps = WorkloadDef.make({
 						search: props.search,
 						defaultPreset: DEFAULT_PRESET,
 						window: resolved,
+						timeZone: props.context.timeZone,
 						isReloading: model.isReloading,
 						isFailed: isMetricsFailed(timeseries, data),
 						messages: Msg,
 					}),
+					rails: railSheetsOf(h.props, Msg.ClosedRailSheet()),
 					rightPanel: WorkloadRail(h, {
 						service,
 						project: gcpWorkloadProject(service, keys) || undefined,

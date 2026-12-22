@@ -5,7 +5,7 @@
  * an agent's new page is a draft until manage_status_page action=publish, and its custom domain has its own
  * DNS lifecycle (docs/status-page-custom-domains.md).
  */
-import { DateTime, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { DateTime, Clock, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import {
 	StatusPageIncidentMutationOutput,
 	type CreateStatusPageOutput,
@@ -15,7 +15,7 @@ import {
 	type StatusPageDomainRow,
 	type StatusPageIncidentRow,
 	type StatusPageRow,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import {
 	decodePublicId,
 	encodePublicId,
@@ -47,17 +47,17 @@ import {
 	isResolvedStatus as isClosingStatus,
 } from "@maple/domain/status-page"
 import { parseWarehouseDateTime } from "@maple/query-engine"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { auditAttribution, originMetadata } from "@maple/backend/services/audit/audit-access"
-import { CurrentAuditActor } from "@maple/backend/services/auth/audit-actor"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { auditAttribution, originMetadata } from "@maple/backend-core/audit/audit-access"
+import { CurrentAuditActor } from "@maple/backend-core/auth/audit-actor"
 import * as Policy from "@maple/domain/policy"
 import { stringifyJsonPretty } from "../lib/json"
-import { StatusPagesService } from "@maple/backend/services/status-pages/StatusPagesService"
+import { StatusPagesService } from "@maple/backend-alerting/status-pages/StatusPagesService"
 import {
 	StatusPageCustomDomainsService,
 	type StatusPageCustomDomainView,
-} from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
-import { StatusPageSnapshotBuilder } from "@maple/backend/services/status-pages/StatusPageSnapshotBuilder"
+} from "@maple/backend-alerting/status-pages/StatusPageCustomDomainsService"
+import { StatusPageSnapshotBuilder } from "@maple/backend-alerting/status-pages/StatusPageSnapshotBuilder"
 import { McpInvalidInputError, McpQueryError, McpUnavailableError, type McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
@@ -456,9 +456,12 @@ const renderPageDetail = (page: typeof StatusPageDetail.Type, config: StatusPage
 			["Change pending", page.freshness.publishPending ? "yes, publishes within a minute" : "no"],
 			[
 				"Custom domain",
-				page.customDomain === undefined
-					? undefined
-					: `${page.customDomain.hostname} (${page.customDomain.status})`,
+				Option.getOrUndefined(
+					Option.map(
+						Option.fromUndefinedOr(page.customDomain),
+						(customDomain) => `${customDomain.hostname} (${customDomain.status})`,
+					),
+				),
 			],
 		]),
 		...(page.components.length === 0
@@ -631,9 +634,10 @@ export function registerStatusPageTools(server: McpToolRegistrar) {
 					.create(tenant.orgId, {
 						name,
 						slug,
-						...(params.description === undefined
-							? undefined
-							: { description: params.description }),
+						...Option.match(Option.fromUndefinedOr(params.description), {
+							onNone: () => undefined,
+							onSome: (description) => ({ description }),
+						}),
 						draft: true,
 						createdBy: tenant.userId,
 					})
@@ -1058,9 +1062,10 @@ export function registerStatusPageTools(server: McpToolRegistrar) {
 										scheduledStart: parseWarehouseDateTime(params.starts_at),
 										scheduledEnd: parseWarehouseDateTime(params.ends_at),
 									}),
-							...(params.auto_complete === undefined
-								? undefined
-								: { autoComplete: params.auto_complete }),
+							...Option.match(Option.fromUndefinedOr(params.auto_complete), {
+								onNone: () => undefined,
+								onSome: (auto_complete) => ({ autoComplete: auto_complete }),
+							}),
 							source: "mcp",
 							createdBy: tenant.userId,
 						})
@@ -1102,8 +1107,14 @@ export function registerStatusPageTools(server: McpToolRegistrar) {
 					.postUpdate(tenant.orgId, incidentId, {
 						status,
 						body: params.message,
-						...(params.impact === undefined ? undefined : { impact: params.impact }),
-						...(componentIds === undefined ? undefined : { componentIds }),
+						...Option.match(Option.fromUndefinedOr(params.impact), {
+							onNone: () => undefined,
+							onSome: (impact) => ({ impact }),
+						}),
+						...Option.match(Option.fromUndefinedOr(componentIds), {
+							onNone: () => undefined,
+							onSome: (componentIds) => ({ componentIds }),
+						}),
 						source: "mcp",
 						createdBy: tenant.userId,
 						// One write: a failure leaves neither the update nor the publish, so a retry cannot double post.

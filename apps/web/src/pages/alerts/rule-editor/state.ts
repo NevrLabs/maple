@@ -5,6 +5,7 @@
 import type { AlertQueryTiming, AlertRuleDocument, DashboardDocument } from "@maple/domain/http"
 import { pickDefaultDestination, ruleToFormState } from "@maple/web-data/alerts/form-utils"
 import { switchSignalKind } from "@maple/web-data/alerts/rule-modes"
+import { visibleAlertTags } from "@maple/web-data/alerts/tag-grouping"
 import {
 	type AlertDestinationRow,
 	type AlertRuleRow,
@@ -18,15 +19,13 @@ import { Array as Arr, Option, String as Str } from "effect"
 import { resolveWindow, type TimeWindow } from "../../../data/time-range"
 import { isProtectedDefault, previewIdentityKey } from "./derive"
 import { baseForm, decodeChartParam } from "./form"
+import { diffRuleForms } from "@maple/web-data/alerts/preview-insights"
 import { fromFormState, type RuleForm } from "./form"
 import * as F from "./form-steps"
 import type { SignalKind } from "./form"
 import type { Notice } from "./form"
 import { missingCards, RULE_CARDS } from "./summary"
-import {
-	createWidgetAlertPrefill,
-	resolveWidgetAlertPrefill,
-} from "../model/shared/widget-prefill"
+import { createWidgetAlertPrefill, resolveWidgetAlertPrefill } from "../model/shared/widget-prefill"
 import { ALERT_TEMPLATES } from "../model/shared/templates"
 import type { AlertsCreateSearch } from "../../../route/search"
 import type { RuleEditorModel as Model } from "./model"
@@ -186,6 +185,11 @@ export const applyDefaultDestination = (model: Model, inputs: EditorInputs): Mod
 		isDefaultDestinationApplied: true,
 		autoDestinationId: isApplied ? fallback : null,
 		form: isApplied ? { ...form, destinationIds: [fallback] } : form,
+		// Part of the form as it opened: removing it is an edit, and picking it again is none.
+		mountedForm:
+			isApplied && model.mountedForm !== null
+				? { ...model.mountedForm, destinationIds: [fallback] }
+				: model.mountedForm,
 	}
 }
 
@@ -288,9 +292,8 @@ export const switchKind = (model: Model, timing: AlertQueryTiming | null, kind: 
 export const tagSuggestionsOf = (rows: ReadonlyArray<AlertRuleRow> | null): ReadonlyArray<string> =>
 	[
 		...new Set(
-			Arr.flatMap(
-				rowsToAlertRuleDocuments(rows ?? [], buildRuleStatesByRuleId([])),
-				(rule) => rule.tags,
+			Arr.flatMap(rowsToAlertRuleDocuments(rows ?? [], buildRuleStatesByRuleId([])), (rule) =>
+				visibleAlertTags(rule.tags),
 			),
 		),
 	].sort()
@@ -313,3 +316,14 @@ export const isEvaluationChanged = (model: Pick<Model, "savedForm" | "form">): b
 	model.savedForm !== null &&
 	model.form !== null &&
 	previewIdentityKey(model.savedForm) !== previewIdentityKey(model.form)
+
+/** Leaving would lose edits. A save keeps this down until the page is gone. */
+export const isHoldingEdits = (model: Model): boolean => {
+	const untouched = model.savedForm ?? model.mountedForm
+	return (
+		!model.isSaving &&
+		untouched !== null &&
+		model.form !== null &&
+		diffRuleForms(untouched, model.form).length > 0
+	)
+}

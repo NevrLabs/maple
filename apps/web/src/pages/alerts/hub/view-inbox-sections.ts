@@ -16,6 +16,7 @@ import {
 	headroomTone,
 } from "@maple/web-data/alerts/overview-derive"
 import { HEADROOM_FILL, HEADROOM_TEXT } from "../model/shared/headroom-tone"
+import { smartAlertsHref } from "../model/smart/data"
 import { ruleHref } from "../../../kit/alert-links"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Number as Num, Array as Arr } from "effect"
@@ -87,7 +88,7 @@ export const fireStrip = <M>(
 		.children(
 			HStack(h, { gap: "4", align: "baseline", justify: "between" }).children(
 				Eyebrow(h, { as: "h3" }, ["Last 24 hours"]),
-				Typography(h, { size: "xs", tone: "muted", mono: true }).children(
+				Typography(h, { size: "xs", tone: "muted", numeric: true }).children(
 					`${countLabel(inWindow.length, "incident")} · MTTR ${mttr} · ${countLabel(lanes.length, "rule")} fired`,
 				),
 			),
@@ -98,7 +99,7 @@ export const fireStrip = <M>(
 					),
 			h.div
 				.class(
-					"grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] gap-4 font-mono text-2xs text-muted-foreground",
+					"grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] gap-4 text-2xs tabular-nums text-muted-foreground",
 				)
 				.children(
 					h.span(footer),
@@ -120,7 +121,7 @@ export const fireLaneRow = <M>(h: Html.H<M>, lane: FireLane) =>
 		.key(lane.ruleId)
 		.children(
 			TextLink(h, {
-				href: ruleHref(lane.ruleId),
+				href: lane.signalType === "smart_alert" ? smartAlertsHref() : ruleHref(lane.ruleId),
 				tone: "inherit",
 				size: "sm",
 				className: "block truncate",
@@ -191,7 +192,7 @@ export const blindSpotRow = <M>(h: Html.H<M>, spot: BlindSpot) => {
 		.key(spot.rule.id)
 		.children(
 			h.span
-				.class(cn(typographyClass({ size: "xs", mono: true }), meta.className))
+				.class(cn(typographyClass({ size: "xs", numeric: true }), meta.className))
 				.children(meta.label),
 			h.div.class("min-w-0").children(
 				Typography(h, { size: "sm", truncate: true, as: "p" }).children(spot.rule.name),
@@ -240,9 +241,7 @@ export const headroomList = <M>(h: Html.H<M>, rows: ReadonlyArray<RuleHeadroom>,
 		.children(
 			HStack(h, { gap: "4", align: "baseline", justify: "between" }).children(
 				Eyebrow(h, { as: "h3" }, ["Headroom"]),
-				Typography(h, { size: "xs", tone: "muted", mono: true }).children(
-					"latest check against each threshold",
-				),
+				Typography(h, { size: "xs", tone: "muted" }).children("latest check against each threshold"),
 			),
 			shown.length === 0
 				? EmptyMessage(h, { className: "border-t" }).children(
@@ -253,7 +252,7 @@ export const headroomList = <M>(h: Html.H<M>, rows: ReadonlyArray<RuleHeadroom>,
 					),
 			hidden > 0
 				? [
-						Typography(h, { size: "2xs", tone: "muted", mono: true, as: "p" }).children(
+						Typography(h, { size: "2xs", tone: "muted", numeric: true, as: "p" }).children(
 							"+ ",
 							countLabel(hidden, "more rule"),
 						),
@@ -315,7 +314,7 @@ export const headroomRow = <M>(h: Html.H<M>, row: RuleHeadroom, now: number) => 
 					),
 				),
 			h.span
-				.class("text-right font-mono text-2xs text-muted-foreground")
+				.class("text-right text-2xs tabular-nums text-muted-foreground")
 				.children(row.checkedAt === null ? "" : formatRelativeShortFrom(row.checkedAt, now)),
 		)
 }

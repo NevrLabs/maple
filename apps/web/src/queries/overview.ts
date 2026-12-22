@@ -28,7 +28,7 @@ import {
 import { outsideSharedBatch } from "@maple/web-data/warehouse/warehouse-services"
 import { Number as Num, Array as Arr, Clock, Effect, Option, Record as Rec, Schema } from "effect"
 import type { TimeWindow } from "../data/time-range"
-import { retrieveSetupKeys } from "../data/ingest-keys"
+import { isPermissionDenied, retrieveSetupKeys } from "../data/ingest-keys"
 import { QuickStartState, readQuickStartState } from "../pages/onboarding/model/quick-start-state"
 import { liveQueryStream } from "../data/live-query"
 import { ServicesFacetsResponse } from "../data/services-facets-probe"
@@ -398,19 +398,30 @@ export class AlertRuleStateRows extends Query.StreamService<AlertRuleStateRows>(
 /** Both ingest keys for an engineer and up, the public one alone for a member. */
 export const SetupKeys = Schema.Union([
 	Schema.TaggedStruct("Ready", { publicKey: Schema.String, privateKey: Schema.NullOr(Schema.String) }),
-	Schema.TaggedStruct("Failed", {}),
+	Schema.TaggedStruct("Denied", {}),
+	Schema.TaggedStruct("Failed", { failure: LoadFailure }),
 ])
 export type SetupKeys = typeof SetupKeys.Type
+
+/** The setup keys: an answer is kept for the visit, a failed one too, until a retry asks again. */
+export const SetupKeysTag = Query.Tag("setup-keys")
 
 export class ReadSetupKeys extends Query.Service<ReadSetupKeys>()("maple/ReadSetupKeys", {
 	args: { orgId: Schema.String },
 	success: SetupKeys,
 	staleTime: "Infinity",
+	tags: [SetupKeysTag],
 }) {
 	static readonly layer = this.toLayer(() =>
 		retrieveSetupKeys.pipe(
 			Effect.map((keys): SetupKeys => ({ _tag: "Ready", ...keys })),
-			Effect.orElseSucceed((): SetupKeys => ({ _tag: "Failed" })),
+			Effect.catch((error) =>
+				Effect.succeed<SetupKeys>(
+					isPermissionDenied(error)
+						? { _tag: "Denied" }
+						: { _tag: "Failed", failure: toLoadFailure(error) },
+				),
+			),
 		),
 	)
 }

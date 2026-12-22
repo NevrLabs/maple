@@ -3,7 +3,7 @@ import { Html } from "effect/ui/html"
 import { warehouseDateTimeToIso } from "@maple/query-client"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { cacheResultStyles, getCacheInfo } from "@maple/ui/lib/cache"
-import { calculateSelfTime, getServiceColor } from "@maple/ui/lib/colors"
+import { calculateSelfTime, getServiceColor, getServiceInk } from "@maple/ui/lib/colors"
 import { formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { getSpanKindLabel, getSpanStatusBadgeClass } from "@maple/ui/lib/span-kind"
 import { cn } from "@maple/ui/lib/utils"
@@ -102,6 +102,8 @@ export const SpanPanelModel = Schema.Struct({
 	isErrorExpanded: Schema.Boolean,
 	/** The Profile tab's frame scope, which its chart and its functions table share. */
 	profileScope: FrameScope,
+	/** Cached Logs tab badge (`"3"`, `"100+"`), keyed by `spanId:refreshKey`, kept when leaving Logs. */
+	logsCountCache: Schema.NullOr(Schema.Struct({ key: Schema.String, count: Schema.NullOr(Schema.String) })),
 })
 export type SpanPanelModel = typeof SpanPanelModel.Type
 
@@ -123,6 +125,7 @@ export const SpanPanelMessage = UiSchema.TaggedEnum({
 		isExclude: Schema.Boolean,
 	},
 	SelectedTab: { value: Schema.String },
+	SettledSpanLogs: { count: Schema.NullOr(Schema.String) },
 	RequestedScopeProfile: { scope: FrameScope },
 })
 export type SpanPanelMessage = typeof SpanPanelMessage.Type
@@ -167,6 +170,36 @@ const readArgs = (props: SpanPanelProps) => ({
 	refreshKey: props.refreshKey ?? "",
 })
 
+const tabValues = (props: SpanPanelProps): ReadonlyArray<TabValue> =>
+	Arr.filter(
+		TAB_VALUES,
+		(value) =>
+			(value !== "profile" || props.span.isMissing !== true) &&
+			(value !== "infrastructure" || props.hasInfrastructureTab),
+	)
+
+const selectedTabOf = (model: SpanPanelModel, props: SpanPanelProps): TabValue => {
+	const values = tabValues(props)
+	return Arr.findFirst(values, (value) => value === model.selectedTab).pipe(
+		Option.orElse(() => Arr.head(values)),
+		Option.getOrElse((): TabValue => "details"),
+	)
+}
+
+const logsCountCacheKey = (props: SpanPanelProps): string => `${props.span.spanId}:${props.refreshKey ?? ""}`
+
+/** The query stops at the limit, so a full page reads "100+". */
+const logCount = (logs: AsyncResult.AsyncResult<ReadonlyArray<LogEntry>, LoadFailure>): string | null =>
+	Option.match(dataOf(logs), {
+		onNone: () => null,
+		onSome: (entries) =>
+			entries.length === 0
+				? null
+				: entries.length >= LOG_LIMIT
+					? `${LOG_LIMIT}+`
+					: String(entries.length),
+	})
+
 const SpanPanelDef = Html.component({
 	name: "SpanPanel",
 	props: SpanPanelProps,
@@ -189,14 +222,21 @@ const SpanPanelDef = Html.component({
 		},
 		logs: {
 			query: SpanLogsQuery,
-			args: ({ props }) => ({
-				traceId: props.span.traceId,
-				spanId: props.span.spanId,
-				startTime: props.span.startTime,
-				durationMs: props.span.durationMs,
-				limit: LOG_LIMIT,
-				...readArgs(props),
-			}),
+			args: ({ model, props }) =>
+				selectedTabOf(model, props) !== "logs"
+					? undefined
+					: {
+							traceId: props.span.traceId,
+							spanId: props.span.spanId,
+							startTime: props.span.startTime,
+							durationMs: props.span.durationMs,
+							limit: LOG_LIMIT,
+							...readArgs(props),
+						},
+			onChange: (result) =>
+				AsyncResult.isSuccess(result)
+					? SpanPanelMessage.SettledSpanLogs({ count: logCount(result) })
+					: undefined,
 		},
 		linkedFrom: {
 			query: SpanLinkedFromQuery,
@@ -212,8 +252,8 @@ const SpanPanelDef = Html.component({
 		},
 		profile: {
 			query: SpanProfileQuery,
-			args: ({ props }) =>
-				props.span.isMissing === true
+			args: ({ model, props }) =>
+				props.span.isMissing === true || selectedTabOf(model, props) !== "profile"
 					? undefined
 					: {
 							traceId: props.span.traceId,
@@ -289,7 +329,7 @@ const PanelHeader = (h: H, span: SpanNodeData, state: SpanPanelViewState) => {
 					[
 						ServiceLabel(h, { serviceName: span.serviceName, dot: "sm", size: "3xs" }).attr(
 							"style",
-							styleText({ color: serviceColor }),
+							styleText({ color: getServiceInk(span.serviceName) }),
 						),
 					],
 				),
@@ -330,12 +370,12 @@ const SummaryStats = (
 	}).children(
 		HStack(h, { gap: "1.5" }).children(
 			Icon(h, "ClockIcon", { size: 12, className: "text-muted-foreground" }),
-			Typography(h, { mono: true }).children(
+			Typography(h, { numeric: true }).children(
 				CopyableValue(h, state, VIEW_EVENTS, { id: "duration", value: duration }, [duration]),
 			),
 		),
 		selfTimeMs !== null &&
-			Typography(h, { tone: "muted", mono: true })
+			Typography(h, { tone: "muted", numeric: true })
 				.attr("title", "Time not spent in child spans")
 				.children(
 					"self ",
@@ -343,7 +383,7 @@ const SummaryStats = (
 				),
 		traceShare !== null &&
 			span.isMissing !== true &&
-			Typography(h, { tone: "muted", mono: true }).children(
+			Typography(h, { tone: "muted", numeric: true }).children(
 				formatPercent(traceShare, { floor: 0.001 }),
 				" of trace",
 			),
@@ -362,7 +402,7 @@ const SummaryStats = (
 		Option.match(sampled, {
 			onNone: () => null,
 			onSome: (label) =>
-				Typography(h, { tone: "muted", mono: true })
+				Typography(h, { tone: "muted", numeric: true })
 					.attr("title", "This span was kept by sampling and stands for that many spans")
 					.children(label),
 		}),
@@ -735,18 +775,6 @@ const SpanProfileBody = (h: H, span: SpanNodeData, profile: SpanProfile, scope: 
 	)
 }
 
-/** The query stops at the limit, so a full page reads "100+". */
-const logCount = (logs: AsyncResult.AsyncResult<ReadonlyArray<LogEntry>, LoadFailure>): string | null =>
-	Option.match(dataOf(logs), {
-		onNone: () => null,
-		onSome: (entries) =>
-			entries.length === 0
-				? null
-				: entries.length >= LOG_LIMIT
-					? `${LOG_LIMIT}+`
-					: String(entries.length),
-	})
-
 const toggled = (ids: ReadonlyArray<string>, id: string): ReadonlyArray<string> =>
 	ids.includes(id) ? Arr.filter(ids, (open) => open !== id) : [...ids, id]
 
@@ -762,6 +790,7 @@ export const SpanPanel = SpanPanelDef.make({
 		openIds: [],
 		isErrorExpanded: false,
 		profileScope: "all",
+		logsCountCache: null,
 	}),
 	update: {
 		ClickedClose: ($) => $.emit(SpanPanelEvents.RequestedClose()),
@@ -798,6 +827,12 @@ export const SpanPanel = SpanPanelDef.make({
 		ToggledErrorExpanded: ($) => $.evolve({ isErrorExpanded: (isExpanded) => !isExpanded }),
 		ClickedAttributeFilter: ($, filter) => $.emit(SpanPanelEvents.RequestedAttributeFilter(filter)),
 		SelectedTab: ($, { value }) => $.evolve({ selectedTab: value }),
+		SettledSpanLogs: ($, { count }) => {
+			const key = logsCountCacheKey($.props)
+			return $.model.logsCountCache?.key === key && $.model.logsCountCache.count === count
+				? $.model
+				: $.evolve({ logsCountCache: { key, count } })
+		},
 		RequestedScopeProfile: ($, { scope }) => $.evolve({ profileScope: scope }),
 	},
 	view: (h, model) => {
@@ -822,23 +857,12 @@ export const SpanPanel = SpanPanelDef.make({
 		const flags = Option.getOrNull(Option.flatMapNullishOr(row, (found) => found.flags))
 		const platform = getCloudPlatform(spanAttrs, span.spanName)
 		const ui = effectUiSpan(span.spanName, spanAttrs)
-		// Shown when the span has samples, and when the read failed: a failure is not "no samples".
-		const hasProfileTab = matchRead(profile, {
-			onEmpty: () => false,
-			onFailure: () => true,
-			onData: (read) => read !== null,
-		})
-		const values = Arr.filter(
-			TAB_VALUES,
-			(value) =>
-				(value !== "profile" || hasProfileTab) &&
-				(value !== "infrastructure" || props.hasInfrastructureTab),
-		)
-		const selected = Arr.findFirst(values, (value) => value === model.selectedTab).pipe(
-			Option.orElse(() => Arr.head(values)),
-			Option.getOrElse((): TabValue => "details"),
-		)
-		const count = logCount(logs)
+		const hasProfileTab = span.isMissing !== true
+		const values = tabValues(props)
+		const selected = selectedTabOf(model, props)
+		const count =
+			logCount(logs) ??
+			(model.logsCountCache?.key === logsCountCacheKey(props) ? model.logsCountCache.count : null)
 		const panel = (value: string) => {
 			if (value === "details")
 				return [
@@ -923,7 +947,7 @@ export const SpanPanel = SpanPanelDef.make({
 					variant: "underline",
 					labels: Arr.map(values, (value) => TAB_LABELS[value].text),
 					listClassName:
-						"sticky top-0 z-10 w-full justify-start overflow-x-auto overflow-y-hidden bg-background px-4 *:data-[slot=tabs-tab]:grow-0",
+						"sticky top-0 z-10 w-full bg-background px-4 *:data-[slot=tabs-tab]:grow-0",
 					panelClassName: "mt-0",
 					tabContent: (value, label) => {
 						const shown = Option.getOrElse(

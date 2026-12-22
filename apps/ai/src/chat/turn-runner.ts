@@ -16,13 +16,18 @@
  *     made the service require itself through the Effect requirements channel. Here the turn builds
  *     its *own* runtime, so it just resolves `InvestigationService` without a cycle.
  */
-import { chatSessionKind, type ChatTurnOrigin, type ChatTurnTenantEncoded } from "@maple/domain/chat-session"
+import {
+	chatSessionKind,
+	type ChatEventInput,
+	type ChatTurnOrigin,
+	type ChatTurnTenantEncoded,
+} from "@maple/domain/chat-session"
 import type { BillingCustomerId, PrReviewFailureReason, PrReviewId, TenantContext } from "@maple/domain/http"
-import type { PrReviewServiceApi } from "@maple/backend/services/pr-review/PrReviewService"
+import type { PrReviewServiceApi } from "@maple/backend-pr-review/PrReviewService"
 import type { OrgId } from "@maple/primitives"
-import { CodeLoader, MapleDbConnection } from "@maple/backend/platform/bindings"
-import { forkRequestScoped } from "@maple/backend/platform/fork-request-scoped"
-import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
+import { CodeLoader, MapleDbConnection } from "@maple/backend-platform/bindings"
+import { forkRequestScoped } from "@maple/backend-platform/fork-request-scoped"
+import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
 import {
 	Number as Num,
 	Clock,
@@ -33,10 +38,11 @@ import {
 	Option,
 	Redacted,
 	Result,
+	Schema,
 	Array as Arr,
 	String as Str,
 } from "effect"
-import { FetchHttpClient } from "effect/http"
+import { FetchHttpClient, type HttpClient } from "effect/http"
 import type { WorkersAiBinding } from "@maple/ai-platform/workers-ai-http-client"
 import { ReturnedToolFailuresOkLive } from "@maple/ai-platform/genai-spans"
 import type { ChatSession } from "./ChatSession"
@@ -56,6 +62,8 @@ import {
 	type ReviewCheckpoint,
 } from "./review/checkpoint"
 import { reviewFailureError } from "./review/failure"
+import { collectProbeEvidence, makeProbeCleanup, stopApprovedProbe, suggestProbe } from "./probe-follow-up"
+import type { ProbeFollowUp } from "./apply-proposal"
 import { diagnosisCompletion } from "./investigation"
 import { replyCompletion } from "./reply"
 import {
@@ -67,33 +75,32 @@ import {
 import { makeRunUsage, reportedCostMicrousd, type RunUsage } from "./usage"
 import type { MakeCompletion } from "./completion"
 
-import { interruptOnAbort, makeTurnObservability, turnSpanAttributes } from "./turn-outcome"
+import {
+	annotateConversationExit,
+	interruptOnAbort,
+	makeTurnObservability,
+	turnSpanAttributes,
+} from "./turn-outcome"
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 import { type PhaseTurn, runAutonomousPhases } from "./autonomous-phases"
-import {
-	investigationFailureError,
-	makeUnfinishedSettler,
-	runAutonomousTurn,
-	settleAbandonedTurn,
-	reviewOwnership,
-	type ReviewStanding,
-	settleCredentialRefusal,
-	settleRow,
-} from "./autonomous-settle"
-import { AGENTS, type AgentDefinition, investigationPassOf, isAutonomousTurn, sessionOf } from "./agents"
+import {makeUnfinishedSettler, runAutonomousTurn, settleAbandonedTurn, settleRow, investigationFailureError, reviewOwnership, type ReviewStanding, settleCredentialRefusal} from "./autonomous-settle"
+import {AGENTS, type AgentDefinition, isAutonomousTurn, probeFollowUpAgent, sessionOf, investigationPassOf} from "./agents"
 import { profileForTurn } from "./profiles"
 import type { SessionRepositoryScope } from "./maple-toolkit"
 import { runChatTurn } from "./run"
-import { toTenantContext, turnTenant } from "./turn-actor"
+import { probeFollowUpExecute, probeFollowUpTenant, toTenantContext, turnTenant } from "./turn-actor"
 import { dataSourcesPromptSection } from "../mcp/lib/data-sources"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
-import { mayQueryDataSources, queryCallerOf } from "@maple/backend/services/data-sources/query-caller"
+import { mayQueryDataSources, queryCallerOf } from "@maple/backend-integrations/data-sources/query-caller"
 import { creditRefusalError, creditRefusalNotice, turnCreditRefusal } from "./turn-credits"
+import type { AiCreditsExhausted } from "@maple/backend-core/billing/AiCredits"
 import { AfterTurnLive } from "./after-turn"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { trackAiCredits, trackTokenUsage } from "@maple/backend/services/billing/autumn-tracker"
+import { nonInterruptCause, summarizeCause } from "@maple/backend-platform/describe-cause"
+import { trackAiCredits, trackTokenUsage } from "@maple/backend-core/billing/autumn-tracker"
 
 export interface RunChatSessionTurnInput extends ChatRuntimeInput {
+	/** Supplied only by the durable session after applying a specific approval. */
+	readonly probe?: ProbeFollowUp
 	/** The Durable Object itself. Appends are direct calls, not stub RPC. */
 	readonly session: ChatSession
 	readonly sessionId: string
@@ -178,7 +185,7 @@ export const meterTurn = (
 	origin: ChatTurnOrigin,
 	usage: Pick<RunUsage, "input" | "output" | "charges">,
 	options: { readonly ownKey?: boolean } = {},
-): Effect.Effect<void> => {
+): Effect.Effect<void, never, HttpClient.HttpClient> => {
 	if (options.ownKey === true) return Effect.void
 	if (usage.input <= 0 && usage.output <= 0) return Effect.void
 	const { agent, row } = sessionOf(input.sessionId)
@@ -193,7 +200,6 @@ export const meterTurn = (
 					idempotencyKey: `${row.id}:turn-${input.messageId}`,
 				}
 	// Bookkeeping must never fail a delivered answer: the tracker is infallible and bounded here too.
-	// It runs as a finalizer, outside any graph that is sure to carry an HttpClient, so it brings its own.
 	return Effect.all(
 		[
 			trackAiCredits({
@@ -211,12 +217,7 @@ export const meterTurn = (
 			}),
 		],
 		{ concurrency: "unbounded", discard: true },
-	).pipe(
-		Effect.timeout(METERING_TIMEOUT),
-		Effect.ignore,
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide -- metering is forked off the turn and runs on its own HTTP client
-		Effect.provide(FetchHttpClient.layer),
-	)
+	).pipe(Effect.timeout(METERING_TIMEOUT), Effect.ignore)
 }
 
 /**
@@ -234,9 +235,9 @@ export const recordReviewCost = (
 	if (reviewId === undefined || costMicrousd === undefined) return Effect.void
 	return reviews.addCost(orgId, reviewId, costMicrousd).pipe(
 		Effect.timeout(METERING_TIMEOUT),
-		Effect.catchCause((cause) =>
+		Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 			Effect.logWarning("Could not record a review's cost").pipe(
-				Effect.annotateLogs({ orgId, reviewId, cause: String(cause) }),
+				Effect.annotateLogs({ orgId, reviewId, cause: summarizeCause(cause) }),
 			),
 		),
 	)
@@ -258,7 +259,7 @@ export const dataSourcesContext = (
 				Effect.map((sources) =>
 					dataSourcesPromptSection(sources, mayQueryDataSources(queryCallerOf(tenant))),
 				),
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logWarning("Could not list data sources for the prompt", cause).pipe(
 						Effect.annotateLogs({ orgId: tenant.orgId, ...turn }),
 						Effect.as(undefined),
@@ -308,7 +309,7 @@ export const runChatSessionTurn = (
 				import("@maple/ai-platform/llm"),
 				import("../mcp/dispatcher"),
 				import("./sandbox-breaker"),
-				import("@maple/backend/services/org/model-provider-choice"),
+				import("@maple/backend-core/org/model-provider-choice"),
 			]),
 		)
 		const [
@@ -320,12 +321,12 @@ export const runChatSessionTurn = (
 			{ BillingCustomerResolver },
 		] = yield* loadModules(() =>
 			Promise.all([
-				import("@maple/backend/services/errors/InvestigationService"),
-				import("@maple/backend/services/pr-review/PrReviewService"),
-				import("@maple/backend/services/pr-review/PrReviewConversationService"),
-				import("@maple/backend/services/org/OrgOpenRouterKeyService"),
-				import("@maple/backend/services/org/OrgModelProviderService"),
-				import("@maple/backend/services/billing/BillingCustomerResolver"),
+				import("@maple/backend-errors/InvestigationService"),
+				import("@maple/backend-pr-review/PrReviewService"),
+				import("@maple/backend-pr-review/PrReviewConversationService"),
+				import("@maple/backend-core/org/OrgOpenRouterKeyService"),
+				import("@maple/backend-core/org/OrgModelProviderService"),
+				import("@maple/backend-core/billing/BillingCustomerResolver"),
 			]),
 		)
 
@@ -338,6 +339,7 @@ export const runChatSessionTurn = (
 				// Under the tool executor, which captures it as it is built: each tool call's audit
 				// send then leaves the call's path, and the runtime drains them before it closes.
 				Layer.provideMerge(AfterTurnLive),
+				Layer.provideMerge(FetchHttpClient.layer),
 				Layer.provideMerge(platform),
 			),
 		)
@@ -368,7 +370,7 @@ export const runChatSessionTurn = (
 				try: write,
 				catch: (cause) => new ChatRuntimeStepError({ message, cause }),
 			}).pipe(
-				Effect.catchCause((cause) =>
+				Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 					Effect.logWarning(message, cause).pipe(
 						Effect.annotateLogs({ sessionId: input.sessionId, messageId: input.messageId }),
 					),
@@ -379,7 +381,7 @@ export const runChatSessionTurn = (
 			catch: (cause) =>
 				new ChatRuntimeStepError({ message: "Failed to read the review checkpoint", cause }),
 		}).pipe(
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logWarning("Failed to read the review checkpoint", cause).pipe(
 					Effect.as(Option.none<ReviewCheckpoint>()),
 				),
@@ -411,20 +413,30 @@ export const runChatSessionTurn = (
 					...(attempt > 1
 						? { "maple.pr_review.resume_attempt": Num.decrement(attempt) }
 						: undefined),
-					...(startedAt === undefined
-						? undefined
-						: { "maple.pr_review.elapsed_ms": Num.subtract(now, startedAt) }),
+					...Option.match(Option.fromUndefinedOr(startedAt), {
+						onNone: () => undefined,
+						onSome: (startedAt) => ({
+							"maple.pr_review.elapsed_ms": Num.subtract(now, startedAt),
+						}),
+					}),
 				})
 			})
 
+		const probeCleanup = makeProbeCleanup(input.probe, (probe) =>
+			Effect.gen(function* () {
+				const executor = yield* McpToolExecutor
+				return yield* withPgConnectionScope(stopApprovedProbe({ tenant, executor }, probe))
+			}),
+		)
 		// Set by the turn's body once the org's provider is in hand; the metering finalizer reads it after.
 		let ownAccount = false
+
 
 		const turnBody = (
 			orgKey: Option.Option<Redacted.Redacted>,
 			providerChoice: Effect.Effect<
-				import("@maple/backend/services/org/model-provider-choice").OrgModelCredential | undefined,
-				import("@maple/backend/services/org/model-provider-choice").ModelCredentialError
+				import("@maple/backend-core/org/model-provider-choice").OrgModelCredential | undefined,
+				import("@maple/backend-core/org/model-provider-choice").ModelCredentialError
 			>,
 		) =>
 			Effect.gen(function* () {
@@ -439,10 +451,12 @@ export const runChatSessionTurn = (
 				// Shared by the kickoff's clone, every pass of the turn and its review_files children.
 				const mcpToolExecutor = yield* McpToolExecutor
 				const rawToolExecutor = yield* withSandboxBreaker(mcpToolExecutor)
+				const execute = input.probe
+					? yield* probeFollowUpExecute(rawToolExecutor.execute, origin, input.probe)
+					: rawToolExecutor.execute
 				const toolExecutor: McpToolExecutorApi = {
 					...rawToolExecutor,
-					execute: (t, name, params, surf) =>
-						withDbBurst(rawToolExecutor.execute(t, name, params, surf)),
+					execute: (t, name, params, surf) => withDbBurst(execute(t, name, params, surf)),
 					listDataSources: (t) => withDbBurst(rawToolExecutor.listDataSources(t)),
 				}
 				const tags = {
@@ -459,29 +473,22 @@ export const runChatSessionTurn = (
 					signal: input.signal,
 					observability,
 					rows: {
-						...(investigationId === undefined
-							? undefined
-							: {
-									failInvestigation: (error: string) =>
-										investigations.failInvestigation(
-											tenant.orgId,
-											investigationId,
-											error,
-											investigationPass,
-										),
-								}),
-						...(prReplyId === undefined
-							? undefined
-							: {
-									failReply: conversations.failReply(
-										tenant.orgId,
-										prReplyId,
-										NO_REPLY_ERROR,
-									),
-								}),
-						...(prReviewId === undefined
-							? undefined
-							: {
+						...Option.match(Option.fromUndefinedOr(investigationId), {
+							onNone: () => undefined,
+							onSome: (investigationId) => ({
+								failInvestigation: (error: string) =>
+									investigations.failInvestigation(tenant.orgId, investigationId, error, investigationPass),
+							}),
+						}),
+						...Option.match(Option.fromUndefinedOr(prReplyId), {
+							onNone: () => undefined,
+							onSome: (prReplyId) => ({
+								failReply: conversations.failReply(tenant.orgId, prReplyId, NO_REPLY_ERROR),
+							}),
+						}),
+						...Option.match(Option.fromUndefinedOr(prReviewId), {
+							onNone: () => undefined,
+							onSome: (prReviewId) => ({
 									// A resumed turn owns its review only while it is still running: one re-queued for a
 									// newer attempt (a "review now" on a review the dead attempt had completed, waiting
 									// for the slot) is left to that attempt. A turn that started the review owns it
@@ -494,14 +501,19 @@ export const runChatSessionTurn = (
 											prReviewId,
 											reviewFailureError(reason),
 										),
-								}),
+							}),
+						}),
 					},
 				})
+
 
 				/** Who the turn runs as; undefined once a linked user who may not ask was told so, and the turn ended. */
 				const asker = () =>
 					withDbBurst(
-						turnTenant(tenant, origin).pipe(
+						(input.probe
+							? probeFollowUpTenant(tenant, origin)
+							: turnTenant(tenant, origin, investigationId !== undefined)
+						).pipe(
 							Effect.map((resolved): TenantContext => ({
 								...resolved,
 								chatMode: chatSessionKind(input.sessionId).mode,
@@ -538,9 +550,9 @@ export const runChatSessionTurn = (
 				// (a resume included) instead of failing it. A stop during that wait settles the rows as
 				// an interrupt of the phases does.
 				const taken: Result.Result<
-					| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
+					| import("@maple/backend-core/org/model-provider-choice").OrgModelCredential
 					| undefined,
-					import("@maple/backend/services/org/model-provider-choice").ModelCredentialError
+					import("@maple/backend-core/org/model-provider-choice").ModelCredentialError
 				> =
 					input.abandoned === undefined
 						? yield* Effect.result(rideOutProvider(providerChoice)).pipe(
@@ -626,7 +638,7 @@ export const runChatSessionTurn = (
 														onSome: (review) => review.status,
 													}),
 												),
-												Effect.catchCause(() =>
+												Effect.catchCauseFilter(nonInterruptCause, () =>
 													Effect.succeed("unreadable" as const),
 												),
 											)
@@ -707,7 +719,7 @@ export const runChatSessionTurn = (
 							const current = yield* reviews
 								.getReview(tenant.orgId, prReviewId)
 								.pipe(
-									Effect.catchCause((cause) =>
+									Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 										Effect.logWarning(
 											"Could not read the review being resumed; reviewing anyway",
 											cause,
@@ -808,16 +820,12 @@ export const runChatSessionTurn = (
 							yield* annotateTurn()
 							return undefined
 						}
-						const dataSourcesSection = yield* dataSourcesContext(
-							agent,
-							origin,
-							rawToolExecutor,
-							runTenant,
-							{
-								sessionId: input.sessionId,
-								turnId: input.messageId,
-							},
-						)
+						const dataSourcesSection = input.probe
+							? undefined
+							: yield* dataSourcesContext(agent, origin, rawToolExecutor, runTenant, {
+									sessionId: input.sessionId,
+									turnId: input.messageId,
+								})
 						const model = yield* Match.value(agent.model).pipe(
 							Match.when("triage", () =>
 								Effect.succeed(resolveTriageModel(settings, tags, autonomous)),
@@ -864,7 +872,7 @@ export const runChatSessionTurn = (
 				}
 				// An investigation picks its commit from telemetry mid-pass, so warm the repositories it
 				// could read instead: the deployed commit then clones from a filled mirror in seconds.
-				if (investigationId !== undefined) {
+				if (investigationId !== undefined && !input.probe) {
 					yield* forkRequestScoped(toolExecutor.prepareConnectedRepositories(runTenant))
 				}
 				const history = input.session.history()
@@ -895,7 +903,7 @@ export const runChatSessionTurn = (
 				// A failed import is logged and the turn runs without the tool, never fails over it.
 				const codeLoader = yield* CodeLoader
 				const codeExecutor =
-					agent.codeMode !== true || Option.isNone(codeLoader)
+					input.probe !== undefined || agent.codeMode !== true || Option.isNone(codeLoader)
 						? undefined
 						: yield* Effect.tryPromise({
 								try: () => import("@yielded/agent-platform-cloudflare/cloudflare-code-mode"),
@@ -984,20 +992,31 @@ export const runChatSessionTurn = (
 					investigationFeed === undefined
 						? Effect.void
 						: investigationFeed.flush.pipe(Effect.andThen(investigationFeed.close))
+				const probeContext = {
+					tenant: runTenant,
+					executor: toolExecutor,
+					messageId: input.messageId,
+					append: (event: ChatEventInput) => {
+						if (input.session.holdsTurn(input.messageId)) input.session.append(event)
+					},
+				}
 				// The tool the turn answers through, bound to the session's row.
 				const completion: MakeCompletion | undefined =
-					investigationId !== undefined
-						? diagnosisCompletion(origin, (request) =>
-								beforeReport(
-									withDbBurst(
-										investigations.submitDiagnosis(
-											tenant.orgId,
-											investigationId,
-											request,
-											investigationPass,
+					investigationId !== undefined && input.probe === undefined
+						? diagnosisCompletion(
+								origin,
+								(request) =>
+									beforeReport(
+										withDbBurst(
+											investigations.submitDiagnosis(
+												tenant.orgId,
+												investigationId,
+												request,
+												investigationPass,
+											),
 										),
 									),
-								),
+								(probe) => suggestProbe(probeContext, probe),
 							)
 						: prReviewId !== undefined && review !== undefined
 							? reviewCompletion(origin, review, (request) =>
@@ -1011,26 +1030,30 @@ export const runChatSessionTurn = (
 										),
 									).pipe(Effect.tap(() => clearCheckpoint)),
 								)
-							: prReplyId !== undefined
-								? replyCompletion(origin, {
-										submit: (body, settle) =>
-											withDbBurst(
-												conversations.submitReply(
-													tenant.orgId,
-													prReplyId,
-													body,
-													settle,
+							: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(prReplyId), (prReplyId) =>
+										replyCompletion(origin, {
+											submit: (body, settle) =>
+												withDbBurst(
+													conversations.submitReply(
+														tenant.orgId,
+														prReplyId,
+														body,
+														settle,
+													),
 												),
-											),
-										stageEdit: (edit) =>
-											withDbBurst(
-												conversations.stageEdit(tenant.orgId, prReplyId, edit),
-											),
-									})
-								: undefined
+											stageEdit: (edit) =>
+												withDbBurst(
+													conversations.stageEdit(tenant.orgId, prReplyId, edit),
+												),
+										}),
+									),
+								)
 				const holdsTurn = () => input.session.holdsTurn(input.messageId)
 				// Whether a conversation turn's run wrote its own ending (non-autonomous only).
 				let recordedTerminal = false
+				const finishConversation = () =>
+					annotateConversationExit(observability, input.signal, { recordedTerminal, holdsTurn })
 				const run = (turn: PhaseTurn) =>
 					runChatTurn({
 						sessionId: input.sessionId,
@@ -1039,14 +1062,27 @@ export const runChatSessionTurn = (
 						origin,
 						toolExecutor,
 						model,
-						...(dataSourcesSection === undefined
-							? undefined
-							: { orgContext: dataSourcesSection }),
-						...(completion === undefined ? undefined : { completion }),
+						...Option.match(Option.fromUndefinedOr(dataSourcesSection), {
+							onNone: () => undefined,
+							onSome: (dataSourcesSection) => ({ orgContext: dataSourcesSection }),
+						}),
+						...Option.match(Option.fromUndefinedOr(completion), {
+							onNone: () => undefined,
+							onSome: (completion) => ({ completion }),
+						}),
 						...(turn.closeOut === true ? { closeOut: true } : undefined),
-						...(turn.agent === undefined ? undefined : { agent: turn.agent }),
-						...(codeExecutor === undefined ? undefined : { codeExecutor }),
-						...(pullRequest === undefined ? undefined : { pullRequest }),
+						...Option.match(Option.fromUndefinedOr(turn.agent), {
+							onNone: () => undefined,
+							onSome: (agent) => ({ agent }),
+						}),
+						...Option.match(Option.fromUndefinedOr(codeExecutor), {
+							onNone: () => undefined,
+							onSome: (codeExecutor) => ({ codeExecutor }),
+						}),
+						...Option.match(Option.fromUndefinedOr(pullRequest), {
+							onNone: () => undefined,
+							onSome: (pullRequest) => ({ pullRequest }),
+						}),
 						text: turn.text,
 						history: turn.history,
 						usage,
@@ -1054,6 +1090,7 @@ export const runChatSessionTurn = (
 						// a conversation that has moved on.
 						holdsTurn,
 						append: (event) => {
+							if (input.probe && event.type === "turn-start" && event.task === undefined) return
 							// The report call is the run ending, not a step of it.
 							if (
 								event.type === "tool-call" &&
@@ -1083,12 +1120,51 @@ export const runChatSessionTurn = (
 						(run) => (namedClient === undefined ? run : Effect.provide(run, namedClient)),
 					)
 
-				// `autonomous` implies a row, so this is the row's agent's completion; the narrowing is for the compiler.
-				const rowCompletion = row === undefined ? undefined : AGENTS[row.kind].completion
+				// A probe posts an assessment to the conversation without replacing the filed diagnosis.
+				if (input.probe && investigationId !== undefined && origin.kind === "app") {
+					const evidence = yield* collectProbeEvidence(
+						probeContext,
+						input.probe,
+						probeCleanup.onCleanup,
+					)
+					if (!holdsTurn()) return yield* finishConversation()
+					if (
+						evidence.failure_reason === "access_denied" ||
+						evidence.failure_reason === "unavailable"
+					) {
+						observability.outcome = "error"
+						observability.failureReason = "ProbeReadUnavailable"
+						input.session.endTurn(input.messageId, {
+							reason: "error",
+							error: "Maple could not access the probe evidence.",
+						})
+						yield* annotateTurn()
+						return
+					}
+					input.session.beginProbeAssessment(input.messageId)
+					observability.compactions = (yield* run({
+						history: spoken,
+						text: yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+							investigation_id: investigationId,
+							probe: input.probe,
+							evidence,
+						}).pipe(
+							Effect.orElseSucceed(
+								() =>
+									"Probe details unavailable. Report that the observation could not be verified.",
+							),
+						),
+						agent: probeFollowUpAgent(agent),
+					})).compactions
+					yield* finishConversation()
+					return
+				}
+				const rowCompletion = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(row), (row) => AGENTS[row.kind].completion),
+				)
 				if (!autonomous || rowCompletion === undefined) {
 					observability.compactions = (yield* run({ text, history: prior })).compactions
-					if (!recordedTerminal && !holdsTurn()) observability.outcome = "aborted"
-					yield* annotateTurn()
+					yield* finishConversation()
 					return
 				}
 
@@ -1145,7 +1221,7 @@ export const runChatSessionTurn = (
 					const choice = Option.match(row, {
 						onNone: () =>
 							Effect.succeed<
-								| import("@maple/backend/services/org/model-provider-choice").OrgModelCredential
+								| import("@maple/backend-core/org/model-provider-choice").OrgModelCredential
 								| undefined
 							>(undefined),
 						onSome: (resolved) => choiceForRun(resolved, oidcEnvFrom(input.env)),
@@ -1191,6 +1267,7 @@ export const runChatSessionTurn = (
 				),
 			)
 		}).pipe(
+			Effect.ensuring(probeCleanup.fallback),
 			Effect.tapCause((cause) => {
 				observability.outcome = "error"
 				observability.failureReason ??= "UnhandledTurnFailure"

@@ -304,6 +304,7 @@ export const UsersToolbar = <M>(
 				value: options.filters.search,
 				placeholder: "Search by id, name or email…",
 				ariaLabel: "Search users",
+				shortcutFocus: "search",
 				onInput: options.onSearch,
 				onClear: options.onClearSearch,
 				className: "w-72 max-w-full",
@@ -335,7 +336,7 @@ const NamespaceCell = <M>(h: Html.H<M>, namespaces: ReadonlyArray<string>) => {
 					Typography(h, { size: "xs", mono: true, truncate: true, as: "span" }).children(first),
 				),
 		rest.length > 0 &&
-			Typography(h, { size: "2xs", mono: true, tone: "muted", as: "span" })
+			Typography(h, { size: "2xs", numeric: true, tone: "muted", as: "span" })
 				.attr("title", Arr.join(rest, ", "))
 				.children(`+${rest.length}`),
 	)
@@ -397,7 +398,7 @@ const SignalCell = <M>(h: Html.H<M>, signals: ReadonlyArray<UserRow["signals"][n
 	return [
 		...SignalTags(h, lane.shown),
 		lane.hidden.length > 0 &&
-			Typography(h, { size: "2xs", mono: true, tone: "muted", as: "span" })
+			Typography(h, { size: "2xs", numeric: true, tone: "muted", as: "span" })
 				.attr("title", Arr.join(lane.hidden, ", "))
 				.children(`+${lane.hidden.length}`),
 	]

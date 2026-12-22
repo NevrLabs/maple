@@ -22,6 +22,7 @@ import { MorphCostApiGroup } from "./morph-cost"
 import { DependencyScanApiGroup } from "./dependency-scan"
 import { RepoScanApiGroup } from "./repo-scan"
 import { DigestApiGroup } from "./digest"
+import { SetupEmailApiGroup } from "./setup-email"
 import { ErrorsApiGroup } from "./errors"
 import { GithubCostApiGroup } from "./github-cost"
 import { IntegrationsApiGroup } from "./integrations"
@@ -118,6 +119,7 @@ export class MapleInternalApi extends HttpApi.make("MapleInternalApi")
 	// The security audit's reads; its writes stay on the ai Worker (`MapleAiApi`).
 	.add(SecurityAuditReadsApiGroup)
 	.add(ServiceMapWorldApiGroup)
+	.add(SetupEmailApiGroup)
 	.add(SessionReplaysInternalApiGroup)
 	.add(UsersInternalApiGroup)
 	.middleware(ApiSchemaErrors)

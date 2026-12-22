@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Array as Arr } from "effect"
+import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Option, Schema, Array as Arr } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
@@ -8,18 +8,18 @@ import {
 	type OnboardingChecklistEvaluation,
 	OnboardingRewardNotClaimableError,
 } from "@maple/domain/onboarding-checklist"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { OnboardingChecklistService } from "@maple/backend/services/org/OnboardingChecklistService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { OnboardingChecklistService } from "@maple/backend-lifecycle/OnboardingChecklistService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
-import { HttpV2OnboardingChecklistLive } from "./onboarding-checklist.http"
+import { HttpV2OnboardingChecklistLive, toV2OnboardingChecklist } from "./onboarding-checklist.http"
 import { ApiV2RateLimiterAllowAllLayer, makeWarehouseServiceStub } from "./v2-test-support"
 
 /**
@@ -68,7 +68,7 @@ const report = (status: OnboardingChecklistEvaluation["status"]): OnboardingChec
 
 const makeHarness = (status: OnboardingChecklistEvaluation["status"]) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const warehouseLive = Layer.succeed(WarehouseQueryService, makeWarehouseServiceStub({}))
 	const claims: Array<string> = []
 
@@ -257,4 +257,32 @@ it("POST /v2/onboarding/checklist/claim", async () => {
 			await harness.dispose()
 		}
 	}
+})
+
+it("toV2OnboardingChecklist labels create_alert_rule by completion branch", () => {
+	const base = report("claimable")
+	const manual = Option.getOrUndefined(
+		Arr.findFirst(toV2OnboardingChecklist(base).steps, (step) => step.id === "create_alert_rule"),
+	)
+	expect(manual).toMatchObject({
+		completed: true,
+		title: "Create an alert with a destination",
+		href: "/alerts",
+	})
+	const viaAi = Option.getOrUndefined(
+		Arr.findFirst(
+			toV2OnboardingChecklist({
+				...base,
+				steps: Arr.map(base.steps, (step) =>
+					step.id === "create_alert_rule" ? { ...step, completedViaSmartAlerts: true } : step,
+				),
+			}).steps,
+			(step) => step.id === "create_alert_rule",
+		),
+	)
+	expect(viaAi).toMatchObject({
+		completed: true,
+		title: "Turn on Maple AI Alerts",
+		href: "/alerts/smart",
+	})
 })

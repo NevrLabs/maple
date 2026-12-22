@@ -13,6 +13,7 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
 import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Dialog } from "@maple/views/kit/Dialog"
+import { popupId as dialogPopupId } from "@maple/views/kit/dialog.helpers"
 import { DialogFooter, DialogPortal } from "@maple/views/kit/DialogView"
 import { Kbd } from "@maple/views/kit/Display"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@maple/views/kit/Empty"
@@ -42,6 +43,7 @@ import { IconButton } from "@maple/views/kit/IconButton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
 import { SpanQueriesLayer } from "@maple/views/kit/traces/SpanQueries"
+import { logQueriesLayer } from "@maple/views/logs/queries"
 import {
 	editFacet,
 	excludedValue,
@@ -57,6 +59,7 @@ import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { lookupField, names } from "../../kit/autocomplete-lookups"
 import { listKeys, listStepOf, steppedFocus } from "../../kit/list-keys"
+import { ListToolbar } from "../../kit/ListToolbar"
 import { memoHref, readSearch, searchParamsOf } from "../../kit/saved-views/state"
 import { canWidenTimeRange, searchPreset, WIDEN_TIME_PRESET } from "../../kit/time-controls"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
@@ -149,6 +152,20 @@ export const MAX_RETAINED_TRACES = 2_000
 const ADVANCED_ID = "traces-advanced-filter"
 const ADVANCED_TEXTAREA_ID = "traces-advanced-where"
 const PEEK_DIALOG_ID = "traces-peek"
+
+/** True when another dialog (such as a nested log sheet) is open on top of `ownDialogId`. */
+export const hasOtherOpenDialog = (ownDialogId: string, openPopupIds: ReadonlyArray<string>): boolean => {
+	const ownPopupId = dialogPopupId(ownDialogId)
+	return Arr.some(openPopupIds, (id) => id !== ownPopupId)
+}
+
+const openDialogPopupIds = (): ReadonlyArray<string> =>
+	Arr.map(
+		Arr.fromIterable(
+			document.querySelectorAll('[role="dialog"][data-open], [role="alertdialog"][data-open]'),
+		),
+		(dialog) => dialog.id,
+	)
 
 /** The open peek sheet is one visit's, not the view's. */
 const PEEK_PARAMS = ["peek", "peekRow", "peekT", "peekSpan"]
@@ -667,11 +684,13 @@ const LoadedRail = (
 	)
 }
 
-const Rail = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) =>
-	AsyncResult.matchWithError(queries.facets, {
+const Rail = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) => {
+	const failed = (failure: LoadFailure) =>
+		FilterSidebarError(h, failure, undefined, failureOf(queries.list))
+	return AsyncResult.matchWithError(queries.facets, {
 		onInitial: () => FilterSidebarLoading(h, 5),
-		onDefect: () => FilterSidebarLoading(h, 5),
-		onError: (failure) => FilterSidebarError(h, failure, undefined, failureOf(queries.list)),
+		onDefect: (defect) => failed(toLoadFailure(defect)),
+		onError: failed,
 		onSuccess: ({ value, waiting }) =>
 			LoadedRail(
 				h,
@@ -686,6 +705,7 @@ const Rail = (h: H, model: TracesListModel, props: TracesListProps, queries: Que
 				waiting,
 			),
 	})
+}
 
 // --- the header ----------------------------------------------------------------------------------
 
@@ -705,7 +725,6 @@ const HeaderActions = (h: H, model: TracesListModel, props: TracesListProps, que
 	const whereClause = Str.trim(search.whereClause ?? "")
 	const window = AsyncResult.isSuccess(queries.window) ? queries.window.value.window : null
 	return HStack(h, { gap: "2", wrap: true }).children(
-		SpanSearchInput(h, search),
 		SavedViewsNoDeps(h, {
 			key: "traces-saved-views",
 			props: {
@@ -728,6 +747,7 @@ const HeaderActions = (h: H, model: TracesListModel, props: TracesListProps, que
 			search,
 			defaultPreset: DEFAULT_PRESET,
 			window,
+			timeZone: props.context.timeZone,
 			onReset: TracesListMessage.ClickedResetTimeRange(),
 			onReload: TracesListMessage.ClickedReload(),
 			isReloading: model.isReloading,
@@ -883,21 +903,22 @@ const TableArea = (h: H, model: TracesListModel, props: TracesListProps, queries
 		: LoadedTableArea(h, model, props, queries)
 }
 
-const LoadedTableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) =>
-	AsyncResult.matchWithError(queries.list, {
+const LoadedTableArea = (h: H, model: TracesListModel, props: TracesListProps, queries: Queries) => {
+	const failed = (failure: LoadFailure) =>
+		ErrorState(h, {
+			failure,
+			title: "Couldn't load traces",
+			onRetry: TracesListMessage.ClickedReload(),
+		})
+	return AsyncResult.matchWithError(queries.list, {
 		// A workspace that never sent traces gets its setup state without waiting on the list.
 		onInitial: () =>
 			presenceOf(presenceData(queries.presence), "traces").status === "absent" &&
 			!isFiltered(props.search)
 				? EmptyTable(h, props, queries)
 				: LoadingTable(h),
-		onDefect: () => LoadingTable(h),
-		onError: (failure) =>
-			ErrorState(h, {
-				failure,
-				title: "Couldn't load traces",
-				onRetry: TracesListMessage.ClickedReload(),
-			}),
+		onDefect: (defect) => failed(toLoadFailure(defect)),
+		onError: failed,
 		onSuccess: ({ waiting }) => {
 			const rows = rowsOf(queries.list)
 			if (rows.length === 0) return EmptyTable(h, props, queries)
@@ -925,6 +946,7 @@ const LoadedTableArea = (h: H, model: TracesListModel, props: TracesListProps, q
 			})
 		},
 	})
+}
 
 // --- the peek sheet ------------------------------------------------------------------------------
 
@@ -1005,6 +1027,7 @@ const PeekSheet = (h: H, model: TracesListModel, props: TracesListProps, rows: R
 									dialogId: PEEK_DIALOG_ID,
 									listQuery: "",
 									orgId: props.context.orgId,
+									pinnedNamespace: props.context.pinnedNamespace,
 									timeZone: props.context.timeZone,
 									isMobile: false,
 								},
@@ -1095,9 +1118,12 @@ export const TracesListView = (h: H, model: TracesListModel, props: TracesListPr
 		h,
 		{
 			title: "Traces",
+			description: "Requests across your services, one row per trace.",
 			width: "full",
 			filters: Rail(h, model, props, queries),
 			actions: HeaderActions(h, model, props, queries),
+			// The sticky area pads the page edge, so the toolbar adds no gap under itself.
+			sticky: ListToolbar(h, { className: "pb-0", leading: SpanSearchInput(h, search) }),
 			rails: railSheetsOf(props, TracesListMessage.ClosedRailSheet()),
 		},
 		[
@@ -1218,9 +1244,11 @@ export const TracesListPageNoDeps = TracesListDef.make({
 					),
 				),
 			),
-		// Keeps only the absolute bounds here, dropping a relative preset.
-		ClickedClearSidebarFilters: ($) =>
-			$.run(navigate({ startTime: $.props.search.startTime, endTime: $.props.search.endTime })),
+		// Keeps what is not a filter: the time range and the sort.
+		ClickedClearSidebarFilters: ($) => {
+			const { startTime, endTime, timePreset, sortBy, sortDir } = $.props.search
+			return $.run(navigate({ startTime, endTime, timePreset, sortBy, sortDir }))
+		},
 		ChangedDurationDraft: ($, { min, max }) => {
 			const durationVersion = Num.increment($.model.durationVersion)
 			return $.evolve({
@@ -1500,7 +1528,11 @@ export const TracesListPageNoDeps = TracesListDef.make({
 					? Stream.empty
 					: listKeys({
 							extraKeys: ["f", "F"],
-							isBlocked: (key) => (mode === "peek" ? key === "Escape" : isDialogOpen()),
+							isBlocked: (key) =>
+								mode === "peek"
+									? key === "Escape" ||
+										hasOtherOpenDialog(PEEK_DIALOG_ID, openDialogPopupIds())
+									: isDialogOpen(),
 							toMessage: (key) => TracesListMessage.PressedListKey({ key }),
 						}),
 			),
@@ -1532,6 +1564,7 @@ export const tracesListDataLayers = [
 	ResolveCorrelationWindow.layer,
 	ReadCorrelationSeries.layer,
 	SpanQueriesLayer,
+	logQueriesLayer,
 	...traceDataLayers,
 	...savedViewsLayers,
 ] as const

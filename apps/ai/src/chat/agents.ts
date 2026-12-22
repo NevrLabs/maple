@@ -31,7 +31,7 @@ import {
 } from "@maple/domain/chat-session"
 import { PrReviewId, PrReviewReplyId } from "@maple/domain/http"
 import { InvestigationId } from "@maple/primitives"
-import type { AiUsageSource } from "@maple/backend/services/billing/autumn-tracker"
+import type { AiUsageSource } from "@maple/backend-core/billing/autumn-tracker"
 import {
 	type AgentBudget,
 	CHAT_BUDGET,
@@ -45,10 +45,11 @@ import {
 } from "./budgets"
 import type { PermissionRuleset } from "@maple/domain/permission"
 import type { ResolvedModel } from "@maple/ai-platform/llm"
-import { DEFAULT_RULESET, PR_REVIEW_RULESETS } from "./permissions"
+import { DEFAULT_RULESET, PR_REVIEW_RULESETS, PROBE_FOLLOW_UP_RULESET } from "./permissions"
 import {
 	CLOSE_OUT_PROMPT,
 	INVESTIGATE_SYSTEM_PROMPT,
+	PROBE_FOLLOW_UP_PROMPT,
 	PR_REPLY_CLOSE_OUT_PROMPT,
 	PR_REPLY_SYSTEM_PROMPT,
 	PR_REVIEW_CLOSE_OUT_PROMPT,
@@ -233,6 +234,14 @@ export const sessionOf = (sessionId: string): ChatSessionOf => {
 
 export const agentForSession = (sessionId: string): AgentDefinition => sessionOf(sessionId).agent
 
+/** After a capture the agent can only read the filed report and trace evidence. */
+export const probeFollowUpAgent = (agent: AgentDefinition): AgentDefinition => ({
+	...agent,
+	permission: PROBE_FOLLOW_UP_RULESET,
+	codeMode: false,
+	prompt: PROBE_FOLLOW_UP_PROMPT,
+})
+
 /**
  * A machine-started pass the runner closes out itself: an investigation's, a review's, a reply's.
  * Both halves are stated: the session names its row, the origin says nobody is attending.
@@ -281,7 +290,10 @@ export const agentPolicyFor = (
 		// rows. This is also what makes `tokenBudget` a deadline rather than a way to lose a run.
 		onExhaustion: "final-answer",
 		...(budget.runStatus === true && autonomous ? { runStatus: "appended" as const } : undefined),
-		...(contextTokens === undefined ? undefined : { contextTokenLimit: liveContextLimit(contextTokens) }),
+		...Option.match(Option.fromUndefinedOr(contextTokens), {
+			onNone: () => undefined,
+			onSome: (contextTokens) => ({ contextTokenLimit: liveContextLimit(contextTokens) }),
+		}),
 	})
 }
 

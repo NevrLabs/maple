@@ -42,6 +42,7 @@ import {
 	hidesTopbarConnect,
 	iosPromptUser,
 	pinnedNamespaceOf,
+	canManageBilling,
 	type ShellClerk,
 	shellAudience,
 	shellNavGroups,
@@ -170,6 +171,8 @@ export interface ShellInputs {
 	readonly clerk: ShellClerk | null
 	readonly currentPath: string
 	readonly orgId: string
+	/** As the page context has it, so the checklist and the page agree. */
+	readonly hasSmartAlerts: boolean
 	/** The page body and its top bar actions, as the root draws them. */
 	readonly page: View.Content<RootMessage, RootServices>
 	readonly pageActions: View.Content<RootMessage, RootServices> | null
@@ -207,7 +210,6 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 	const frame = ShellFrame<RootMessage, RootServices>(h, {
 		isMobile: shell.isMobile,
 		isSidebarOpen: shell.isSidebarOpen,
-		isSidebarToggleInstant: shell.isSidebarToggleInstant,
 		isMobileNavOpen: shell.isMobileNavOpen,
 		sidebar: (tip) => sidebarRegions(h, shell, clerk, currentPath, tip),
 		topbar: Topbar(h, {
@@ -221,7 +223,11 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 					? null
 					: OnboardingChecklist(h, {
 							key: `checklist-${orgId}`,
-							props: { orgId, path: currentPath },
+							props: {
+								orgId,
+								path: currentPath,
+								hasSmartAlerts: inputs.hasSmartAlerts,
+							},
 						}),
 			connect:
 				hidesTopbarConnect(currentPath) || !isOperator
@@ -241,8 +247,11 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 				: BillingBanners(h, {
 						customer: clerk.customer ?? null,
 						isQuotaApproachingDismissed: shell.isQuotaApproachingDismissed,
+						isTrialOfferDismissed: Arr.contains(shell.trialOfferDismissedOrgs, orgId),
+						canManageBilling: canManageBilling(clerk),
 						nowMs: clerk.customerReadAtMs,
 						onDismissQuota: toShell(ShellMessage.ClickedDismissQuotaBanner()),
+						onDismissTrialOffer: toShell(ShellMessage.ClickedDismissTrialOffer({ orgId })),
 						onUpdatePaymentMethod: toShell(ShellMessage.ClickedUpdatePaymentMethod()),
 					}),
 		page: inputs.page,
@@ -326,12 +335,19 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 					visibleFlagged: Arr.flatMap(shellNavGroups(clerk), (group) =>
 						Arr.flatMap(group.items, (item) =>
 							Arr.filter(
-								[item.href, ...Arr.map(item.subItems ?? [], (sub) => sub.href)],
+								[
+									item.href,
+									...Arr.flatMap(item.subItems ?? [], (sub) => [
+										sub.href,
+										...Arr.map(sub.views ?? [], (view) => view.href),
+									]),
+								],
 								(href) => FLAGGED_HREFS.has(href),
 							),
 						),
 					),
 					audience: shellAudience(clerk),
+					lastApiTrace: shell.lastApiTrace,
 				},
 				onEmit: (event) => {
 					switch (event._tag) {

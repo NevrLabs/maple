@@ -6,7 +6,12 @@ import { cn } from "@maple/ui/lib/utils"
 import type { AlertsOverviewReady } from "@maple/web-data/alerts/overview"
 import { ruleBucket, ruleRibbon } from "@maple/web-data/alerts/overview-derive"
 import { worstState } from "@maple/web-data/alerts/rule-status"
-import { groupByTag, type TagGroup, UNTAGGED_KEY } from "@maple/web-data/alerts/tag-grouping"
+import {
+	groupByTag,
+	type TagGroup,
+	UNTAGGED_KEY,
+	visibleAlertTags,
+} from "@maple/web-data/alerts/tag-grouping"
 import { HubMessage as Message, type RuleBucket } from "./messages"
 import { isRoutingUnknown } from "../model/flows/routed-by"
 import { RoutingUnknownLine } from "../flows/routed-by-view"
@@ -22,11 +27,13 @@ import type { Html } from "effect/ui/html"
 import { Alert, AlertDescription } from "@maple/views/kit/Alert"
 import { BorderedBox } from "@maple/views/kit/BorderedBox"
 import { Button } from "@maple/views/kit/Button"
+import { Eyebrow } from "@maple/views/kit/Eyebrow"
 import { DividedList } from "@maple/views/kit/Rule"
 import { SearchInput } from "@maple/views/kit/SearchInput"
 import { FilteredEmpty } from "@maple/views/kit/SignalEmptyState"
 import { HStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
+import { MapleAiHeroCard } from "./view-maple-ai"
 import { BUCKETS, ROW_GRID, type RowInputs, ruleMenuEntries, ruleRow, WIDE_ONLY } from "./view-rules-row"
 
 const DAY_MS = Num.multiply(Num.multiply(Num.multiply(24, 60), 60), 1000)
@@ -61,9 +68,16 @@ export type RulesTabInputs = Readonly<{
 export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 	const model = s.model
 	const { data, destinations, status } = inputs
-	const { rules, derivedByRuleId, incidentsByRule, timelineRange } = data
+	const { derivedByRuleId, incidentsByRule, timelineRange } = data
+	// Maple AI Alerts replaces legacy anomaly rules in the Rules list.
+	const rules = s.hasSmartAlerts
+		? Arr.filter(data.rules, (rule) => rule.signalType !== "anomaly")
+		: data.rules
 	const now = timelineRange.max
-	if (rules.length === 0) return inputs.emptyState
+	if (rules.length === 0)
+		return s.hasSmartAlerts
+			? h.div.class("space-y-6").children(MapleAiHeroCard(h, s), inputs.emptyState)
+			: inputs.emptyState
 
 	const bucketByRuleId = new Map(
 		Arr.map(rules, (rule) => [rule.id, ruleBucket(derivedByRuleId.get(rule.id))]),
@@ -88,7 +102,7 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 		return (
 			Str.includes(query)(Str.toLowerCase(rule.name)) ||
 			Arr.some(rule.serviceNames, (s) => Str.includes(query)(Str.toLowerCase(s))) ||
-			Arr.some(rule.tags, (t) => Str.includes(query)(Str.toLowerCase(t)))
+			Arr.some(visibleAlertTags(rule.tags), (t) => Str.includes(query)(Str.toLowerCase(t)))
 		)
 	})
 	const groups = groupByTag(filtered, (rule) => rule.tags)
@@ -132,6 +146,17 @@ export const rulesTab = (h: H, s: HubState, inputs: RulesTabInputs) => {
 	}
 
 	return h.div.class("space-y-4").children(
+		...(s.hasSmartAlerts
+			? [
+					MapleAiHeroCard(h, s),
+					HStack(h, { gap: "2", align: "center", justify: "between", className: "pt-2" }).children(
+						Eyebrow(h, { as: "h2" }, ["Custom threshold rules"]),
+						Typography(h, { size: "xs", tone: "muted" }).children(
+							"Optional overrides for specific SLAs, queries, or metrics",
+						),
+					),
+				]
+			: []),
 		// Unread flows leave "notifies nobody" unsaid for every rule, so say why.
 		isRoutingUnknown(s.routingFlows) ? [RoutingUnknownLine(h, Message.ClickedRetryRoutingFlows())] : [],
 		ListToolbar(h, {

@@ -168,7 +168,7 @@ const Failures = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions
 	const isUnnamed =
 		data.errorGroups.length > 0 && Arr.every(data.errorGroups, (group) => group.message === null)
 	return h.section
-		.attrs({ "aria-label": "Failures", class: "@container/panel min-w-0 px-6 pt-5 pb-2" })
+		.attrs({ "aria-label": "Failures", class: "@container/panel min-w-0 px-(--page-gutter) pt-5 pb-2" })
 		.children(
 			SectionTitle(
 				h,
@@ -243,7 +243,7 @@ const CallRow = <M>(h: Html.H<M>, call: McpCallRow, max: number, options: ToolBo
 			shrink: true,
 			grow: true,
 			as: "span",
-			className: "w-0 font-mono text-xs",
+			className: "w-0 min-w-32 font-mono text-xs",
 		}).children(ClientIcon(h, call.client, 12), Typography(h, { truncate: true }).children(call.client)),
 		IdCell(h, `#${call.requestId}`, "hidden w-16 text-foreground-subtle @min-[640px]/panel:block"),
 		DurationMeterCell(h, { durationNs: call.durationNs, max, isFailed: call.errorType !== null }),
@@ -256,21 +256,21 @@ const CallRow = <M>(h: Html.H<M>, call: McpCallRow, max: number, options: ToolBo
 		RowChevron(h, "ArrowRightIcon"),
 	)
 
-const LIST_NOUN = { slowest: "slowest", failed: "failed", recent: "most recent" } satisfies {
-	readonly [K in McpCallList]: string
+const LIST_NOUN = { slowest: "slowest", recent: "most recent" } satisfies {
+	readonly [K in Exclude<McpCallList, "failed">]: string
 }
 
 const Calls = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M>) => {
 	const list = data[options.callList]
 	const max = Num.ReducerMax.combineAll([...Arr.map(list, (call) => call.durationNs), 1])
 	return h.section
-		.attrs({ "aria-label": "Calls", class: "@container/panel min-w-0 px-6 pt-6 pb-6" })
+		.attrs({ "aria-label": "Calls", class: "@container/panel min-w-0 px-(--page-gutter) pt-6 pb-6" })
 		.children(
 			SectionTitle(h, "Calls", undefined, options.callsToggle),
 			ToolTable(h).children(
 				ToolTableHead(h).children(
 					Th(h, { label: "Time", width: "w-20 shrink-0" }),
-					Th(h, { label: "Client", width: columnClass({ min: "0" }) }),
+					Th(h, { label: "Client", width: columnClass({ min: "32" }) }),
 					Th(h, {
 						label: "Request",
 						width: "w-16 shrink-0",
@@ -295,7 +295,9 @@ const Calls = <M>(h: Html.H<M>, data: McpToolDetail, options: ToolBodyOptions<M>
 			),
 			ToolTableFooter(
 				h,
-				`${list.length} ${LIST_NOUN[options.callList]} of ${formatNumber(data.calls)}`,
+				options.callList === "failed"
+					? `${list.length} of ${formatNumber(data.errors)} failed`
+					: `${list.length} ${LIST_NOUN[options.callList]} of ${formatNumber(data.calls)}`,
 				"· each row opens its trace",
 			),
 		)

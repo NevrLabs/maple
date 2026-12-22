@@ -7,13 +7,13 @@ import { afterEach, assert, it } from "@effect/vitest"
 import * as Policy from "@maple/domain/policy"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
-import { ListMaintenanceWindowsOutput, MaintenanceWindowMutationOutput } from "@maple/domain/mcp-outputs"
+import { ListMaintenanceWindowsOutput, MaintenanceWindowMutationOutput } from "@maple/mcp-outputs"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import { Env } from "@maple/backend/platform/Env"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
-import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
+import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
 import { CurrentMcpTenant } from "../../tenant"
 import { executeRegisteredMcpToolUnscoped } from "../registry"
 import { unimplementedMcpToolServices } from "../../../../test/mcp/unimplemented-tool-services"
@@ -37,7 +37,7 @@ const layerFor = (testDb: TestDb) =>
 		}),
 	).pipe(
 		Layer.provide(Layer.mergeAll(testDb.layer, EdgeCacheServiceLive)),
-		Layer.provideMerge(Env.layer),
+		Layer.provideMerge(EnvTestLive),
 		Layer.provide(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({

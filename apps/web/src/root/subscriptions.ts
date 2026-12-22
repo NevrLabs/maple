@@ -15,6 +15,7 @@ import { customerOf } from "../pages/onboarding/model/plan-gate"
 import { SELF_HOSTED_AUTH_EVENT } from "../platform/auth-api"
 import { isClerkAuthEnabled } from "../platform/auth-mode"
 import { clerkSnapshots } from "../platform/clerk"
+import { lastApiTraceStream } from "../platform/last-api-trace"
 import {
 	readEffectiveTimeZone,
 	TIME_ZONE_PREFERENCE_EVENT,
@@ -39,6 +40,7 @@ import {
 	onCallWakes,
 	sidebarShortcut,
 	smallViewportChanges,
+	unsavedEditsPrompt,
 	viewportChanges,
 } from "./shell/streams"
 import { BUILT_COMMIT, staleBuildRecovery, versionChecks } from "./shell/version"
@@ -151,6 +153,7 @@ const when = (condition: boolean, subscription: RootSubscription): ReadonlyArray
 export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscription> => {
 	const shellOpen = isShellOpen(model)
 	const dashboardsOrg = dashboardsOrgOf(model)
+	const traceOrg = model.isPaletteOpen ? null : shellOrgOf(model)
 	const alertsOrg = isAlertsOpenAt(currentPathOf(model)) ? shellOrgOf(model) : null
 	const onCallAt = model.session._tag === "SignedIn" ? model.shell.onCallNextReadAtMs : null
 	const isBlocking = model.page?.isBlocking === true
@@ -242,6 +245,15 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 			),
 		),
 		Subscription.make("shell-favorites", Stream.map(favoritesChanges, toShell)),
+		...(traceOrg === null
+			? []
+			: [
+					Subscription.make("shell-last-api-trace", traceOrg, (orgId) =>
+						Stream.map(lastApiTraceStream(orgId), (trace) =>
+							toShell(ShellMessage.ChangedLastApiTrace({ orgId, trace })),
+						),
+					),
+				]),
 		...when(
 			BUILT_COMMIT.length > 0 && !model.shell.isAppOutdated && model.session._tag === "SignedIn",
 			Subscription.make("shell-version-poll", Stream.map(versionChecks, toShell)),
@@ -253,6 +265,10 @@ export const rootSubscriptions = (model: RootModel): ReadonlyArray<RootSubscript
 			),
 		),
 		...when(isBlocking, Subscription.make("unload-guard", unloadPrompt)),
+		...when(
+			shellOpen && !isBlocking && !isLab,
+			Subscription.make("unsaved-edits-guard", unsavedEditsPrompt),
+		),
 		// `defaultPreload: "intent"`: link hover, focus and touch, while a shell page is open.
 		...when(
 			shellOpen && !isLab,

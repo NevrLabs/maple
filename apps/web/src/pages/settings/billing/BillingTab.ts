@@ -4,7 +4,7 @@ import { Html, HtmlCommand } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
 import { Number as Num, Array as Arr, Option, Schema, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { hasPaidPlan } from "../../../kit/billing/plan-gating"
+import { isCheckoutConfirmed } from "../../../kit/billing/plan-gating"
 import { parseCapInput, spendLimitFor, uncappedFeatures } from "./controls"
 import { RefreshCustomer, toast } from "../../../app-requests"
 import { LoadChartRuntime, ReadThemeColors } from "../../../queries/chart-env"
@@ -262,7 +262,7 @@ const update: Update = {
 	FailedLink: ($, { rejection, error }) =>
 		rejection === null
 			? $.evolve({ isLinking: false, isLinkOpen: false }).run(
-					toast("error", "Couldn't change how this org is billed", error),
+					toast("error", "Couldn't change how this organization is billed", error),
 				)
 			: $.evolve({ isLinking: false, isLinkOpen: false, linkRejection: rejection }),
 	ClickedUnlink: ($, { orgId }) =>
@@ -280,7 +280,9 @@ const update: Update = {
 	},
 	Unlinked: ($, { isSelf }) => {
 		const closed = $.evolve({ isUnlinking: false, isUnlinkOpen: false, unlinkOrgId: null })
-		const title = isSelf ? "This org now has its own billing" : "Organization removed from billing"
+		const title = isSelf
+			? "This organization now has its own billing"
+			: "Organization removed from billing"
 		// Only this org's own payer changes when it leaves; a removed member's is not ours.
 		return isSelf
 			? closed.run(refreshCustomer({ type: "success", title }))
@@ -329,12 +331,12 @@ const initWith =
 
 const subscriptions: Impl["subscriptions"] = ($) => {
 	const customer = valueOf($.queries.customer)
-	// The customer now carries a paid plan (the trial is not one): the wait is over.
+	// The customer now carries what was bought (a trial is not a paid plan): the wait is over.
 	const isConfirmed =
 		$.model.checkoutReturn === "Confirming" &&
 		customer !== null &&
 		!isPending($.queries.customer) &&
-		hasPaidPlan(customer)
+		isCheckoutConfirmed(customer, $.props.returningPlanId)
 	return [
 		isConfirmed &&
 			Subscription.make("checkout-confirmed", true, () =>

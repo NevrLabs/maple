@@ -4,11 +4,19 @@
  * up by a minute cron. Webhooks: `POST /connectors/:connectorId/webhook`. Events
  * go to `InboundHandler`, then the conversation's `ConnectorRelay` DO.
  */
-import { BoundChatSessions } from "@maple/backend/platform/chat-sessions-worker"
+import { BoundChatSessions } from "@maple/backend-platform/chat-sessions-worker"
 import { connectors } from "@maple/chat-platform/connectors"
-import { MapleDb, mapleDbEnv, MapleStack, mapleWorkerProps, PRD_DOMAINS } from "@maple/infra/cloudflare"
+import {
+	MapleDb,
+	mapleDbEnv,
+	MapleStack,
+	mapleWorkerProps,
+	optionalDomain,
+	PRD_DOMAINS,
+} from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -36,7 +44,8 @@ const props = Effect.gen(function* () {
 		...mapleWorkerProps("chat-bot", stack),
 		// Vendors store this webhook URL, so it must stay stable across deploys (prod only).
 		workersDev: false,
-		...(domains.chat === undefined ? undefined : { domain: domains.chat }),
+		build: mapleWorkerBuild(),
+		...optionalDomain(domains.chat),
 		// `devEnv` last, so `.env.local` cannot override the inter-app URLs.
 		env: {
 			...mapleDbEnv(db, "chat-bot"),

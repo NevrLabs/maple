@@ -61,6 +61,7 @@ export interface ChdbWarehouse {
 	readonly readCount: () => number
 	/** One statement run for its effect: an INSERT, an OPTIMIZE. */
 	readonly exec: (sql: string) => Effect.Effect<void, ChdbWarehouseError, HttpClient.HttpClient>
+	readonly ingestTraces: (otlp: string) => Effect.Effect<void, ChdbWarehouseError, HttpClient.HttpClient>
 }
 
 const start = Effect.acquireRelease(
@@ -107,12 +108,15 @@ const start = Effect.acquireRelease(
 export const startChdbWarehouse = Effect.gen(function* () {
 	const { port } = yield* start
 	const base = `http://127.0.0.1:${port}`
-	const send = (route: "exec" | "query", sql: string) =>
+	const send = (route: "exec" | "query" | "v1/traces", payload: string) =>
 		Effect.gen(function* () {
 			const http = yield* HttpClient.HttpClient
 			const response = yield* http.execute(
 				HttpClientRequest.post(`${base}/${route}`).pipe(
-					HttpClientRequest.bodyText(sql, "text/plain"),
+					HttpClientRequest.bodyText(
+						payload,
+						route === "v1/traces" ? "application/json" : "text/plain",
+					),
 				),
 			)
 			return { status: response.status, body: yield* response.text }
@@ -137,7 +141,10 @@ export const startChdbWarehouse = Effect.gen(function* () {
 					reason: "server",
 					status: 400,
 					message: body,
-					...(type === undefined ? undefined : { type }),
+					...Option.match(Option.fromUndefinedOr(type), {
+						onNone: () => undefined,
+						onSome: (type) => ({ type }),
+					}),
 				})
 			}
 			const lines = Arr.filter(Str.split("\n")(body), (line) => Str.trim(line) !== "")
@@ -164,17 +171,19 @@ export const startChdbWarehouse = Effect.gen(function* () {
 		})),
 	)
 
+	const write = (route: "exec" | "v1/traces", payload: string) =>
+		send(route, payload).pipe(
+			Effect.mapError((error) => new ChdbWarehouseError({ message: error.message })),
+			Effect.flatMap(({ status, body }) =>
+				status >= 400
+					? Effect.fail(new ChdbWarehouseError({ message: Str.slice(0, 2_000)(body) }))
+					: Effect.void,
+			),
+		)
 	const warehouse: ChdbWarehouse = {
 		readCount: () => reads,
-		exec: (sql) =>
-			send("exec", sql).pipe(
-				Effect.mapError((error) => new ChdbWarehouseError({ message: error.message })),
-				Effect.flatMap(({ status, body }) =>
-					status >= 400
-						? Effect.fail(new ChdbWarehouseError({ message: Str.slice(0, 2_000)(body) }))
-						: Effect.void,
-				),
-			),
+		exec: (sql) => write("exec", sql),
+		ingestTraces: (otlp) => write("v1/traces", otlp),
 	}
 	return warehouse
 })

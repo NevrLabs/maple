@@ -27,9 +27,9 @@ import type {
 	V2InvestigationCreateSubject,
 	V2InvestigationSubject,
 } from "@maple/domain/http/v2"
-import { Effect, Match, Schema, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { InvestigationService, type ManualStarter } from "@maple/backend/services/errors/InvestigationService"
+import { Effect, Match, Schema, Array as Arr, Option } from "effect"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { InvestigationService, type ManualStarter } from "@maple/backend-errors/InvestigationService"
 import { toCamelKeys, toSnakeKeys } from "./wire-keys"
 
 const toWireSubject = Effect.fn("HttpV2Investigations.toWireSubject")(function* (
@@ -108,7 +108,10 @@ const toInternalSubject = (subject: V2InvestigationCreateSubject): Investigation
 				type: "incident",
 				incidentKind: subject.incident_kind,
 				incidentId: subject.incident_id,
-				...(subject.issue_id !== undefined ? { issueId: subject.issue_id } : undefined),
+				...Option.match(Option.fromUndefinedOr(subject.issue_id), {
+					onNone: () => undefined,
+					onSome: (issue_id) => ({ issueId: issue_id }),
+				}),
 			})
 		: new InvestigationFreeformSubject({
 				type: "freeform",
@@ -163,8 +166,14 @@ const logSubjectDecodeError = (error: InvestigationDataCorruptionError) =>
 			investigationId: error.investigationId,
 			field: error.field,
 			value: error.value,
-			...(error.incidentKind !== undefined ? { incidentKind: error.incidentKind } : undefined),
-			...(error.incidentId !== undefined ? { incidentId: error.incidentId } : undefined),
+			...Option.match(Option.fromUndefinedOr(error.incidentKind), {
+				onNone: () => undefined,
+				onSome: (incidentKind) => ({ incidentKind }),
+			}),
+			...Option.match(Option.fromUndefinedOr(error.incidentId), {
+				onNone: () => undefined,
+				onSome: (incidentId) => ({ incidentId }),
+			}),
 		}),
 	)
 
@@ -184,6 +193,7 @@ export const manualStarter = (tenant: {
 	userId: tenant.userId,
 	roles: tenant.roles,
 	permissions: tenant.permissions,
+	mayReadProbes: scopeAllows(tenant.scopes, { family: "probes", access: "read" }),
 	mayReadDataSources: scopeAllows(tenant.scopes, { family: "data_sources", access: "read" }),
 })
 
@@ -244,11 +254,12 @@ export const HttpV2InvestigationsLive = HttpApiBuilder.group(MapleApiV2, "invest
 						manualStarter(tenant),
 						new InvestigationCreateRequest({
 							subject: toInternalSubject(payload.subject),
-							...(payload.snapshot !== undefined
-								? {
-										snapshot: toInternalSnapshot(payload.snapshot),
-									}
-								: undefined),
+							...Option.match(Option.fromUndefinedOr(payload.snapshot), {
+								onNone: () => undefined,
+								onSome: (snapshot) => ({
+									snapshot: toInternalSnapshot(snapshot),
+								}),
+							}),
 						}),
 					)
 					yield* recordHttpAudit("investigation.created", {

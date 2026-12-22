@@ -14,11 +14,9 @@ import {
 } from "@maple/views/kit/Empty"
 import { Icon } from "@maple/views/kit/Icon"
 import { Spinner } from "@maple/views/kit/Spinner"
-import {
-	type CloudflareIngestPhase,
-	describeCloudflareIngestPhase,
-} from "../model/cloudflare/ingest-phase"
-import { IntegrationLinkActions, IntegrationNotConnected } from "../../../kit/InfraIntegrationParts"
+import { type CloudflareIngestPhase, describeCloudflareIngestPhase } from "../model/cloudflare/ingest-phase"
+import { IntegrationLinkActions } from "../../../kit/InfraIntegrationParts"
+import { IntegrationNotConnected } from "../../../kit/IntegrationEmpty"
 
 const isWorking = (phase: CloudflareIngestPhase): boolean =>
 	phase.kind === "discovering" || phase.kind === "collecting" || phase.kind === "backfilling"

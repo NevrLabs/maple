@@ -1,23 +1,23 @@
-import { assert, describe, it } from "@effect/vitest"
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { durableStep } from "@maple/backend/platform/durable-step"
-import { SandboxTimeoutError } from "@maple/backend/services/sandbox/contract"
-import { REPO_SANDBOX_IMPLEMENTATION } from "@maple/backend/services/sandbox/repo-mount"
+import {assert, describe, it, afterEach} from "@effect/vitest"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
+import {useFreshTestDb, cleanupTestDbs, type TestDb} from "@maple/backend-testing/test-pglite"
+import { durableStep } from "@maple/backend-platform/durable-step"
+import { SandboxTimeoutError } from "@maple/backend-security/sandbox/contract"
+import { REPO_SANDBOX_IMPLEMENTATION } from "@maple/backend-security/sandbox/repo-mount"
 import {
 	RepoSandboxService,
 	type RepoSandboxServiceApi,
-} from "@maple/backend/services/sandbox/RepoSandboxService"
+} from "@maple/backend-security/sandbox/RepoSandboxService"
 import {
 	ExecutorService,
 	type ExecutorServiceApi,
 	ExecutorServiceError,
-} from "@maple/backend/services/sandbox/ExecutorService"
+} from "@maple/backend-security/sandbox/ExecutorService"
 import { ExecutorInstall } from "@maple/domain/executor"
 import {
 	SecurityAuditStore,
 	type SecurityAuditOrgStore,
-} from "@maple/backend/services/security-audit/SecurityAuditStore"
+} from "@maple/backend-security/security-audit/SecurityAuditStore"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { OrgId as OrgIdSchema } from "@maple/domain/http"
 import { UserId } from "@maple/primitives"
@@ -47,14 +47,8 @@ import {
 	String as Str,
 } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
-import {
-	AiCredits,
-	AiCreditsUnavailable,
-	AiCreditsExhausted,
-} from "@maple/backend/services/billing/AiCredits"
-import { admissionRefusal, auditWithAgents, toSandboxStepError } from "./workflow.run"
-import { afterEach } from "@effect/vitest";
-import { cleanupTestDbs, type TestDb } from "@maple/backend/testing/test-pglite";
+import { AiCredits, AiCreditsUnavailable, AiCreditsExhausted } from "@maple/backend-core/billing/AiCredits"
+import {auditWithAgents, toSandboxStepError, admissionRefusal} from "./workflow.run"
 
 const freshDb = useFreshTestDb()
 
@@ -186,12 +180,12 @@ const unboundExecutor: ExecutorServiceApi = {
 
 /** A step service that records names and replays a recorded result, as Cloudflare does after a restart. */
 const replayingStep = (recorded: Map<string, unknown>): Cloudflare.WorkflowStep["Service"] => ({
-	do: <T>(options: Cloudflare.WorkflowTaskOptions<T, any, any>) =>
+	do: <T, E, R, RR>(options: Cloudflare.WorkflowTaskOptions<T, R, RR, E>) =>
 		Effect.suspend(() => {
 			// SAFETY: a name is only ever recorded with the value its own step produced, as in Cloudflare.
 			if (recorded.has(options.name)) return Effect.succeed(recorded.get(options.name) as T)
 			// SAFETY: alchemy's own step wrapper makes the same narrowing before it runs the Effect.
-			return (options.effect as Effect.Effect<T>).pipe(
+			return (options.effect as Effect.Effect<T, E>).pipe(
 				Effect.tap((value) => Effect.sync(() => recorded.set(options.name, value))),
 			)
 		}),
@@ -1915,8 +1909,8 @@ describe("sandbox failures across a step", () => {
 				// simulates an eviction before the hunter's `agent-cost:*` and `settle` steps complete so
 				// they run on a replay with empty in-memory state.
 				const replayStep = (evictOnFirstPass: boolean): Cloudflare.WorkflowStep["Service"] => ({
-					do: <T, E>(
-						options: Cloudflare.WorkflowTaskOptions<T, any, any, E>,
+					do: <T, E, R, RR>(
+						options: Cloudflare.WorkflowTaskOptions<T, R, RR, E>,
 					): Effect.Effect<T, E> =>
 						Effect.suspend(() => {
 							// SAFETY: a name is only ever recorded with the value its own step produced, as in Cloudflare.

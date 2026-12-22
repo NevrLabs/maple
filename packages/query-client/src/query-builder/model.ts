@@ -305,10 +305,11 @@ export const GROUP_BY_OPTIONS: Record<QueryBuilderDataSource, Array<{ label: str
 	],
 } satisfies Record<QueryBuilderDataSource, Array<{ label: string; value: string }>>
 
-const QUERY_BADGE_COLORS = ["bg-chart-1", "bg-chart-2", "bg-chart-4", "bg-chart-5", "bg-chart-3"] as const
+const QUERY_BADGE_VARIANTS = ["chart-1", "chart-2", "chart-4", "chart-5", "chart-3"] as const
 
-export function queryBadgeColor(index: number): string {
-	return QUERY_BADGE_COLORS[Num.remainder(index, QUERY_BADGE_COLORS.length)] ?? QUERY_BADGE_COLORS[0]
+/** The badge variant of a query's letter chip, in its series colour. */
+export function queryBadgeVariant(index: number): (typeof QUERY_BADGE_VARIANTS)[number] {
+	return QUERY_BADGE_VARIANTS[Num.remainder(index, QUERY_BADGE_VARIANTS.length)] ?? QUERY_BADGE_VARIANTS[0]
 }
 
 function defaultWhereClause(): string {
@@ -499,13 +500,13 @@ function applyOrGroup<A extends AttributeFilterAccumulator>(
 				value !== undefined &&
 				value !== emptyFields.get(field),
 		)
-		const map =
+		const map: "attributeFilters" | "resourceAttributeFilters" | undefined =
 			next.attributeFilters.length === 1 && next.resourceAttributeFilters.length === 0
 				? "attributeFilters"
 				: next.resourceAttributeFilters.length === 1 && next.attributeFilters.length === 0
 					? "resourceAttributeFilters"
 					: undefined
-		const filter = map === undefined ? undefined : next[map][0]
+		const filter = Option.getOrUndefined(Option.map(Option.fromUndefinedOr(map), (map) => next[map][0]))
 		if (memberWarnings.length > 0 || setsOtherField || map === undefined || filter === undefined) {
 			warnings.push(`${source} OR group ignored: only attribute filters can be OR-ed: ${label}`)
 			return filters
@@ -1604,7 +1605,9 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 
 	// Opt-in top-N series cap. Parsed from the builder's string field; a blank,
 	// zero, negative, or non-integer value disables the cap.
-	const seriesLimitRaw = query.seriesLimit === undefined ? undefined : Str.trim(query.seriesLimit)
+	const seriesLimitRaw = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(query.seriesLimit), Str.trim),
+	)
 	const seriesLimitParsed = seriesLimitRaw ? Number.parseInt(seriesLimitRaw, 10) : Number.NaN
 	const seriesLimit =
 		Number.isInteger(seriesLimitParsed) && seriesLimitParsed > 0 ? seriesLimitParsed : undefined
@@ -1906,9 +1909,10 @@ export function buildTimeseriesQuerySpec(query: QueryBuilderQueryDraftPayload): 
 			kind: "timeseries",
 			source: "metrics",
 			metric: query.aggregation as MetricsMetric,
-			...(query.spaceAggregation === undefined
-				? undefined
-				: { spaceAggregation: query.spaceAggregation }),
+			...Option.match(Option.fromUndefinedOr(query.spaceAggregation), {
+				onNone: () => undefined,
+				onSome: (spaceAggregation) => ({ spaceAggregation }),
+			}),
 			groupBy,
 			filters: specFilters,
 			bucketSeconds,

@@ -18,7 +18,7 @@ export const ListSectionHeader = <M>(
 		h.span
 			.class(
 				cn(
-					typographyClass({ size: "2xs", mono: true }),
+					typographyClass({ size: "2xs", numeric: true }),
 					options.accent === true ? "text-primary" : "text-muted-foreground",
 				),
 			)
@@ -43,6 +43,7 @@ export const ToolbarSearch = <M>(
 		size: "sm",
 		className: cn("max-w-sm", options.className),
 		placeholder: options.placeholder,
+		shortcutFocus: "search",
 		value: options.draft,
 		onInput: options.onInput,
 		onClear: options.onInput(""),

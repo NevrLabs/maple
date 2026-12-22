@@ -240,16 +240,34 @@ const CustomPlanPlate = (h: H, spend: SpendModel) => {
 	)
 }
 
-const AddOnLine = (h: H, addOn: CatalogPlan) =>
-	Typography(h, { size: "2xs", tone: "muted", as: "p" })
+/** `canAdd`: on this plan already, so the add-on can be bought on top of it here. */
+const AddOnLine = (h: H, ctx: BillingCtx, addOn: CatalogPlan, canAdd: boolean) => {
+	const isActive = addOn.customerEligibility?.status === "active"
+	return HStack(h, { gap: "2" })
 		.key(addOn.id)
 		.children(
-			addOn.customerEligibility?.status === "active" ? "Add-on active · " : "Add-on available · ",
-			addOn.name,
-			addOn.price?.amount === undefined || addOn.price.amount === null
-				? null
-				: ` +$${addOn.price.amount}/${addOn.price.interval ?? "month"}`,
+			Typography(h, { size: "2xs", tone: "muted", as: "p" }).children(
+				isActive ? "Add-on active · " : "Add-on available · ",
+				addOn.name,
+				addOn.price?.amount === undefined || addOn.price.amount === null
+					? null
+					: ` +$${addOn.price.amount}/${addOn.price.interval ?? "month"}`,
+			),
+			canAdd &&
+				!isActive &&
+				Button(
+					h,
+					{
+						variant: "outline",
+						size: "xs",
+						isLoading: ctx.model.attaching === addOn.id,
+					},
+					["Add"],
+				)
+					.attr("aria-label", `Add ${addOn.name}`)
+					.on("click", Msg.ClickedSubscribe({ planId: addOn.id })),
 		)
+}
 
 const OfferPanel = (
 	h: H,
@@ -306,7 +324,13 @@ const OfferPanel = (
 						retention === undefined ? null : ` · ${Str.toLowerCase(retention.value)} retention`,
 					),
 				addOns.length > 0 &&
-					h.div.class("mt-3 space-y-1").children(Arr.map(addOns, (addOn) => AddOnLine(h, addOn))),
+					h.div
+						.class("mt-3 space-y-1")
+						.children(
+							Arr.map(addOns, (addOn) =>
+								AddOnLine(h, ctx, addOn, isActive || options.isCustom),
+							),
+						),
 			),
 		VStack(h, { gap: "2", className: "w-full shrink-0 lg:w-44" }).children(
 			isActive
@@ -337,7 +361,12 @@ const PlanOffer = (h: H, ctx: BillingCtx, spend: SpendModel | null, customer: Bi
 	const isOnNoCardTrial = getActivePlan(customer)?.planId === TRIAL_PLAN_ID
 	const failure = failureOf(ctx.queries.plans)
 	if (failure !== null)
-		return ErrorState(h, { failure, title: "Unable to load pricing plans", variant: "row" })
+		return ErrorState(h, {
+			failure,
+			title: "Couldn't load pricing plans",
+			variant: "row",
+			onRetry: Msg.ClickedRetryCustomer(),
+		})
 	const plans = valueOf(ctx.queries.plans)
 	if (plans === null) return OfferSkeleton(h)
 	const offers = Arr.filter(plans, (plan) => plan.addOn !== true && plan.autoEnable !== true)

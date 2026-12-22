@@ -3,12 +3,12 @@ import * as Policy from "@maple/domain/policy"
 import { describe, expect, it } from "@effect/vitest"
 import { OrgId, RoleName, UserId } from "@maple/domain/http"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
-import { Env } from "@maple/backend/platform/Env"
-import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { McpOAuthService } from "@maple/backend/services/auth/McpOAuthService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { McpOAuthService } from "@maple/backend-core/auth/McpOAuthService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import { TRIAGE_AGENT_NAME } from "@maple/domain/system-agents"
 import { resolveMcpTenantContext } from "./resolve-tenant"
 
@@ -40,7 +40,7 @@ const config = (apiBaseUrl: string) =>
 	)
 
 const makeLayer = (testDb: TestDb, apiBaseUrl = "https://api.example.com") => {
-	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config(apiBaseUrl))))
+	const base = Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config(apiBaseUrl))))
 	return Layer.mergeAll(
 		McpOAuthService.layer.pipe(Layer.provide(base)),
 		ApiKeysService.layer.pipe(Layer.provide(base)),

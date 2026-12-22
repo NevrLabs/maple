@@ -9,7 +9,6 @@ import { Field, FieldLabel } from "@maple/views/kit/Field"
 import { warmAvatarTone } from "@maple/views/kit/avatar-tone"
 import { Effect, Option, Schema, String as Str } from "effect"
 import { signOutClearingSaved } from "../../../queries/persistence"
-import { AccountSectionSkeleton } from "../../../kit/AccountSkeleton"
 import { DangerRow, DangerZone } from "../../../kit/DangerZone"
 import { checkImageFile, clickFileInput, ImageDropzone, TypeToConfirmField } from "../../../kit/ImageDropzone"
 import { SaveBar } from "../../../kit/SaveBar"
@@ -17,10 +16,12 @@ import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
 import { settledWith, withUser, withUserReverified } from "./clerk-write"
 import {
 	AccountTextField,
+	accountUserFallback,
 	AccountUserTag,
 	failureToasts,
 	fieldIds,
 	ReadAccountUser,
+	RetryAccountUser,
 	stateFor,
 	successToast,
 	userOf,
@@ -61,6 +62,7 @@ export const PROFILE_ENTRY: ProfileModel = {
 }
 
 export const ProfileMessage = UiSchema.TaggedEnum({
+	ClickedRetryUser: {},
 	ChangedFirstName: { value: Schema.String },
 	ChangedLastName: { value: Schema.String },
 	ClickedSaveName: {},
@@ -176,14 +178,15 @@ type Dollar = Parameters<Extract<Impl["update"], { readonly ClickedSaveName: unk
 const DANGER_DESCRIPTION =
 	"Permanently delete your Maple account. You are removed from every organization you belong to. Organizations you own, and the telemetry in them, are not deleted: hand them over or delete them first."
 
-/** The initials in the dropzone, until avatar images are rendered. */
-const UserAvatar = (h: H, name: string) =>
+/** The picture in the dropzone, else the initials. */
+const UserAvatar = (h: H, name: string, imageUrl: string) =>
 	AvatarFallback(
 		h,
 		{
 			corners: "square",
 			fill: "muted",
 			size: "lg",
+			imageUrl,
 			className: "size-full",
 			fallbackClassName: `font-medium ${warmAvatarTone(name)}`,
 		},
@@ -209,7 +212,7 @@ const ProfileSection = (h: H, model: ProfileModel, user: AccountUser) => {
 					),
 					ImageDropzone(h, {
 						inputId: AVATAR_INPUT_ID,
-						preview: UserAvatar(h, displayName),
+						preview: UserAvatar(h, displayName, user.imageUrl),
 						isUploading: model.isSavingAvatar,
 						isDragging: model.isDragging,
 						targetLabel: "Change profile picture",
@@ -308,6 +311,7 @@ const startAvatar = ($: Dollar, file: File | null) =>
 export const profileTabImpl: Impl = {
 	init: ($) => $.set(PROFILE_ENTRY),
 	update: {
+		ClickedRetryUser: ($) => $.run(RetryAccountUser.make({})),
 		ChangedFirstName: ($, { value }) => editName($, { firstName: value }),
 		ChangedLastName: ($, { value }) => editName($, { lastName: value }),
 		ClickedSaveName: ($) => {
@@ -368,7 +372,7 @@ export const profileTabImpl: Impl = {
 	},
 	view: (h, model) => {
 		const read = userOf(h.queries)
-		if (read === null) return AccountSectionSkeleton(h)
+		if (read === null) return accountUserFallback(h, h.queries, Msg.ClickedRetryUser())
 		const user = shownUser(model, read)
 		return SettingsSections(h, [
 			ProfileSection(h, model, user),

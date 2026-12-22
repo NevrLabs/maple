@@ -13,10 +13,10 @@ import type {
 	V2MaintenanceSchedule,
 } from "@maple/domain/http/v2"
 import { MapleApiV2, paginateOffsetQuery, timestamp, V2ParameterInvalid } from "@maple/domain/http/v2"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Array as Arr, Effect, Schema, Option } from "effect"
 import { auditDiff } from "@/routes/v2/audit-changes"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
-import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
+import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
 import { fromMatchers, hasMatcher, toMatchers } from "./alert-silences.http"
 import { toCamelKeys } from "./wire-keys"
 
@@ -146,7 +146,8 @@ export const HttpV2AlertMaintenanceWindowsLive = HttpApiBuilder.group(
 						const tenant = yield* CurrentTenant.Context
 						const { matchers, schedule: rawSchedule, ...rest } = payload
 						if (matchers !== undefined) yield* requireMatcher(matchers)
-						const schedule = rawSchedule === undefined ? undefined : yield* toSchedule(rawSchedule)
+						const schedule =
+							rawSchedule === undefined ? undefined : yield* toSchedule(rawSchedule)
 						const current = yield* windows.get(tenant.orgId, params.id)
 						const updated = yield* windows.update(
 							tenant.orgId,
@@ -155,8 +156,14 @@ export const HttpV2AlertMaintenanceWindowsLive = HttpApiBuilder.group(
 							params.id,
 							new AlertMaintenanceWindowUpdateRequest({
 								...toCamelKeys(rest),
-								...(matchers === undefined ? undefined : { matchers: toMatchers(matchers) }),
-								...(schedule === undefined ? undefined : { schedule }),
+								...Option.match(Option.fromUndefinedOr(matchers), {
+									onNone: () => undefined,
+									onSome: (matchers) => ({ matchers: toMatchers(matchers) }),
+								}),
+								...Option.match(Option.fromUndefinedOr(schedule), {
+									onNone: () => undefined,
+									onSome: (schedule) => ({ schedule }),
+								}),
 							}),
 						)
 						yield* recordHttpAudit("alert_maintenance_window.updated", {

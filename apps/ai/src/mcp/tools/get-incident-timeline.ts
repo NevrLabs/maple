@@ -1,11 +1,11 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
 import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
-import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { AlertIncidentPagesService } from "@maple/backend-alerting/AlertIncidentPagesService"
+import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
 import { ErrorIncidentId, type AlertSilenceId, type OrgId } from "@maple/primitives"
-import { ErrorIssueReadModelsService } from "@maple/backend/services/errors/ErrorIssueReadModelsService"
+import { ErrorIssueReadModelsService } from "@maple/backend-errors/ErrorIssueReadModelsService"
 import {
 	ackLabel,
 	ALERT_INCIDENT_STATUSES,
@@ -170,8 +170,14 @@ const listMatching = Effect.fn("McpTool.getIncidentTimeline.listMatching")(funct
 	const inMemoryFilter = params.severity !== undefined || params.group_key !== undefined
 	const result = yield* readModels
 		.listIncidents(orgId, {
-			...(ruleId === undefined ? undefined : { ruleId }),
-			...(params.status === undefined ? undefined : { status: params.status }),
+			...Option.match(Option.fromUndefinedOr(ruleId), {
+				onNone: () => undefined,
+				onSome: (ruleId) => ({ ruleId }),
+			}),
+			...Option.match(Option.fromUndefinedOr(params.status), {
+				onNone: () => undefined,
+				onSome: (status) => ({ status }),
+			}),
 			limit: inMemoryFilter ? FILTERED_SCAN : Num.increment(params.limit),
 		})
 		.pipe(Effect.mapError(toQueryError))
@@ -236,8 +242,14 @@ export function registerGetIncidentTimelineTool(server: McpToolRegistrar) {
 						ruleId: i.ruleId,
 						ruleName: i.ruleName,
 						groupKey: i.groupKey,
-						...(i.groupLabel === undefined ? undefined : { groupLabel: i.groupLabel }),
-						...(i.labels === undefined ? undefined : { labels: i.labels }),
+						...Option.match(Option.fromUndefinedOr(i.groupLabel), {
+							onNone: () => undefined,
+							onSome: (groupLabel) => ({ groupLabel }),
+						}),
+						...Option.match(Option.fromUndefinedOr(i.labels), {
+							onNone: () => undefined,
+							onSome: (labels) => ({ labels }),
+						}),
 						signalType: i.signalType,
 						severity: i.severity,
 						status: i.status,
@@ -279,10 +291,22 @@ export function registerGetIncidentTimelineTool(server: McpToolRegistrar) {
 				...(params.incident_id !== undefined
 					? { incidentId: params.incident_id }
 					: {
-							...(params.rule_id === undefined ? undefined : { ruleId: params.rule_id }),
-							...(params.status === undefined ? undefined : { status: params.status }),
-							...(params.severity === undefined ? undefined : { severity: params.severity }),
-							...(params.group_key === undefined ? undefined : { groupKey: params.group_key }),
+							...Option.match(Option.fromUndefinedOr(params.rule_id), {
+								onNone: () => undefined,
+								onSome: (rule_id) => ({ ruleId: rule_id }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.status), {
+								onNone: () => undefined,
+								onSome: (status) => ({ status }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.severity), {
+								onNone: () => undefined,
+								onSome: (severity) => ({ severity }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.group_key), {
+								onNone: () => undefined,
+								onSome: (group_key) => ({ groupKey: group_key }),
+							}),
 						}),
 				limit: params.limit,
 				hasMore: matching.length > params.limit,
@@ -320,7 +344,12 @@ export function registerGetIncidentTimelineTool(server: McpToolRegistrar) {
 								? undefined
 								: `${formatTimestamp(inc.acknowledgedAt)} by ${inc.acknowledgedBy ?? "someone"}`,
 						],
-						["Paged", inc.pages === undefined ? undefined : formatPages(inc.pages)],
+						[
+							"Paged",
+							Option.getOrUndefined(
+								Option.map(Option.fromUndefinedOr(inc.pages), (pages) => formatPages(pages)),
+							),
+						],
 						["Notifications", silenceLine(inc)],
 						["Incident ID", inc.id],
 						["Rule ID", inc.ruleId],
@@ -346,7 +375,10 @@ export function registerGetIncidentTimelineTool(server: McpToolRegistrar) {
 					["Severity", output.severity],
 					["Group", output.groupKey],
 				],
-				...(scanNotice === undefined ? undefined : { notices: [scanNotice] }),
+				...Option.match(Option.fromUndefinedOr(scanNotice), {
+					onNone: () => undefined,
+					onSome: (scanNotice) => ({ notices: [scanNotice] }),
+				}),
 				...(output.incidents.length === 0
 					? {
 							empty: {

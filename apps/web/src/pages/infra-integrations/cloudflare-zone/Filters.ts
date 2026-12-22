@@ -16,11 +16,7 @@ import { Popover, PopoverPortal, PopoverWithTrigger } from "@maple/views/kit/Pop
 import { CACHE_STATUS_COLORS, STATUS_CLASS_COLORS } from "@maple/views/lib/cloudflare-constants"
 import { Array as Arr, Record as Rec } from "effect"
 import type { ZoneFacets } from "../model/cloudflare/data"
-import {
-	activeFilterChips,
-	type CloudflareFilters,
-	hasActiveFilters,
-} from "../model/cloudflare/filters"
+import { activeFilterChips, type CloudflareFilters, hasActiveFilters } from "../model/cloudflare/filters"
 import { FilterChipRail } from "../../../kit/FilterChipRail"
 import type { FilterKey } from "./def"
 import type { Read } from "./Breakdown"
@@ -157,7 +153,8 @@ export const FilterPopover = <M>(h: Html.H<M>, inputs: FilterInputs<M>) =>
 						),
 					),
 					PopoverPortal(h, popover, {
-						className: "max-h-[70vh] w-72 overflow-y-auto p-0",
+						padding: "none",
+						className: "max-h-[70vh] w-72 overflow-y-auto overscroll-contain",
 					}).children(FilterSidebar(h, inputs)),
 				),
 			),

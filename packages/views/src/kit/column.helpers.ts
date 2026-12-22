@@ -5,11 +5,12 @@ import { cn } from "@maple/ui/lib/utils"
 // `Column`: a cell's width in a row of flex cells (a div table's head and rows): a flexible
 // column that takes the free width over a floor (`min`), or a fixed lane (`width`).
 
-export type ColumnMin = "0" | "48" | "52" | "56" | "60" | "64"
+export type ColumnMin = "0" | "32" | "48" | "52" | "56" | "60" | "64"
 export type ColumnWidth = "28" | "36" | "44"
 
 const MIN = {
 	"0": "min-w-0",
+	"32": "min-w-32",
 	"48": "min-w-48",
 	"52": "min-w-52",
 	"56": "min-w-56",
@@ -32,8 +33,6 @@ export type ColumnBaseOptions = Readonly<{
 	shrink?: boolean
 	/** `pl-4` or `pl-6`, room from the column before it. */
 	inset?: "4" | "6"
-	/** Hidden below this breakpoint (`hidden md:block`). */
-	from?: "md"
 	className?: string
 }>
 
@@ -45,6 +44,5 @@ export const columnClass = (options: ColumnBaseOptions): string =>
 		options.shrink === false && "shrink-0",
 		options.inset === "4" && "pl-4",
 		options.inset === "6" && "pl-6",
-		options.from === "md" && "hidden md:block",
 		options.className,
 	)

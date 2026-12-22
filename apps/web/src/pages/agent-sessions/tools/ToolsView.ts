@@ -135,10 +135,10 @@ const Toolbar = (h: H, { props, model, queries }: ViewData) => {
 
 const Loading = (h: H) =>
 	VStack(h, { gap: "5", className: "pt-3" }).children(
-		Skeleton(h, { className: "mx-6 h-8 max-w-2xl" }),
+		Skeleton(h, { className: "mx-(--page-gutter) h-8 max-w-2xl" }),
 		MetricStripLoading(h),
-		Skeleton(h, { className: "mx-6 h-56" }),
-		Skeleton(h, { className: "mx-6 h-80" }),
+		Skeleton(h, { className: "mx-(--page-gutter) h-56" }),
+		Skeleton(h, { className: "mx-(--page-gutter) h-80" }),
 	)
 
 const Loaded = (h: H, data: ViewData, totals: TotalsResult, window: AgentWindow, theme: ThemeColors) => {
@@ -174,7 +174,7 @@ const Loaded = (h: H, data: ViewData, totals: TotalsResult, window: AgentWindow,
 							noun: "agent tool calls",
 							purpose: "See every tool your AI agents call, with volume, latency and failures.",
 							guideDocs: "agentSessions",
-							className: "px-6 py-16",
+							className: "px-(--page-gutter) py-16",
 						}),
 					),
 				]
@@ -241,6 +241,7 @@ const Loaded = (h: H, data: ViewData, totals: TotalsResult, window: AgentWindow,
 							!AsyncResult.isSuccess(queries.breakdowns) &&
 							failureOf(queries.breakdowns) === undefined,
 						failure: failureOf(queries.breakdowns),
+						onRetry: ToolsMessage.ClickedReload(),
 						isWaiting,
 						nowMs: window.nowMs,
 						timeZone,
@@ -283,6 +284,7 @@ export const ToolsView = (h: H, data: ViewData) => {
 					pickerId: "agent-tools-time-range",
 					search: props.search,
 					window,
+					timeZone: props.context.timeZone,
 					isReloading: model.isReloading,
 					isFailed: false,
 					onReset: ToolsMessage.ClickedResetTimeRange(),

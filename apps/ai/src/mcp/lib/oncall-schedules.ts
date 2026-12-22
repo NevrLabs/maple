@@ -25,8 +25,8 @@ import type {
 	OnCallPersonRow,
 	OnCallScheduleRow,
 	OnCallShiftRow,
-} from "@maple/domain/mcp-outputs"
-import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
+} from "@maple/mcp-outputs"
+import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
 import { McpInvalidInputError } from "../tools/types"
 import { toMcpHttpError } from "./map-http-error"
 import * as P from "./params"

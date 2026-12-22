@@ -241,19 +241,15 @@ export function resolvePlanetscaleDatabase(region: MapleRegion = DEFAULT_MAPLE_R
 	return `maple${regionSuffix(region)}`
 }
 
-/** Which worker is binding `MAPLE_DB`. prd gives background cron workers their own Hyperdrive config — see docs/infra.md. */
+/** Which worker is binding `MAPLE_DB`. prd gives background cron workers their own Hyperdrive config: see docs/infra.md. */
 export type MapleDbConsumer = "api" | "ai" | "alerting" | "pollers" | "security-audit" | "chat-bot"
 
 /** Dashboard-managed Hyperdrive config ids for the `"ref"` mode (US prd). Not secrets. */
 export function resolveHyperdriveRefId(stage: MapleStage, consumer: MapleDbConsumer): string | undefined {
 	switch (stage.kind) {
 		case "prd":
-			// Their `origin_connection_limit`s SUM against `main`'s `max_connections`.
-			// TODO(ai-worker): create a dedicated `maple-ai-prd` config before maple-ai
-			// serves prd traffic; sharing api's pool starves api.
-			// `pollers` deliberately shares `maple-alerting-prd` with `alerting` (it was split
-			// out of `apps/alerting` and keeps the same total cron pool budget) until a dedicated
-			// `maple-pollers-prd` Hyperdrive config is provisioned in the Cloudflare dashboard.
+			// Their `origin_connection_limit`s SUM against `main`'s `max_connections`. `ai` shares api's
+			// pool and `pollers` shares alerting's.
 			return consumer === "alerting" || consumer === "pollers"
 				? "f473167201af4d2cae494f9989f1d742" // `maple-alerting-prd`
 				: "ad4c487838594b89810b23e5fb14e129" // `maple-prd`

@@ -606,6 +606,8 @@ export const PullRequestCommentJob = Schema.Struct({
 	/** GitHub's `author_association`: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, ... */
 	authorAssociation: Schema.String,
 	body: Schema.String,
+	/** Command parsed from the complete comment before queue truncation, if present. */
+	command: Schema.optionalKey(Schema.Literals(["ask", "review", "fix"])),
 	url: Schema.String,
 	path: Schema.optionalKey(Schema.String),
 	line: Schema.optionalKey(Schema.Number),
@@ -822,6 +824,8 @@ export const RuleSuiteScanJob = Schema.Struct({
 	provider: VcsProviderId,
 	externalInstallationId: Schema.String,
 	afterRepositoryId: Schema.optionalKey(VcsRepositoryId),
+	/** How many times this batch was retried after a provider rate limit. */
+	attempt: Schema.optionalKey(Schema.Number),
 })
 export type RuleSuiteScanJob = typeof RuleSuiteScanJob.Type
 

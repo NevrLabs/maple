@@ -3,27 +3,31 @@
  * and remaining periodic batch ticks. Kept apart from `./worker.ts` so the backend graph loads
  * lazily on the first wake/fire rather than at Worker startup or deploy plan time.
  */
-import { AlertsService, type AlertSchedulerLane } from "@maple/backend/services/alerts/AlertsService"
-import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
-import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
-import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
-import { AlertMemberNotifier } from "@maple/backend/services/alerts/AlertMemberNotifier"
-import { SmartAlertsNotifier } from "@maple/backend/services/alerts/SmartAlertsNotifier"
-import { SmartAlertsShadowService } from "@maple/backend/services/alerts/SmartAlertsShadowService"
+import { CostBudgetSourceLive } from "@maple/backend-cost/CostBudgetSource"
+import { InvestigationAlertHooksLive } from "@maple/backend-alerting/InvestigationAlertHooksLive"
+import { AlertDeliveryService } from "@maple/backend-alerting/AlertDeliveryService"
+import { AlertsService, type AlertSchedulerLane } from "@maple/backend-alerting/AlertsService"
+import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
+import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
+import { AnomalyAlertSource } from "@maple/backend-alerting/anomaly/AnomalyAlertSource"
+import { AlertMemberNotifier } from "@maple/backend-alerting/AlertMemberNotifier"
+import { SmartAlertsNotifier } from "@maple/backend-alerting/SmartAlertsNotifier"
+import { SmartAlertsShadowService } from "@maple/backend-alerting/SmartAlertsShadowService"
 import {
 	listAlertingSeedTriggers,
 	listOverdueAiAlertingTriggers,
-} from "@maple/backend/services/alerts/alerting-cluster"
-import { withManagedReadCircuit } from "@maple/backend/services/warehouse/managed-read-circuit"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
+} from "@maple/backend-alerting/alerting-cluster"
+import { withManagedReadCircuit } from "@maple/backend-core/warehouse/managed-read-circuit"
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import {
 	AlertingClusterWake,
 	type AlertingClusterTrigger,
 	type AlertingClusterWakeApi,
-} from "@maple/backend/platform/cluster-wake"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { Env } from "@maple/backend/platform/Env"
+} from "@maple/backend-platform/cluster-wake"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { Env } from "@maple/backend-platform/Env"
+import { WarehouseConfig } from "@maple/backend-platform/WarehouseConfig"
 import {
 	ApnsPrivateKey,
 	GithubAppClientSecret,
@@ -32,36 +36,36 @@ import {
 	LinearOAuthClientSecret,
 	StatusDomainsApiToken,
 } from "@maple/infra/secrets"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
-import { EscalationService } from "@maple/backend/services/alerts/EscalationService"
-import { AlertFlowRunner } from "@maple/backend/services/alerts/AlertFlowRunner"
-import { FixVerificationTickService } from "@maple/backend/services/errors/FixVerificationTickService"
-import { IncidentClassifier } from "@maple/backend/services/errors/IncidentClassifier"
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
-import { ServiceMapRollupService } from "@maple/backend/services/service-map/ServiceMapRollupService"
-import { StatusPageCustomDomainsService } from "@maple/backend/services/status-pages/StatusPageCustomDomainsService"
-import { StatusPagePublisher } from "@maple/backend/services/status-pages/StatusPagePublisher"
-import { StatusPageReconciler } from "@maple/backend/services/status-pages/StatusPageReconciler"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
+import { EscalationService } from "@maple/backend-alerting/EscalationService"
+import { AlertFlowRunner } from "@maple/backend-alerting/AlertFlowRunner"
+import { FixVerificationTickService } from "@maple/backend-errors/FixVerificationTickService"
+import { IncidentClassifier } from "@maple/backend-errors/IncidentClassifier"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
+import { ServiceMapRollupService } from "@maple/backend-observability/service-map/ServiceMapRollupService"
+import { StatusPageCustomDomainsService } from "@maple/backend-alerting/status-pages/StatusPageCustomDomainsService"
+import { StatusPagePublisher } from "@maple/backend-alerting/status-pages/StatusPagePublisher"
+import { StatusPageReconciler } from "@maple/backend-alerting/status-pages/StatusPageReconciler"
 import {
 	type StatusPageBindings,
 	StatusPageStore,
-} from "@maple/backend/services/status-pages/StatusPageStore"
-import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
-import { makeScheduledTicks } from "@maple/backend/platform/scheduled-tick"
-import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
+} from "@maple/backend-alerting/status-pages/StatusPageStore"
+import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
+import { makeScheduledTicks } from "@maple/backend-platform/scheduled-tick"
+import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
 import {
 	EmailSender,
 	type EmailSenderClient,
 	type MapleDbConnection,
 	type ObjectStore,
 	SourceMapReadBucket,
-} from "@maple/backend/platform/bindings"
+} from "@maple/backend-platform/bindings"
 import {
 	StackSymbolicator,
 	type StackSymbolicatorApi,
-} from "@maple/backend/services/sourcemaps/StackSymbolicator"
-import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend/platform/chat-sessions"
-import { envPorts } from "@maple/backend/platform/env-ports-worker"
+} from "@maple/backend-errors/sourcemaps/StackSymbolicator"
+import { type ChatSessionNamespace, chatSessionsLayerIfBound } from "@maple/backend-platform/chat-sessions"
+import { envPorts } from "@maple/backend-platform/env-ports-worker"
 import type {
 	AlertDestinationId,
 	AlertFlowRunId,
@@ -70,9 +74,9 @@ import type {
 	OrgId,
 	StatusPageId,
 } from "@maple/primitives"
-import { Cause, Clock, Effect, Exit, Layer, Number as Num, Option, Record as Rec } from "effect"
+import { Cause, Clock, Effect, Layer, Number as Num, Option, Record as Rec } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { isLaneOf, scheduleFor, type TickLane } from "./schedule.ts"
+import { deadlineFor, isLaneOf, scheduleFor, type LaneDeadline, type TickLane } from "./schedule.ts"
 import type { AlertingWorkerEnv } from "./worker.ts"
 
 /**
@@ -127,7 +131,13 @@ const baseLayer = (
 	clusterWake: Option.Option<AlertingClusterWakeApi> = Option.none(),
 ) => {
 	const dbConnection = layerMapleDbConnection(env)
-	const base = Layer.mergeAll(Env.layer, DatabasePgLive, EdgeCacheServiceLive, FetchHttpClient.layer).pipe(
+	const base = Layer.mergeAll(
+		Env.layer,
+		WarehouseConfig.layer,
+		DatabasePgLive,
+		EdgeCacheServiceLive,
+		FetchHttpClient.layer,
+	).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
 				dbConnection,
@@ -151,24 +161,25 @@ const laneLayerFactories = (
 ) => {
 	const { dbConnection, base } = baseLayer(env, email, chatSessions, clusterWake)
 	const wakeLayer = clusterWakeLayerIfBound(clusterWake)
+	const alertLane = () =>
+		Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
+			Layer.provideMerge(CostBudgetSourceLive),
+			Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+			Layer.provideMerge(base),
+			Layer.provideMerge(wakeLayer),
+			Layer.provideMerge(dbConnection),
+		)
+	const baseLane = () => base.pipe(Layer.provideMerge(dbConnection))
 	return {
-		alert: () =>
-			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
-				Layer.provide(base),
-				Layer.provideMerge(wakeLayer),
-				Layer.provideMerge(dbConnection),
-			),
-		alert_long_query: () =>
-			Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-				Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
-				Layer.provide(base),
-				Layer.provideMerge(wakeLayer),
-				Layer.provideMerge(dbConnection),
-			),
+		ai_outbox_wake: baseLane,
+		alert: alertLane,
+		alert_long_query: alertLane,
 		error: () =>
 			Layer.mergeAll(
-				ErrorsService.layer.pipe(Layer.provide(stackSymbolicatorIfBound(symbolicator))),
+				ErrorsService.layer.pipe(
+					Layer.provideMerge(InvestigationAlertHooksLive),
+					Layer.provide(stackSymbolicatorIfBound(symbolicator)),
+				),
 				IncidentClassifier.layer,
 			).pipe(
 				Layer.provide(Layer.mergeAll(LinearOAuthClientSecret.layer, GithubAppSecretsLive)),
@@ -178,7 +189,7 @@ const laneLayerFactories = (
 		status_pages: () =>
 			statusPagesLayerIfBound(statusPages).pipe(
 				Layer.provide(StatusDomainsApiToken.layer),
-				Layer.provide(base),
+				Layer.provideMerge(base),
 				Layer.provideMerge(wakeLayer),
 				Layer.provideMerge(dbConnection),
 			),
@@ -187,12 +198,16 @@ const laneLayerFactories = (
 				AnomalyDetectionService.layer,
 				AnomalyAlertSource.layer,
 				IncidentClassifier.layer,
-			).pipe(Layer.provide(base), Layer.provideMerge(wakeLayer), Layer.provideMerge(dbConnection)),
+			).pipe(Layer.provideMerge(base), Layer.provideMerge(wakeLayer), Layer.provideMerge(dbConnection)),
 		service_map_rollup: () =>
-			ServiceMapRollupService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
+			ServiceMapRollupService.layer.pipe(Layer.provideMerge(base), Layer.provideMerge(dbConnection)),
 		maintenance_windows: () =>
-			AlertMaintenanceWindowsService.layer.pipe(Layer.provide(base), Layer.provideMerge(dbConnection)),
-		cluster_reconcile: () => base.pipe(Layer.provideMerge(dbConnection)),
+			AlertMaintenanceWindowsService.layer.pipe(
+				Layer.provideMerge(base),
+				Layer.provideMerge(dbConnection),
+			),
+		cluster_reconcile: () =>
+			SmartAlertsShadowService.layer.pipe(Layer.provideMerge(base), Layer.provideMerge(dbConnection)),
 	}
 }
 
@@ -233,12 +248,16 @@ const schedulerTick = (lane: AlertSchedulerLane, spanKey: string) =>
 		}),
 	)
 
-const wakeOverdueAiOutbox = Effect.gen(function* () {
+/**
+ * The one-minute safety net for work apps/ai writes: it cannot bind this Worker, so without this
+ * sweep a missed wake waits for the hourly `cluster_reconcile`.
+ */
+const aiOutboxWakeTick = Effect.gen(function* () {
 	const wake = yield* Effect.serviceOption(AlertingClusterWake)
-	const database = yield* Effect.serviceOption(Database)
-	if (Option.isNone(wake) || Option.isNone(database)) return
+	if (Option.isNone(wake)) return
+	const database = yield* Database
 	const now = yield* Clock.currentTimeMillis
-	const triggers = yield* database.value.execute((db) => listOverdueAiAlertingTriggers(db, now))
+	const triggers = yield* database.execute((db) => listOverdueAiAlertingTriggers(db, now))
 	if (triggers.length === 0) return
 	yield* Effect.forEach(
 		triggers,
@@ -269,13 +288,7 @@ const wakeOverdueAiOutbox = Effect.gen(function* () {
 )
 
 const errorTick = makeTick(
-	ErrorsService.use((errors) => errors.runTick).pipe(
-		Effect.onExit((exit) =>
-			Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)
-				? Effect.void
-				: Effect.interruptible(wakeOverdueAiOutbox),
-		),
-	),
+	ErrorsService.use((errors) => errors.runTick),
 	"error",
 	(result) => ({
 		orgsProcessed: result.orgsProcessed,
@@ -389,8 +402,18 @@ const statusPagesTick = Effect.gen(function* () {
 
 const clusterReconcileNoopTick = Effect.void
 
+const smartAlertsUnscoredTick = makeTick(
+	SmartAlertsShadowService.use((shadow) => shadow.settleUnscored),
+	"smart_alerts_unscored",
+	(result) =>
+		result.closedFor > 0
+			? { smartAlertsUnscoredOrgs: result.orgs, smartAlertsClosedForOrgs: result.closedFor }
+			: undefined,
+)
+
 /** Every periodic cron tick the alerting Worker still runs, by name. */
-const scheduledTicks = {
+export const scheduledTicks = {
+	aiOutboxWake: aiOutboxWakeTick,
 	alert: schedulerTick("standard", "scheduler"),
 	alertLongQuery: schedulerTick("long_query", "scheduler_long_query"),
 	anomaly: anomalyTick,
@@ -399,6 +422,7 @@ const scheduledTicks = {
 	serviceMapRollup: serviceMapRollupTick,
 	statusPages: statusPagesTick,
 	clusterReconcile: clusterReconcileNoopTick,
+	smartAlertsUnscored: smartAlertsUnscoredTick,
 }
 
 export type ScheduledTickName = keyof typeof scheduledTicks
@@ -414,6 +438,7 @@ export const tickProgramsFrom = <R>(
 ): ScheduledTickPrograms<R> => Rec.map(scheduledTicks, (_, name) => make(name))
 
 const LANE_TICKS = {
+	ai_outbox_wake: ["aiOutboxWake"],
 	alert: ["alert"],
 	alert_long_query: ["alertLongQuery"],
 	error: ["error"],
@@ -421,7 +446,7 @@ const LANE_TICKS = {
 	anomaly: ["anomaly"],
 	service_map_rollup: ["serviceMapRollup"],
 	maintenance_windows: ["maintenanceWindows"],
-	cluster_reconcile: ["clusterReconcile"],
+	cluster_reconcile: ["clusterReconcile", "smartAlertsUnscored"],
 } as const satisfies Record<TickLane, ReadonlyArray<ScheduledTickName>>
 
 const laneProgram =
@@ -436,7 +461,7 @@ const laneProgram =
 const withLaneDeadline = <R>(
 	cron: string,
 	lane: TickLane,
-	deadline: `${number} ${"seconds" | "minutes"}`,
+	deadline: LaneDeadline,
 	effect: Effect.Effect<void, never, R>,
 ): Effect.Effect<void, never, R> =>
 	effect.pipe(
@@ -464,7 +489,7 @@ export const selectLaneProgram = <R>(
 			Effect.annotateLogs({ cron, lane }),
 		)
 	}
-	return withLaneDeadline(cron, lane, schedule.deadline, laneProgram(lane)(ticks))
+	return withLaneDeadline(cron, lane, deadlineFor(schedule, lane), laneProgram(lane)(ticks))
 }
 
 // ── Single-target Effect Cluster handlers (each owns its own DB pool scope) ──────────────────
@@ -552,6 +577,11 @@ export const runAlertFlowWake = (
 		Effect.provide(layerAlertFlowWake(deps)),
 	)
 
+/** What a drain needs: destinations, chat and phones, without rule evaluation or the warehouse. */
+export const layerAlertDeliveryWake = AlertDeliveryService.layer.pipe(
+	Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
+)
+
 export const runAlertDeliveryWake = (
 	deps: AlertingClusterEnvDeps,
 	orgId: OrgId,
@@ -559,10 +589,8 @@ export const runAlertDeliveryWake = (
 ) =>
 	runWake(
 		deps,
-		Layer.mergeAll(AlertsService.layer, IncidentClassifier.layer).pipe(
-			Layer.provide(Layer.mergeAll(ApnsPrivateKey.layer, LinearOAuthClientSecret.layer)),
-		),
-		AlertsService.use((alerts) => alerts.drainDestination(orgId, destinationId)),
+		layerAlertDeliveryWake,
+		AlertDeliveryService.use((delivery) => delivery.drainDestination(orgId, destinationId)),
 	)
 
 export const runAlertMemberDeliveryWake = (deps: AlertingClusterEnvDeps, orgId: OrgId) =>
@@ -611,7 +639,7 @@ export type SeedAlertingCluster = (triggers: ReadonlyArray<AlertingClusterTrigge
 const runLane = (
 	cron: string,
 	lane: TickLane,
-	deadline: `${number} ${"seconds" | "minutes"}`,
+	deadline: LaneDeadline,
 	env: AlertingWorkerEnv,
 	email: Option.Option<EmailSenderClient>,
 	chatSessions: ChatSessionNamespace,
@@ -622,17 +650,19 @@ const runLane = (
 ) => {
 	const runWith = <L extends TickLane, R, E>(
 		l: L,
-		layer: Layer.Layer<R | MapleDbConnection, E>,
+		layer: Layer.Layer<R | MapleDbConnection | Layer.Success<typeof EdgeCacheServiceLive>, E>,
 		ticks: { readonly [K in (typeof LANE_TICKS)[L][number]]: Effect.Effect<void, never, NoInfer<R>> },
 	) =>
 		withPgConnectionScope(
 			withLaneDeadline(cron, l, deadline, withManagedReadCircuit(laneProgram(l)(ticks))),
 		).pipe(
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide(Layer.merge(layer, EdgeCacheServiceLive)),
+			Effect.provide(layer),
 		)
 	const layers = laneLayerFactories(env, email, chatSessions, statusPages, symbolicator, clusterWake)
 	switch (lane) {
+		case "ai_outbox_wake":
+			return runWith(lane, layers.ai_outbox_wake(), scheduledTicks)
 		case "alert":
 			return runWith(lane, layers.alert(), scheduledTicks)
 		case "alert_long_query":
@@ -649,6 +679,7 @@ const runLane = (
 			return runWith(lane, layers.maintenance_windows(), scheduledTicks)
 		case "cluster_reconcile":
 			return runWith(lane, layers.cluster_reconcile(), {
+				smartAlertsUnscored: scheduledTicks.smartAlertsUnscored,
 				clusterReconcile:
 					seedCluster === undefined
 						? Effect.void
@@ -702,7 +733,7 @@ export const runScheduled = (
 	return runLane(
 		cron,
 		lane,
-		schedule.deadline,
+		deadlineFor(schedule, lane),
 		env,
 		email,
 		chatSessions,

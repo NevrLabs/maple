@@ -1,5 +1,5 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Effect, Schema, Array as Arr } from "effect"
+import { Effect, Schema, Array as Arr, Option } from "effect"
 import {
 	MCP_PANEL_TYPES,
 	MCP_VISUALIZATIONS,
@@ -16,7 +16,7 @@ import {
 	optionalDataSourceJson,
 	optionalJsonText,
 	toDashboardRow,
-	withDashboardMutation,
+	withDashboardMutationResult,
 	type DashboardWidget,
 } from "../lib/dashboard-mutations"
 import { buildRawSqlDataSource, validateRawSql, withScalarReduction } from "../lib/raw-sql-widget"
@@ -37,8 +37,14 @@ const TOOL = "add_dashboard_widget"
 const invalid = (message: string, example?: string, parameter?: string) =>
 	new McpInvalidInputError({
 		message,
-		...(example === undefined ? undefined : { example }),
-		...(parameter === undefined ? undefined : { parameter }),
+		...Option.match(Option.fromUndefinedOr(example), {
+			onNone: () => undefined,
+			onSome: (example) => ({ example }),
+		}),
+		...Option.match(Option.fromUndefinedOr(parameter), {
+			onNone: () => undefined,
+			onSome: (parameter) => ({ parameter }),
+		}),
 	})
 
 export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
@@ -170,21 +176,15 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 						'{ "panel_type": "table", "sql": "SELECT ..." }',
 					)
 				}
-				const sqlError = validateRawSql(sql)
-				if (sqlError) {
-					return yield* invalid(
-						sqlError,
-						"SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
-					)
-				}
 				const displayType = display_type ?? panel.rawSqlDisplayType
 				dataSource = buildRawSqlDataSource({
 					visualization: panel.visualization,
 					sql,
 					displayType,
-					...(granularity_seconds === undefined
-						? undefined
-						: { granularitySeconds: granularity_seconds }),
+					...Option.match(Option.fromUndefinedOr(granularity_seconds), {
+						onNone: () => undefined,
+						onSome: (granularity_seconds) => ({ granularitySeconds: granularity_seconds }),
+					}),
 				})
 			} else if (funnelDefinition !== undefined && !data_source_json) {
 				if (panel.visualization !== "funnel") {
@@ -243,16 +243,6 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 					? { ...decodedDisplay, chartId: panel.chartId }
 					: decodedDisplay
 
-			const renderIssues = validateWidgetRenderability({
-				widget: { visualization: panel.visualization, dataSource, display },
-				panelType: panel.panelType,
-			})
-			if (renderIssues.fatal.length > 0) {
-				return yield* invalid(
-					`This widget cannot render as configured (it was NOT saved):\n${formatRenderIssues({ fatal: renderIssues.fatal, warnings: [] })}`,
-				)
-			}
-
 			// Reject clauses the query engine can't honor BEFORE persisting, so a
 			// mis-scoped widget (dropped filter / group-by) can never be saved
 			// silently. Raw-SQL widgets short-circuit (no query-builder warnings).
@@ -268,39 +258,66 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 
 			const newId = widget_id ?? generateWidgetId()
 
-			const dashboard = yield* withDashboardMutation(dashboard_id, TOOL, (existingWidgets) =>
-				Effect.gen(function* () {
-					if (Arr.some(existingWidgets, (w) => w.id === newId)) {
-						return yield* invalid(
-							`Widget id "${newId}" already exists on dashboard ${dashboard_id}. To change that widget use update_dashboard_widget widget_id="${newId}" (title, chart_id or patch_json for a partial edit); to add another, pass a different widget_id or omit it.`,
-							undefined,
-							"widget_id",
-						)
-					}
+			const { dashboard, result: renderWarnings } = yield* withDashboardMutationResult(
+				dashboard_id,
+				TOOL,
+				(existingWidgets, existingDashboard) =>
+					Effect.gen(function* () {
+						const variableNames = Arr.map(existingDashboard.variables ?? [], (v) => v.name)
+						if (useRawSql) {
+							const sqlError = validateRawSql(sql, { variableNames })
+							if (sqlError !== null) {
+								return yield* invalid(
+									sqlError,
+									"SELECT count() FROM logs WHERE $__orgFilter AND $__timeFilter(Timestamp)",
+								)
+							}
+						}
+						const renderIssues = validateWidgetRenderability({
+							widget: { visualization: panel.visualization, dataSource, display },
+							panelType: panel.panelType,
+							variableNames,
+						})
+						if (renderIssues.fatal.length > 0) {
+							return yield* invalid(
+								`This widget cannot render as configured (it was NOT saved):\n${formatRenderIssues({ fatal: renderIssues.fatal, warnings: [] })}`,
+							)
+						}
 
-					const layout =
-						explicitLayout ??
-						(() => {
-							// Keyed off the panel type, not the visualization: a gauge
-							// carries an `mcpWidth` override that `"chart"` would lose.
-							const size = defaultSizeForPanelType(panel.panelType)
-							const position = findNextWidgetPosition(existingWidgets, size.w)
-							return { ...position, w: size.w, h: size.h }
-						})()
+						if (Arr.some(existingWidgets, (w) => w.id === newId)) {
+							return yield* invalid(
+								`Widget id "${newId}" already exists on dashboard ${dashboard_id}. To change that widget use update_dashboard_widget widget_id="${newId}" (title, chart_id or patch_json for a partial edit); to add another, pass a different widget_id or omit it.`,
+								undefined,
+								"widget_id",
+							)
+						}
 
-					const widget: DashboardWidget = {
-						id: newId,
-						visualization: panel.visualization,
-						dataSource,
-						display,
-						layout,
-						// Absent unless asked for: the key must not exist at all, so the
-						// widget reads as "follows the dashboard range".
-						...(timeRange ? { timeRange } : undefined),
-					}
+						const layout =
+							explicitLayout ??
+							(() => {
+								// Keyed off the panel type, not the visualization: a gauge
+								// carries an `mcpWidth` override that `"chart"` would lose.
+								const size = defaultSizeForPanelType(panel.panelType)
+								const position = findNextWidgetPosition(existingWidgets, size.w)
+								return { ...position, w: size.w, h: size.h }
+							})()
 
-					return [...existingWidgets, widget]
-				}),
+						const widget: DashboardWidget = {
+							id: newId,
+							visualization: panel.visualization,
+							dataSource,
+							display,
+							layout,
+							// Absent unless asked for: the key must not exist at all, so the
+							// widget reads as "follows the dashboard range".
+							...(timeRange ? { timeRange } : undefined),
+						}
+
+						return {
+							widgets: [...existingWidgets, widget],
+							result: renderIssues.warnings,
+						}
+					}),
 			)
 
 			const added = dashboard.widgets.find((w) => w.id === newId)
@@ -319,18 +336,19 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 				...(validation.ran ? { validation } : undefined),
 				panelType: panel.panelType,
 				visualization: panel.visualization,
-				...(added === undefined
-					? undefined
-					: {
-							layout: {
-								x: added.layout.x,
-								y: added.layout.y,
-								w: added.layout.w,
-								h: added.layout.h,
-							},
-						}),
+				...Option.match(Option.fromUndefinedOr(added), {
+					onNone: () => undefined,
+					onSome: (added) => ({
+						layout: {
+							x: added.layout.x,
+							y: added.layout.y,
+							w: added.layout.w,
+							h: added.layout.h,
+						},
+					}),
+				}),
 				...(timeRange ? { widgetTimeRange: timeRange } : undefined),
-				renderWarnings: [...renderIssues.warnings],
+				renderWarnings: [...renderWarnings],
 			}
 		}),
 		render: (output) => {
@@ -348,15 +366,22 @@ export function registerAddDashboardWidgetTool(server: McpToolRegistrar) {
 						["Panel type", `${output.panelType} (visualization: ${output.visualization})`],
 						[
 							"Time range",
-							pinned === undefined
-								? undefined
-								: `pinned to ${pinned.type === "relative" ? `last ${pinned.value}` : `${pinned.startTime} to ${pinned.endTime}`} (not the dashboard's)`,
+							Option.getOrUndefined(
+								Option.map(
+									Option.fromUndefinedOr(pinned),
+									(pinned) =>
+										`pinned to ${pinned.type === "relative" ? `last ${pinned.value}` : `${pinned.startTime} to ${pinned.endTime}`} (not the dashboard's)`,
+								),
+							),
 						],
 						[
 							"Layout",
-							output.layout === undefined
-								? undefined
-								: `x=${output.layout.x} y=${output.layout.y} w=${output.layout.w} h=${output.layout.h}`,
+							Option.getOrUndefined(
+								Option.map(
+									Option.fromUndefinedOr(output.layout),
+									(layout) => `x=${layout.x} y=${layout.y} w=${layout.w} h=${layout.h}`,
+								),
+							),
 						],
 						["Total widgets", output.dashboard.widgetCount],
 					]),

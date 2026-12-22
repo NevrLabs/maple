@@ -6,7 +6,7 @@ import { Option, String as Str } from "effect"
 import { prettyJson, tryParseJson } from "../../lib/display-text"
 import { badgeVariants } from "../badge.styles"
 import { CopyButtonView } from "../CopyButton"
-import { Icon } from "../Icon"
+import { DisclosureChevron } from "../DisclosureChevron"
 import { CappedCode } from "../logs/LogMessage"
 import { RedactedChip, RedactedText, RemovedChip } from "../RedactedValue"
 import {
@@ -51,7 +51,7 @@ export const CopyableValue = (
 }
 
 const SELECTABLE_COPY_CLASS =
-	"-my-1 ml-1 size-5 shrink-0 align-middle opacity-0 transition-opacity group-hover/sel:opacity-100 group-hover/attr:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 sm:size-5"
+	"-my-1 ml-1 size-5 shrink-0 align-middle opacity-0 group-hover/sel:opacity-100 group-hover/attr:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 sm:size-5"
 
 /** Selectable text with a trailing copy button for the whole value. */
 const SelectableValue = <const C extends View.Children<AttributesPanelMessage>>(
@@ -71,7 +71,7 @@ const SelectableValue = <const C extends View.Children<AttributesPanelMessage>>(
 	)
 
 const JSON_COPY_CLASS =
-	"absolute top-1 right-1 border-border-subtle bg-surface-float opacity-0 backdrop-blur-sm transition-opacity focus-visible:opacity-100 group-hover/json:opacity-100 pointer-coarse:opacity-100"
+	"absolute top-1 right-1 border-border-subtle bg-surface-float opacity-0 backdrop-blur-sm focus-visible:opacity-100 group-hover/json:opacity-100 pointer-coarse:opacity-100"
 
 /** `CollapsibleJsonValue`: an 80-char preview that expands into highlighted, copyable JSON. */
 const JsonValue = (h: H, model: AttributesPanelModel, id: string, value: string) => {
@@ -86,10 +86,7 @@ const JsonValue = (h: H, model: AttributesPanelModel, id: string, value: string)
 			})
 			.on("click", AttributesPanelMessage.ToggledCollapsible({ key: `json:${id}`, defaultOpen: false }))
 			.children(
-				Icon(h, "ChevronRightIcon", {
-					size: 12,
-					className: cn("shrink-0 mt-0.5 transition-transform", isExpanded && "rotate-90"),
-				}),
+				DisclosureChevron(h, { isOpen: isExpanded, size: 12, className: "mt-0.5" }),
 				isExpanded
 					? h.span.class("text-muted-foreground").children("JSON")
 					: h.span.children(preview),
@@ -161,7 +158,12 @@ export type RowContext = Readonly<{
 }>
 
 const FILTER_ACTIONS_CLASS =
-	"ml-2 inline-flex items-center gap-1 align-middle opacity-0 transition-opacity group-hover/attr:opacity-100 group-focus-within/attr:opacity-100 pointer-coarse:opacity-100"
+	"ml-2 inline-flex items-center gap-1 align-middle opacity-0 group-hover/attr:opacity-100 group-focus-within/attr:opacity-100 pointer-coarse:opacity-100"
+
+export type AttributeRowOptions = Readonly<{
+	displayValue?: string | undefined
+	plainKey?: boolean | undefined
+}>
 
 /** The key (copyable) and its value (JSON, commit SHA or selectable text), plus filters. */
 export const AttributeRow = (
@@ -170,6 +172,7 @@ export const AttributeRow = (
 	attrKey: string,
 	value: string,
 	displayKey?: string,
+	options?: AttributeRowOptions,
 ) => {
 	const { model, source } = context
 	const id = `${context.idPrefix}:${attrKey}`
@@ -183,6 +186,7 @@ export const AttributeRow = (
 			label: `${negated ? "Exclude" : "Filter by"} ${attrKey} = ${value}`,
 			text: negated ? "Exclude" : "Filter",
 		}).on("click", AttributesPanelMessage.ClickedFilter({ source, key: attrKey, value, negated }))
+	const visibleValue = options?.displayValue ?? value
 	const valueView = isRemoved
 		? RemovedChip(h)
 		: Option.isSome(hidden)
@@ -200,13 +204,13 @@ export const AttributeRow = (
 								label: attrKey,
 								// A 4KB db.statement scrolls in place instead of pushing every other attribute away.
 								textClassName:
-									value.length > 400 ? "block max-h-48 overflow-y-auto" : undefined,
+									visibleValue.length > 400 ? "block max-h-48 overflow-y-auto" : undefined,
 							},
-							value === ""
+							visibleValue === ""
 								? [h.span.class("text-muted-foreground").children('""')]
-								: hasRedaction(value)
-									? RedactedText(h, value)
-									: [value],
+								: hasRedaction(visibleValue)
+									? RedactedText(h, visibleValue)
+									: [visibleValue],
 						)
 	return h.div
 		.key(attrKey)
@@ -218,7 +222,10 @@ export const AttributeRow = (
 				id: `key:${id}`,
 				value: attrKey,
 				label: "attribute key",
-				className: "text-2xs leading-relaxed text-muted-foreground break-words font-mono",
+				className: cn(
+					"text-2xs leading-relaxed text-muted-foreground break-words",
+					options?.plainKey === true ? "font-sans" : "font-mono",
+				),
 			}).children(displayKey ?? attrKey),
 			h.div
 				.class("min-w-0 font-mono text-2xs leading-relaxed text-foreground break-all")

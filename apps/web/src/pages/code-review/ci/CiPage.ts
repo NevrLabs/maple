@@ -249,6 +249,7 @@ export const ciImpl: Impl = {
 		const filters = CodeReviewFilters(h, {
 			id: FRAME_ID,
 			search,
+			timeZone: h.props.context.timeZone,
 			githubStatus: valueOf(queries.github),
 			reviewedOnly: false,
 			kind: "workflow",
@@ -269,11 +270,9 @@ export const ciImpl: Impl = {
 		return h.div
 			.class("contents")
 			.children(
-				CodeReviewLayout(
-					h,
-					{ active: "ci", search, toolbar: filters.actions, filters: filters.filters },
-					[Content(h, model, h.props, queries)],
-				),
+				CodeReviewLayout(h, { active: "ci", toolbar: filters.actions, filters: filters.filters }, [
+					Content(h, model, h.props, queries),
+				]),
 			)
 	},
 }

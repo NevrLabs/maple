@@ -7,9 +7,10 @@ import { describe, expect, it } from "vitest"
 import { defaultAnomalyRuleRow, scopedAnomalyRuleRow } from "../model/shared/anomaly-test-fixtures"
 import { chainDestinations, populatedChains } from "../model/shared/escalation-test-fixtures"
 import { DESTINATION_ID, ruleId } from "../../../kit/alert-test-rows"
-import { Navigate, ShowToast } from "../../../app-requests"
+import { LeavePage, Navigate, ShowToast } from "../../../app-requests"
 
 import { FocusById, RuleEditorMessage as Msg, RunRuleTest, SaveRule, TrackRuleCreated } from "./messages"
+import { isHoldingEdits } from "./state"
 import { edited, EDITING, run, story, type StoryS, TEMPLATED } from "./scene"
 
 import type { EditorAnswers } from "./states"
@@ -48,19 +49,16 @@ describe("alert rule editor steps", () => {
 			),
 		).resolves.toBeUndefined()
 
-		// a tag commits on Enter, canonical and once; Backspace on an empty draft removes the last
+		// an added tag is canonical and listed once; one no longer selected goes
 		await expect(
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(TEMPLATED)
-					s.send(Msg.ChangedTagDraft({ value: " Payments " }))
-					s.send(Msg.PressedTagKey({ key: "Enter" }))
-					s.send(Msg.ChangedTagDraft({ value: "payments" }))
-					s.send(Msg.PressedTagKey({ key: "Enter" }))
-					expect(s.model.form?.tags).toEqual(["payments"])
-					expect(s.model.tagDraft).toBe("")
-					s.send(Msg.PressedTagKey({ key: "Backspace" }))
-					expect(s.model.form?.tags).toEqual([])
+					s.send(Msg.ChangedTags({ selected: [" Payments "] }))
+					s.send(Msg.ChangedTags({ selected: ["payments", "PAYMENTS", "prod"] }))
+					expect(s.model.form?.tags).toEqual(["payments", "prod"])
+					s.send(Msg.ChangedTags({ selected: ["prod"] }))
+					expect(s.model.form?.tags).toEqual(["prod"])
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -193,4 +191,47 @@ describe("alert rule editor steps", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
+	it("removing a new rule's default destination is an edit, and picking it again is none", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(TEMPLATED)
+					expect(s.model.form?.destinationIds).toEqual([DESTINATION])
+					send(s, Msg.ClickedRemoveDestination({ tier: "warning", id: DESTINATION }))
+					expect(isHoldingEdits(s.model)).toBe(true)
+					pickExisting(s, "warning")
+					expect(isHoldingEdits(s.model)).toBe(false)
+				}),
+			),
+		).resolves.toBeUndefined())
+
+	it.each([
+		["a new rule", TEMPLATED],
+		["a saved rule", EDITING],
+	] as const)("%s asks before its edits are left behind, and only then", (_, answers) =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(answers)
+					// Untouched, the default destination and all, it lets go.
+					expect(isHoldingEdits(s.model)).toBe(false)
+					send(s, Msg.ChangedField({ field: "name", value: "Checkout is slow" }))
+					expect(isHoldingEdits(s.model)).toBe(true)
+					s.send(Msg.BlockedNavigation({ url: "/services" }))
+					expect(s.model.isLeaveOpen).toBe(true)
+					s.send(Msg.RequestedCloseLeaveDialog())
+					expect(s.model.form?.name).toBe("Checkout is slow")
+					s.send(Msg.BlockedNavigation({ url: "/services" }))
+					s.send(Msg.ClickedDiscard()).expectExact(
+						LeavePage.make({ url: "/services", isReplace: false }),
+					)
+					s.resolve(LeavePage, Component.noop)
+					s.send(Msg.ClickedSave()).expectExact(SaveRule)
+					saved(s)
+					expect(isHoldingEdits(s.model)).toBe(false)
+				}),
+			),
+		).resolves.toBeUndefined(),
+	)
 })

@@ -4,7 +4,9 @@ import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { Card, CardPanel } from "@maple/views/kit/Card"
 import { CopyableField } from "@maple/views/kit/CopyableField"
+import { ErrorState } from "@maple/views/kit/ErrorState"
 import { Eyebrow } from "@maple/views/kit/Eyebrow"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { Icon } from "@maple/views/kit/Icon"
 import { IconButton } from "@maple/views/kit/IconButton"
 import { ListRow } from "@maple/views/kit/ListRow"
@@ -74,6 +76,8 @@ export type SetupData = Readonly<{
 	services: AsyncData.AsyncData<ReadonlyArray<SetupServiceRow>, LoadFailure>
 	/** Traces reached the org before; `null` until presence settles, so no card flashes first. */
 	hasTraces: boolean | null
+	/** Presence could not say, so `hasTraces` is a guess the services must confirm. */
+	isPresenceUnknown: boolean
 }>
 
 const ROLE_DEFAULT_FRAMEWORK = {
@@ -107,15 +111,27 @@ const hasOnlyTestTraces = (data: SetupData): boolean =>
 	realServices(data).length === 0 &&
 	Arr.some(servicesOf(data), (row) => row.serviceName === TEST_TRACE_SERVICE)
 
-/** The card waits for a first trace once presence says the org has sent none of its own. */
-export const isWaitingForFirstTrace = (data: SetupData): boolean =>
-	(data.hasTraces === false || hasOnlyTestTraces(data)) && realServices(data).length === 0
-
 /** The card polls only while it waits for the first real service: the celebration needs no reads. */
 export const isPolling = (model: SetupModel, data: SetupData): boolean =>
 	isMounted(model) &&
 	realServices(data).length === 0 &&
 	(data.hasTraces !== true || hasOnlyTestTraces(data))
+
+/** What the card shows. `Undecided` could still go any way, so the page holds the cards below it. */
+export type ChecklistState = "Hidden" | "Undecided" | "Connected" | "Waiting"
+
+export const checklistStateOf = (model: SetupModel | null, data: SetupData): ChecklistState => {
+	if (model === null) return "Hidden"
+	if (model.state === null) return "Undecided"
+	if (model.state.checklistDismissed) return "Hidden"
+	if (realServices(data).length > 0) return "Connected"
+	if (data.hasTraces === null) return "Undecided"
+	if (hasOnlyTestTraces(data)) return "Waiting"
+	if (data.hasTraces === false && !data.isPresenceUnknown) return "Waiting"
+	// Traces arrived once, or nobody can say: only the last hour's services tell which card fits.
+	if (AsyncData.hasData(data.services)) return data.isPresenceUnknown ? "Waiting" : "Hidden"
+	return AsyncData.isFailure(data.services) ? "Hidden" : "Undecided"
+}
 
 /** The first read's failure while the card is mounted; the page's error strip shows it. */
 export const setupFailure = (model: SetupModel, data: SetupData): LoadFailure | undefined =>
@@ -155,24 +171,32 @@ const Credentials = (h: H, model: SetupModel, keys: AsyncResult.AsyncResult<Setu
 	return h.div.class("space-y-3").children(
 		Eyebrow(h, { variant: "label" }, ["Credentials"]),
 		CopyableField(h, { id: "setup-ingest-endpoint", label: "Ingest endpoint", value: ingestUrl }),
-		ready?._tag === "Failed"
+		ready?._tag === "Denied"
 			? KeysUnavailable(h)
-			: ready === null || ready.privateKey === ""
-				? h.div
-						.class("space-y-1")
-						.children(
-							Typography(h, { size: "xs", tone: "muted" }).children("Private ingest key"),
-							Skeleton(h, { className: "h-8 w-full" }),
-						)
-				: CopyableField(h, {
-						id: "setup-private-key",
-						label: ready.privateKey === null ? "Public ingest key" : "Private ingest key",
-						value: ready.privateKey ?? ready.publicKey,
-						masked: {
-							isVisible: model.isPrivateKeyVisible,
-							onToggle: OverviewMessage.ClickedRevealPrivateKey(),
-						},
-					}),
+			: ready?._tag === "Failed"
+				? ErrorState(h, {
+						variant: "inline",
+						failure: ready.failure,
+						title: "Couldn't load ingest keys",
+					})
+				: ready === null || ready.privateKey === ""
+					? h.div
+							.key("loading")
+							.class("space-y-1")
+							.children(
+								Typography(h, { size: "xs", tone: "muted" }).children("Private ingest key"),
+								// The field is taller on phones, as every input is.
+								Skeleton(h, { className: "h-9 w-full sm:h-8" }),
+							)
+					: CopyableField(h, {
+							id: "setup-private-key",
+							label: ready.privateKey === null ? "Public ingest key" : "Private ingest key",
+							value: ready.privateKey ?? ready.publicKey,
+							masked: {
+								isVisible: model.isPrivateKeyVisible,
+								onToggle: OverviewMessage.ClickedRevealPrivateKey(),
+							},
+						}),
 	)
 }
 
@@ -248,7 +272,7 @@ const WatchingStrip = (h: H, model: SetupModel, keys: AsyncResult.AsyncResult<Se
 }
 
 /** The celebration, shown once non-demo telemetry is observed. */
-const Celebration = (h: H, serviceName: string | undefined) =>
+const Celebration = (h: H, serviceName: string) =>
 	Card(h, "shrink-0 overflow-hidden").children(
 		CardPanel(h, "flex flex-wrap items-center gap-4 p-5").children(
 			HStack(h, {
@@ -263,11 +287,13 @@ const Celebration = (h: H, serviceName: string | undefined) =>
 					as: "p",
 					className: "tracking-tight",
 				}).children("First trace received"),
-				Typography(h, { size: "xs", tone: "muted", as: "p", className: "mt-0.5" }).children(
-					serviceName === undefined
-						? "Your telemetry is arriving."
-						: `${serviceName} is sending telemetry.`,
-				),
+				Typography(h, {
+					size: "xs",
+					tone: "muted",
+					as: "p",
+					truncate: true,
+					className: "mt-0.5",
+				}).children(`${serviceName} is sending telemetry.`),
 			),
 			Button(h, { size: "sm", className: "gap-2 shrink-0 max-sm:order-last max-sm:w-full" }, [
 				"Explore your traces",
@@ -300,7 +326,7 @@ const WaitingCard = (h: H, model: SetupModel, data: SetupData, state: QuickStart
 			}).on("click", OverviewMessage.ClickedToggleSetup()),
 			HStack(h, { gap: "1", className: "shrink-0" }).children(
 				IconButton(h, { size: "icon", label: isExpanded ? "Collapse" : "Expand" }, [
-					Icon(h, isExpanded ? "ChevronUpIcon" : "ChevronDownIcon", {}),
+					DisclosureChevron(h, { isOpen: isExpanded, direction: "down" }),
 				]).on("click", OverviewMessage.ClickedToggleSetup()),
 				IconButton(h, { size: "icon", label: "Dismiss setup checklist" }, [
 					Icon(h, "XmarkIcon", {}),
@@ -308,7 +334,7 @@ const WaitingCard = (h: H, model: SetupModel, data: SetupData, state: QuickStart
 			),
 		),
 		h.div
-			.class("grid transition-[grid-template-rows] duration-200 ease-out")
+			.class("grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none")
 			.attr("style", styleText({ "grid-template-rows": isExpanded ? "1fr" : "0fr" }))
 			.children(
 				h.div
@@ -323,16 +349,23 @@ const WaitingCard = (h: H, model: SetupModel, data: SetupData, state: QuickStart
 	)
 }
 
-/**
- * `SetupChecklist`: nothing once dismissed, until the first read says whether data arrived, or
- * when it failed (the page's strip says so), the celebration once connected, else the card.
- */
-export const SetupChecklist = (h: H, model: SetupModel, data: SetupData) => {
-	const state = model.state
-	if (state === null || !isMounted(model)) return null
-	if (!AsyncData.hasData(data.services)) return null
-	const first = Arr.head(realServices(data))
-	if (Option.isSome(first)) return Celebration(h, first.value.serviceName)
-	if (!isWaitingForFirstTrace(data)) return null
-	return WaitingCard(h, model, data, state)
+/** The checklist for its state; `null` when there is none to show or nothing is known yet. */
+export const SetupChecklist = (h: H, model: SetupModel | null, data: SetupData) => {
+	const state = model?.state ?? null
+	if (model === null || state === null) return null
+	switch (checklistStateOf(model, data)) {
+		case "Hidden":
+		case "Undecided":
+			return null
+		case "Connected":
+			return Celebration(
+				h,
+				Arr.join(
+					Arr.map(Arr.take(realServices(data), 1), (row) => row.serviceName),
+					"",
+				),
+			)
+		case "Waiting":
+			return WaitingCard(h, model, data, state)
+	}
 }

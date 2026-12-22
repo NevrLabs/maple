@@ -1,5 +1,5 @@
 import { McpInvalidInputError, McpQueryError, type McpToolRegistrar } from "./types"
-import { Number as Num, Effect, Schema } from "effect"
+import { Number as Num, Effect, Schema, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
 import { resolveActorId } from "../lib/resolve-actor"
 import * as P from "../lib/params"
@@ -11,7 +11,7 @@ import {
 	persistenceFailed,
 	transitionRefused,
 } from "./error-issue-shared"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
 
 const MIN_LEASE_SECONDS = 60
 const MAX_LEASE_SECONDS = 7200
@@ -49,7 +49,9 @@ export function registerClaimErrorIssueTool(server: McpToolRegistrar) {
 					tenant.orgId,
 					actorId,
 					params.issue_id,
-					seconds === undefined ? undefined : Num.multiply(seconds, 1000),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(seconds), (seconds) => Num.multiply(seconds, 1000)),
+					),
 				)
 				.pipe(
 					Effect.catchTags({

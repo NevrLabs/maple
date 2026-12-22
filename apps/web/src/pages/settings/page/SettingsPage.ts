@@ -382,6 +382,7 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 							nowMs: model.nowMs,
 							timeZone,
 							isReturning: props.search.checkout === "complete",
+							returningPlanId: props.search.checkout_plan ?? null,
 						},
 						onEmit: {
 							SettledCheckout: ({ isConfirmed }) =>
@@ -411,6 +412,8 @@ export const makeSettingsPage = (tabs: SettingsTabs, entryNowMs = 0, seed: Parti
 						),
 						isReplace: false,
 					}),
+					// Below `xl` the nav is a sheet over the tab it opens.
+					CloseRailSheet.make({}),
 				),
 			DeniedTab: ($, { tab }) => {
 				const { tab: _hidden, ...search } = $.props.search

@@ -29,6 +29,9 @@ export const RuleEditorMessage = UiSchema.TaggedEnum({
 	/** The draft's preview answered: a timing that lands too slow opens "Alert when". */
 	AnsweredPreview: {},
 	ClickedReloadPage: {},
+	BlockedNavigation: { url: Schema.String },
+	RequestedCloseLeaveDialog: {},
+	ClickedDiscard: {},
 	/** The preview's lookback picked; the clock is read again to resolve it. */
 	PickedPreviewPreset: { preset: Schema.String },
 	ClickedSignalKind: { kind: SignalKind },
@@ -62,10 +65,7 @@ export const RuleEditorMessage = UiSchema.TaggedEnum({
 	ClickedTemplate: { id: Schema.String },
 	ClickedStartBlank: {},
 	ClickedSuggestName: {},
-	ChangedTagDraft: { value: Schema.String },
-	PressedTagKey: { key: Schema.String },
-	BlurredTagInput: {},
-	ClickedRemoveTag: { tag: Schema.String },
+	ChangedTags: { selected: Schema.Array(Schema.String) },
 	ClickedAddNotes: {},
 	ClickedExpandCard: { card: RuleCard },
 	ClickedCollapseCard: { card: RuleCard },
@@ -89,6 +89,8 @@ export const RuleEditorMessage = UiSchema.TaggedEnum({
 	GotChatConnect: { message: ChatConnect.Message },
 	AnsweredConnectors: { connectors: Schema.Array(V2ChatConnector) },
 	ReturnedToTab: {},
+	/** The org's escalation chains could not be read: read them again. */
+	ClickedRetryChains: {},
 	/** The org's alert flows could not be read: read them again. */
 	ClickedRetryRoutingFlows: {},
 	FailedLoadProviderLogo: { type: Schema.String },

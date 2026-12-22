@@ -2,49 +2,56 @@
  * The alerting Worker (alchemy single-module form): hosts Effect Cluster Workflows and Entities
  * for fix verifications, status-page custom domains, alert flow wakes, per-destination alert
  * deliveries, escalation member paging, issue escalations, and smart-alerts notifications, plus
- * periodic crons for alert rule evaluation, error ingestion, status page publishing, anomaly
- * detection, maintenance windows, service-map rollups, and hourly cluster reconciliation.
+ * periodic crons for alert rule evaluation, error ingestion, status page publishing, overdue outbox
+ * wakes, anomaly detection, maintenance windows, service-map rollups, and hourly cluster reconciliation.
  */
 import {
 	AiWorker,
 	ALERTING_CLUSTER_SECRET,
-	authorizeClusterTrigger,
 	CLUSTER_TRIGGER_PATH,
 	clusterJurisdictionFor,
+	handleClusterTriggerRequest,
 	MapleDb,
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
+	productionGateFor,
 	SourceMapsBucket,
 	StatusSnapshotsBucket,
 	StatusSnapshotsKv,
 } from "@maple/infra/cloudflare"
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
-import { WORKER_PURE_OPTIONS, WORKER_SOURCE_MAP_OUTPUT } from "@maple/infra/worker-build"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { isolateColoCache, lookupColo } from "@maple/infra/worker-colo"
-import { dischargeRuntimeContext, workerEnvLayer } from "@maple/infra/worker-runtime"
+import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { eventTelemetry, WorkerTelemetry } from "@maple/infra/worker-telemetry"
-import { AlertingClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { bindChatSessions } from "@maple/backend/platform/chat-sessions-worker"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
-import { bindEmailSender } from "@maple/backend/platform/email-sender"
-import { type ObjectStore, ObjectStoreError } from "@maple/backend/platform/bindings"
+import { AlertingClusterTrigger } from "@maple/backend-platform/cluster-wake"
+import { readOnlyObjectStoreAdapter } from "@maple/backend-platform/cloudflare-adapters"
+import { bindChatSessions } from "@maple/backend-platform/chat-sessions-worker"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
+import { bindEmailSender } from "@maple/backend-platform/email-sender"
 import {
 	ALERTING_CLUSTER_ENTITIES,
 	dispatchAlertingClusterTrigger,
 	makeAlertingClusterLayers,
-} from "@maple/backend/services/alerts/alerting-cluster"
+} from "@maple/backend-alerting/alerting-cluster"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
-import { Cause, Clock, Config, Context, Effect, Number as Num, Option, Ref } from "effect"
+import { Cause, Clock, Context, Effect, Number as Num, Option, Ref } from "effect"
 import { FetchHttpClient, HttpClient, HttpServerResponse } from "effect/http"
 import { alertingConfiguredEnv } from "./resources/env.ts"
 import { ALERTING_CRONS, scheduleFor } from "./schedule.ts"
-import { ALERTING_HOP_SECRET, authorizeTickRequest, dispatchTick, SELF_BINDING } from "./tick-dispatch.ts"
+import {
+	ALERTING_HOP_SECRET,
+	authorizeTickRequest,
+	dispatchTick,
+	fireLanes,
+	SELF_BINDING,
+} from "./tick-dispatch.ts"
 import { CHAT_ANTICIPATED_ERROR_IDENTIFIERS } from "@maple/chat-platform/anticipated"
-import { isAnticipatedAlertingFailure } from "@maple/backend/services/alerts/expected-failures"
+import { isAnticipatedAlertingFailure } from "@maple/backend-notifications/expected-failures"
 
 export type AlertingWorkerEnv = Record<string, unknown>
 
@@ -59,7 +66,7 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("alerting", stack),
 		workersDev: false,
-		build: { pure: WORKER_PURE_OPTIONS, output: WORKER_SOURCE_MAP_OUTPUT },
+		build: mapleWorkerBuild({ pure: true }),
 		limits: { cpuMs: 300_000 },
 		env: {
 			...mapleDbEnv(db, "alerting"),
@@ -74,34 +81,9 @@ const props = Effect.gen(function* () {
 	}
 })
 
-const CronGate = Config.all({
-	environment: Config.option(Config.String("MAPLE_ENVIRONMENT")),
-	allowNonProd: Config.option(Config.String("MAPLE_ALERTING_ALLOW_NONPROD")),
-})
+const cronGateFor = (env: Record<string, unknown>) => productionGateFor(env, ["MAPLE_ALERTING_ALLOW_NONPROD"])
 
-const cronGateFor = (env: Record<string, unknown>) =>
-	CronGate.pipe(
-		Effect.map(({ environment, allowNonProd }) => ({
-			environment,
-			enabled:
-				Option.contains(environment, "production") ||
-				Option.contains(allowNonProd, "1") ||
-				Option.contains(allowNonProd, "true"),
-		})),
-		Effect.orElseSucceed(() => ({ environment: Option.none<string>(), enabled: false })),
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(workerEnvLayer(env)),
-	)
-
-const readOnlyObjectStore = (client: Cloudflare.R2.ReadBucketClient): ObjectStore => ({
-	getBytes: (key) =>
-		dischargeRuntimeContext(client.get(key)).pipe(
-			Effect.flatMap((object) =>
-				object === null ? Effect.succeed(Option.none<Uint8Array>()) : Effect.asSome(object.bytes()),
-			),
-			Effect.mapError((error) => new ObjectStoreError({ message: error.message, cause: error.cause })),
-		),
-})
+const readOnlyObjectStore = readOnlyObjectStoreAdapter
 
 class FireEnv extends Context.Service<FireEnv, Record<string, unknown>>()("@maple/alerting/FireEnv") {}
 
@@ -370,25 +352,19 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					)
 				}
 				const fireColo = yield* isolateColo
-				const inline = yield* Effect.filter(
-					schedule.lanes,
-					(lane) =>
+				yield* fireLanes(schedule.lanes, {
+					dispatch: (lane) =>
 						dispatchLane(controller.cron, lane, env).pipe(
 							Effect.annotateSpans("maple.alerting.fire_colo", fireColo),
 						),
-					{ concurrency: 6 },
-				)
-				yield* Effect.forEach(
-					inline,
-					(lane) =>
+					runInline: (lane) =>
 						runTick(controller.cron, lane, env).pipe(
 							Effect.annotateSpans({
 								"maple.alerting.dispatch": "inline",
 								"maple.colo": fireColo,
 							}),
 						),
-					{ discard: true },
-				)
+				})
 			})
 
 		// Reached only through private Service Bindings (`SELF_BINDING` / `ALERTING_WORKER`).
@@ -396,21 +372,19 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 			const request = yield* Cloudflare.Request
 			const env = yield* Cloudflare.WorkerEnvironment
 			if (new URL(request.url).pathname === CLUSTER_TRIGGER_PATH) {
-				const trigger = yield* authorizeClusterTrigger(
+				return yield* handleClusterTriggerRequest({
 					request,
 					env,
-					ALERTING_CLUSTER_SECRET,
-					AlertingClusterTrigger,
-				)
-				if ((yield* cronGateFor(env)).enabled) {
-					const accepted = yield* cluster.provide(dispatchAlertingClusterTrigger(trigger)).pipe(
-						Effect.withSpan("alerting.cluster.trigger", {
-							attributes: { "maple.cluster.trigger_tag": trigger._tag },
-						}),
-					)
-					if (!accepted) return HttpServerResponse.empty({ status: 503 })
-				}
-				return HttpServerResponse.empty({ status: 202 })
+					secretName: ALERTING_CLUSTER_SECRET,
+					schema: AlertingClusterTrigger,
+					enabled: Effect.map(cronGateFor(env), (gate) => gate.enabled),
+					onTrigger: (trigger) =>
+						cluster.provide(dispatchAlertingClusterTrigger(trigger)).pipe(
+							Effect.withSpan("alerting.cluster.trigger", {
+								attributes: { "maple.cluster.trigger_tag": trigger._tag },
+							}),
+						),
+				})
 			}
 			const tick = yield* authorizeTickRequest(request, env)
 			const colo = yield* isolateColo

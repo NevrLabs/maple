@@ -35,6 +35,12 @@ import {
 import { Schema } from "effect"
 
 const StringList = Schema.Array(Schema.String)
+const StoredTriggeringScope = Schema.Struct({
+	serviceName: Schema.String,
+	deploymentEnv: Schema.String,
+})
+const StoredTriggeringScopeList = Schema.Array(StoredTriggeringScope)
+export type StoredErrorIncidentTriggeringScope = typeof StoredTriggeringScope.Type
 const StoredEnvironmentRoute = Schema.Struct({
 	environments: StringList,
 	destinationIds: StringList,
@@ -346,9 +352,10 @@ export const ErrorIssueStates = PG.table("error_issue_states", {
 })
 
 /**
- * A time-bounded flare-up under an Issue. Opens on first-seen or regression
- * (activity after the Issue was resolved), auto-resolves after configurable
- * silence (default 30m).
+ * A time-bounded flare-up under an Issue. Opens on `first_seen` (brand-new
+ * issue), `regression` (activity after the Issue was resolved), or `reopened`
+ * (activity on an existing unresolved Issue after a prior incident resolved),
+ * and auto-resolves after configurable silence (default 30m).
  */
 export const ErrorIncidents = PG.table("error_incidents", {
 	columns: {
@@ -366,6 +373,16 @@ export const ErrorIncidents = PG.table("error_incidents", {
 			name: "deployment_envs_json",
 			default: [],
 		}),
+		/** Distinct (reporting service, deployment environment) pairs that opened this incident, for scoped auto-resolve filtering across cross-service merges. */
+		triggeringScopesJson: PG.column(PG.jsonb(StoredTriggeringScopeList), {
+			name: "triggering_scopes_json",
+			default: [],
+		}),
+		/** False when an incident's open notification was deferred (out of scope or below min_occurrence_count), keeping it eligible to alert on its first qualifying occurrence. */
+		notificationDispatched: PG.column(PG.bool, {
+			name: "notification_dispatched",
+			default: true,
+		}),
 		createdAt: PG.column(PG.timestamptzMillis, { name: "created_at" }),
 		updatedAt: PG.column(PG.timestamptzMillis, { name: "updated_at" }),
 	},
@@ -382,6 +399,10 @@ export const ERROR_NOTIFICATION_POLICY_DEFAULTS = {
 	enabled: true,
 	destinationIdsJson: [],
 	environmentRoutesJson: [],
+	environmentsJson: [],
+	excludeEnvironmentsJson: [],
+	serviceNamesJson: [],
+	excludeServiceNamesJson: [],
 	notifyOnFirstSeen: true,
 	notifyOnRegression: true,
 	notifyOnResolve: false,
@@ -408,6 +429,22 @@ export const ErrorNotificationPolicies = PG.table("error_notification_policies",
 		environmentRoutesJson: PG.column(PG.jsonb(StoredEnvironmentRouteList), {
 			name: "environment_routes_json",
 			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.environmentRoutesJson,
+		}),
+		environmentsJson: PG.column(PG.jsonb(StringList), {
+			name: "environments_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.environmentsJson,
+		}),
+		excludeEnvironmentsJson: PG.column(PG.jsonb(StringList), {
+			name: "exclude_environments_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.excludeEnvironmentsJson,
+		}),
+		serviceNamesJson: PG.column(PG.jsonb(StringList), {
+			name: "service_names_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.serviceNamesJson,
+		}),
+		excludeServiceNamesJson: PG.column(PG.jsonb(StringList), {
+			name: "exclude_service_names_json",
+			default: ERROR_NOTIFICATION_POLICY_DEFAULTS.excludeServiceNamesJson,
 		}),
 		notifyOnFirstSeen: PG.column(PG.bool, {
 			name: "notify_on_first_seen",

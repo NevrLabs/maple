@@ -15,7 +15,7 @@ import { formatCompactTimeInTimezone, formatTimestampInTimezone } from "@maple/u
 import { cn } from "@maple/ui/lib/utils"
 import { Number as Num, Array as Arr, Effect, Option, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import type { LoadFailure } from "../../data/load-failure"
+import { type LoadFailure, toLoadFailure } from "../../data/load-failure"
 import { BorderedBox } from "../../kit/BorderedBox"
 import { Button, LinkButton } from "../../kit/Button"
 import { CopyButtonView, type CopyStatus } from "../../kit/CopyButton"
@@ -24,6 +24,7 @@ import { EmptyMessage } from "../../kit/Empty"
 import { ErrorSection } from "../../kit/ErrorSection"
 import { ErrorState } from "../../kit/ErrorState"
 import { Heading } from "../../kit/Heading"
+import { DisclosureChevron } from "../../kit/DisclosureChevron"
 import { Icon } from "../../kit/Icon"
 import { CappedCode, LogMessageView } from "../../kit/logs/LogMessage"
 import { SeverityBadge } from "../../kit/logs/SeverityBadge"
@@ -31,6 +32,7 @@ import { Pressable } from "../../kit/Pressable"
 import { ServiceLabel } from "../../kit/ServiceLabel"
 import { Skeleton, SkeletonList } from "../../kit/Skeleton"
 import { HStack, VStack } from "../../kit/Stack"
+import { hstackClass } from "../../kit/stack.helpers"
 import { TextLinkButton } from "../../kit/TextLink"
 import { Timestamp } from "../../kit/Timestamp"
 import { ToggleGroup } from "../../kit/ToggleGroup"
@@ -86,6 +88,7 @@ export type SheetState<M> = Readonly<{
 		clickedLog: (log: LogRecord) => M
 		clickedScope: (value: string, index: number) => M
 		pressedScopeArrow: (index: number) => M
+		clickedTraceLink?: M | undefined
 	}>
 }>
 
@@ -198,7 +201,7 @@ export const HeroHeader = <M>(h: Html.H<M>, state: SheetState<M>, close: View.Co
 					.on("click", state.messages.clickedShowFullMessage)
 					.children(
 						state.isHeroExpanded ? "Show less" : "Show full message",
-						Icon(h, state.isHeroExpanded ? "ChevronUpIcon" : "ChevronDownIcon", { size: 10 }),
+						DisclosureChevron(h, { isOpen: state.isHeroExpanded, direction: "down", size: 10 }),
 					),
 		),
 	)
@@ -290,6 +293,11 @@ export const MetaStrip = <M>(
 				href: state.traceHref(log.traceId, log.spanId, log.timestamp),
 			})
 				.attr("title", `View trace ${log.traceId}`)
+				.on("click", ({ button, meta, ctrl, shift, alt }) =>
+					button === 0 && !meta && !ctrl && !shift && !alt
+						? state.messages.clickedTraceLink
+						: undefined,
+				)
 				.children(
 					Icon(h, "PulseIcon", { size: 12, className: "size-3" }),
 					"trace:",
@@ -406,10 +414,10 @@ export const CenterContextRow = Mount.make("CenterLogContextRow", {}, (element: 
 	}),
 )
 
-/** `scrollIntoView({ block: "nearest" })` on the timeline's current log. */
+/** `scrollIntoView({ block: "nearest" })` on the timeline's current log, from its first cell. */
 export const RevealTimelineRow = Mount.make("RevealLogTimelineRow", {}, (element: HTMLElement) =>
 	Effect.sync(() => {
-		element.scrollIntoView({ block: "nearest" })
+		element.parentElement?.scrollIntoView({ block: "nearest" })
 		return Component.noop
 	}),
 )
@@ -437,7 +445,7 @@ const LogTime = <M>(h: Html.H<M>, timestamp: string, timeZone: string): Children
 		onNone: () => [formatted],
 		onSome: (dot) => [
 			Str.slice(0, dot)(formatted),
-			Typography(h, { tone: "faint" }).children(Str.slice(dot)(formatted)),
+			Typography(h, { tone: "subtle" }).children(Str.slice(dot)(formatted)),
 		],
 	})
 }
@@ -502,7 +510,7 @@ const ContextList = <M>(
 						: Pressable(h, {
 								className: cn(
 									ROW_CLASS,
-									"cursor-pointer text-left hover:bg-surface-sunken active:bg-surface-sunken focus-visible:bg-surface-strong focus-visible:outline-none",
+									"cursor-pointer text-left hover:bg-surface-sunken active:bg-surface-sunken outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
 								),
 							})
 								.on("click", state.messages.clickedLog(row))
@@ -529,6 +537,8 @@ export const ContextPanel = <M>(h: Html.H<M>, state: SheetState<M>, listClassNam
 	const { log } = state
 	const instance = instanceAttribute(log)
 	const scoped = state.scopedInstance
+	const failed = (failure: LoadFailure) =>
+		ErrorState(h, { failure, title: "Couldn't load surrounding logs", variant: "inline" })
 	return VStack(h, { gap: "1.5", className: "h-full min-h-0" }).children(
 		HStack(h, { gap: "2", className: "shrink-0" }).children(
 			Heading(h, { level: 4, variant: "label" }).children(
@@ -557,13 +567,8 @@ export const ContextPanel = <M>(h: Html.H<M>, state: SheetState<M>, listClassNam
 			? EmptyMessage(h).children("This log has no readable timestamp")
 			: AsyncResult.matchWithError(contextRows(state), {
 					onInitial: () => RowSkeleton(h, 8, ["w-16", "w-8"]),
-					onError: (failure) =>
-						ErrorState(h, {
-							failure,
-							title: "Couldn't load surrounding logs",
-							variant: "inline",
-						}),
-					onDefect: () => RowSkeleton(h, 8, ["w-16", "w-8"]),
+					onError: failed,
+					onDefect: (defect) => failed(toLoadFailure(defect)),
 					onSuccess: ({ value }) => ContextList(h, state, value, listClassName),
 				}),
 	)
@@ -596,13 +601,19 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 			const previous = index > 0 ? logs[Num.decrement(index)] : undefined
 			const spanChanged =
 				previous !== undefined && previous.spanId !== log.spanId ? log.spanId : undefined
-			const row = HStack(h, {
+			const rowClass = hstackClass({
 				gap: "1.5",
 				className: cn(
-					"border-l-2 px-2 py-1 text-xs font-mono cursor-pointer border-b border-border last:border-b-0 hover:bg-surface-sunken active:bg-surface-sunken",
-					isCurrent && "bg-primary-a1",
+					"w-full border-l-2 px-2 py-1 text-left text-xs font-mono border-b border-border last:border-b-0 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+					isCurrent
+						? "cursor-default bg-primary-a1"
+						: "hover:bg-surface-sunken active:bg-surface-sunken",
 				),
-			}).attr("style", styleText({ borderLeftColor: getSeverityColor(log.severityText) }))
+			})
+			const row = Pressable(h, { className: rowClass }).attr(
+				"style",
+				styleText({ borderLeftColor: getSeverityColor(log.severityText) }),
+			)
 			return h.div
 				.key(`${log.timestamp}-${log.spanId}-${Str.slice(0, 20)(log.body)}-${index}`)
 				.children(
@@ -620,11 +631,15 @@ const TimelineRows = <M>(h: Html.H<M>, state: SheetState<M>, data: ReadonlyArray
 								.children(spanNames.get(spanChanged) ?? shortId(spanChanged, "span")),
 							Separator(h, "horizontal", "flex-1"),
 						),
+					// One element either way, so opening a log by keyboard keeps focus on its row.
 					(isCurrent
-						? row.onMount(RevealTimelineRow({}))
+						? row.attr("aria-current", "true")
 						: row.on("click", state.messages.clickedLog(log))
 					).children(
-						h.span
+						(isCurrent
+							? h.span.key("current").onMount(RevealTimelineRow({}))
+							: h.span.key("other")
+						)
 							.attrs({
 								class: cn(
 									"text-3xs tabular-nums shrink-0 w-[56px] truncate text-right",
@@ -662,6 +677,8 @@ export const TraceTimeline = <M>(h: Html.H<M>, state: SheetState<M>) => {
 	if (state.log.traceId === undefined || state.log.traceId === "") return null
 	const count = AsyncResult.isSuccess(state.traceLogs) ? state.traceLogs.value.length : 0
 	const isTruncated = count >= TRACE_LOG_LIMIT
+	const failed = (failure: LoadFailure) =>
+		ErrorState(h, { failure, title: "Couldn't load trace logs", variant: "inline" })
 	return h.div.class("space-y-1.5").children(
 		Heading(h, { level: 4, variant: "label" }).children(
 			"Trace Timeline",
@@ -675,9 +692,8 @@ export const TraceTimeline = <M>(h: Html.H<M>, state: SheetState<M>) => {
 		),
 		AsyncResult.matchWithError(state.traceLogs, {
 			onInitial: () => RowSkeleton(h, 5, ["w-10", "w-16"]),
-			onError: (failure) =>
-				ErrorState(h, { failure, title: "Couldn't load trace logs", variant: "inline" }),
-			onDefect: () => RowSkeleton(h, 5, ["w-10", "w-16"]),
+			onError: failed,
+			onDefect: (defect) => failed(toLoadFailure(defect)),
 			onSuccess: ({ value }) => TimelineRows(h, state, value),
 		}),
 	)

@@ -13,6 +13,7 @@ import { cn } from "@maple/ui/lib/utils"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Button } from "@maple/views/kit/Button"
 import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import {
 	Field,
@@ -44,6 +45,7 @@ import {
 	schemaDiffCounts,
 } from "./schema-apply-plan"
 import type { WarehouseTotals } from "../../../queries/settings-data-platform"
+import { failureOf } from "../../../queries/result"
 import { CodeBlock } from "../../../kit/CodeBlock"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
@@ -73,9 +75,6 @@ export type DataPlatformCtx = Readonly<{
 		usage: AsyncResult.AsyncResult<WarehouseTotals, LoadFailure>
 	}>
 }>
-
-const failureOf = <A, E>(result: AsyncResult.AsyncResult<A, E>): E | null =>
-	AsyncResult.isFailure(result) ? Option.getOrNull(AsyncResult.error(result)) : null
 
 const IDLE: FieldState = {
 	isInvalid: false,
@@ -285,13 +284,7 @@ const entrySummary = (entry: ClickHouseTableDiffEntry): { text: string; tone: st
 
 /** A fold toggle's chevron, turned while open. */
 const chevron = (h: H, isOpen: boolean) =>
-	Icon(h, "ChevronRightIcon", {
-		size: 14,
-		className: cn(
-			typographyClass({ tone: "muted", className: "shrink-0 transition-transform" }),
-			isOpen && "rotate-90",
-		),
-	})
+	DisclosureChevron(h, { isOpen, size: 14, className: "text-muted-foreground" })
 
 const diffRow = (h: H, model: DataPlatformTabModel, entry: ClickHouseTableDiffEntry) => {
 	const summary = entrySummary(entry)
@@ -564,8 +557,9 @@ const schemaSection = (h: H, ctx: DataPlatformCtx, settings: OrgClickHouseSettin
 				? [
 						ErrorState(h, {
 							failure: diffFailure,
-							title: "Couldn't read your cluster's schema. Check that the connection works.",
+							title: "Couldn't read your cluster's schema",
 							variant: "inline",
+							onRetry: M.ClickedRefreshDiff(),
 							className: "m-4",
 						}),
 					]
@@ -641,7 +635,7 @@ const collectorConfigSection = (h: H, ctx: DataPlatformCtx) => {
 			failure !== null
 				? ErrorState(h, {
 						failure,
-						title: "Couldn't load the collector config.",
+						title: "Couldn't load the collector config",
 						variant: "inline",
 					})
 				: config === null

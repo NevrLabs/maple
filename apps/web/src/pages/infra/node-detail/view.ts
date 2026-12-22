@@ -41,6 +41,7 @@ import {
 	tracesHrefForResource,
 } from "../kit/DetailPivots"
 import { PodTable } from "../kit/PodTable"
+import { podsCount } from "../kit/pods-count"
 import { failureOf, valueOf } from "../kit/results"
 import { InfraNoDataGuide } from "../kit/InfraNoDataGuide"
 import { StackedMetricsPanel } from "../kit/StackedMetricsPanel"
@@ -181,9 +182,9 @@ const Stats = <M>(h: Html.H<M>, summary: Summary) =>
 	)
 
 /** The capacity rail, its skeleton while loading, the no-metrics line or the failure card. */
-export const SummaryArea = <M>(h: Html.H<M>, summary: SummaryRead) => {
+export const SummaryArea = <M>(h: Html.H<M>, summary: SummaryRead, onRetry: M) => {
 	const failure = failureOf(summary)
-	if (failure !== null) return ErrorState(h, { failure, title: "Couldn't load node metrics" })
+	if (failure !== null) return ErrorState(h, { failure, title: "Couldn't load node metrics", onRetry })
 	const value = valueOf(summary)
 	if (value !== null) return Stats(h, value)
 	if (!AsyncResult.isSuccess(summary)) return StatRailLoading(h, 4, 4)
@@ -219,6 +220,8 @@ export type MetricsAreaInputs<M> = Readonly<{
 	onOpenInstall: M
 	onChart: (metric: NodeMetric, message: Chart.Message) => M
 	onLinkedCursor: (message: LinkedCursorMessage) => M
+	/** Try again on a failed chart. */
+	onRetry: M
 }>
 
 /** All node metrics stacked in one linked-cursor, drag-to-zoom panel. */
@@ -252,9 +255,11 @@ export const MetricsArea = <M>(h: Html.H<M>, inputs: MetricsAreaInputs<M>) =>
 		timeZone: inputs.timeZone,
 		onChart: inputs.onChart,
 		onLinkedCursor: inputs.onLinkedCursor,
+		onRetry: inputs.onRetry,
 	})
 
-export type PodsInputs = Readonly<{
+export type PodsInputs<M> = Readonly<{
+	onRetry: M
 	timeSearch: TimeSearch
 	referenceTime: string
 	nowMs: number
@@ -263,7 +268,7 @@ export type PodsInputs = Readonly<{
 
 const PodsBody = <M>(
 	h: Html.H<M>,
-	inputs: PodsInputs,
+	inputs: PodsInputs<M>,
 	pods: AsyncResult.AsyncResult<PodsPage, LoadFailure>,
 ) => {
 	const page = valueOf(pods)
@@ -284,16 +289,19 @@ const PodsBody = <M>(
 					restarts: Option.none(),
 				})
 	return failure !== null
-		? ErrorState(h, { failure, title: "Couldn't load pods on this node" })
+		? ErrorState(h, { failure, title: "Couldn't load pods on this node", onRetry: inputs.onRetry })
 		: SkeletonList(h, { rows: 4, rowClassName: "h-9", label: "Loading pods" })
 }
 
 /** The pods the node ran in the window, busiest first. */
 export const PodsOnNode = <M>(
 	h: Html.H<M>,
-	inputs: PodsInputs,
+	inputs: PodsInputs<M>,
 	pods: AsyncResult.AsyncResult<PodsPage, LoadFailure>,
 ) =>
 	h.div
 		.class("space-y-3")
-		.children(SectionHeading(h, { as: "h3", title: "Pods on this node" }), PodsBody(h, inputs, pods))
+		.children(
+			SectionHeading(h, { as: "h3", title: "Pods on this node", count: podsCount(pods) }),
+			PodsBody(h, inputs, pods),
+		)

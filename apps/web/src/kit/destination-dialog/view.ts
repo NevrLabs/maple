@@ -24,7 +24,11 @@ import { styleText } from "@maple/views/kit/style-text"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { waitingFor } from "../../pages/alerts/model/shared/chat-connect"
-import { destinationProvider, destinationTypesFor, providerOf } from "../../pages/alerts/model/shared/providers"
+import {
+	destinationProvider,
+	destinationTypesFor,
+	providerOf,
+} from "../../pages/alerts/model/shared/providers"
 import { GatedControl } from "../GatedControl"
 import { ProviderLogo } from "../ProviderLogo"
 import { ChatFields } from "./chat"
@@ -89,7 +93,7 @@ const ProviderTile = (h: H, model: DestinationDialogModel, options: TileOptions)
 			h.span.attrs({
 				"aria-hidden": "true",
 				class: cn(
-					"pointer-events-none absolute inset-0 transition-opacity",
+					"pointer-events-none absolute inset-0",
 					options.isSelected ? "opacity-100" : "opacity-0",
 				),
 				style: styleText({

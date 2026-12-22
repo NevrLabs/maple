@@ -2,7 +2,7 @@ import { variants } from "@maple/ui/lib/variants"
 import { cn } from "@maple/ui/lib/utils"
 
 export const toggleVariants = variants(
-	"relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium text-base text-foreground outline-none transition-[scale] duration-150 ease-out active:scale-[0.97] before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 data-pressed:bg-input/64 data-pressed:text-accent-foreground sm:text-ui [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0",
+	"relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg border font-medium text-base text-foreground outline-none transition-[scale] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 before:pointer-events-none before:absolute before:inset-0 before:rounded-lg-inset pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 hover:bg-accent active:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-64 data-pressed:bg-input/64 data-pressed:text-accent-foreground sm:text-ui [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0",
 	{
 		// Segments carry text, not a lone icon, so they need more horizontal room
 		// than the base sizes give: those are tuned for square icon toggles, where
@@ -41,9 +41,8 @@ export const toggleVariants = variants(
 				 * variant is only meaningful with a track behind it.
 				 */
 				segment: cn(
-					// One step tighter than the track's radius, so the pill nests inside
-					// the frame instead of tracing the same curve as it.
-					"rounded-md border-transparent bg-transparent font-normal text-muted-foreground shadow-none active:scale-100!",
+					// Concentric with the track: its 8px less the 1px border and 2px padding.
+					"rounded-md-inset border-transparent bg-transparent font-normal text-muted-foreground shadow-none active:scale-100!",
 					// Hover tints the label, not the surface: a background on hover
 					// competes with the selected pill sitting right next to it.
 					"hover:bg-transparent active:bg-transparent hover:text-foreground active:text-foreground",

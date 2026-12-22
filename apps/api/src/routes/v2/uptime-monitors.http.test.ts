@@ -8,23 +8,24 @@ import {
 	Schema,
 	Array as Arr,
 	String as Str,
+	Option,
 } from "effect"
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
-import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
-import { limitReached, UptimeMonitorAllowance } from "@maple/backend/services/uptime/UptimeMonitorAllowance"
-import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
+import { MobileDevicesService } from "@maple/backend-notifications/push/MobileDevicesService"
+import { limitReached, UptimeMonitorAllowance } from "@maple/backend-alerting/uptime/UptimeMonitorAllowance"
+import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
 import {
@@ -62,7 +63,7 @@ const testConfig = () =>
 
 const makeHarness = (allowance: Layer.Layer<UptimeMonitorAllowance> = UptimeMonitorAllowance.unmetered) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -101,7 +102,10 @@ const makeHarness = (allowance: Layer.Layer<UptimeMonitorAllowance> = UptimeMoni
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -116,7 +120,10 @@ const makeHarness = (allowance: Layer.Layer<UptimeMonitorAllowance> = UptimeMoni
 				return yield* service.create(ORG, USER, {
 					name: "uptime-test",
 					metadataJson,
-					...(scopes === undefined ? undefined : { scopes: [...scopes] }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes: [...scopes] }),
+					}),
 				})
 			}),
 		)

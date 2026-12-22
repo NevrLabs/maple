@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import * as Predicate from "effect/Predicate"
 import { warehouseQueries } from "@maple/domain"
 import {
+	aliasedAndBareReads,
 	collectQueryCatalog,
 	mergeQueryCatalogs,
 	pipeFixtures,
@@ -49,6 +50,7 @@ import * as serviceApiQueries from "../ch/queries/service-api"
 import * as serviceEndpointDetailQueries from "../ch/queries/service-endpoint-details"
 import * as serviceOperationQueries from "../ch/queries/service-operations"
 import * as prReviewQueries from "../ch/queries/pr-review"
+import * as probeQueries from "../ch/queries/probes"
 import * as profileQueries from "../ch/queries/profiles"
 import * as promqlQueries from "../ch/queries/promql"
 import * as serviceQueries from "../ch/queries/services"
@@ -119,6 +121,14 @@ describe("sql catalog", () => {
 				unsplicedTwoTierQueries(entries),
 				"these queries read a rollup AND a raw table but compute their own boundary — " +
 					"use `utcInteriorConditions` / `edgeCondition` from ch/queries/rollup-splice",
+			)
+			.toEqual([])
+
+		// reads no table both under an alias and bare
+		expect
+			.soft(
+				aliasedAndBareReads(entries),
+				"the managed warehouse refuses these: read the table under its own name, or alias every read",
 			)
 			.toEqual([])
 
@@ -272,6 +282,7 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	logs: logQueries,
 	mcp: mcpQueries,
 	metrics: metricQueries,
+	probes: probeQueries,
 	profiles: profileQueries,
 	promql: promqlQueries,
 	"service-infra": serviceInfraQueries,

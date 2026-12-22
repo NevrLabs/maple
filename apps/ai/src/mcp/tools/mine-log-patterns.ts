@@ -1,5 +1,5 @@
 import type { McpToolRegistrar } from "./types"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { CurrentMcpTenant } from "../tenant"
 import { MCP_LOG_PATTERN_MAX_HOURS } from "../lib/time"
 import { truncate, formatNumber, topKey } from "../lib/format"
@@ -7,7 +7,7 @@ import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
 import { Effect, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { mineLogPatterns } from "@maple/query-engine/observability"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { LOG_LEVEL_FIELDS, logFilterArgs, logFilterScope, resolveLogFilters } from "../lib/log-filters"
 
 const WINDOW = P.timeWindow({ defaultHours: 6, maxHours: MCP_LOG_PATTERN_MAX_HOURS })
@@ -58,7 +58,7 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 				limit: params.limit,
 			}).pipe(
 				provideWarehouseExecutorFromTenant(tenant),
-				Effect.mapError(toMcpQueryError("mine_log_patterns")),
+				Effect.catchTags(warehouseToMcpHandlers("mine_log_patterns")),
 			)
 
 			yield* Effect.annotateCurrentSpan("result.rowCount", result.patterns.length)
@@ -87,11 +87,10 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 					},
 				}
 			}
-			const errorPattern = output.patterns.find((p) =>
-				Arr.some(
-					Rec.keys(p.severityCounts),
-					(k) => Str.toUpperCase(k) === "ERROR" || Str.toUpperCase(k) === "FATAL",
-				),
+			const hasSeverity = (p: (typeof output.patterns)[number], severity: string) =>
+				Arr.some(Rec.keys(p.severityCounts), (k) => Str.toUpperCase(k) === severity)
+			const errorPattern = output.patterns.find(
+				(p) => hasSeverity(p, "ERROR") || hasSeverity(p, "FATAL"),
 			)
 			return {
 				title: `Log Patterns (${output.patterns.length} templates from ${formatNumber(output.totalSampled)} sampled logs)`,
@@ -117,7 +116,7 @@ export function registerMineLogPatternsTool(server: McpToolRegistrar) {
 									{
 										// The filters it was mined under, narrowed to its service and to errors.
 										...logFilterArgs(output.filters),
-										severity: "ERROR",
+										severity: hasSeverity(errorPattern, "ERROR") ? "ERROR" : "FATAL",
 										min_severity: undefined,
 										service: topKey(errorPattern.serviceCounts),
 										start_time: output.timeRange.start,

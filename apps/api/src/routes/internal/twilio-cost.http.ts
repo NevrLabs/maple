@@ -1,7 +1,7 @@
 import { HttpApiBuilder } from "effect/http-api"
 import { MapleInternalApi } from "@maple/domain/http"
 import { Effect } from "effect"
-import { TwilioCostConnectionService } from "@maple/backend/services/cost/TwilioCostConnectionService"
+import { TwilioCostConnectionService } from "@maple/backend-cost/TwilioCostConnectionService"
 import { removeCostConnection, saveCostConnection } from "./cost-connection-handlers"
 
 export const HttpTwilioCostLive = HttpApiBuilder.group(MapleInternalApi, "twilioCost", (handlers) =>

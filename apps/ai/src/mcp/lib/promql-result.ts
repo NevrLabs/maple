@@ -1,7 +1,7 @@
 // Turns a PromQL evaluation into query_promql's output: steps, capped series, encoded values.
 import { Number as Num, Array as Arr, Option, Order, String as Str, type Context, type Effect } from "effect"
-import type { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
-import type { PromqlSampleValue, PromqlSeries, QueryPromqlOutput } from "@maple/domain/mcp-outputs"
+import type { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
+import type { PromqlSampleValue, PromqlSeries, QueryPromqlOutput } from "@maple/mcp-outputs"
 
 export type PromqlResult = Effect.Success<
 	ReturnType<Context.Service.Shape<typeof PromqlQueryService>["query"]>
@@ -132,7 +132,10 @@ export const capSeries = (result: PromqlResult): ReadonlyArray<typeof PromqlSeri
 				v: encodeSample(p.v),
 			})),
 			totalPoints: series.points.length,
-			...(stats === undefined ? undefined : { stats }),
+			...Option.match(Option.fromUndefinedOr(stats), {
+				onNone: () => undefined,
+				onSome: (stats) => ({ stats }),
+			}),
 		}
 	})
 }

@@ -10,13 +10,14 @@ import {
 	Schema,
 	Array as Arr,
 	Record as Rec,
+	Option,
 } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2, SloPublicId, V2SloStatus, V2SloStatusList } from "@maple/domain/http/v2"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { makeAlertRuleClaims } from "@maple/backend/services/alerts/alert-rule-claims"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import { makeAlertRuleClaims } from "@maple/backend-alerting/alert-rule-claims"
 import { AlertRuleId } from "@maple/primitives"
 import {
 	executeSql,
@@ -24,28 +25,28 @@ import {
 	cleanupTestDbs,
 	createTestDb,
 	type TestDb,
-} from "@maple/backend/testing/test-pglite"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
-import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
+} from "@maple/backend-testing/test-pglite"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
+import { MobileDevicesService } from "@maple/backend-notifications/push/MobileDevicesService"
 import {
 	WarehouseQueryService,
 	type WarehouseQueryServiceApi,
-} from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { makeWarehouseServiceStub } from "@maple/backend/testing/warehouse-test-support"
+} from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { makeWarehouseServiceStub } from "@maple/backend-core/warehouse/warehouse-test-support"
 import { compiledQueryOf } from "@maple/query-engine/execution"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { ApiV2RateLimiterAllowAllLayer } from "./v2-test-support"
-import { SlosService } from "@maple/backend/services/slos/SlosService"
+import { SlosService } from "@maple/backend-alerting/slos/SlosService"
 import { HttpV2SlosLive } from "./slos.http"
-import { SloReadService } from "@maple/backend/services/slos/SloReadService"
+import { SloReadService } from "@maple/backend-alerting/slos/SloReadService"
 
 /** `/v2/slos` over an embedded PGlite with the real service. */
 
@@ -85,7 +86,7 @@ const sloWarehouse = (
 
 const makeHarness = (warehouse: WarehouseQueryServiceApi = makeWarehouseServiceStub()) => {
 	const testDb = createTestDb(createdDbs)
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const servicesLive = Layer.mergeAll(
 		ApiKeysService.layer,
 		AuthService.layer,
@@ -126,7 +127,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = makeWarehouseServiceS
 					authorization: `Bearer ${token}`,
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -141,7 +145,10 @@ const makeHarness = (warehouse: WarehouseQueryServiceApi = makeWarehouseServiceS
 				return yield* service.create(ORG, USER, {
 					name: "slo-test",
 					metadataJson,
-					...(scopes === undefined ? undefined : { scopes: [...scopes] }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes: [...scopes] }),
+					}),
 				})
 			}),
 		)

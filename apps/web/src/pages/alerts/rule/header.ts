@@ -110,17 +110,19 @@ export type ActionsInputs = Readonly<{
 	rule: AlertRuleDocument
 	search: typeof AlertRuleSearch.Type
 	window: Readonly<{ startTime: string; endTime: string }> | null
+	timeZone: string
 	isReloading: boolean
 	grants: ReadonlyArray<Policy.Permission>
 }>
 
 export const RuleActions = (h: H, inputs: ActionsInputs) => {
 	const search = inputs.search
-	return HStack(h, { gap: "2" }).children(
+	return HStack(h, { gap: "2", wrap: true }).children(
 		TimeControls(h, {
 			search,
 			defaultPreset: DEFAULT_PRESET,
 			window: inputs.window,
+			timeZone: inputs.timeZone,
 			onReset: Msg.ClickedResetTimeRange(),
 			onReload: Msg.ClickedReload(),
 			isReloading: inputs.isReloading,

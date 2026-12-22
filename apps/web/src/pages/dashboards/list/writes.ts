@@ -73,13 +73,14 @@ const createFromPortable = (orgId: string, portable: PortableDashboard) =>
 		const created = yield* client.dashboards.create({ payload: yield* createPayload(portable) })
 		// Blank, imported or duplicated: every create is one `dashboard_created`.
 		yield* trackProduct("dashboard_created", { widgets: portable.widgets.length })
-		yield* awaitTxid(orgId, created.txid)
+		const sync = yield* awaitTxid(orgId, created.txid)
 		const answer: CreatedDashboard = {
 			id: created.id,
 			name: created.name,
 			importedFrom: null,
 			warnings: [],
 			stats: null,
+			sync,
 		}
 		return answer
 	})
@@ -110,7 +111,14 @@ export class CreateDashboard extends Command.Service<CreateDashboard>()("dashboa
 						}),
 					).pipe(
 						Effect.match({
-							onSuccess: (created) => ListMessage.SucceededCreate({ id: created.id }),
+							onSuccess: (created) =>
+								ListMessage.SucceededCreate({
+									id: created.id,
+									...Option.match(Option.fromUndefinedOr(created.sync), {
+										onNone: () => undefined,
+										onSome: (sync) => ({ sync }),
+									}),
+								}),
 							onFailure: (error) => ListMessage.FailedWrite({ failure: writeFailureOf(error) }),
 						}),
 					),
@@ -173,32 +181,34 @@ const importFile = (orgId: string, file: File) =>
 		const raw = yield* Effect.tryPromise({
 			try: () => file.text(),
 			catch: (cause) =>
-				new DashboardImportFileError({ message: "Could not read the dashboard file", cause }),
+				new DashboardImportFileError({ message: "Couldn't read the dashboard file", cause }),
 		})
 		const parsed = yield* decodeImportJson(raw)
 		if (isPersesDashboardJson(parsed)) {
 			const client = yield* MapleApiV2Client
 			const imported = yield* client.dashboards.importPerses({ payload: { dashboard: parsed } })
-			yield* awaitTxid(orgId, imported.dashboard.txid)
+			const sync = yield* awaitTxid(orgId, imported.dashboard.txid)
 			const answer: CreatedDashboard = {
 				id: imported.dashboard.id,
 				name: imported.dashboard.name,
 				importedFrom: "perses",
 				warnings: imported.warnings,
 				stats: null,
+				sync,
 			}
 			return answer
 		}
 		if (isGrafanaDashboardJson(parsed)) {
 			const client = yield* MapleApiV2Client
 			const imported = yield* client.dashboards.importGrafana({ payload: { dashboard: parsed } })
-			yield* awaitTxid(orgId, imported.dashboard.txid)
+			const sync = yield* awaitTxid(orgId, imported.dashboard.txid)
 			const answer: CreatedDashboard = {
 				id: imported.dashboard.id,
 				name: imported.dashboard.name,
 				importedFrom: "grafana",
 				warnings: imported.warnings,
 				stats: imported.stats,
+				sync,
 			}
 			return answer
 		}

@@ -1,12 +1,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest"
 import * as Policy from "@maple/domain/policy"
 import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
-import {
-	DeleteSloOutput,
-	InspectSloOutput,
-	ListSlosOutput,
-	SloMutationOutput,
-} from "@maple/domain/mcp-outputs"
+import { DeleteSloOutput, InspectSloOutput, ListSlosOutput, SloMutationOutput } from "@maple/mcp-outputs"
 import { RoleName } from "@maple/primitives"
 import { formatWarehouseDateTime } from "@maple/query-engine"
 import type { McpToolResult } from "../types"
@@ -271,6 +266,8 @@ it("inspect_slo", async () => {
 	])
 	expect(output.status).toMatchObject({ total: 1_000_000, good: 999_500 })
 	expect(markdown(result)).toContain("The critical tier is breaching")
+	// The SLO counts production only, so the diagnosis does too.
+	expect(markdown(result)).toContain('diagnose_service service="checkout" environment="production"')
 	expect(markdown(result)).toContain(
 		`get_incident_timeline rule_id="${output.slo.alerting.alertRuleId ?? "missing"}"`,
 	)

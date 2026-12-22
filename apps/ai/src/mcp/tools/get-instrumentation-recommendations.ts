@@ -2,14 +2,14 @@ import { McpQueryError, type McpToolRegistrar } from "./types"
 import { formatNumber } from "../lib/format"
 import { Effect, Option, Schema, Array as Arr } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { resolveTimeRange } from "../lib/time"
 import * as P from "../lib/params"
 import { doc, type DocBlock } from "../lib/tool-doc"
-import { RecommendationIssueService } from "@maple/backend/services/errors/RecommendationIssueService"
+import { RecommendationIssueService } from "@maple/backend-errors/RecommendationIssueService"
 import type { RecommendationIssueKind } from "@maple/domain/http"
 import { exploreAttributeKeys } from "@maple/query-engine/observability"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 
 export type RecommendationSeverity = "warn" | "info"
 
@@ -146,7 +146,7 @@ export function registerGetInstrumentationRecommendationsTool(server: McpToolReg
 						limit: 500,
 					}).pipe(
 						provideWarehouseExecutorFromTenant(tenant),
-						Effect.mapError(toMcpQueryError("get_instrumentation_recommendations")),
+						Effect.catchTags(warehouseToMcpHandlers("get_instrumentation_recommendations")),
 						Effect.option,
 					)
 				: Option.none()

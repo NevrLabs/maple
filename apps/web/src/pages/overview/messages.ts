@@ -3,6 +3,7 @@ import { Command, UiSchema } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { LoadChartRuntime, ThemeColors } from "@maple/views/kit/charts/ChartEnv"
+import { displayError } from "@maple/web-data/lib/error-messages"
 import { Array as Arr, Effect, Schema } from "effect"
 import { currentWindow, TimeWindow } from "../../data/time-range"
 import { trackProduct } from "../../data/analytics"
@@ -18,7 +19,7 @@ import {
 	QuickStartTag,
 	writeFacetsHint,
 } from "../../queries/overview"
-import { Layout, SectionId, EditAction, CardSize, Idea, saveLayout } from "../../data/overview-layout"
+import { Layout, SectionId, EditAction, Idea, saveLayout, saveShown } from "../../data/overview-layout"
 import { GithubStatus } from "../../queries/integrations"
 import { ListCostBudgets } from "../../queries/cost"
 import { CostDataTag, CostSourcesTag } from "../../queries/cost-page"
@@ -32,7 +33,6 @@ import { FacetsHint, SetupServiceRow } from "./data"
 export const OverviewMessage = UiSchema.TaggedEnum({
 	// Every layout change saves at once: there is no edit mode to leave.
 	EditedSection: { id: SectionId, action: EditAction },
-	ResizedCard: { id: SectionId, size: CardSize },
 	PickedCardView: { id: SectionId, view: Schema.String },
 	UndidRemove: {},
 	ExpiredUndo: { version: Schema.Number },
@@ -61,6 +61,8 @@ export const OverviewMessage = UiSchema.TaggedEnum({
 	SettledFacets: {},
 	/** The layout or a probe it ranks by answered: the visit's cards are reported once settled. */
 	SettledHome: {},
+	/** The probes ranked the suggested cards: they stay put this visit and open the next one. */
+	RankedCards: {},
 	CompletedSaveFacetsHint: {},
 	ClickedReload: {},
 	CompletedReloadSpin: { version: Schema.Number },
@@ -119,7 +121,7 @@ export const CompleteOverviewReloadSpin = Command.make(
 	({ version }) => Effect.as(Effect.sleep(RELOAD_SPIN), OverviewMessage.CompletedReloadSpin({ version })),
 )
 
-/** Reload: every read the window feeds asks again (the facets probe is not refreshable). */
+/** Reload: every read the window feeds asks again (the facets probe only when it failed, with `RetryOverviewReads`). */
 export class RefreshOverview extends Command.Service<RefreshOverview>()("overview/Refresh", {
 	invalidates: () => [
 		OverviewTag,
@@ -186,10 +188,7 @@ export class SendOverviewTestTrace extends Command.Service<SendOverviewTestTrace
 						Effect.catchDefect((defect) =>
 							Effect.succeed(
 								OverviewMessage.FailedSendTestTrace({
-									message:
-										defect instanceof Error
-											? defect.message
-											: "Couldn't send test trace.",
+									message: displayError(defect).message,
 								}),
 							),
 						),
@@ -227,6 +226,12 @@ export const trackLayout = (props: OverviewEventProps) =>
 	TrackOverview.make({ event: "overview_layout_changed", props })
 export const trackSuggestion = (props: OverviewEventProps) =>
 	TrackOverview.make({ event: "overview_suggestion_used", props })
+
+export class SaveShown extends Command.Service<SaveShown>()("overview/SaveShown", {
+	args: { key: Schema.String, shown: Schema.Array(SectionId) },
+}) {
+	static readonly layer = this.toLayer(({ key, shown }) => Effect.sync(() => saveShown(key, shown)))
+}
 
 export class SaveLayout extends Command.Service<SaveLayout>()("overview/SaveLayout", {
 	args: { key: Schema.String, layout: Layout },

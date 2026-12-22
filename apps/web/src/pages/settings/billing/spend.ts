@@ -20,6 +20,7 @@ import { spendLimitFor } from "./controls"
 import { sentenceCasePlanName } from "../../../kit/billing/plans"
 import { formatQuoteUnits, quoteUnits } from "../../../kit/billing/usage"
 import { isStorageFeatureId as isStorageFeature } from "@maple/domain/storage-pricing"
+import { parseWarehouseDateTime } from "@maple/query-client/datetime"
 import { Number as Num, DateTime, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 
 /**
@@ -67,11 +68,8 @@ export const FEATURE_LABELS: Record<SpendFeatureId, string> = {
  * separation. Amber is deliberately absent: it belongs to the limit line, the
  * projection, and the brand — a data band in amber would read as one of those.
  *
- * `product_events` takes the cyan/teal slot of the shared chart palette. That
- * hue lives on a different token per theme (`--chart-5` is cyan in light,
- * purple in dark; `--chart-4` is purple in light, teal in dark), so it is picked
- * per scheme rather than by one token name — the point is a stable hue that sits
- * between the blue of logs and the green of traces without touching either.
+ * `product_events` takes the teal slot of the shared chart palette: it sits between
+ * the blue of logs and the green of traces without touching either.
  */
 export const FEATURE_COLORS: Record<SpendFeatureId, string> = {
 	logs: "var(--billing-logs)",
@@ -85,7 +83,7 @@ export const FEATURE_COLORS: Record<SpendFeatureId, string> = {
 	storage_metrics: "var(--billing-storage)",
 	storage_profiles: "var(--billing-storage)",
 	browser_sessions: "var(--billing-browser-sessions)",
-	product_events: "light-dark(var(--chart-5), var(--chart-4))",
+	product_events: "var(--chart-4)",
 	// Lime: lighter than the traces green, so the two stay apart under deutan CVD.
 	ai_credits: "var(--billing-ai-credits)",
 } satisfies Record<SpendFeatureId, string>
@@ -554,7 +552,7 @@ export function buildCumulativeSeries({
 
 	const todayDayMs = Num.multiply(Math.floor(Num.divideUnsafe(model.cycle.nowMs, DAY_MS)), DAY_MS)
 	const storedDay = (day: DailySpendResponse["days"][number]) =>
-		Date.parse(`${day.date}T00:00:00Z`) > todayDayMs ? 0 : 1
+		parseWarehouseDateTime(`${day.date}T00:00:00Z`) > todayDayMs ? 0 : 1
 	const volumes = {
 		logs: (day) => day.logsGB,
 		traces: (day) => day.tracesGB,
@@ -609,11 +607,11 @@ export function buildCumulativeSeries({
 
 	const todayMs = Num.multiply(Math.floor(Num.divideUnsafe(model.cycle.nowMs, DAY_MS)), DAY_MS)
 	const lastDay = daily.days[Num.decrement(daily.days.length)]
-	const lastDayMs = lastDay !== undefined ? Date.parse(`${lastDay.date}T00:00:00Z`) : todayMs
+	const lastDayMs = lastDay !== undefined ? parseWarehouseDateTime(`${lastDay.date}T00:00:00Z`) : todayMs
 	const projectedTotal = Num.divideUnsafe(model.projectedCents, 100)
 
 	return Arr.map(daily.days, (day) => {
-		const dayMs = Date.parse(`${day.date}T00:00:00Z`)
+		const dayMs = parseWarehouseDateTime(`${day.date}T00:00:00Z`)
 		const future = dayMs > todayMs
 
 		if (!future) {

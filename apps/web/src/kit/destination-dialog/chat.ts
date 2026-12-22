@@ -12,7 +12,11 @@ import { Typography } from "@maple/views/kit/Typography"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { channelLabel, channelPickerView, resolveSearchQuery } from "../../pages/alerts/model/shared/channel-search"
+import {
+	channelLabel,
+	channelPickerView,
+	resolveSearchQuery,
+} from "../../pages/alerts/model/shared/channel-search"
 import { destinationProvider } from "../../pages/alerts/model/shared/providers"
 import { AppRoute, hrefOf } from "../../route"
 import type { DestinationForm } from "./form"
@@ -87,7 +91,7 @@ const status = (
 		return HStack(h, { gap: "2" }).children(
 			FieldError(h, { ids: IDS, className: "text-2xs", state: IDLE }).children(
 				isPermission
-					? "Listing a workspace's channels is limited to org admins."
+					? "Listing a workspace's channels is limited to organization admins."
 					: `Couldn't load ${connectorName} channels.`,
 			),
 			!isPermission &&

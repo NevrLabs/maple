@@ -23,7 +23,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, Option, String as Str } from "effect"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { CoverageLine } from "./Coverage"
-import { DisclosureChevron, openSpan } from "./Kit"
+import { DisclosureChevron } from "@maple/views/kit/DisclosureChevron"
+import { openSpan } from "./Kit"
 import { SessionMessage as Msg, type SessionModel } from "./messages"
 import { SessionScores } from "./Scores"
 import { DIVIDED_ROWS, ROW_GRID } from "./rows"
@@ -111,8 +112,7 @@ const EvidenceRow = (
 				gap: "1",
 				align: "center",
 				as: "span",
-				className:
-					"ml-auto shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100",
+				className: "ml-auto shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100",
 			}).children("inspect", Icon(h, "ArrowRightIcon", { size: 12 })),
 		)
 

@@ -115,6 +115,7 @@ export const ZoneBody = (h: Html.H<Msg>, { props, model, queries }: ZoneBodyInpu
 					detail: detail.value,
 					isWaiting: detail.isWaiting,
 					failure: detail.failure,
+					onRetry: Msg.ClickedReload(),
 					phase: ingestPhaseOf(
 						status,
 						valueOf(queries.usage),
@@ -167,6 +168,7 @@ export const ZoneBody = (h: Html.H<Msg>, { props, model, queries }: ZoneBodyInpu
 			search: props.search,
 			defaultPreset: DEFAULT_PRESET,
 			window,
+			timeZone: props.context.timeZone,
 			isReloading: model.isReloading,
 			isFailed: false,
 			messages: Msg,

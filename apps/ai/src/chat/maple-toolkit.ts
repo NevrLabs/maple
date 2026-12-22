@@ -10,6 +10,7 @@ import type { McpToolSurface } from "@maple/domain/mcp-manifest"
 import type { McpToolExecutorApi } from "../mcp/dispatcher"
 import type { GenAiContent } from "@maple/ai-platform/genai-spans"
 import { buildMapleToolkit, type ToolUiPayload, type UiSource } from "../mcp/tools/llm-tools"
+import { Option } from "effect"
 
 /** The pull request a review or reply session is about: the one its tools read, whatever the model names. */
 export interface SessionPullRequest {
@@ -58,9 +59,18 @@ export const buildChatToolkit = (
 	buildMapleToolkit(executor, tenant, {
 		surface,
 		content,
-		...(sessionAttributes === undefined ? undefined : { sessionAttributes }),
-		...(onAnswer === undefined ? undefined : { onAnswer }),
-		...(onUi === undefined ? undefined : { onUi }),
+		...Option.match(Option.fromUndefinedOr(sessionAttributes), {
+			onNone: () => undefined,
+			onSome: (sessionAttributes) => ({ sessionAttributes }),
+		}),
+		...Option.match(Option.fromUndefinedOr(onAnswer), {
+			onNone: () => undefined,
+			onSome: (onAnswer) => ({ onAnswer }),
+		}),
+		...Option.match(Option.fromUndefinedOr(onUi), {
+			onNone: () => undefined,
+			onSome: (onUi) => ({ onUi }),
+		}),
 		...(pullRequest === undefined || pullRequest === "unreadable"
 			? undefined
 			: {
@@ -75,6 +85,11 @@ export const buildChatToolkit = (
 		// call afterwards, and it is free — an unoffered tool cannot be called.
 		include: (name) =>
 			evaluatePermission(ruleset, name) !== "deny" &&
+			// The manual MCP tool has no investigation evidence or automatic cleanup.
+			name !== "create_probe" &&
+			name !== "assess_probe" &&
+			(name !== "investigate_probe" ||
+				(tenant.chatMode === "investigate" && tenant.turnOrigin?.kind === "app")) &&
 			!(pullRequest === "unreadable" && namesRepository(name)),
 		gate: (name) => evaluatePermission(ruleset, name) === "ask",
 	})

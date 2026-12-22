@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Record as Rec, Array as Arr, String as Str } from "effect"
+import {Effect, Record as Rec, Array as Arr, String as Str, DateTime} from "effect"
 import { compile, compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { compileUnionUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import {
@@ -27,7 +27,6 @@ import {
 	infraPresenceQuery,
 } from "./infra"
 import { OrgId } from "@maple/domain"
-import { DateTime } from "effect";
 
 const baseParams = {
 	orgId: OrgId.make("org_1"),
@@ -202,6 +201,21 @@ describe("listPodsSummaryQuery", () => {
 			"positionCaseInsensitive(infra_metrics_hourly.Resource['k8s.pod.name'], 'api') > 0",
 		)
 		expect(sql).toContain("OrgId = 'org_1'")
+	})
+})
+
+describe("listPodsQuery owner filter", () => {
+	it("matches a workload name of any kind when no kind is given", () => {
+		const { sql } = compileUnsafe(listPodsQuery({ workloadName: "db" }), baseParams)
+		expect.soft(sql).toContain("Resource['k8s.deployment.name'] = 'db'")
+		expect.soft(sql).toContain("Resource['k8s.statefulset.name'] = 'db'")
+		expect.soft(sql).toContain("Resource['k8s.job.name'] = 'db'")
+	})
+
+	it("keeps every pod of a kind when no name is given", () => {
+		const { sql } = compileUnsafe(listPodsQuery({ workloadKind: "statefulset" }), baseParams)
+		expect.soft(sql).toContain("Resource['k8s.statefulset.name'] != ''")
+		expect.soft(sql).not.toContain("k8s.deployment.name'] != ''")
 	})
 })
 

@@ -6,6 +6,7 @@ import { UiSchema } from "effect/ui"
 import type { OrgId } from "@maple/domain"
 import type { AiCardGate } from "@maple/domain/billing"
 import { DashboardWidgetSchema, type InfraSurfaceLiteral } from "@maple/domain/http"
+import { DashboardSectionSchema } from "@maple/widgets/dashboard"
 import { ToastType } from "@maple/views/kit/toast.helpers"
 import { Schema } from "effect"
 import type { IntegrationFlags } from "./data/infra-surfaces"
@@ -30,6 +31,8 @@ export interface PageContext {
 	readonly hasLlmEvals?: boolean
 	/** The org is in the `alertFlows` rollout: multi-step alert flows; absent means it is not. */
 	readonly hasAlertFlows?: boolean
+	/** Maple AI Alerts runs for the org (a paid plan) and the viewer can read it; always on self-hosted. */
+	readonly hasSmartAlerts?: boolean
 	/** Maple AI waits on billing (`getAiCardGate`): its entry points ask for a card; absent means it runs. */
 	readonly aiCardGate?: AiCardGate
 	/** Whether ingest takes the org's profiles (`getProfilesAccess`); absent means unknown. */
@@ -58,6 +61,8 @@ export const RootToastAction = Schema.Union([
 		orgId: Schema.String,
 		dashboardId: Schema.String,
 		widgets: Schema.Array(DashboardWidgetSchema),
+		/** The group they were deleted with, and where it stood. */
+		section: Schema.optionalKey(Schema.Struct({ group: DashboardSectionSchema, index: Schema.Number })),
 	}),
 ])
 export type RootToastAction = typeof RootToastAction.Type

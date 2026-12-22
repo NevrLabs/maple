@@ -18,12 +18,12 @@ import {
 	connectorSessionId,
 } from "@maple/domain/chat-session"
 import { ExternalUserId, OrgId } from "@maple/primitives"
-import { ConfigProvider, Effect, Schema, Array as Arr, String as Str } from "effect"
+import { ConfigProvider, Effect, Layer, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { afterEach, assert, beforeEach, describe, it } from "vitest"
-import type { AiModelSpend } from "@maple/backend/services/billing/autumn-tracker"
+import type { AiModelSpend } from "@maple/backend-core/billing/autumn-tracker"
 import { PrReviewId } from "@maple/domain/http"
-import { ownBillingCustomer } from "@maple/backend/services/billing/billing-customer"
+import { ownBillingCustomer } from "@maple/backend-core/billing/billing-customer"
 import { meterTurn, recordReviewCost } from "./turn-runner"
 
 const ORG = "org_test"
@@ -127,7 +127,7 @@ const meter = (
 ) =>
 	Effect.runPromise(
 		meterTurn(turn(sessionId, messageId), customerId, origin, { input, output, charges }).pipe(
-			Effect.provide(configLayer),
+			Effect.provide(Layer.merge(configLayer, FetchHttpClient.layer)),
 			// Read the global per call: the tests swap `globalThis.fetch`, and the default reference caches it.
 			Effect.provideService(FetchHttpClient.Fetch, (input, init) => globalThis.fetch(input, init)),
 		),
@@ -162,7 +162,7 @@ describe("meterTurn", () => {
 				},
 				{ ownKey: true },
 			).pipe(
-				Effect.provide(config),
+				Effect.provide(Layer.merge(config, FetchHttpClient.layer)),
 				Effect.provideService(FetchHttpClient.Fetch, (input, init) => globalThis.fetch(input, init)),
 			),
 		)

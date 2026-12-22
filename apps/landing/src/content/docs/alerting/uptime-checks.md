@@ -8,12 +8,12 @@ navLabel: "Uptime checks"
 
 An uptime check is a request Maple makes to your system on a schedule: an HTTP request to a URL, a TCP connection to a port, a DNS lookup, or a [sequence of HTTP requests](#multi-step-checks). It runs every 30 seconds to every 15 minutes from the app, and up to every hour from the API, MCP, or Terraform. When a set number of checks fail in a row, the monitor goes down and opens an [incident](/docs/alerting/incidents) notifying its destinations directly. The next passing check brings it back up.
 
-| Check type | Create in | Assertions | Test before saving? |
-| --- | --- | --- | --- |
-| **HTTP** | App, API, MCP, Terraform, Pulumi, Alchemy | Status, body, headers, JSON path (MCP: status & body) | Yes (**Run test**) |
-| **TCP port** | App, API, MCP, Terraform, Pulumi, Alchemy | Connection succeeds | No |
-| **DNS record** | App, API, MCP, Terraform, Pulumi, Alchemy | Optional expected value | No |
-| **Multi-step** | API, Terraform, Pulumi, Alchemy | Per-step status, headers, body, JSON path | No |
+| Check type     | Create in                                 | Assertions                                            | Test before saving? |
+| -------------- | ----------------------------------------- | ----------------------------------------------------- | ------------------- |
+| **HTTP**       | App, API, MCP, Terraform, Pulumi, Alchemy | Status, body, headers, JSON path (MCP: status & body) | Yes (**Run test**)  |
+| **TCP port**   | App, API, MCP, Terraform, Pulumi, Alchemy | Connection succeeds                                   | No                  |
+| **DNS record** | App, API, MCP, Terraform, Pulumi, Alchemy | Optional expected value                               | No                  |
+| **Multi-step** | API, Terraform, Pulumi, Alchemy           | Per-step status, headers, body, JSON path             | No                  |
 
 Every HTTP check sends a W3C `traceparent` header for distributed trace propagation. When the service you check is instrumented, a failed check opens as the trace your service recorded for that request, so the alert shows where the time went.
 
@@ -23,7 +23,7 @@ For a cron job or worker that should report in, use a [heartbeat monitor](/docs/
 
 You need the engineer or admin role in the organization.
 
-1. Open **Alerts → Uptime** and click **New monitor** (**New uptime check** when there are none yet).
+1. Open **Alerts → Uptime** and click **New monitor**.
 2. Under **Type**, pick **HTTP**, **TCP port** or **DNS record**. **Multi-step** checks are created through the API (see [Multi-step checks](#multi-step-checks)), and **Heartbeat** has [its own page](/docs/alerting/heartbeat-monitors).
 3. Enter a **Name**, such as `checkout-api`.
 4. Enter the target:
@@ -43,7 +43,7 @@ You need the engineer or admin role in the organization.
 | ----------- | ------------------------------ | --------------------------------------------------------------------------- | --------------------------------------------------------- |
 | Check every | `interval_seconds`             | 30 s to 15 min in the app; 30 to 3600 seconds in the API, MCP and Terraform | 60                                                        |
 | Down after  | `failures_to_down`             | 1 to 10 failed checks in a row                                              | 2                                                         |
-| Timeout     | `config.timeout_ms`            | 1000 to 30000 milliseconds                                                  | 10000                                                     |
+| Timeout     | `config.timeout_ms`            | 1000 to 30000 milliseconds                                                  | 20000                                                     |
 | Method      | `config.method`                | `GET`, `HEAD`, `POST`                                                       | `GET`                                                     |
 | Record type | `config.record_type`           | `A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`                                     | `A` in the app and MCP; required in the API and Terraform |
 | Expected    | `config.expected`              | Any text                                                                    | None: resolving is enough                                 |
@@ -125,7 +125,7 @@ A new monitor starts as **pending** until its first check.
 - **Up.** The first passing check brings the monitor back up and resolves the incident.
 - **Paused.** **Pause** on the monitor page stops the checks. **Resume** starts the monitor over from pending.
 
-A down monitor opens an incident with the signal type `uptime` and notifies its destinations, then notifies them again every 30 minutes while it stays down. The notification reads, for example, "checkout-api is down", with the check's error.
+A down monitor opens an incident with the signal type `uptime` and notifies its destinations (if none are configured, the incident still opens in the inbox without sending external notifications), then notifies them again every 30 minutes while it stays down. The notification reads, for example, "checkout-api is down", with the check's error.
 
 Each monitor manages its own alert rule. Edit the monitor, not the rule.
 
@@ -167,7 +167,7 @@ On the [MCP server](/docs/reference/mcp), `manage_uptime_monitor action=update` 
 }
 ```
 
-The MCP tool sets the status, the response time and one body text assertion. For JSON path and header assertions, use the app, the API or Terraform.
+The MCP tool sets the status, the response time and one body text assertion. For JSON path and header assertions, use the app, the API or Terraform. Pass `destination_ids` to send external notifications when the monitor goes down; leaving it unset or empty (`[]`) still opens incidents in the inbox without notifying anyone.
 
 With the [API](/docs/reference/api), `POST /v2/uptime_monitors` creates a monitor. `kind` is required and must equal `config.type`. `config.headers` is an object of header names to values:
 

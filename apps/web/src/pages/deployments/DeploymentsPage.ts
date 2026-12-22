@@ -1,4 +1,4 @@
-/** `/deployments` (Effect UI): deploys recorded from CI, and one deploy's changes and runtime wiring. */
+/** `/code-review/deployments` (Effect UI): deploys recorded from CI, and one deploy's changes and runtime wiring. */
 import type { V2Deployment } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { DeploymentId } from "@maple/primitives"
@@ -10,9 +10,11 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { appRequestsLayer, CloseRailSheet } from "../../app-requests"
-import { reportBreadcrumbs } from "../../chrome"
+import { reportBreadcrumbs, reportRails } from "../../chrome"
 import { nativePageProps } from "../../context"
+import { NO_RAILS, type PageRails } from "../../outbox"
 import { DashboardPage, railSheetsOf } from "../../kit/DashboardPage"
+import { breadcrumbsOf, codeReviewHeader } from "../code-review/kit/Layout"
 import { RolloutPanel } from "./RolloutPanel"
 import { rolloutTargets, rolloutWindow } from "./rollout"
 import { ListDeployments, ReadDeployment, ReadRollout } from "../../queries/deployments"
@@ -51,6 +53,8 @@ const accessOf = (
 
 const canReadTraffic = (session: boolean, grants: Grants) =>
 	accessOf(session, grants, "telemetry:read") === "ask"
+
+const DEPLOYMENTS_RAIL: PageRails = { filters: { label: "Deployments" }, right: false }
 
 const decodeId = Schema.decodeUnknownOption(DeploymentId)
 
@@ -129,8 +133,6 @@ function selectedIdOf(props: DeploymentsProps, list: ListResult): Option.Option<
 	return Option.isSome(fromUrl) ? fromUrl : Option.map(Arr.head(rowsOf(list)), (d) => d.id)
 }
 
-const column = { width: "wide", gap: "lg", title: "Deployments" } as const
-
 export const DeploymentsPageNoDeps = DeploymentsDef.make({
 	init: ($) => $.set({ nowMs: null }).run(ReadClock.make({})),
 	update: {
@@ -138,11 +140,19 @@ export const DeploymentsPageNoDeps = DeploymentsDef.make({
 		ClickedRetry: ($) => $.run(ReadClock.make({}), RetryDeployments.make({})),
 		ClosedRailSheet: ($) => $.run(CloseRailSheet.make({})),
 	},
-	subscriptions: () => [reportBreadcrumbs([{ label: "Deployments", isPageHeading: true }])],
+	subscriptions: ($) => [
+		reportBreadcrumbs(breadcrumbsOf("deployments")),
+		reportRails(rowsOf($.queries.list).length > 0 ? DEPLOYMENTS_RAIL : NO_RAILS),
+	],
 	view: (h, model) => {
 		const nowMs = model.nowMs ?? 0
 		const timeZone = h.props.context.timeZone
 		const rails = railSheetsOf(h.props, Msg.ClosedRailSheet())
+		const column = {
+			width: "wide",
+			gap: "lg",
+			...codeReviewHeader("deployments"),
+		} as const
 		const loading = () =>
 			DashboardPage(h, { ...column, rails }, [Skeleton(h, { className: "h-40 w-full" })])
 		const failed = (failure: LoadFailure) =>
@@ -206,6 +216,7 @@ export const DeploymentsPageNoDeps = DeploymentsDef.make({
 							selectedId: selected,
 							nowMs,
 							timeZone,
+							onPick: Msg.ClosedRailSheet(),
 						}),
 						filtersLabel: "Deployments",
 						filtersWidth: "w-64",

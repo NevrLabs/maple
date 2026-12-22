@@ -12,8 +12,8 @@ import * as ChatConnectStream from "../model/shared/chat-connect-stream"
 import { alertsHref } from "../../../kit/alert-links"
 import { applyQueryChange } from "../../../kit/query-builder/change"
 import { pickedMetric } from "../../../kit/query-builder/metric-options"
-import { Navigate, ShowToast, toast } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { LeavePage, Navigate, ShowToast, toast } from "../../../app-requests"
+import { onIslandEvents, reportBlocking, reportBreadcrumbs } from "../../../chrome"
 import { RefreshChatConnectors } from "../../../kit/destination-dialog/data"
 import { sentenceCardHeadingId, sentenceCardSummaryId } from "../../../kit/SentenceCard"
 import { inputsOf, type RuleEditorDef, timingOf } from "./def"
@@ -32,10 +32,9 @@ import {
 	TrackRuleCreated,
 } from "./messages"
 import { ENTRY_MODEL } from "./model"
-import { editForm, followRows, touched, withMissingCardsOpen, switchKind } from "./state"
+import { isHoldingEdits, editForm, followRows, touched, withMissingCardsOpen, switchKind } from "./state"
 import {
 	changeChips,
-	commitTagDraft,
 	connectorsAnswered,
 	destinationCreated,
 	expandCard,
@@ -47,7 +46,6 @@ import {
 	pickSignal,
 	pickTemplate,
 	pressSave,
-	pressTagKey,
 	removeDestination,
 	startTest,
 	suggestName,
@@ -87,6 +85,12 @@ export const ruleEditorUpdate: Handlers = {
 	// A timing that lands as too slow opens "Alert when", where the interval is picked.
 	AnsweredPreview: ($) => $.set(withMissingCardsOpen($.model, timing($))),
 	ClickedReloadPage: ($) => $.run(ReloadPage.make({})),
+	BlockedNavigation: ($, { url }) => $.evolve({ isLeaveOpen: true, pendingLeaveUrl: url }),
+	RequestedCloseLeaveDialog: ($) => $.evolve({ isLeaveOpen: false, pendingLeaveUrl: null }),
+	ClickedDiscard: ($) =>
+		$.evolve({ isLeaveOpen: false }).run(
+			LeavePage.make({ url: $.model.pendingLeaveUrl ?? alertsHref({}, "rules"), isReplace: false }),
+		),
 	// The clock read resolves the new preset into the preview window.
 	PickedPreviewPreset: ($, { preset }) => $.evolve({ previewPreset: preset }).run(ReadClock.make({})),
 	ClickedSignalKind: ($, { kind }) => $.set(switchKind($.model, timing($), kind)),
@@ -167,12 +171,12 @@ export const ruleEditorUpdate: Handlers = {
 				)
 		}
 	},
+	// A saved page stays saving until it is gone, so its leave guard stays down on the way out.
 	CompletedSave: ($, { result }) => {
 		const isNew = $.model.editingRuleId === null
-		const settled = $.evolve({ isSaving: false })
 		return Result.match(result, {
 			onSuccess: () =>
-				settled.run(
+				$.run(
 					...(isNew && $.model.form !== null
 						? [TrackRuleCreated.make({ signal: $.model.form.signalType })]
 						: []),
@@ -186,7 +190,8 @@ export const ruleEditorUpdate: Handlers = {
 						},
 					}),
 				),
-			onFailure: (error) => settled.run(toast("error", "Couldn't save rule", error.message)),
+			onFailure: (error) =>
+				$.evolve({ isSaving: false }).run(toast("error", "Couldn't save rule", error.message)),
 		})
 	},
 	ClickedShowTemplates: ($) => $.evolve({ isTemplatesOpen: true }),
@@ -194,10 +199,7 @@ export const ruleEditorUpdate: Handlers = {
 	ClickedStartBlank: ($) => $.evolve({ isTemplatesOpen: false }),
 	ClickedTemplate: ($, { id }) => $.set(pickTemplate($.model, timing($), id)),
 	ClickedSuggestName: ($) => $.set(suggestName($.model, timing($))),
-	ChangedTagDraft: ($, { value }) => $.evolve({ tagDraft: value }),
-	PressedTagKey: ($, { key }) => $.set(pressTagKey($.model, timing($), key)),
-	BlurredTagInput: ($) => $.set(commitTagDraft($.model, timing($))),
-	ClickedRemoveTag: ($, { tag }) => edit($, (form) => F.removeTag(form, tag)),
+	ChangedTags: ($, { selected }) => edit($, (form) => F.setTags(form, selected)),
 	ClickedAddNotes: ($) => $.evolve({ isNotesOpen: true }),
 	ClickedExpandCard: ($, { card }) =>
 		$.set(expandCard($.model, card)).run(focus(sentenceCardHeadingId(card))),
@@ -247,6 +249,7 @@ export const ruleEditorUpdate: Handlers = {
 	},
 	AnsweredConnectors: ($, { connectors }) => $.set(connectorsAnswered($.model, connectors)),
 	ReturnedToTab: ($) => $.run(RefreshEditorChains.make({})),
+	ClickedRetryChains: ($) => $.run(RefreshEditorChains.make({})),
 	ClickedRetryRoutingFlows: ($) => $.run(RefreshAlertFlows.make({})),
 	FailedLoadProviderLogo: ($, { type }) =>
 		$.model.brokenLogos.includes(type)
@@ -286,4 +289,6 @@ export const ruleEditorSubscriptions: Impl["subscriptions"] = ($) => [
 		Stream.map(ChatConnectStream.streamOf(fromDeps(deps)), (message) => Msg.GotChatConnect({ message })),
 	),
 	tabReturns,
+	reportBlocking(isHoldingEdits($.model)),
+	onIslandEvents<Msg>({ blockedNavigation: (url) => Msg.BlockedNavigation({ url }) }),
 ]

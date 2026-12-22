@@ -9,7 +9,7 @@
  * The shared layer holds one activation per id. Open its SQLite file only on first use.
  */
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { ChatSessions } from "@maple/backend/platform/bindings"
+import { ChatSessions } from "@maple/backend-platform/bindings"
 import { chatSessionClient, type ChatSessionRpc } from "@maple/domain/chat-session-stub"
 import { Array as Arr, Effect, Layer, Option } from "effect"
 import { existsSync, readFileSync, readdirSync } from "node:fs"

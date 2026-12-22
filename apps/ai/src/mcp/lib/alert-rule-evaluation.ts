@@ -7,8 +7,8 @@ import {
 	type AlertRulePreviewResponse,
 	type AlertRuleUpsertRequest,
 } from "@maple/domain/http"
-import type { AlertRuleFirstEvaluation } from "@maple/domain/mcp-outputs"
-import { AlertsService } from "@maple/backend/services/alerts/AlertsService"
+import type { AlertRuleFirstEvaluation } from "@maple/mcp-outputs"
+import { AlertsService } from "@maple/backend-alerting/AlertsService"
 import { CurrentMcpTenant } from "../tenant"
 
 /** The alerting worker evaluates every enabled rule on a one-minute cron. */

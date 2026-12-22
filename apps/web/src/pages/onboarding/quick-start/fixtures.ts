@@ -28,9 +28,14 @@ import {
 	PeekOAuthReturn,
 	QuickStartMessage,
 	SaveQuickStartState,
+	SendSetupEmail,
+	RefreshSetupKeys,
 	SendTestTrace,
+	StartCardCheckout,
+	StartTrial,
 	TrackMemberInvited,
 	TrackStepCompleted,
+	TrackStepViewed,
 	TrackConnectEvent,
 } from "./messages"
 import { QuickStartProps } from "./model"
@@ -47,6 +52,8 @@ export type QuickStartFixture = Readonly<{
 	present: ReadonlyArray<string>
 	connected: Readonly<Record<string, boolean>>
 	invitations: ReadonlyArray<string>
+	/** A new org's trial never answers, or is refused, so the plan cards take over. */
+	trial: "starting" | "refused"
 }>
 
 const PRESENT: SignalPresence = { status: "present", lastSeenMs: 1 }
@@ -65,6 +72,11 @@ const layersOf = (fixture: QuickStartFixture) =>
 		),
 		SaveQuickStartState.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		TrackStepCompleted.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		TrackStepViewed.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
+		StartCardCheckout.toLayer(() => Effect.never),
+		StartTrial.toLayer(() =>
+			fixture.trial === "refused" ? Effect.succeed(QuickStartMessage.RefusedTrial()) : Effect.never,
+		),
 		TrackConnectEvent.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		PeekOAuthReturn.toLayer(() => Effect.succeed(QuickStartMessage.Completed())),
 		// The region is chosen, then the step stays saving: a real one reloads the org or leaves.
@@ -84,6 +96,9 @@ const layersOf = (fixture: QuickStartFixture) =>
 		),
 		LoadConnected.toLayer(() =>
 			Effect.succeed(QuickStartMessage.LoadedConnected({ connected: fixture.connected })),
+		),
+		SendSetupEmail.toLayer(({ surface }) =>
+			Effect.succeed(QuickStartMessage.SucceededEmailSetup({ surface })),
 		),
 		SendTestTrace.toLayer(() => Effect.succeed(QuickStartMessage.SucceededSendTestTrace())),
 		LoadLiveFindings.toLayer(() =>
@@ -132,6 +147,7 @@ const layersOf = (fixture: QuickStartFixture) =>
 		ListBillingPlans.toLayer(() => Effect.succeed([STARTUP])),
 		AttachOnboardingPlan.toLayer(() => Effect.never),
 		RefreshCatalogPlans.toLayer(() => Effect.void),
+		RefreshSetupKeys.toLayer(() => Effect.void),
 		OpenCheckout.toLayer(() => Effect.void),
 		TrackCheckout.toLayer(() => Effect.void),
 		RefreshCustomer.toLayer(() => Effect.void),

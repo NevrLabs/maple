@@ -2,7 +2,7 @@
  * A review's progress across the attempts a Durable Object reset starts, and what is filed when
  * the session gives the review up. Fed the real renderers' answers, since coverage reads them back.
  */
-import { PrReviewFinding, type PullRequestFile } from "@maple/domain/http"
+import {PrReviewFinding, type PullRequestFile, type SubmitPrReviewRequest} from "@maple/domain/http"
 import { Array as Arr, Effect, Option } from "effect"
 import { assert, describe, it } from "@effect/vitest"
 import { renderChangedFiles, renderFileDiffs } from "../../mcp/tools/pull-request"
@@ -13,7 +13,6 @@ import {
 	fileAbandonedReview,
 	type ReviewCheckpoint,
 } from "./checkpoint"
-import { type SubmitPrReviewRequest } from "@maple/domain/http";
 
 const file = (path: string): PullRequestFile => ({
 	path,

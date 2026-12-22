@@ -5,7 +5,12 @@
  * incident that made it so), which moves every guarantee a reader relies on into this function.
  */
 import { assert, describe, it } from "vitest"
-import { prReviewFailureReason, PrReviewCoverageUnit, PrReviewReport } from "./pr-review"
+import {
+	prReviewFailureReason,
+	PrReviewCoverageUnit,
+	type PrReviewFindingSubmission,
+	PrReviewReport,
+} from "./pr-review"
 import {
 	confidencePrReview,
 	mentionsReviewer,
@@ -15,7 +20,7 @@ import {
 	reviewerMention,
 	scorePrReview,
 } from "./pr-review-rules"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, String as Str, Option } from "effect"
 
 it("normalizePrReviewSubmission", () => {
 	{
@@ -139,6 +144,10 @@ describe("mentions", () => {
 		assert.isTrue(mentionsReviewer("@maple why?", mention))
 		assert.equal(parseReplyCommand("@maple-review-bot fix it", mention).command, "fix")
 		assert.equal(parseReplyCommand("hey @Maple-Review-Bot review", mention).command, "review")
+		assert.isFalse(mentionsReviewer("```\n@maple fix\ntruncated before closing fence"))
+		assert.equal(parseReplyCommand("```\n@maple fix\ntruncated before closing fence").command, "ask")
+		assert.isTrue(mentionsReviewer("> ```\n> example\n\n@maple review"))
+		assert.equal(parseReplyCommand("> ```\n> example\n\n@maple review").command, "review")
 	})
 })
 
@@ -180,12 +189,22 @@ describe("confidencePrReview", () => {
 						]
 					: [],
 			findings,
-			...(extra.tests === undefined ? undefined : { tests: extra.tests }),
-			...(extra.risk === undefined ? undefined : { risk: extra.risk }),
-			...(extra.unreviewed === undefined ? undefined : { unreviewed: extra.unreviewed }),
-			...(extra.confidence === undefined
-				? undefined
-				: { confidence: extra.confidence, confidenceReason: "why" }),
+			...Option.match(Option.fromUndefinedOr(extra.tests), {
+				onNone: () => undefined,
+				onSome: (tests) => ({ tests }),
+			}),
+			...Option.match(Option.fromUndefinedOr(extra.risk), {
+				onNone: () => undefined,
+				onSome: (risk) => ({ risk }),
+			}),
+			...Option.match(Option.fromUndefinedOr(extra.unreviewed), {
+				onNone: () => undefined,
+				onSome: (unreviewed) => ({ unreviewed }),
+			}),
+			...Option.match(Option.fromUndefinedOr(extra.confidence), {
+				onNone: () => undefined,
+				onSome: (confidence) => ({ confidence, confidenceReason: "why" }),
+			}),
 		})
 	const score = (...args: Parameters<typeof reportWith>) =>
 		confidencePrReview(reportWith(...args))?.confidence
@@ -240,4 +259,29 @@ describe("prReviewFailureReason", () => {
 		assert.isUndefined(prReviewFailureReason("no_review: the agent ended its pass"))
 		assert.isUndefined(prReviewFailureReason(null))
 	})
+})
+
+it("keeps a failure trace only when two steps name a plain path, a line and what happens", () => {
+	const traceOf = (failureTrace: Exclude<PrReviewFindingSubmission["failureTrace"], undefined>) =>
+		normalizePrReviewFinding({ path: "a.ts", line: 1, title: "t", body: "b", failureTrace })?.failureTrace
+	const step = (line: number, path = "src/a.ts") => ({ path, line, what: `step ${line}` })
+	assert.deepEqual(
+		Arr.map(traceOf([step(1), { ...step(2), line: "2" }]) ?? [], ({ line, what }) => [line, what]),
+		[
+			[1, "step 1"],
+			[2, "step 2"],
+		],
+	)
+	// A list sent as JSON text reads the same.
+	assert.lengthOf(traceOf(JSON.stringify([step(1), step(2)])) ?? [], 2)
+	// Past the cap the end stays: it is where the failure is.
+	assert.deepEqual(
+		Arr.map(traceOf(Arr.map([1, 2, 3, 4, 5, 6, 7], (line) => step(line))) ?? [], ({ line }) => line),
+		[3, 4, 5, 6, 7],
+	)
+	assert.isUndefined(traceOf([step(1)]))
+	assert.isUndefined(traceOf([step(1), step(2, "../../other/repo/a.ts")]))
+	assert.isUndefined(traceOf([step(1), { path: "a.ts", line: 0, what: "x" }]))
+	assert.isUndefined(traceOf("not json"))
+	assert.isUndefined(traceOf(null))
 })

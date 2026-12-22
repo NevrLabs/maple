@@ -54,11 +54,12 @@ describe("rawSqlIssue", () => {
 			expect.soft(rawSqlIssue(sql), sql).toBeNull()
 		}
 
-		// rejects an empty or oversized query
-		expect.soft(rawSqlIssue("")?.code).toBe("ResourceLimit")
-		expect
-			.soft(rawSqlIssue(`SELECT '${Str.repeat(32_768)("x")}' WHERE $__orgFilter`)?.code)
-			.toBe("ResourceLimit")
+		// rejects an empty or oversized query, and says which it is
+		expect.soft(rawSqlIssue("")).toMatchObject({ code: "ResourceLimit", message: "The SQL is empty" })
+		expect.soft(rawSqlIssue(`SELECT '${Str.repeat(32_768)("x")}' WHERE $__orgFilter`)).toMatchObject({
+			code: "ResourceLimit",
+			message: "The SQL is 32796 characters long, over the limit of 32768",
+		})
 	})
 
 	it("rejects a non-identifier macro argument", () => {
@@ -460,6 +461,65 @@ describe("rawSqlIssue org filter review follow-ups", () => {
 			expect.soft(rawSqlIssue(sql, { workload: "alert" })?.code, sql).toBe("InvalidMacro")
 			expect.soft(rawSqlIssue(sql, { workload: "dashboard" })?.code, sql).toBe("InvalidMacro")
 			expect.soft(rawSqlIssue(sql, { workload: "interactive" }), sql).toBeNull()
+		}
+	})
+
+	it("asks no filter of a UNION branch that selects only constants", () => {
+		const scoped =
+			"SELECT ServiceName AS env, 1 AS hit FROM traces WHERE $__orgFilter AND $__timeFilter(Timestamp)"
+		for (const workload of ["alert", "dashboard", "interactive"] as const) {
+			for (const sql of [
+				`SELECT env AS \`group\`, toFloat64(sum(hit)) AS value FROM (${scoped} UNION ALL SELECT arrayJoin(['a', 'b']) AS env, 0 AS hit) GROUP BY env`,
+				`${scoped} UNION ALL SELECT 'x', 0`,
+				`${scoped} UNION ALL (SELECT 'x', 0)`,
+				`SELECT 'x' AS env, 0 AS hit UNION ALL ${scoped}`,
+				`${scoped} UNION ALL SELECT toString($__startTime), -1.5`,
+				`${scoped} UNION ALL SELECT 'x', $__interval_s`,
+				`${scoped} UNION ALL SELECT $environment, 0`,
+				`${scoped} UNION ALL SELECT \${environment}, 1e3 + 1.5e-3 + 0xFF`,
+				`${scoped} UNION ALL SELECT 'x', 0 FORMAT JSONEachRow;`,
+				`${scoped} UNION ALL SELECT 'x', CAST(0 AS Nullable(Float64))`,
+				`${scoped} UNION ALL SELECT 'x', NOT (false)`,
+			]) {
+				expect.soft(rawSqlIssue(sql, { workload }), `${workload}: ${sql}`).toBeNull()
+			}
+			for (const branch of [
+				"SELECT 'x', count() FROM logs",
+				"SELECT 'x', 1FROM logs",
+				"SELECT 'x', (SELECT count() FROM logs)",
+				"WITH (SELECT count() FROM logs) AS n SELECT 'x', n",
+				"WITH c AS (SELECT count() AS n FROM logs) SELECT 'x', n FROM c",
+				"SELECT 'x', 1 IN logs",
+				"SELECT 'x', in('a', logs)",
+				"SELECT 'x' AS a, 1 AS in(logs)",
+				"SELECT 'x', 1 ORDER BY 1 WITH FILL FROM logs",
+				"SELECT 'x', number FROM numbers(3)",
+				"SELECT OrgId, 1",
+				"SELECT string, 1",
+				"SELECT 1abc, 1",
+				"SELECT 'x', 1e3FROM logs",
+				"SELECT 'x', {environment}",
+				"SELECT 'x', ${environment} FROM logs",
+				"SELECT 'x', ${in}('a', logs)",
+				"SELECT 1 FORMAT FROM logs",
+				"SELECT 1 AS format FROM logs",
+				"SELECT 'x', NOT (SELECT count() FROM logs)",
+				"SELECT 'x', $environment IN logs",
+				"SELECT 'x', $in('a', logs)",
+				"SELECT 'x', $x FROM logs",
+				"SELECT 'x', 1 AS as FROM logs",
+				"SELECT CAST(1 AS FROM logs)",
+				"SELECT 'x', tuple(1)FROM logs",
+				"SELECT 'x', 1 AS `a` FROM `logs`",
+			]) {
+				const sql = `${scoped} UNION ALL ${branch}`
+				expect
+					.soft(rawSqlIssue(sql, { workload })?.code, `${workload}: ${sql}`)
+					.toBe("MissingOrgFilter")
+			}
+			expect
+				.soft(rawSqlIssue("SELECT 1 UNION ALL SELECT 2", { workload })?.code)
+				.toBe("MissingOrgFilter")
 		}
 	})
 

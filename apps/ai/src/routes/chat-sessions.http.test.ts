@@ -1,4 +1,4 @@
-import { assert, describe, it } from "@effect/vitest"
+import {assert, describe, it, afterEach} from "@effect/vitest"
 import {
 	AuthorizationUnavailableError,
 	InvestigationFreeformSubject,
@@ -8,24 +8,23 @@ import {
 	UserId,
 } from "@maple/domain/http"
 import * as Policy from "@maple/domain/policy"
-import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
-import { envPorts } from "@maple/backend/platform/env-ports-worker"
-import { Clock, ConfigProvider, Effect, Layer, Schema, String as Str } from "effect"
+import { fakeChatSessionsLayer } from "@maple/backend-testing/chat-sessions-fake"
+import { envPorts } from "@maple/backend-platform/env-ports-worker"
+import { Database } from "@maple/backend-platform/DatabaseLive"
+import {ConfigProvider, Effect, Layer, Schema, String as Str, Clock} from "effect"
 import { HttpRouter } from "effect/http"
 import type { ChatSessionStub } from "@maple/domain/chat-session-stub"
-import { Env } from "@maple/backend/platform/Env"
-import { Database } from "@maple/backend/platform/DatabaseLive"
-import { useFreshTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import { connectorSessionId, MAX_CHAT_SEND_TEXT_CHARS } from "@maple/domain/chat-session"
 import { Investigations } from "@maple/db/tables"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ChatConnectorId, ChatConversationKey } from "@maple/primitives"
 import { ChatSessionsRouter } from "./chat-sessions.http"
-import { afterEach } from "@effect/vitest";
-import { cleanupTestDbs } from "@maple/backend/testing/test-pglite";
+import { cleanupTestDbs } from "@maple/backend-testing/test-pglite";
 
 const freshDb = useFreshTestDb()
 
@@ -81,6 +80,7 @@ type BeginTurnInput = Parameters<ChatSessionStub["beginTurn"]>[0]
 
 /** A `ChatSession` Durable Object that records the turns it is asked to start. */
 const makeStub = (turns: Array<BeginTurnInput>): ChatSessionStub => ({
+	historySnapshot: () => Promise.resolve({ messages: [], cursor: 0, running: false }),
 	cursor: () => Promise.resolve(0),
 	running: () => Promise.resolve(false),
 	history: () => Promise.resolve([]),
@@ -113,7 +113,7 @@ const makeRouterLayer = (
 	auth: Layer.Layer<AuthService, never, Layer.Services<typeof AuthService.layer>> = AuthService.layer,
 	stub: () => Partial<ChatSessionStub> = () => makeStub(turns),
 ) => {
-	const base = Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config)))
+	const base = Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config)))
 	const workerEnv = Layer.merge(envPorts({}), fakeChatSessionsLayer(stub))
 	return ChatSessionsRouter.pipe(
 		Layer.provide(
@@ -166,7 +166,7 @@ const mintApiKey = (testDb: TestDb) =>
 	}).pipe(
 		Effect.provide(
 			ApiKeysService.layer.pipe(
-				Layer.provide(Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config)))),
+				Layer.provide(Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config)))),
 			),
 		),
 	)
@@ -185,7 +185,7 @@ const mintSession = (testDb: TestDb) =>
 			}).pipe(
 				Effect.provide(
 					AuthService.layer.pipe(
-						Layer.provide(Layer.mergeAll(testDb.layer, Env.layer.pipe(Layer.provide(config)))),
+						Layer.provide(Layer.mergeAll(testDb.layer, EnvTestLive.pipe(Layer.provide(config)))),
 					),
 				),
 			),
@@ -422,6 +422,35 @@ describe("ChatSessionsRouter", () => {
 			),
 		)
 
+	it.effect("binds a stop to the displayed turn and derives probe authority from the session", () =>
+		Effect.gen(function* () {
+			for (const role of ["org:member", "org:admin"] as const) {
+				const mayStopProbe = role === "org:admin"
+				const testDb = freshDb()
+				yield* withHandler(
+					testDb,
+					[],
+					Effect.fnUntraced(function* (handler) {
+						const result = yield* call(
+							handler,
+							"POST",
+							"/abort?messageId=shown&mayStopProbe=true",
+						)
+						assert.equal(result.status, mayStopProbe ? 409 : 403)
+					}),
+					signedInAs(role, Policy.grantsOf([role])),
+					() => ({
+						abort: (reason, target) => {
+							assert.equal(reason, "user")
+							assert.deepStrictEqual(target, { messageId: "shown", mayStopProbe })
+							return Promise.resolve(mayStopProbe ? "stale" : "forbidden")
+						},
+					}),
+				)
+			}
+		}),
+	)
+
 	it.effect("lets an analyst read an investigation's thread but not drive or stop it", () =>
 		Effect.gen(function* () {
 			{
@@ -541,17 +570,19 @@ describe("ChatSessionsRouter", () => {
 		const doError = (message: string, flags: { retryable?: boolean; overloaded?: boolean }) =>
 			Object.assign(new Error(message), flags)
 
-		/** Stubs whose `history` rejects with `failures` in turn, then answers; counts the stubs made. */
+		/** Stubs whose `historySnapshot` rejects with `failures` in turn, then answers; counts the stubs made. */
 		const failingHistory = (failures: ReadonlyArray<Error>) => {
 			const state = { stubs: 0, calls: 0 }
 			const stub = (): Partial<ChatSessionStub> => {
 				state.stubs += 1
 				return {
 					...makeStub([]),
-					history: () => {
+					historySnapshot: () => {
 						const failure = failures[state.calls]
 						state.calls += 1
-						return failure === undefined ? Promise.resolve([]) : Promise.reject(failure)
+						return failure === undefined
+							? Promise.resolve({ messages: [], cursor: 17, running: true })
+							: Promise.reject(failure)
 					},
 				}
 			}
@@ -586,6 +617,7 @@ describe("ChatSessionsRouter", () => {
 			return Effect.gen(function* () {
 				const response = yield* readHistory(stub)
 				assert.strictEqual(response.status, 200)
+				assert.include(JSON.parse(response.body), { cursor: 17, running: true })
 				assert.strictEqual(state.calls, 2)
 				assert.strictEqual(state.stubs, 2)
 			})

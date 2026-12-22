@@ -1,12 +1,12 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { truncate } from "../lib/format"
-import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr, String as Str } from "effect"
-import { ListIntegrationsOutput } from "@maple/domain/mcp-outputs"
+import { DateTime, Number as Num, Clock, Effect, Schema, Array as Arr, String as Str, Option } from "effect"
+import { ListIntegrationsOutput } from "@maple/mcp-outputs"
 import { INTEGRATION_PROVIDERS, type IntegrationInventory } from "@maple/domain/integration-inventory"
 import { CurrentMcpTenant } from "../tenant"
 import * as P from "../lib/params"
 import { doc, type NextCall } from "../lib/tool-doc"
-import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
+import { IntegrationInventoryService } from "@maple/backend-integrations/IntegrationInventoryService"
 
 const TOOL = "list_integrations"
 
@@ -320,6 +320,9 @@ const toStructured = (
 			}),
 		),
 		available: Arr.map(inventory.available, (a) => ({ provider: a.provider, feeds: a.feeds })),
-		...(provider === undefined ? undefined : { providerFilter: provider }),
+		...Option.match(Option.fromUndefinedOr(provider), {
+			onNone: () => undefined,
+			onSome: (provider) => ({ providerFilter: provider }),
+		}),
 	}
 }

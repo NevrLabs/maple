@@ -1,6 +1,6 @@
 /** Pieces the SLO MCP tools share: rows, burn summaries, SLI parsing, lookup and errors. */
 import { DateTime, Number as Num, Effect, Option, Order, Schema, Array as Arr, String as Str } from "effect"
-import type { SloConfigRow, SloStatusRow } from "@maple/domain/mcp-outputs"
+import type { SloConfigRow, SloStatusRow } from "@maple/mcp-outputs"
 import { decodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
 import {
 	SLO_LATENCY_THRESHOLDS_MS,
@@ -19,7 +19,7 @@ import {
 	type SloSli,
 } from "@maple/domain/slo"
 import type { SloNotFoundError, SloPersistenceError, SloValidationError } from "@maple/domain/http"
-import { SlosService, type SloRecord, type SloStatus } from "@maple/backend/services/slos/SlosService"
+import { SlosService, type SloRecord, type SloStatus } from "@maple/backend-alerting/slos/SlosService"
 import { McpInvalidInputError } from "../tools/types"
 import { toMcpHttpError } from "./map-http-error"
 import { doc, type NextCall } from "./tool-doc"

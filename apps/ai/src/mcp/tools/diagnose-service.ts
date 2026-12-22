@@ -1,17 +1,16 @@
 import type { McpToolRegistrar } from "./types"
 import { CurrentMcpTenant } from "../tenant"
 import { formatDurationFromMs, formatPercent, formatNumber, toSecondTimestamp, truncate } from "../lib/format"
-import { toMcpQueryError } from "../lib/map-warehouse-error"
+import { warehouseErrorText, warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
-import { doc, type DocBlock } from "../lib/tool-doc"
-import { Effect, Result, Schema, Array as Arr, String as Str } from "effect"
+import { doc, type DocBlock, windowArgs } from "../lib/tool-doc"
+import { Effect, Result, Schema, Array as Arr, String as Str, Option } from "effect"
 import { diagnoseService } from "@maple/query-engine/observability"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { serviceInfrastructure } from "../lib/infra"
 import { kindTable } from "../lib/infra-render"
-import { warehouseErrorText } from "../lib/map-warehouse-error"
 import { servicePlatform } from "../lib/service-platform"
-import { IntegrationInventoryService } from "@maple/backend/services/integrations/IntegrationInventoryService"
+import { IntegrationInventoryService } from "@maple/backend-integrations/IntegrationInventoryService"
 import { orFallback } from "../lib/fallback"
 
 const WINDOW = P.timeWindow({ defaultHours: 6 })
@@ -70,12 +69,13 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 					diagnoseService({
 						serviceName: params.service,
 						timeRange: { startTime: st, endTime: et },
-						...(params.environment === undefined
-							? undefined
-							: { environment: params.environment }),
+						...Option.match(Option.fromUndefinedOr(params.environment), {
+							onNone: () => undefined,
+							onSome: (environment) => ({ environment }),
+						}),
 					}).pipe(
 						provideWarehouseExecutorFromTenant(tenant),
-						Effect.mapError(toMcpQueryError("service_overview")),
+						Effect.catchTags(warehouseToMcpHandlers("service_overview")),
 					),
 					// Optional context: a failed lookup is reported beside the diagnosis, never instead of it.
 					serviceInfrastructure(params.service, { startTime: st, endTime: et }).pipe(
@@ -108,7 +108,10 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 					spanCount: 1,
 					services: [],
 					hasError: t.hasError,
-					...(t.startTime === undefined ? undefined : { startTime: t.startTime }),
+					...Option.match(Option.fromUndefinedOr(t.startTime), {
+						onNone: () => undefined,
+						onSome: (startTime) => ({ startTime }),
+					}),
 				})),
 				recentLogs: Arr.map(result.recentLogs, (l) => ({
 					timestamp: l.timestamp,
@@ -118,11 +121,16 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 					traceId: l.traceId,
 					spanId: l.spanId,
 				})),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 				...(Result.isSuccess(infrastructure)
-					? infrastructure.success === undefined
-						? undefined
-						: { infrastructure: infrastructure.success }
+					? Option.getOrUndefined(
+							Option.map(Option.fromUndefinedOr(infrastructure.success), (success) => ({
+								infrastructure: success,
+							})),
+						)
 					: { infrastructureError: warehouseErrorText(infrastructure.failure) }),
 				...(Result.isSuccess(platform)
 					? platform.success.length === 0
@@ -237,7 +245,10 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 						{
 							kind: platformEntity(section.kind).kind,
 							name: row.name,
-							...(row.environment === undefined ? undefined : { environment: row.environment }),
+							...Option.match(Option.fromUndefinedOr(row.environment), {
+								onNone: () => undefined,
+								onSome: (environment) => ({ environment }),
+							}),
 						},
 						`${row.name}: ${platformEntity(section.kind).trend}`,
 					),
@@ -245,6 +256,7 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 			)
 			const workload = infra?.workloads.find((w) => w.kind !== "unknown")
 			const hotPod = infra?.pods.find((p) => (p.saturation ?? 0) >= 0.9)
+			const scope = { service: output.serviceName, ...windowArgs(output) }
 			return {
 				title: `Diagnosis: ${output.serviceName}`,
 				scope: [
@@ -254,18 +266,17 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 				blocks,
 				next: [
 					...(output.topErrors.length > 0
-						? [doc.next("find_errors", { service: output.serviceName }, "see all error types")]
+						? [doc.next("find_errors", scope, "see all error types")]
 						: []),
-					...(h.p95Ms > 500
-						? [doc.next("find_slow_traces", { service: output.serviceName }, "find slow traces")]
-						: []),
+					...(h.p95Ms > 500 ? [doc.next("find_slow_traces", scope, "find slow traces")] : []),
 					...Arr.map(Arr.filter(output.recentTraces, (t) => t.hasError).slice(0, 2), (t) =>
 						doc.next(
 							"inspect_trace",
 							{
 								trace_id: t.traceId,
-								timestamp:
-									t.startTime === undefined ? undefined : toSecondTimestamp(t.startTime),
+								timestamp: Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(t.startTime), toSecondTimestamp),
+								),
 							},
 							"inspect error trace",
 						),
@@ -294,11 +305,7 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 								),
 							]),
 					...platformNext,
-					doc.next(
-						"service_map",
-						{ service: output.serviceName },
-						"see upstream/downstream dependencies",
-					),
+					doc.next("service_map", scope, "see upstream/downstream dependencies"),
 				],
 			}
 		},

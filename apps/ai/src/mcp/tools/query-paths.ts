@@ -7,6 +7,8 @@ import {
 	Array as Arr,
 	Record as Rec,
 	String as Str,
+	Struct,
+	Option,
 } from "effect"
 import {
 	DEFAULT_PATHS_DEPTH,
@@ -22,7 +24,7 @@ import {
 	type PathsDirection as PathsDirectionType,
 } from "@maple/query-model"
 import { productEventsPaths } from "@maple/query-engine/observability"
-import { QueryPathsOutput } from "@maple/domain/mcp-outputs"
+import { QueryPathsOutput } from "@maple/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
@@ -164,10 +166,22 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 			const { st, et } = yield* WINDOW.resolve(params, TOOL)
 			const anchor = params.anchor_json
 			const filters = {
-				...(params.host === undefined ? undefined : { host: params.host }),
-				...(params.country === undefined ? undefined : { country: params.country }),
-				...(params.utm_source === undefined ? undefined : { utmSource: params.utm_source }),
-				...(params.device_type === undefined ? undefined : { deviceType: params.device_type }),
+				...Option.match(Option.fromUndefinedOr(params.host), {
+					onNone: () => undefined,
+					onSome: (host) => ({ host }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.country), {
+					onNone: () => undefined,
+					onSome: (country) => ({ country }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.utm_source), {
+					onNone: () => undefined,
+					onSome: (utm_source) => ({ utmSource: utm_source }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.device_type), {
+					onNone: () => undefined,
+					onSome: (device_type) => ({ deviceType: device_type }),
+				}),
 			}
 			const givenFilters = Rec.filter(
 				{
@@ -183,13 +197,14 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 			const sessionNote = sessionRetentionNote(
 				{ startTime: st, endTime: et },
 				nowMs,
-				Object.keys(filters).length > 0,
+				Struct.keys(filters).length > 0,
 				sessionsKeptDays,
 			)
 			const direction = params.direction ?? "after"
 			const depth = params.depth ?? DEFAULT_PATHS_DEPTH
 			const branches = params.branches ?? DEFAULT_BRANCHES
 			const keyBy = params.key_by ?? "person"
+			const include = params.include ?? "all"
 			const windowSeconds = params.window_seconds ?? DEFAULT_WINDOW_SECONDS
 			if (Str.trim(anchor.kind === "event" ? anchor.eventName : anchor.pagePath) === "") {
 				return yield* new McpInvalidInputError({
@@ -216,7 +231,7 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 					branches,
 					keyBy,
 					windowSeconds,
-					include: params.include ?? "all",
+					include,
 					...(exclude.length > 0 ? { exclude } : undefined),
 					filters,
 					...(yield* propertyFiltersOf(params)),
@@ -249,7 +264,13 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 				depth,
 				keyBy,
 				windowSeconds,
-				...(sessionNote === undefined ? undefined : { sessionNote }),
+				branches,
+				include,
+				...(exclude.length > 0 ? { exclude } : undefined),
+				...Option.match(Option.fromUndefinedOr(sessionNote), {
+					onNone: () => undefined,
+					onSome: (sessionNote) => ({ sessionNote }),
+				}),
 				...(Rec.isEmptyRecord({ ...givenFilters, ...propertyFilterArgs(params) })
 					? undefined
 					: { filters: { ...givenFilters, ...propertyFilterArgs(params) } }),
@@ -288,6 +309,13 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 									formatNumber(edge.count),
 								]),
 							),
+							...(hop.edges.length > EDGE_ROWS
+								? [
+										doc.text(
+											`The ${EDGE_ROWS} most common of ${formatNumber(hop.edges.length)} transitions; the structured output has them all.`,
+										),
+									]
+								: []),
 						]),
 			])
 			// The busiest real next step, for the funnel that measures it.
@@ -314,7 +342,10 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 					["Reached the anchor", `${formatNumber(total)} ${noun}`],
 				],
-				...(output.sessionNote === undefined ? undefined : { notices: [output.sessionNote] }),
+				...Option.match(Option.fromUndefinedOr(output.sessionNote), {
+					onNone: () => undefined,
+					onSome: (sessionNote) => ({ notices: [sessionNote] }),
+				}),
 				...(total === 0
 					? {
 							empty: {
@@ -350,6 +381,10 @@ export function registerQueryPathsTool(server: McpToolRegistrar) {
 						{
 							anchor_json: anchorJson,
 							direction: direction === "after" ? "before" : "after",
+							depth: output.depth === DEFAULT_PATHS_DEPTH ? undefined : output.depth,
+							branches: output.branches === DEFAULT_BRANCHES ? undefined : output.branches,
+							include: output.include === "all" ? undefined : output.include,
+							exclude: output.exclude,
 							...samePopulation,
 						},
 						direction === "after" ? "what led up to it" : "what followed it",

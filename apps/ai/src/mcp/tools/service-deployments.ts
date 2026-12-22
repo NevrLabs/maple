@@ -1,10 +1,10 @@
 import type { DeploymentEdge } from "@maple/domain/deployments"
 import { Number as Num, Clock, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { DeploymentsService } from "@maple/backend/services/deployments/DeploymentsService"
+import { DeploymentsService } from "@maple/backend-observability/deployments/DeploymentsService"
 import { DeploymentsDisabledError, type TenantContext } from "@maple/domain/http"
 import { scopeAllows, DeploymentPublicId } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { ServiceDeploymentsOutput } from "@maple/domain/mcp-outputs"
+import { ServiceDeploymentsOutput } from "@maple/mcp-outputs"
 import { CH, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
 import type { McpToolRegistrar } from "./types"
@@ -214,10 +214,14 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 					const executor = yield* WarehouseExecutor
 					const compiled = CH.compile(
 						CH.serviceVersionsQuery({
-							...(params.service === undefined ? undefined : { serviceName: params.service }),
-							...(params.environment === undefined
-								? undefined
-								: { environments: [params.environment] }),
+							...Option.match(Option.fromUndefinedOr(params.service), {
+								onNone: () => undefined,
+								onSome: (service) => ({ serviceName: service }),
+							}),
+							...Option.match(Option.fromUndefinedOr(params.environment), {
+								onNone: () => undefined,
+								onSome: (environment) => ({ environments: [environment] }),
+							}),
 							minutePrecision,
 							limit: params.limit,
 						}),
@@ -262,8 +266,14 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 
 			return {
 				timeRange: { start: st, end: et },
-				...(params.service === undefined ? undefined : { service: params.service }),
-				...(params.environment === undefined ? undefined : { environment: params.environment }),
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.environment), {
+					onNone: () => undefined,
+					onSome: (environment) => ({ environment }),
+				}),
 				lastSeenPrecision,
 				truncated:
 					rows.length >= params.limit ||

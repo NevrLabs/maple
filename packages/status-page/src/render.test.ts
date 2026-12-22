@@ -5,7 +5,7 @@ import {
 	type StatusPageSnapshot,
 	type StatusPageTheme,
 } from "@maple/domain/status-page"
-import { DateTime, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
+import { DateTime, Number as Num, Option, Schema, Array as Arr, Record as Rec, String as Str } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import {
 	FIXTURE_NOW,
@@ -122,11 +122,11 @@ it("renderPage", () => {
 				],
 			}),
 		)
-		expect.soft(html).toContain(`<option value="new" data-kind="incident">New incident</option>`)
+		expect.soft(html).toContain(`value="new" data-kind="incident" checked>New incident</label>`)
+		expect.soft(html).toContain(`value="db" data-kind="maintenance">Maintenance: DB upgrade</label>`)
 		expect
 			.soft(html)
-			.toContain(`<option value="db" data-kind="maintenance">Maintenance: DB upgrade</option>`)
-		expect.soft(html).toContain(`<optgroup label="For maintenance" data-kind="maintenance">`)
+			.toContain(`<fieldset class="kind" data-kind="maintenance"><legend>For maintenance</legend>`)
 	}
 	{
 		// lists active incidents with updates, upcoming maintenance and past incidents in their sections
@@ -487,6 +487,25 @@ describe("renderRssFeed", () => {
 	})
 })
 
+describe("feed dates", () => {
+	it("never dates the feed at a maintenance still to come", () => {
+		const start = Num.sum(FIXTURE_NOW, 3_600_000)
+		const snapshot = makeSnapshot({
+			incidents: [
+				makeIncident("m", {
+					kind: "maintenance",
+					status: "scheduled",
+					startedAt: start,
+					updates: [],
+				}),
+			],
+		})
+		expect(renderAtomFeed(snapshot, "https://status.acme.example")).toContain(
+			`<updated>${DateTime.formatIso(DateTime.makeUnsafe(snapshot.generatedAt))}</updated>`,
+		)
+	})
+})
+
 describe("renderManagePage", () => {
 	it("offers the active incidents and every component, and escapes the message", () => {
 		const snapshot = makeSnapshot({
@@ -497,7 +516,7 @@ describe("renderManagePage", () => {
 		})
 		const html = renderManagePage(snapshot, { tone: "error", text: HOSTILE })
 		const incidentOptions = Arr.map(
-			allMatches(between(html, `name="incidentId"`, "</select>"), /<option value="([^"]+)"[^>]*>/gu),
+			allMatches(html, /name="incidentId" value="([^"]+)"/gu),
 			(match) => match[1],
 		)
 		expect(incidentOptions).toEqual(["new", "open"])

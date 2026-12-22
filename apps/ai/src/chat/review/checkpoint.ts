@@ -4,6 +4,7 @@
  */
 import { PrReviewFinding, PrReviewFindingSubmission, type SubmitPrReviewRequest } from "@maple/domain/http"
 import { Array as Arr, Effect, Option, Schema } from "effect"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
 import { makeRunUsage } from "../usage"
 import { closeOutFindings, makeChildFindings } from "./child-findings"
 import { type ReviewTurnState, savedFindingsRequest } from "./completion"
@@ -74,7 +75,7 @@ export const fileAbandonedReview = <E>(input: {
 		.pipe(
 			Effect.map((stored): AbandonedFiling => (stored ? "filed" : "dropped")),
 			Effect.timeout(FILE_ABANDONED_TIMEOUT),
-			Effect.catchCause((cause) =>
+			Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 				Effect.logError("Could not file an abandoned review's findings", cause).pipe(
 					Effect.as<AbandonedFiling>("none"),
 				),

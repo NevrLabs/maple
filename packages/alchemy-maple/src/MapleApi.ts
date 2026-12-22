@@ -21,7 +21,7 @@ import {
 	type MaplePublicErrorType,
 } from "./errors"
 import { MapleEnvironment } from "./MapleEnvironment"
-import { Number as Num, String as Str } from "effect"
+import { DateTime, Number as Num, Option, String as Str } from "effect"
 
 /**
  * Thin JSON client for the Maple public v2 API.
@@ -127,10 +127,12 @@ const retryDelay = Effect.fn("MapleApi.retryDelay")(function* (
 		return Duration.seconds(error.error.retry_after_seconds)
 	}
 	if (error.error.retry_at !== undefined) {
-		const retryAt = Date.parse(error.error.retry_at)
-		if (Number.isFinite(retryAt)) {
+		const retryAt = DateTime.make(error.error.retry_at)
+		if (Option.isSome(retryAt)) {
 			const now = yield* Clock.currentTimeMillis
-			return Duration.millis(Num.ReducerMax.combine(0, Num.subtract(retryAt, now)))
+			return Duration.millis(
+				Num.ReducerMax.combine(0, Num.subtract(retryAt.value.epochMilliseconds, now)),
+			)
 		}
 	}
 	return Duration.millis(Num.ReducerMin.combine(Num.multiply(500, 2 ** attempt), 10_000))
@@ -146,7 +148,10 @@ export const make = Effect.gen(function* () {
 		body?: unknown,
 		raw?: { readonly bytes: Uint8Array; readonly contentType: string },
 	) => {
-		const canAutomaticallyRetry = method === "GET" || method === "DELETE"
+		// A 429 was refused before the API acted on it, so a write is safe to send again. After a 5xx it may
+		// already have been applied.
+		const canAutomaticallyRetry = (status: number) =>
+			method === "GET" || method === "DELETE" || status === 429
 		const execute: (attempt: number) => Effect.Effect<unknown, MapleError> = Effect.fn(
 			"MapleApi.requestAttempt",
 		)(function* (attempt: number) {
@@ -206,7 +211,7 @@ export const make = Effect.gen(function* () {
 				return yield* Effect.fail(error)
 			}).pipe(
 				Effect.catchIf(isMapleApiResponseError, (error) =>
-					canAutomaticallyRetry && error.error.retryable && attempt < 6
+					canAutomaticallyRetry(error.status) && error.error.retryable && attempt < 6
 						? retryDelay(error, attempt).pipe(
 								Effect.flatMap((delay) => Effect.sleep(delay)),
 								Effect.andThen(execute(Num.increment(attempt))),

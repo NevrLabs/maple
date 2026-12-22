@@ -1,8 +1,8 @@
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
-import { Number as Num, Array as Arr, Effect, Schema } from "effect"
+import { Number as Num, Array as Arr, Effect, Schema, Option } from "effect"
 import type { OrgId } from "@maple/domain/http"
-import type { DataSourceListing } from "@maple/domain/mcp-outputs"
-import { ExternalDataSourceService } from "@maple/backend/services/data-sources/ExternalDataSourceService"
+import type { DataSourceListing } from "@maple/mcp-outputs"
+import { ExternalDataSourceService } from "@maple/backend-integrations/data-sources/ExternalDataSourceService"
 import * as P from "../lib/params"
 import { doc, type ToolDoc } from "../lib/tool-doc"
 import {
@@ -160,7 +160,10 @@ export function registerListDataSourcesTool(server: McpToolRegistrar) {
 				const search = yield* searchDataSources(tenant.orgId, {
 					query,
 					limit,
-					...(data_source === undefined ? undefined : { dataSource: data_source }),
+					...Option.match(Option.fromUndefinedOr(data_source), {
+						onNone: () => undefined,
+						onSome: (data_source) => ({ dataSource: data_source }),
+					}),
 				})
 				return { view: "search" as const, search }
 			}

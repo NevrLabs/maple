@@ -7,7 +7,7 @@ import { Array as Arr, Record as Rec } from "effect"
  *
  * - `code` is the permission's stable number. Custom roles and pinned credentials store codes, not
  *   keys, so a code is never reused or renumbered; a retired permission keeps its number.
- * - `action` finishes "You need … to …" in denial messages and reads as a sentence fragment.
+ * - `action` finishes a sentence about someone who can or cannot do it ("can't … ").
  * - `label` and `description` are what the role editor shows.
  * - `customRoles: false` keeps a permission out of custom roles: it stays with Admin.
  * - Every permission implies `telemetry:read` unless marked `readsNoTelemetry`: most of Maple
@@ -278,6 +278,31 @@ export const permissions = {
 		label: "Manage sources",
 		description: "Connect and remove telemetry sources.",
 		action: "manage sources",
+	},
+	"probes:read": {
+		code: 56,
+		group: "ingestion",
+		label: "Read probe configuration",
+		description: "Read the current probe configuration for services in the organization.",
+		action: "read probe configuration",
+		readsNoTelemetry: true,
+	},
+	"probes:report": {
+		code: 58,
+		group: "ingestion",
+		label: "Report probe targets",
+		description: "Let an SDK report its approved target names and binding status.",
+		action: "report probe targets",
+		readsNoTelemetry: true,
+	},
+	"probes:manage": {
+		code: 57,
+		group: "ingestion",
+		label: "Manage live probes",
+		description: "Start and stop temporary captures of locally approved function parameters.",
+		action: "manage live probes",
+		sensitive: true,
+		implies: ["probes:read"],
 	},
 	"ingest_rules:manage": {
 		code: 13,

@@ -5,9 +5,9 @@
  * every migration statement is `IF NOT EXISTS` and progress is tracked in
  * `_maple_schema_migrations`, so a crashed run is simply re-applied.
  */
-import { DatabasePgLive } from "@maple/backend/platform/DatabasePgLive"
-import { withPgConnectionScope } from "@maple/backend/platform/pg-connection-scope"
-import { layerMapleDbConnection } from "@maple/backend/platform/pg-connection-source"
+import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
+import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
+import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Duration, Effect, Layer, Schedule } from "effect"

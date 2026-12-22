@@ -15,11 +15,11 @@ import { FetchHttpClient, HttpRouter } from "effect/http"
 import { IngestKeysResponse, IsoDateTimeString, OrgId, UserId } from "@maple/domain/http"
 import type { UptimeMonitorId } from "@maple/primitives"
 import { UPTIME_CHECK_REPORT_BATCH_MAX } from "@maple/domain/uptime"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { OrgIngestKeysService } from "@maple/backend/services/org/OrgIngestKeysService"
-import { UptimeMonitorAllowance } from "@maple/backend/services/uptime/UptimeMonitorAllowance"
-import { UptimeMonitorsService } from "@maple/backend/services/uptime/UptimeMonitorsService"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { OrgIngestKeysService } from "@maple/backend-core/org/OrgIngestKeysService"
+import { UptimeMonitorAllowance } from "@maple/backend-alerting/uptime/UptimeMonitorAllowance"
+import { UptimeMonitorsService } from "@maple/backend-alerting/uptime/UptimeMonitorsService"
 import { UptimeHeartbeatRouter, UptimeInternalRouter } from "./uptime-internal.http"
 
 const freshDb = useFreshTestDb()
@@ -54,7 +54,7 @@ const ingestKeysStub = Layer.succeed(OrgIngestKeysService, {
 const makeHarness = () => {
 	const testDb = freshDb()
 	const envLive = EnvTestLive.pipe(
-		Layer.provide(
+		Layer.provideMerge(
 			ConfigProvider.layer(
 				ConfigProvider.fromUnknown({
 					PORT: "3472",
@@ -96,10 +96,16 @@ const makeHarness = () => {
 			new Request(`http://api.localhost${path}`, {
 				method,
 				headers: {
-					...(init.token === undefined ? undefined : { authorization: `Bearer ${init.token}` }),
+					...Option.match(Option.fromUndefinedOr(init.token), {
+						onNone: () => undefined,
+						onSome: (token) => ({ authorization: `Bearer ${token}` }),
+					}),
 					...(init.body === undefined ? undefined : { "content-type": "application/json" }),
 				},
-				...(init.body === undefined ? undefined : { body: JSON.stringify(init.body) }),
+				...Option.match(Option.fromUndefinedOr(init.body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)

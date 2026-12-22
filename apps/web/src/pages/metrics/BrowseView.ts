@@ -42,9 +42,11 @@ import {
 	entryKey,
 	FOOTER_CLASS,
 	gridPages,
+	gridTotal,
 	PAGE_SIZE,
 	type PreviewEntry,
 	sparklineValues,
+	TABLE_MAX_LIMIT,
 	toEntries,
 } from "./browse-derive"
 import type { MetricRow } from "./shared"
@@ -223,7 +225,7 @@ export const PreviewGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 		),
 		ListFooter(h, {
 			shown,
-			total: entries.length,
+			...gridTotal(options.rows.length, entries.length, shown),
 			noun: "metrics",
 			hasMore: entries.length > shown,
 			onLoadMore: options.onLoadMore,
@@ -235,7 +237,13 @@ export const PreviewGrid = <M>(h: Html.H<M>, options: GridOptions<M>) => {
 
 // --- the table ----------------------------------------------------------------------------------
 
-const MD_CELL = "hidden md:table-cell"
+/** Each column joins at the page width that still leaves the metric's name 200px. */
+const LANE = {
+	type: "hidden @min-[480px]/page:table-cell",
+	service: "hidden @min-[540px]/page:table-cell",
+	points: "hidden @min-[640px]/page:table-cell",
+	lastSeen: "hidden @min-[730px]/page:table-cell",
+} as const
 /** Room for the type badge and the temporality badge beside it. */
 const TYPE_COLUMN = "w-44"
 
@@ -245,24 +253,29 @@ export const MetricsFocusedRow = Html.ref("MetricsFocusedRow", "tr")
 export const LoadingTable = <M>(h: Html.H<M>) =>
 	TableSkeleton(h, {
 		columns: [
-			{ header: "Metric name", headClassName: "w-[40%]", skeleton: "w-48" },
+			{ header: "Metric name", skeleton: "w-48" },
 			{
 				header: "Type",
-				headClassName: `${MD_CELL} ${TYPE_COLUMN}`,
-				cellClassName: MD_CELL,
+				headClassName: cn(LANE.type, TYPE_COLUMN),
+				cellClassName: LANE.type,
 				skeleton: "w-16",
 			},
 			{
 				header: "Service",
-				headClassName: `${MD_CELL} w-32`,
-				cellClassName: MD_CELL,
+				headClassName: cn(LANE.service, "w-32"),
+				cellClassName: LANE.service,
 				skeleton: "w-20",
 			},
-			{ header: "Points", headClassName: `${MD_CELL} w-24`, cellClassName: MD_CELL, skeleton: "w-12" },
+			{
+				header: "Points",
+				headClassName: cn(LANE.points, "w-24"),
+				cellClassName: LANE.points,
+				skeleton: "w-12",
+			},
 			{
 				header: "Last seen",
-				headClassName: `${MD_CELL} w-24`,
-				cellClassName: MD_CELL,
+				headClassName: cn(LANE.lastSeen, "w-24"),
+				cellClassName: LANE.lastSeen,
 				skeleton: "w-16",
 			},
 		],
@@ -321,21 +334,23 @@ const MetricTableRow = <M>(
 					),
 			),
 		),
-		TableCell(h, MD_CELL).children(
+		TableCell(h, LANE.type).children(
 			HStack(h, { gap: "1", wrap: true }).children(
 				MetricTypeBadge(h, metric.metricType),
 				MetricTemporalityBadge(h, metric.temporalities),
 			),
 		),
-		TableCell(h, `${MD_CELL} overflow-hidden`).children(
+		TableCell(h, cn(LANE.service, "overflow-hidden")).children(
 			metric.serviceName === ""
 				? EmptyValue(h, "text-xs")
 				: Badge(h, { variant: "outline", size: "xs", className: "max-w-full" }).children(
 						ServiceLabel(h, { serviceName: metric.serviceName, dot: "sm" }),
 					),
 		),
-		TableCell(h, `${MD_CELL} font-mono text-xs`).children(formatNumber(metric.dataPointCount)),
-		TableCell(h, `${MD_CELL} text-xs text-muted-foreground`).children(
+		TableCell(h, cn(LANE.points, typographyClass({ size: "xs", numeric: true }))).children(
+			formatNumber(metric.dataPointCount),
+		),
+		TableCell(h, cn(LANE.lastSeen, typographyClass({ size: "xs", tone: "muted" }))).children(
 			RelativeTime(h, { value: metric.lastSeen, nowMs, timeZone }),
 		),
 	)
@@ -357,11 +372,11 @@ export const MetricsTable = <M>(h: Html.H<M>, options: TableOptions<M>) => {
 					Table(h, { className: "table-fixed" }).children(
 						TableHeader(h).children(
 							TableRow(h).children(
-								TableHead(h, ["Metric name"], "w-[40%]"),
-								TableHead(h, ["Type"], TYPE_COLUMN),
-								TableHead(h, ["Service"], "w-32"),
-								TableHead(h, ["Points"], "w-24"),
-								TableHead(h, ["Last seen"], "w-24"),
+								TableHead(h, ["Metric name"]),
+								TableHead(h, ["Type"], cn(LANE.type, TYPE_COLUMN)),
+								TableHead(h, ["Service"], cn(LANE.service, "w-32")),
+								TableHead(h, ["Points"], cn(LANE.points, "w-24")),
+								TableHead(h, ["Last seen"], cn(LANE.lastSeen, "w-24")),
 							),
 						),
 						TableBody(h).children(
@@ -380,6 +395,7 @@ export const MetricsTable = <M>(h: Html.H<M>, options: TableOptions<M>) => {
 				),
 			ListFooter(h, {
 				shown: metrics.length,
+				isCapped: !hasMore && metrics.length >= TABLE_MAX_LIMIT,
 				noun: "metrics",
 				hasMore,
 				isLoading: options.isWaiting,

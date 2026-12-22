@@ -40,7 +40,10 @@ export const withKeyLogAttributes = (
 export const logFilterParams = (input: LogFilterInput): Record<string, unknown> => ({
 	...(input.service && { service: input.service }),
 	...(input.severity && { severity: input.severity }),
-	...(input.minSeverity !== undefined && { min_severity: input.minSeverity }),
+	...Option.match(Option.fromUndefinedOr(input.minSeverity), {
+		onNone: () => undefined,
+		onSome: (minSeverity) => ({ min_severity: minSeverity }),
+	}),
 	...(input.search && { search: input.search }),
 	...(input.traceId && { trace_id: input.traceId }),
 	...(input.spanId && { span_id: input.spanId }),
@@ -113,21 +116,22 @@ export const searchLogs = Effect.fn("Observability.searchLogs")(function* (input
 			}),
 		}
 	})
-	// Without the count, what this page proves exists.
-	const total = countResult ?? (logs.length === 0 ? 0 : Num.sum(offset, logs.length))
+	// Without a fresh count (timeout or ingest lag behind list_logs), clamp to what this page proves exists.
+	const pageFloor = logs.length === 0 ? 0 : Num.sum(offset, logs.length)
+	const countIsStale = countResult !== undefined && countResult < pageFloor
+	const total = countResult === undefined ? pageFloor : Num.ReducerMax.combine(countResult, pageFloor)
+	const totalIsLowerBound = countResult === undefined || countIsStale
 
 	return {
 		timeRange: input.timeRange,
 		total,
-		...(countResult === undefined ? { totalIsLowerBound: true } : undefined),
+		...(totalIsLowerBound ? { totalIsLowerBound: true } : undefined),
 		logs,
 		pagination: {
 			offset,
 			limit,
-			// A full final page needs no follow-up unless the count timed out.
-			hasMore:
-				logs.length === limit &&
-				(countResult === undefined || Num.sum(offset, logs.length) < countResult),
+			// A full final page needs no follow-up unless the count timed out or lagged behind the page.
+			hasMore: logs.length === limit && (totalIsLowerBound || pageFloor < total),
 		},
 	}
 })

@@ -18,7 +18,7 @@ import type { OrgId } from "@maple/domain"
 import { CH } from "@maple/query-engine"
 import * as Integrations from "@maple/query-engine-integrations"
 import { WarehouseExecutor } from "@maple/query-engine/observability"
-import { isMissingAwsMetricsHourly } from "@maple/backend/services/warehouse/missing-table"
+import { isMissingAwsMetricsHourly } from "@maple/backend-core/warehouse/missing-table"
 import {
 	AWS_INFRA_KIND_IDS,
 	AWS_INFRA_KINDS,
@@ -38,7 +38,7 @@ import type {
 	InfraReading,
 	InfraSeriesStats,
 	InfraSeriesUnit,
-} from "@maple/domain/mcp-outputs"
+} from "@maple/mcp-outputs"
 import type { ListProviderOptions, ProviderInspectResult } from "./infra-providers"
 import {
 	bucketSecondsFor,
@@ -244,7 +244,10 @@ const awsRows = (kind: AwsInfraKindId, points: ReadonlyArray<AwsPoint>): Readonl
 					onSome: (lastSeen) => ({ lastSeen }),
 				}),
 				readings: Arr.map(measured, ([, reading]) => reading),
-				...(attention === undefined ? undefined : { attention }),
+				...Option.match(Option.fromUndefinedOr(attention), {
+					onNone: () => undefined,
+					onSome: (attention) => ({ attention }),
+				}),
 			},
 		}
 	})

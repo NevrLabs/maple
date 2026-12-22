@@ -1,8 +1,7 @@
 // NevrLabs selfhost: cron bridge for the work upstream #3542 moved off cron onto Effect Cluster.
 import { Cause, Clock, Effect } from "effect"
-import type { AlertingClusterTrigger, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
+import type { AlertingClusterTrigger, PollersClusterTrigger } from "@maple/backend-platform/cluster-wake"
 import type { AlertingClusterEnvDeps } from "../../alerting/src/scheduled"
-import type { AlertingWorkerEnv } from "../../alerting/src/worker"
 import type { PollersWorkerEnv } from "../../pollers/src/worker"
 import { ALERTING_SCHEDULE } from "../../alerting/src/schedule"
 import { POLLERS_SCHEDULE } from "../../pollers/src/schedule"

@@ -89,7 +89,7 @@ const CompactLegend = <M>(
 				return Pressable(h, {
 					className: cn(
 						// Labels sit one step under the card title, like the diverging chart's; hovered reads full strength.
-						"-mx-1 flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted-foreground transition-opacity duration-150 hover:text-foreground active:text-foreground select-none",
+						"-mx-1 flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-muted-foreground hover:text-foreground active:text-foreground select-none",
 						isFocused && "text-foreground",
 						isPinned && "bg-foreground/[0.06] text-foreground",
 						isMuted && "opacity-40",
@@ -98,7 +98,7 @@ const CompactLegend = <M>(
 					.key(entry.key)
 					.attrs({
 						title: entry.name ?? entry.label,
-						...(isIsolate ? { "aria-pressed": isPinned ? "true" : "false" } : undefined),
+						"aria-pressed": (isIsolate ? isPinned : !isHidden) ? "true" : "false",
 					})
 					.on("click", onMessage(legendClick(layout, entry.label, keys)))
 					.on(
@@ -118,7 +118,10 @@ const CompactLegend = <M>(
 								size: 12,
 								className: cn("shrink-0", entry.mark.className),
 							}),
-						Typography(h, { truncate: true }).children(entry.name ?? entry.label),
+						Typography(h, {
+							truncate: true,
+							className: isHidden ? "line-through" : undefined,
+						}).children(entry.name ?? entry.label),
 						entry.secondary !== undefined &&
 							Typography(h, {
 								size: "3xs",
@@ -229,7 +232,11 @@ const StatsTable = <M>(
 										Swatch(h, { color: entry.color, round: true, className: "size-1.5" }),
 										h.span
 											.attrs({
-												class: cn("truncate", allZero && "text-muted-foreground"),
+												class: cn(
+													"truncate",
+													allZero && "text-muted-foreground",
+													!isIsolate && isHidden && "line-through",
+												),
 												title: entry.name ?? entry.label,
 											})
 											.children(entry.name ?? entry.label),

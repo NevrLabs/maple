@@ -1,8 +1,8 @@
 import type { McpToolRegistrar } from "./types"
 import { toMcpHttpError } from "../lib/map-http-error"
-import { Effect, Schema, Array as Arr, String as Str } from "effect"
+import { Effect, Schema, Array as Arr, String as Str, Option } from "effect"
 import { CurrentMcpTenant } from "../tenant"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
 import {
 	ALERT_SEVERITIES,
 	ALERT_SIGNAL_TYPES,
@@ -12,7 +12,7 @@ import {
 } from "../lib/alert-rules"
 import * as P from "../lib/params"
 import { doc } from "../lib/tool-doc"
-import type { ListAlertRulesOutput } from "@maple/domain/mcp-outputs"
+import type { ListAlertRulesOutput } from "@maple/mcp-outputs"
 
 const listNotices = (output: typeof ListAlertRulesOutput.Type) => {
 	const notices = [
@@ -89,11 +89,26 @@ export function registerListAlertRulesTool(server: McpToolRegistrar) {
 			return {
 				rules: Arr.map(rules, toAlertRuleRow),
 				total: rules.length,
-				...(services === undefined ? undefined : { services: [...services] }),
-				...(params.signal_type === undefined ? undefined : { signalType: params.signal_type }),
-				...(params.severity === undefined ? undefined : { severity: params.severity }),
-				...(params.enabled_only === undefined ? undefined : { enabledOnly: params.enabled_only }),
-				...(tags === undefined ? undefined : { tags }),
+				...Option.match(Option.fromUndefinedOr(services), {
+					onNone: () => undefined,
+					onSome: (services) => ({ services: [...services] }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.signal_type), {
+					onNone: () => undefined,
+					onSome: (signal_type) => ({ signalType: signal_type }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.severity), {
+					onNone: () => undefined,
+					onSome: (severity) => ({ severity }),
+				}),
+				...Option.match(Option.fromUndefinedOr(params.enabled_only), {
+					onNone: () => undefined,
+					onSome: (enabled_only) => ({ enabledOnly: enabled_only }),
+				}),
+				...Option.match(Option.fromUndefinedOr(tags), {
+					onNone: () => undefined,
+					onSome: (tags) => ({ tags }),
+				}),
 			}
 		}),
 		render: (output) => ({

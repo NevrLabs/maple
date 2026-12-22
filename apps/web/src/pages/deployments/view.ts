@@ -4,7 +4,6 @@ import { parseWarehouseDateTime } from "@maple/query-client"
 import type { DeploymentDiff } from "@maple/domain/deployments"
 import type { V2Deployment, V2DeploymentDetail } from "@maple/domain/http/v2"
 import type { Html } from "effect/ui/html"
-import { shortId } from "@maple/ui/lib/ids"
 import { formatLatency } from "@maple/ui/lib/format"
 import { TextLink } from "@maple/views/kit/TextLink"
 import { Badge } from "@maple/views/kit/Display"
@@ -18,7 +17,7 @@ import { emptyFrameClass } from "@maple/views/kit/empty.helpers"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 import { runtimeEdges, WIRING_KIND_LABEL, wiringLabel } from "../../kit/deployment-wiring"
 import { denialReason } from "../../kit/session-grants"
-import { AppRoute, hrefOf } from "../../route"
+import { deploymentHref, releaseLabel } from "../../kit/deployment-links"
 import { CodeBlock } from "../../kit/CodeBlock"
 import { unboundResources } from "../../kit/deployment-topology"
 import { ResourceKindLabel } from "../../kit/ResourceKindLabel"
@@ -27,17 +26,12 @@ import { resourceKind, resourceName } from "../../kit/deployment-resources"
 import { DeploymentWiring } from "../../kit/DeploymentWiring"
 import { ListEmpty } from "../../kit/ListEmpty"
 import { RelativeTime } from "../../kit/RelativeTime"
+import { DEPLOYMENTS_LIST_LIMIT } from "../../queries/deployments"
 import type { DeploymentsMessage } from "./messages"
 
 type H = Html.H<DeploymentsMessage>
 
-/** A commit as the short sha; any other release string as written. */
-export const releaseLabel = (release: string | null): string =>
-	release === null ? "no release" : /^[0-9a-f]{12,64}$/.test(release) ? shortId(release, "sha") : release
-
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`
-
-export const deploymentHref = (id: string) => hrefOf(AppRoute.Deployments({ search: { id } }))
 
 /** The outcome icon, with its word for screen readers (colour and shape alone say nothing). */
 const OutcomeDot = (h: H, outcome: V2Deployment["outcome"]) =>
@@ -57,41 +51,49 @@ export const DeploymentList = (
 		selectedId: string | null
 		nowMs: number
 		timeZone: string
+		/** A pick: below `xl` the list is a sheet over the deploy it opens. */
+		onPick: DeploymentsMessage
 	}>,
 ) =>
-	VStack(h, { as: "ul", className: "w-full", gap: "0" }).children(
-		...Arr.map(options.deployments, (d) =>
-			h.li.children(
-				ListRow(h, {
-					href: deploymentHref(d.id),
-					selected: d.id === options.selectedId,
-					density: "compact",
-					divided: true,
-					leading: OutcomeDot(h, d.outcome),
-					title: HStack(h, { gap: "1.5", shrink: true }).children(
-						Typography(h, { size: "sm", weight: "medium", truncate: true }).children(
-							`${d.stack}/${d.stage}`,
+	h.div.class("w-full").children(
+		VStack(h, { as: "ul", className: "w-full", gap: "0" }).children(
+			...Arr.map(options.deployments, (d) =>
+				h.li.children(
+					ListRow(h, {
+						href: deploymentHref(d.id),
+						selected: d.id === options.selectedId,
+						density: "compact",
+						divided: true,
+						leading: OutcomeDot(h, d.outcome),
+						title: HStack(h, { gap: "1.5", shrink: true }).children(
+							Typography(h, { size: "sm", weight: "medium", truncate: true }).children(
+								`${d.stack}/${d.stage}`,
+							),
+							Typography(h, { size: "xs", tone: "muted", mono: true, truncate: true }).children(
+								releaseLabel(d.release),
+							),
 						),
-						Typography(h, { size: "xs", tone: "muted", mono: true, truncate: true }).children(
-							releaseLabel(d.release),
+						meta: HStack(h, { gap: "1" }).children(
+							RelativeTime(h, {
+								value: d.finished_at,
+								nowMs: options.nowMs,
+								timeZone: options.timeZone,
+								variant: "short",
+							}),
+							Typography(h, { size: "xs", tone: "muted" }).children(
+								!(d.has_snapshot ?? d.resource_count > 0)
+									? "· release only"
+									: `· ${plural(d.resource_count, "resource")}`,
+							),
 						),
-					),
-					meta: HStack(h, { gap: "1" }).children(
-						RelativeTime(h, {
-							value: d.finished_at,
-							nowMs: options.nowMs,
-							timeZone: options.timeZone,
-							variant: "short",
-						}),
-						Typography(h, { size: "xs", tone: "muted" }).children(
-							!(d.has_snapshot ?? d.resource_count > 0)
-								? "· release only"
-								: `· ${plural(d.resource_count, "resource")}`,
-						),
-					),
-				}),
+					}).on("click", options.onPick),
+				),
 			),
 		),
+		options.deployments.length >= DEPLOYMENTS_LIST_LIMIT &&
+			Typography(h, { as: "p", size: "xs", tone: "muted", className: "px-3 py-3" }).children(
+				`Showing the newest ${DEPLOYMENTS_LIST_LIMIT} deploys. The API has the older ones.`,
+			),
 	)
 
 /** A deploy's title block: stack and stage, outcome, release, when. */

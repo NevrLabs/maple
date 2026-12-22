@@ -15,16 +15,16 @@ import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { ApiKeyResponse, OrgId, RoleName, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { API_CORS_OPTIONS } from "@maple/backend/http/api-cors"
-import { Env } from "@maple/backend/platform/Env"
-import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend/testing/test-pglite"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { ApiV2RateLimiter, type RateLimiterApi } from "@maple/backend/services/auth/ApiV2RateLimiter"
+import { API_CORS_OPTIONS } from "@maple/backend-platform/http/api-cors"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { cleanupTestDbs, createTestDb, type TestDb } from "@maple/backend-testing/test-pglite"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { ApiV2RateLimiter, type RateLimiterApi } from "@maple/backend-core/auth/ApiV2RateLimiter"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { HttpV2ApiKeysLive } from "./api-keys.http"
 import { HttpV2OrganizationLive } from "./organization.http"
@@ -67,7 +67,7 @@ const makeHarness = (
 	// One instance shared by the router and the test, so a test can read what a request recorded.
 	const audit = makeMemoryAuditLog()
 	const auditLive = Layer.succeed(AuditLogService, audit)
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 	const apiKeysLayer =
 		options.decorateApiKeys === undefined
 			? ApiKeysService.layer
@@ -120,14 +120,21 @@ const makeHarness = (
 			new Request(`http://maple.test${path}`, {
 				method,
 				headers: {
-					...(options.token !== undefined
-						? { authorization: `Bearer ${options.token}` }
-						: undefined),
+					...Option.match(Option.fromUndefinedOr(options.token), {
+						onNone: () => undefined,
+						onSome: (token) => ({ authorization: `Bearer ${token}` }),
+					}),
 					...(options.body !== undefined ? { "content-type": "application/json" } : undefined),
-					...(options.origin !== undefined ? { origin: options.origin } : undefined),
+					...Option.match(Option.fromUndefinedOr(options.origin), {
+						onNone: () => undefined,
+						onSome: (origin) => ({ origin }),
+					}),
 					...options.headers,
 				},
-				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
+				...Option.match(Option.fromUndefinedOr(options.body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -152,14 +159,19 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, options.userId ?? USER, {
 					name: scopes === undefined ? "root-key" : `scoped:${Arr.join(scopes, ",")}`,
-					...(scopes === undefined ? undefined : { scopes }),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
 					kind,
-					...(options.metadataJson !== undefined
-						? { metadataJson: options.metadataJson }
-						: undefined),
-					...(options.expiresInSeconds !== undefined
-						? { expiresInSeconds: options.expiresInSeconds }
-						: undefined),
+					...Option.match(Option.fromUndefinedOr(options.metadataJson), {
+						onNone: () => undefined,
+						onSome: (metadataJson) => ({ metadataJson }),
+					}),
+					...Option.match(Option.fromUndefinedOr(options.expiresInSeconds), {
+						onNone: () => undefined,
+						onSome: (expiresInSeconds) => ({ expiresInSeconds }),
+					}),
 				})
 			}),
 		)
@@ -527,6 +539,18 @@ describe("v2 api_keys over HTTP", () => {
 			]
 			expect(statuses).toEqual([403, 403, 403, 403, 403, 403])
 
+			const delegated = await harness.bootstrapKey([
+				"api_keys:write",
+				"probe_reports~checkout~prod:write",
+			])
+			const issue = (scope: string) =>
+				harness.request("POST", "/v2/api_keys", {
+					token: delegated.secret,
+					body: { name: "SDK", scopes: [scope] },
+				})
+			expect((await issue("probe_reports~checkout~prod:write")).status).toBe(200)
+			expect((await issue("probe_reports~checkout~staging:write")).status).toBe(403)
+			expect((await issue("probe_reports:write")).status).toBe(400)
 			const narrower = await request("POST", "/v2/api_keys", {
 				name: "narrow",
 				scopes: ["api_keys:read"],
@@ -608,7 +632,7 @@ describe("v2 api_keys over HTTP", () => {
 				code: "insufficient_permissions",
 				title: "Permission required",
 				message:
-					"You need Create restricted API keys to create restricted API keys. Admin and Engineer have it.",
+					"This needs the Create restricted API keys permission. Admin and Engineer have it. Ask an admin for access.",
 				retryable: false,
 				recovery: "request_access",
 			})
@@ -625,7 +649,13 @@ describe("v2 api_keys over HTTP", () => {
 			const create = (scopes?: ReadonlyArray<string>) =>
 				harness.request("POST", "/v2/api_keys", {
 					token: engineer.secret,
-					body: { name: "ci", ...(scopes !== undefined ? { scopes } : undefined) },
+					body: {
+						name: "ci",
+						...Option.match(Option.fromUndefinedOr(scopes), {
+							onNone: () => undefined,
+							onSome: (scopes) => ({ scopes }),
+						}),
+					},
 				})
 
 			const created = await create(["alerts:write", "traces:read", "ingest_keys:read"])
@@ -667,9 +697,10 @@ describe("v2 api_keys over HTTP", () => {
 					body: {
 						name: "ci",
 						scopes: ["traces:read"],
-						...(expiresInSeconds !== undefined
-							? { expires_in_seconds: expiresInSeconds }
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(expiresInSeconds), {
+							onNone: () => undefined,
+							onSome: (expiresInSeconds) => ({ expires_in_seconds: expiresInSeconds }),
+						}),
 					},
 				})
 
@@ -732,9 +763,10 @@ describe("v2 api_keys over HTTP", () => {
 					token: admin.secret,
 					body: {
 						name: "service",
-						...(expiresInSeconds !== undefined
-							? { expires_in_seconds: expiresInSeconds }
-							: undefined),
+						...Option.match(Option.fromUndefinedOr(expiresInSeconds), {
+							onNone: () => undefined,
+							onSome: (expiresInSeconds) => ({ expires_in_seconds: expiresInSeconds }),
+						}),
 					},
 				})
 

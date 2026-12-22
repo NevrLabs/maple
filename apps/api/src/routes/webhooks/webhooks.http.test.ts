@@ -1,6 +1,6 @@
 import * as Policy from "@maple/domain/policy"
 import { assert, describe, it } from "@effect/vitest"
-import { BillingCustomerResolver } from "@maple/backend/services/billing/BillingCustomerResolver"
+import { BillingCustomerResolver } from "@maple/backend-core/billing/BillingCustomerResolver"
 import {
 	BillingAccountPersistenceError,
 	BillingCustomerId,
@@ -19,40 +19,34 @@ import {
 	String as Str,
 } from "effect"
 import { HttpRouter } from "effect/http"
-import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { CancellationReviewQueueProducer, QueueSendError } from "@maple/backend/platform/bindings"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { CancellationReviewQueueProducer, QueueSendError } from "@maple/backend-platform/bindings"
 import {
 	CancellationReviewJob,
 	CancellationReviewQueue,
-} from "@maple/backend/services/cancellation-review/CancellationReviewQueue"
+} from "@/services/cancellation-review/CancellationReviewQueue"
 import {
 	ProductEventsService,
 	type ProductEventInput,
-} from "@maple/backend/services/product-events/ProductEventsService"
-import { signSvix } from "@maple/backend/services/product-events/svix"
-import { AuditLogService, type AuditLogRecordInput } from "@maple/backend/services/audit/AuditLogService"
+} from "@maple/backend-core/product-events/ProductEventsService"
+import { signSvix } from "@maple/backend-core/product-events/svix"
+import { AuditLogService, type AuditLogRecordInput } from "@maple/backend-core/audit/AuditLogService"
 import {
 	EnterpriseSsoService,
 	type DirectoryGroupEvent,
-} from "@maple/backend/services/org/enterprise-sso/EnterpriseSsoService"
+} from "@maple/backend-core/org/enterprise-sso/EnterpriseSsoService"
 import {
 	MembershipRevocationService,
 	MembershipRevocationError,
 	type MembershipRevocationSummary,
-} from "@maple/backend/services/auth/MembershipRevocationService"
-import {
-	OrganizationRegionService,
-	type HomeAnswer,
-} from "@maple/backend/services/org/OrganizationRegionService"
+} from "@maple/backend-lifecycle/MembershipRevocationService"
+import { OrganizationRegionService, type HomeAnswer } from "@maple/backend-core/org/OrganizationRegionService"
 import type { MapleRegion } from "@maple/domain/organization-regions"
 import { AutumnWebhookRouter } from "./autumn.http"
-import { RolesService } from "@maple/backend/services/roles/RolesService"
-import { AdConversionsService } from "@maple/backend/services/ad-conversions/AdConversionsService"
+import { RolesService } from "@/services/roles/RolesService"
+import { AdConversionsService } from "@maple/backend-core/ad-conversions/AdConversionsService"
 import { ClerkWebhookRoute } from "./clerk.http"
-import {
-	type CurrentMembership,
-	OrgMembershipService,
-} from "@maple/backend/services/auth/OrgMembershipService"
+import { type CurrentMembership, OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
 import { AuthorizationUnavailableError } from "@maple/domain/http"
 import { SVIX_WEBHOOK_MAX_BYTES } from "./svix-receiver"
 
@@ -98,9 +92,10 @@ const recordingAudit = () => {
 						actor: input.actor,
 						source: input.source,
 						action: input.action,
-						...(input.affectedUserId === undefined
-							? undefined
-							: { affectedUserId: input.affectedUserId }),
+						...Option.match(Option.fromUndefinedOr(input.affectedUserId), {
+							onNone: () => undefined,
+							onSome: (affectedUserId) => ({ affectedUserId }),
+						}),
 					}),
 			),
 		list: () => Effect.succeed([]),
@@ -204,7 +199,10 @@ const matchingRoles = Layer.mock(RolesService)({
 	settleMembership: (_orgId, _userId, held) =>
 		Effect.succeed({
 			permissions: Policy.decodeCustomPermissions(held.permissions),
-			...(held.namespaces === undefined ? undefined : { namespaces: held.namespaces }),
+			...Option.match(Option.fromUndefinedOr(held.namespaces), {
+				onNone: () => undefined,
+				onSome: (namespaces) => ({ namespaces }),
+			}),
 		}),
 })
 
@@ -841,7 +839,10 @@ describe("ClerkWebhookRouter", () => {
 						data: {
 							organization: { id: "org_9" },
 							public_user_data: { user_id: "user_9" },
-							...(role === undefined ? undefined : { role }),
+							...Option.match(Option.fromUndefinedOr(role), {
+								onNone: () => undefined,
+								onSome: (role) => ({ role }),
+							}),
 						},
 					})
 

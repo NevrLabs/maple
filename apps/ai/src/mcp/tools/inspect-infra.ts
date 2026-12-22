@@ -8,7 +8,7 @@ import {
 	Record as Rec,
 	String as Str,
 } from "effect"
-import { type InfraSeriesStats } from "@maple/domain/mcp-outputs"
+import { type InfraSeriesStats } from "@maple/mcp-outputs"
 import { McpInvalidInputError, type McpToolRegistrar } from "./types"
 import { warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import { withTenantExecutor } from "../lib/query-warehouse"
@@ -25,7 +25,7 @@ import { ZONE_DIMENSIONS, ZONE_SECTIONS, inspectProvider, isProviderEntityKind }
 import { formatDurationFromMs, formatNumber, formatPercent } from "../lib/format"
 import { parseWarehouseDateTime } from "@maple/query-engine"
 import type { OrgId, VercelDeploymentSummary } from "@maple/domain/http"
-import { VercelIntegrationService } from "@maple/backend/services/integrations/VercelIntegrationService"
+import { VercelIntegrationService } from "@maple/backend-integrations/VercelIntegrationService"
 import {
 	ENTITY_KIND,
 	KIND_METRICS,
@@ -92,7 +92,9 @@ const vercelInventoryDetails = (orgId: OrgId, projectId: string | undefined) =>
 						["Production deployment", deploymentText(project.productionDeployment)],
 						["Latest deployment", deploymentText(project.latestDeployment)],
 					]
-					return Object.fromEntries(fields.flatMap(([k, v]) => (v === undefined ? [] : [[k, v]])))
+					return Rec.fromEntries(
+						Arr.flatMap(fields, ([k, v]) => (v === undefined ? [] : [[k, v] as const])),
+					)
 				}),
 				Effect.tapError((error) =>
 					Effect.logWarning("inspect_infra could not read the Vercel inventory", error.message),
@@ -212,7 +214,9 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, kind: params.kind })
 			const window = { startTime: st, endTime: et }
 			const kind = params.kind
-			const trimmedCluster = params.cluster === undefined ? undefined : Str.trim(params.cluster)
+			const trimmedCluster = Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(params.cluster), Str.trim),
+			)
 			const providerCluster = trimmedCluster === "" ? undefined : trimmedCluster
 			const infraCluster =
 				kind === "node" ? trimmedCluster : trimmedCluster === "" ? undefined : trimmedCluster
@@ -257,9 +261,10 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 				name: params.name,
 				bucketSeconds: bucketSecondsFor({ startTime: st, endTime: et }),
 				...result,
-				...(result.details === undefined
-					? undefined
-					: { details: { ...result.details, ...inventory } }),
+				...Option.match(Option.fromUndefinedOr(result.details), {
+					onNone: () => undefined,
+					onSome: (details) => ({ details: { ...details, ...inventory } }),
+				}),
 			}
 		}),
 		render: (output) => {
@@ -288,7 +293,14 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					next: [
 						doc.next(
 							"list_infra",
-							{ kind: LIST_KIND[output.kind], search: output.name },
+							{
+								kind: LIST_KIND[output.kind],
+								search: output.name,
+								// A pod that ended in the window is listed only when asked for.
+								include_ended: output.kind === "pod" ? true : undefined,
+								start_time: output.timeRange.start,
+								end_time: output.timeRange.end,
+							},
 							"find the exact name",
 						),
 					],
@@ -312,10 +324,12 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 				["Host", entity.host],
 				["Image", entity.image],
 				["OS", entity.os],
-				["Pods", entity.podCount === undefined ? undefined : String(entity.podCount)],
+				["Pods", Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.podCount), String))],
 				[
 					"Uptime",
-					entity.uptimeSeconds === undefined ? undefined : formatUptime(entity.uptimeSeconds),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(entity.uptimeSeconds), formatUptime),
+					),
 				],
 				[
 					"First seen",
@@ -328,7 +342,10 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 							? `${output.firstSeen} (the window start: it was already running)`
 							: output.firstSeen,
 				],
-				["Restarts in window", entity.restarts === undefined ? undefined : String(entity.restarts)],
+				[
+					"Restarts in window",
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.restarts), String)),
+				],
 				[
 					output.kind === "cloudflare_worker" || output.kind === "aws_resource"
 						? "Account"
@@ -336,12 +353,19 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 					entity.project,
 				],
 				["Environment", entity.environment],
-				["Replicas", entity.replicas === undefined ? undefined : String(entity.replicas)],
+				[
+					"Replicas",
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.replicas), String)),
+				],
 				["Last seen", entity.lastSeen],
 				...Rec.toEntries(output.details ?? {}),
 			]
 			const both = (a: number | undefined, b: number | undefined, f: (v: number) => string) =>
-				a === undefined ? undefined : b === undefined ? f(a) : `${f(a)} → ${f(b)}`
+				Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(a), (a) =>
+						b === undefined ? f(a) : `${f(a)} → ${f(b)}`,
+					),
+				)
 			const isZone = output.kind === "cloudflare_zone"
 			// Zones and Vercel projects count requests and their 5xx; Workers count invocations.
 			const isRequests =
@@ -350,7 +374,7 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			const totals: Array<readonly [string, string | undefined]> = [
 				[
 					isRequests ? "Requests" : "Invocations",
-					entity.requests === undefined ? undefined : formatNumber(entity.requests),
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.requests), formatNumber)),
 				],
 				[
 					isRequests ? "5xx" : "Errors",
@@ -358,20 +382,33 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 						? undefined
 						: `${formatNumber(entity.errors)} (${formatPercent(entity.errorRate ?? 0)})`,
 				],
-				["4xx", entity.errors4xx === undefined ? undefined : formatNumber(entity.errors4xx)],
+				[
+					"4xx",
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.errors4xx), formatNumber)),
+				],
 				[
 					"Cache hit rate",
-					entity.cacheHitRate === undefined ? undefined : formatPercent(entity.cacheHitRate),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(entity.cacheHitRate), formatPercent),
+					),
 				],
-				["Bandwidth", entity.bytes === undefined ? undefined : formatBytes(entity.bytes)],
+				[
+					"Bandwidth",
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.bytes), formatBytes)),
+				],
 				[
 					output.kind === "supabase_project" ? "WARN+ logs" : "Error logs",
-					entity.errorLogs === undefined ? undefined : formatNumber(entity.errorLogs),
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.errorLogs), formatNumber)),
 				],
-				["Visits", entity.visits === undefined ? undefined : formatNumber(entity.visits)],
+				[
+					"Visits",
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.visits), formatNumber)),
+				],
 				[
 					"Subrequests",
-					entity.subrequests === undefined ? undefined : formatNumber(entity.subrequests),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(entity.subrequests), formatNumber),
+					),
 				],
 				[
 					isZone ? "Edge TTFB p50 → p95 → p99" : "Duration p50 → p99",
@@ -393,7 +430,9 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 				],
 				[
 					"Origin p95",
-					entity.originP95Ms === undefined ? undefined : formatDurationFromMs(entity.originP95Ms),
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(entity.originP95Ms), formatDurationFromMs),
+					),
 				],
 				["CPU time p50 → p99", both(entity.cpuTimeP50Ms, entity.cpuTimeP99Ms, formatDurationFromMs)],
 				[
@@ -402,27 +441,35 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 				],
 				[
 					"Replica lag (worst)",
-					entity.replicaLagSeconds === undefined
-						? undefined
-						: `${entity.replicaLagSeconds.toFixed(1)}s`,
+					Option.getOrUndefined(
+						Option.map(
+							Option.fromUndefinedOr(entity.replicaLagSeconds),
+							(replicaLagSeconds) => `${replicaLagSeconds.toFixed(1)}s`,
+						),
+					),
 				],
 				...(output.kind === "planetscale_database"
 					? ([
 							[
 								"CPU peak (busiest pod)",
-								entity.cpuPeak === undefined ? undefined : formatPercent(entity.cpuPeak),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(entity.cpuPeak), formatPercent),
+								),
 							],
 							[
 								"Memory peak (busiest pod)",
-								entity.memoryPeak === undefined
-									? undefined
-									: formatPercent(entity.memoryPeak),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(entity.memoryPeak), formatPercent),
+								),
 							],
 						] as const)
 					: []),
 			]
 			const always: Array<readonly [string, string | undefined]> = [
-				["Fullest disk", entity.disk === undefined ? undefined : formatPercent(entity.disk)],
+				[
+					"Fullest disk",
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.disk), formatPercent)),
+				],
 				[
 					"Limits",
 					entity.unbounded
@@ -432,10 +479,28 @@ export function registerInspectInfraTool(server: McpToolRegistrar) {
 			]
 			// Window averages from the summary query, shown only when no series covers them.
 			const averages: Array<readonly [string, string | undefined]> = [
-				["CPU (avg)", entity.cpu === undefined ? undefined : formatPercent(entity.cpu)],
-				["CPU cores (avg)", entity.cpuCores === undefined ? undefined : entity.cpuCores.toFixed(3)],
-				["Memory (avg)", entity.memory === undefined ? undefined : formatPercent(entity.memory)],
-				["Load 15m (avg)", entity.load15 === undefined ? undefined : entity.load15.toFixed(2)],
+				[
+					"CPU (avg)",
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.cpu), formatPercent)),
+				],
+				[
+					"CPU cores (avg)",
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(entity.cpuCores), (cpuCores) =>
+							cpuCores.toFixed(3),
+						),
+					),
+				],
+				[
+					"Memory (avg)",
+					Option.getOrUndefined(Option.map(Option.fromUndefinedOr(entity.memory), formatPercent)),
+				],
+				[
+					"Load 15m (avg)",
+					Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(entity.load15), (load15) => load15.toFixed(2)),
+					),
+				],
 			]
 			const blocks: Array<DocBlock> = [
 				doc.fields(

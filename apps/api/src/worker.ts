@@ -15,6 +15,7 @@ import {
 	mapleDbEnv,
 	MapleStack,
 	mapleWorkerProps,
+	optionalDomain,
 	ORG_ERASER_CLUSTER_BINDING,
 	ORG_ERASER_CLUSTER_SECRET,
 	OrgEraserWorker,
@@ -24,30 +25,30 @@ import {
 	SandboxWorker,
 	SecurityAuditWorker,
 } from "@maple/infra/cloudflare"
-import { WORKER_PURE_OPTIONS } from "@maple/infra/worker-build"
+import { mapleWorkerBuild } from "@maple/infra/worker-build"
 import { IsolateAge } from "@maple/infra/isolate-age"
 import { isolateContext } from "@maple/infra/worker-http"
 import { WorkerTelemetry } from "@maple/infra/worker-telemetry"
-import { ClusterRescheduleError } from "@maple/backend/platform/cluster-entity"
-import { type ApiClusterTrigger } from "@maple/backend/platform/cluster-wake"
-import { summarizeCause } from "@maple/backend/platform/describe-cause"
+import { ClusterRescheduleError } from "@maple/backend-platform/cluster-entity"
+import { type ApiClusterTrigger } from "@maple/backend-platform/cluster-wake"
+import { summarizeCause } from "@maple/backend-platform/describe-cause"
 import {
 	API_CLUSTER_ENTITIES,
 	dispatchApiClusterTrigger,
 	makeApiClusterLayers,
 	prReviewDebounceEntityId,
-} from "@maple/backend/services/integrations/vcs/api-cluster"
+} from "@maple/backend-vcs/api-cluster"
 import { PullRequestEventJob } from "@maple/domain/http"
 import type { GitCommitSha, VcsRepositoryId } from "@maple/domain/vcs"
 import type { OrgId } from "@maple/primitives"
-import { PrReviewService } from "@maple/backend/services/pr-review/PrReviewService"
-import { VcsSyncService } from "@maple/backend/services/integrations/vcs/VcsSyncService"
+import { PrReviewService } from "@maple/backend-pr-review/PrReviewService"
+import { VcsSyncService } from "@maple/backend-vcs/VcsSyncService"
 import * as AlchemyCloudflareCluster from "@effect/platform-cloudflare/AlchemyCloudflareCluster"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { makeRandom } from "alchemy/Random"
 import * as AlchemyTelemetry from "alchemy/Telemetry"
 import { Cause, Effect, Layer, Number as Num, Option, Ref, Schema } from "effect"
-import { makeVcsSyncIsolateCaches } from "@maple/backend/services/integrations/vcs/vcs-sync-isolate-caches"
+import { makeVcsSyncIsolateCaches } from "@maple/backend-vcs/vcs-sync-isolate-caches"
 import { ApiObservabilityLive } from "./http/api-observability"
 import { apiTelemetryOptions } from "./telemetry-options"
 import { resolveWorkerEnv } from "@maple/infra/secret-guard"
@@ -84,8 +85,8 @@ const props = Effect.gen(function* () {
 		main: import.meta.url,
 		...mapleWorkerProps("api", stack),
 		workersDev: true,
-		build: { output: { strictExecutionOrder: false }, pure: WORKER_PURE_OPTIONS },
-		...(domains.api === undefined ? undefined : { domain: domains.api }),
+		build: mapleWorkerBuild({ pure: true, strictExecutionOrder: false }),
+		...optionalDomain(domains.api),
 		env: {
 			...mapleDbEnv(db, "api"),
 			AI_WORKER: ai,
@@ -271,7 +272,9 @@ export default class MapleApi extends Cloudflare.Worker<MapleApi>()(
 				Effect.catchCause((cause) =>
 					Cause.hasInterruptsOnly(cause)
 						? Effect.interrupt
-						: Effect.logWarning("[ApiCluster] Failed to settle exhausted deferred PR review").pipe(
+						: Effect.logWarning(
+								"[ApiCluster] Failed to settle exhausted deferred PR review",
+							).pipe(
 								Effect.annotateLogs({
 									orgId: input.orgId,
 									repositoryId: input.repositoryId,

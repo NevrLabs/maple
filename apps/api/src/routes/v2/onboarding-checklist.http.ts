@@ -7,12 +7,12 @@ import {
 	type OnboardingChecklistStepId,
 } from "@maple/domain/onboarding-checklist"
 import { Effect, Array as Arr } from "effect"
-import { recordHttpAudit } from "@maple/backend/services/audit/AuditLogService"
+import { recordHttpAudit } from "@maple/backend-core/audit/AuditLogService"
 import * as Policy from "@maple/domain/policy"
 import {
 	OnboardingChecklistService,
 	type OnboardingChecklistReport,
-} from "@maple/backend/services/org/OnboardingChecklistService"
+} from "@maple/backend-lifecycle/OnboardingChecklistService"
 
 /** Copy and destination per step. The web renders these verbatim so the list reads the same everywhere. */
 const STEP_PRESENTATION = {
@@ -40,7 +40,9 @@ export const toV2OnboardingChecklist = (report: OnboardingChecklistReport): V2On
 		id: step.id,
 		completed: step.completed,
 		optional: step.optional,
-		...STEP_PRESENTATION[step.id],
+		...(step.id === "create_alert_rule" && step.completed && step.completedViaSmartAlerts === true
+			? { title: "Turn on Maple AI Alerts", href: "/alerts/smart" }
+			: STEP_PRESENTATION[step.id]),
 	})),
 })
 

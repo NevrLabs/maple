@@ -5,11 +5,11 @@ import {
 	validateIntegrationReturnPath,
 } from "@maple/domain/http"
 import { Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { Env } from "@maple/backend/platform/Env"
-import { callbackDashboardBaseUrl } from "@maple/backend/platform/app-origins"
-import { GOOGLE_CALLBACK_PATH } from "@maple/backend/services/auth/GoogleOAuthService"
-import { PLANETSCALE_CALLBACK_PATH } from "@maple/backend/services/auth/PlanetScaleOAuthService"
-import { SUPABASE_CALLBACK_PATH } from "@maple/backend/services/auth/SupabaseOAuthService"
+import { Env } from "@maple/backend-platform/Env"
+import { callbackDashboardBaseUrl } from "@maple/backend-platform/app-origins"
+import { GOOGLE_CALLBACK_PATH } from "@maple/backend-integrations/oauth/GoogleOAuthService"
+import { PLANETSCALE_CALLBACK_PATH } from "@maple/backend-integrations/oauth/PlanetScaleOAuthService"
+import { SUPABASE_CALLBACK_PATH } from "@maple/backend-integrations/oauth/SupabaseOAuthService"
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
@@ -117,7 +117,7 @@ export const renderCallbackPage = (params: {
         --foreground: oklch(0.18 0.006 70);
         --muted-foreground: oklch(0.5 0.01 70);
         --border: oklch(0.915 0.003 80);
-        --primary: oklch(0.7 0.155 60);
+        --primary: oklch(0.68 0.155 60);
         --primary-foreground: oklch(0.2 0.01 60);
         --destructive: oklch(0.555 0.205 26);
         --success: oklch(0.51 0.13 160);

@@ -30,7 +30,14 @@ import { GatedControl } from "../../../kit/GatedControl"
 import { SettingsSection } from "../../../kit/SettingsSection"
 import { MeaningBadge, StatusBadge } from "../../../kit/StatusBadge"
 import { DetailsDialog, TaxIdValue } from "./DetailsDialog"
-import { type BillingCtx, BillingTabMessage as Msg, canManage, failureOf, valueOf } from "./model"
+import {
+	type BillingCtx,
+	BillingTabMessage as Msg,
+	canManage,
+	failureOf,
+	profileFailureOf,
+	valueOf,
+} from "./model"
 
 /** The permission that pays and reads invoices, as the roles editor names it. */
 const BILLING_LABEL = Policy.permissions["billing:manage"].label
@@ -229,7 +236,7 @@ const DetailsSkeleton = (h: H) =>
 	)
 
 const DetailsBody = (h: H, ctx: BillingCtx) => {
-	const failure = failureOf(ctx.queries.profile)
+	const failure = profileFailureOf(ctx.queries.profile)
 	if (failure !== null)
 		return failure.isNotConfigured
 			? Panel(h, { padded: true }).children(
@@ -342,11 +349,13 @@ export const UnpaidInvoicesNotice = (h: H, ctx: BillingCtx): ReadonlyArray<View.
 			Icon(h, "CircleWarningIcon"),
 			AlertTitle(h).children(title),
 			AlertDescription(h).children(
-				issued,
-				since,
-				manages
-					? ". Pay it with a card or bank transfer on the invoice page; it updates here once Stripe confirms the payment."
-					: `. A role with ${BILLING_LABEL} can pay it from this page.`,
+				h.span.children(
+					issued,
+					since,
+					manages
+						? ". Pay it with a card or bank transfer on the invoice page; it updates here once Stripe confirms the payment."
+						: `. A role with ${BILLING_LABEL} can pay it from this page.`,
+				),
 			),
 			AlertAction(h).children(
 				!manages

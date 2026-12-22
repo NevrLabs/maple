@@ -2,7 +2,8 @@ import { ROW_FOCUSED_CLASS } from "./row-focus.helpers"
 
 export const tableContainerStyles = "relative w-full"
 
-export const tableContainerScrollStyles = "overflow-x-auto"
+// The edge fades while there is more to scroll to.
+export const tableContainerScrollStyles = "overflow-x-auto scroll-fade-x"
 
 export const tableStyles =
 	"w-full caption-bottom in-data-[variant=card]:border-separate in-data-[variant=card]:border-spacing-0 text-sm"
@@ -12,8 +13,10 @@ export const tableHeaderStyles =
 	"[&_tr]:border-b [&_tr]:hover:bg-transparent [&_tr]:active:bg-transparent in-data-[variant=bare]:[&_tr]:border-0"
 
 // A collapsed table's row border scrolls away under a sticky header, so the rule is an inset shadow.
-export const tableHeaderStickyStyles =
-	"sticky top-0 z-10 bg-background [&_tr]:border-0 [&_th]:shadow-rule-bottom"
+// It paints the surface it sits on, so the rows scroll under it without a band of another tone.
+export const tableHeaderSurfaceStyles = { background: "bg-background", card: "bg-card" } as const
+
+export const tableHeaderStickyStyles = "sticky top-0 z-10 [&_tr]:border-0 [&_th]:shadow-rule-bottom"
 
 // Card cells stay on `bg-card`; hover and selection lay the row washes over it as an image, so the
 // translucent wash tints the card, not the page showing through.
@@ -56,11 +59,12 @@ export const tableRowLinkLiftStyles = "relative z-10"
 // Sortable column label: keeps the head's case and tracking (buttons reset both). The arrow slot is
 // always reserved so activating a column never shifts its label; right-aligned heads put the arrow
 // first so the label's edge lines up with the numbers under it. The idle arrow is a reveal in a
-// quieter ink, never a dimmed icon.
+// quieter ink. Keep it visible on touch screens, where there is no hover.
 export const tableSortButtonStyles =
-	"group/sort inline-flex max-w-full items-center gap-1 rounded-xs [letter-spacing:inherit] [text-transform:inherit] text-muted-foreground hover:text-foreground active:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[active]:text-foreground data-[align=right]:flex-row-reverse"
+	"group/sort inline-flex min-h-6 pointer-coarse:min-h-8 max-w-full items-center gap-1 rounded-xs [letter-spacing:inherit] [text-transform:inherit] text-muted-foreground hover:text-foreground active:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring data-[active]:text-foreground data-[align=right]:flex-row-reverse"
 
-export const tableSortIconStyles = "size-2.5 shrink-0 transition-[opacity,rotate] duration-150 ease-out"
+export const tableSortIconStyles =
+	"size-2.5 shrink-0 transition-[rotate] duration-150 ease-out motion-reduce:transition-none"
 
 export const tableSortIdleIconStyles =
-	"text-foreground-subtle opacity-0 group-hover/sort:opacity-100 group-active/sort:opacity-100 group-focus-visible/sort:opacity-100"
+	"text-foreground-subtle opacity-0 pointer-coarse:opacity-100 group-hover/sort:opacity-100 group-active/sort:opacity-100 group-focus-visible/sort:opacity-100"

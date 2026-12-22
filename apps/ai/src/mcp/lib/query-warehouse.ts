@@ -1,10 +1,10 @@
 import type { WarehouseQueryName } from "@maple/domain"
 import { WarehouseQueryRequest } from "@maple/domain/http"
-import { Effect } from "effect"
-import { toMcpQueryError } from "./map-warehouse-error"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { Effect, Option } from "effect"
+import { failWarehouseRead, warehouseReadToMcpHandlers } from "./map-warehouse-error"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import type { WarehouseExecutor } from "@maple/query-engine/observability"
-import { provideWarehouseExecutorFromTenant } from "@maple/backend/services/warehouse/WarehouseQueryService"
+import { provideWarehouseExecutorFromTenant } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { CurrentMcpTenant } from "../tenant"
 
 /** Infrastructure binding: resolves the tenant and installs its WarehouseExecutor facade. */
@@ -24,9 +24,20 @@ export const queryWarehouse = Effect.fn("McpWarehouse.queryWarehouse")(function*
 	const response = yield* service
 		.query(
 			tenant,
-			new WarehouseQueryRequest({ pipeName: pipe, ...(params === undefined ? undefined : { params }) }),
+			new WarehouseQueryRequest({
+				pipeName: pipe,
+				...Option.match(Option.fromUndefinedOr(params), {
+					onNone: () => undefined,
+					onSome: (params) => ({ params }),
+				}),
+			}),
 		)
-		.pipe(Effect.mapError(toMcpQueryError(pipe)))
+		.pipe(
+			Effect.catchTags({
+				...warehouseReadToMcpHandlers(pipe),
+				"@maple/http/errors/WarehouseValidationError": failWarehouseRead(pipe),
+			}),
+		)
 
 	return { data: response.data as T[] }
 })

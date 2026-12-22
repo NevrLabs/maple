@@ -1,13 +1,14 @@
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
+import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
 import * as Policy from "@maple/domain/policy"
-import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
-import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
-import { ApnsClient } from "@maple/backend/platform/Apns"
-import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
-import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
-import { AlertMemberNotifier } from "@maple/backend/services/alerts/AlertMemberNotifier"
-import { ChatAlertPoster } from "@maple/backend/services/alerts/ChatAlertPoster"
+import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
+import { MobileDevicesService } from "@maple/backend-notifications/push/MobileDevicesService"
+import { ApnsClient } from "@maple/backend-platform/Apns"
+import { MobilePushService } from "@maple/backend-notifications/push/MobilePushService"
+import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
+import { AlertDeliveryService } from "@maple/backend-alerting/AlertDeliveryService"
+import { AlertMemberNotifier } from "@maple/backend-alerting/AlertMemberNotifier"
+import { ChatAlertPoster } from "@maple/backend-notifications/ChatAlertPoster"
 import { assert, describe, expect, it } from "@effect/vitest"
 import {
 	DateTime,
@@ -36,38 +37,39 @@ import {
 import { AlertSilencePublicId, encodePublicId, MapleApiV2 } from "@maple/domain/http/v2"
 import { BucketCacheService } from "@maple/query-engine/caching"
 import { EdgeCacheService } from "@maple/cache"
-import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
-import { EmailService } from "@maple/backend/platform/EmailService"
-import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { useFreshTestDb, executeSql } from "@maple/backend/testing/test-pglite"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService, makeMemoryAuditLog } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { AlertRuntime, AlertsService } from "@maple/backend/services/alerts/AlertsService"
-import { AlertIncidentLifecycle } from "@maple/backend/services/alerts/AlertIncidentLifecycle"
-import { AlertIncidentResolver } from "@maple/backend/services/alerts/AlertIncidentResolver"
-import { UptimeAlertSource } from "@maple/backend/services/uptime/UptimeAlertSource"
-import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
-import { SloAlertSource } from "@maple/backend/services/slos/SloAlertSource"
-import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
-import { CostBudgetSource } from "@maple/backend/services/cost/CostBudgetSource"
-import { AlertDestinationDelivery } from "@maple/backend/services/alerts/AlertDestinationDelivery"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
+import { CacheBackendLive } from "@maple/backend-platform/CacheBackendLive"
+import { EmailService } from "@maple/backend-platform/EmailService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb, executeSql } from "@maple/backend-testing/test-pglite"
+import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { AlertRuntime, AlertsService } from "@maple/backend-alerting/AlertsService"
+import { AlertIncidentLifecycle } from "@maple/backend-alerting/AlertIncidentLifecycle"
+import { AlertIncidentResolver } from "@maple/backend-alerting/AlertIncidentResolver"
+import { UptimeAlertSource } from "@maple/backend-alerting/uptime/UptimeAlertSource"
+import { AnomalyAlertSource } from "@maple/backend-alerting/anomaly/AnomalyAlertSource"
+import { SloAlertSource } from "@maple/backend-alerting/slos/SloAlertSource"
+import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailService"
+import { CostBudgetSource, makeCostBudgetSource } from "@maple/backend-cost/CostBudgetSource"
+import { AlertDestinationDelivery } from "@maple/backend-notifications/AlertDestinationDelivery"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
 import {
 	LinearOAuthService,
 	type LinearOAuthServiceApi,
-} from "@maple/backend/services/auth/LinearOAuthService"
-import { LinearIssueTracker } from "@maple/backend/services/alerts/LinearIssueTracker"
-import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
-import { OrgMembersService, type OrgMembersServiceApi } from "@maple/backend/services/org/OrgMembersService"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+} from "@maple/backend-integrations/oauth/LinearOAuthService"
+import { LinearIssueTracker } from "@maple/backend-notifications/LinearIssueTracker"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
+import { OrgMembersService, type OrgMembersServiceApi } from "@maple/backend-core/org/OrgMembersService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
@@ -77,13 +79,13 @@ import {
 import type {
 	CompiledQueryStub,
 	WarehouseServiceStubOverrides,
-} from "@maple/backend/testing/warehouse-test-support"
-import { AlertIncidentAckService } from "@maple/backend/services/alerts/AlertIncidentAckService"
-import { AlertIncidentPagesService } from "@maple/backend/services/alerts/AlertIncidentPagesService"
-import { EscalationChainsService } from "@maple/backend/services/alerts/EscalationChainsService"
-import { OnCallSchedulesService } from "@maple/backend/services/alerts/OnCallSchedulesService"
-import { AlertSilencesService } from "@maple/backend/services/alerts/AlertSilencesService"
-import { AlertMaintenanceWindowsService } from "@maple/backend/services/alerts/AlertMaintenanceWindowsService"
+} from "@maple/backend-core/warehouse/warehouse-test-support"
+import { AlertIncidentAckService } from "@maple/backend-alerting/AlertIncidentAckService"
+import { AlertIncidentPagesService } from "@maple/backend-alerting/AlertIncidentPagesService"
+import { EscalationChainsService } from "@maple/backend-alerting/EscalationChainsService"
+import { OnCallSchedulesService } from "@maple/backend-alerting/OnCallSchedulesService"
+import { AlertSilencesService } from "@maple/backend-alerting/AlertSilencesService"
+import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
 import { HttpV2AlertDeliveriesLive } from "./alert-deliveries.http"
 import { HttpV2WidgetPagesLive } from "./widget-pages.http"
 import { HttpV2AlertDestinationsLive } from "./alert-destinations.http"
@@ -94,10 +96,11 @@ import { HttpV2OnCallSchedulesLive } from "./oncall-schedules.http"
 import { HttpV2AlertSilencesLive } from "./alert-silences.http"
 import { HttpV2AlertMaintenanceWindowsLive } from "./alert-maintenance-windows.http"
 import { HttpV2AlertRulesLive } from "./alert-rules.http"
-import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
+import { InvestigationService } from "@maple/backend-errors/InvestigationService"
 import { compiledQueryOf } from "@maple/query-engine/execution"
-import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
-import { SloReadService } from "@maple/backend/services/slos/SloReadService"
+import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
+import { SloReadService } from "@maple/backend-alerting/slos/SloReadService"
+import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -184,6 +187,7 @@ const makeHarness = (
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(CacheBackendLive))
 	const bucketCacheLive = BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))
 	const queryEngineLive = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+		Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
 		Layer.provide(warehouseLive),
 		Layer.provide(edgeCacheLive),
 		Layer.provide(bucketCacheLive),
@@ -215,7 +219,7 @@ const makeHarness = (
 	// Held by AlertsService only to hand an autonomous investigation turn its `submit_diagnosis`
 	// tool; nothing in these tests starts one. The real layer is cheap — Env plus the database.
 	const investigationsLive = InvestigationService.layer.pipe(
-		Layer.provide(Layer.mergeAll(envLive, testDb.layer)),
+		Layer.provide(Layer.mergeAll(envLive, testDb.layer, InvestigationAlertHooks.noop)),
 	)
 	const orgChSettingsLive = OrgClickHouseRuntimeConfig.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
@@ -261,6 +265,31 @@ const makeHarness = (
 			),
 		),
 	)
+	const alertDeliveryLive = Layer.effect(AlertDeliveryService, AlertDeliveryService.make).pipe(
+		Layer.provide(ChatAlertPoster.layer),
+		Layer.provide(
+			Layer.mergeAll(
+				envLive,
+				testDb.layer,
+				runtimeLive,
+				destinationDeliveryLive,
+				Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
+					Layer.provide(ChatAlertPoster.layer),
+					Layer.provide(mobilePushLive),
+					Layer.provide(
+						Layer.mergeAll(
+							envLive,
+							testDb.layer,
+							runtimeLive,
+							emailLive,
+							orgMembersLive,
+							orgProductLive,
+						),
+					),
+				),
+			),
+		),
+	)
 	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
 		Layer.provide(Layer.mergeAll(InvestigationStarter.layer, OrganizationFeatureFlagsService.allEnabled)),
 		Layer.provide(FetchHttpClient.layer),
@@ -282,20 +311,7 @@ const makeHarness = (
 				alertDestinationsLive,
 				alertReadModelsLive,
 				alertRulesLive,
-				Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
-					Layer.provide(ChatAlertPoster.layer),
-					Layer.provide(mobilePushLive),
-					Layer.provide(
-						Layer.mergeAll(
-							envLive,
-							testDb.layer,
-							runtimeLive,
-							emailLive,
-							orgMembersLive,
-							orgProductLive,
-						),
-					),
-				),
+				alertDeliveryLive,
 				UptimeAlertSource.layer.pipe(Layer.provide(testDb.layer)),
 				AnomalyAlertSource.layer.pipe(Layer.provide(testDb.layer)),
 				Layer.effect(SloAlertSource, SloAlertSource.make).pipe(
@@ -303,7 +319,7 @@ const makeHarness = (
 					Layer.provide(Layer.mergeAll(testDb.layer, warehouseLive)),
 				),
 				Layer.effect(AuditTrailService, AuditTrailService.make).pipe(Layer.provide(warehouseLive)),
-				Layer.effect(CostBudgetSource, CostBudgetSource.make).pipe(
+				Layer.effect(CostBudgetSource, makeCostBudgetSource).pipe(
 					Layer.provide(Layer.mergeAll(testDb.layer, warehouseLive, queryEngineLive)),
 				),
 			),
@@ -414,17 +430,21 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "alerts-test",
-					...(scopes === undefined ? undefined : { scopes }),
-					...(permissions === undefined
-						? undefined
-						: {
-								metadataJson: {
-									source: "maple_cli",
-									roles: ["org:custom"],
-									deviceName: "laptop",
-									permissions: Policy.encodePermissions(permissions),
-								},
-							}),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(permissions), {
+						onNone: () => undefined,
+						onSome: (permissions) => ({
+							metadataJson: {
+								source: "maple_cli",
+								roles: ["org:custom"],
+								deviceName: "laptop",
+								permissions: Policy.encodePermissions(permissions),
+							},
+						}),
+					}),
 				})
 			}),
 		)
@@ -452,7 +472,10 @@ const makeHarness = (
 					...(body !== undefined ? { "content-type": "application/json" } : undefined),
 					...headers,
 				},
-				...(body === undefined ? undefined : { body: JSON.stringify(body) }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -1011,6 +1034,41 @@ describe("v2 alerts over HTTP", () => {
 		expect(echoed.body.breaches_out_of).toBe(5)
 		expect(echoed.body.destination_ids).toEqual(created.body.destination_ids)
 
+		// Single-tier hysteresis rule: editing threshold or comparator drops an invalidated recovery_value
+		// instead of returning a dead-end 400.
+		const single = await harness.request("POST", "/v2/alerts/rules", key.secret, {
+			name: "Single hysteresis",
+			signal_type: "error_rate",
+			comparator: "gt",
+			window_minutes: 5,
+			thresholds: [
+				{
+					severity: "critical",
+					value: 0.8,
+					upper: null,
+					recovery_value: 0.6,
+					destination_ids: [destination.body.id],
+					escalation_chain_id: null,
+				},
+			],
+		})
+		expect(single.status).toBe(200)
+		const lowered = await harness.request("PATCH", `/v2/alerts/rules/${single.body.id}`, key.secret, {
+			threshold: 0.5,
+		})
+		expect(lowered.status, JSON.stringify(lowered.body)).toBe(200)
+		expect(lowered.body.comparator).toBe("gt")
+		expect(lowered.body.threshold).toBe(0.5)
+		expect(lowered.body.thresholds[0]?.recovery_value).toBeNull()
+		const ruleUpdateAudit = Arr.findLast(
+			await harness.auditEntries(),
+			(entry) => entry.action === "alert_rule.updated" && entry.resourceId === single.body.id,
+		)
+		expect(Option.isSome(ruleUpdateAudit)).toBe(true)
+		if (Option.isSome(ruleUpdateAudit)) {
+			expect(ruleUpdateAudit.value.changes?.fields).toContain("thresholds")
+		}
+
 		await harness.dispose()
 	})
 
@@ -1460,8 +1518,11 @@ describe("v2 alerts over HTTP", () => {
 				const limit = Number(/LIMIT\s+(\d+)/i.exec(compiledQueryOf(compiled).sql)?.[1] ?? 100)
 				const before = /Timestamp < '([^']+)'/i.exec(compiledQueryOf(compiled).sql)?.[1]
 				const status = /Status = '([^']+)'/i.exec(compiledQueryOf(compiled).sql)?.[1]
-				const beforeMs =
-					before === undefined ? undefined : Date.parse(`${Str.replace(" ", "T")(before)}Z`)
+				const beforeMs = Option.getOrUndefined(
+					Option.map(Option.fromUndefinedOr(before), (before) =>
+						Date.parse(`${Str.replace(" ", "T")(before)}Z`),
+					),
+				)
 				const rows = Arr.filter(
 					checkRows,
 					(row) =>

@@ -185,10 +185,16 @@ const ActionGroup = (h: H, page: Loaded) => {
 			page,
 			"recommendations:triage",
 			(isDisabled) =>
-				Button(h, { className: "w-full", isDisabled, isLoading: page.busy === "dismiss" }, [
-					Icon(h, "XmarkIcon"),
-					"Dismiss recommendation",
-				]).on("click", RecommendationMessage.ClickedDismiss()),
+				Button(
+					h,
+					{
+						variant: "outline",
+						className: "w-full",
+						isDisabled,
+						isLoading: page.busy === "dismiss",
+					},
+					[Icon(h, "XmarkIcon"), "Dismiss recommendation"],
+				).on("click", RecommendationMessage.ClickedDismiss()),
 			{ className: "w-full" },
 		),
 	)
@@ -361,7 +367,7 @@ const CautionCallout = (h: H, issue: V2Recommendation) =>
 		.class("rounded-r-md border-l-2 border-severity-warn bg-severity-warn-a1 px-4 py-3")
 		.children(
 			Typography(h, { size: "sm", tone: "soft", as: "p", className: "leading-relaxed" }).children(
-				Typography(h, { tone: "warning", weight: "medium" }).children("Please note:"),
+				Typography(h, { tone: "warning", weight: "medium" }).children("Note:"),
 				" ",
 				isApplyable(issue) && issue.canonical_key
 					? [
@@ -380,7 +386,7 @@ const CautionCallout = (h: H, issue: V2Recommendation) =>
 		)
 
 const MappingBlock = (h: H, issue: V2Recommendation) => {
-	const live = isLive(issue)
+	const live = issue.status === "applied"
 	const snippet = `WHEN span attribute \`${issue.source_key}\` is present\nCOPY → \`${issue.canonical_key}\``
 	return h.section(
 		SectionHeading(h, { title: live ? "Active ingest mapping" : "What Apply does", variant: "eyebrow" }),
@@ -455,5 +461,8 @@ export const Body = (h: H, issue: V2Recommendation) => [
 	Summary(h, issue),
 	ChangeBreakdown(h, issue),
 	CautionCallout(h, issue),
-	isApplyable(issue) && issue.canonical_key ? MappingBlock(h, issue) : SdkFixBlock(h, issue),
+	// Resolved means the SDK stopped sending the key: no mapping is live, and none is left to apply.
+	...(issue.status === "resolved"
+		? []
+		: [isApplyable(issue) && issue.canonical_key ? MappingBlock(h, issue) : SdkFixBlock(h, issue)]),
 ]

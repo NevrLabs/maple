@@ -1,6 +1,6 @@
 import { McpQueryError, type McpToolRegistrar } from "./types"
 import { Number as Num, DateTime, Effect, Option, Schema, Array as Arr, String as Str } from "effect"
-import { AuditSetupOutput } from "@maple/domain/mcp-outputs"
+import { AuditSetupOutput } from "@maple/mcp-outputs"
 import { PublicIdPrefixes, encodePublicId, type PublicIdPrefix } from "@maple/domain/http/v2"
 import { INTEGRATION_PROVIDERS } from "@maple/domain/integration-inventory"
 import { CurrentMcpTenant } from "../tenant"
@@ -12,7 +12,7 @@ import {
 	type AuditSeverity,
 	type SetupAuditReport,
 } from "@maple/domain/setup-audit"
-import { SetupAuditService } from "@maple/backend/services/org/SetupAuditService"
+import { SetupAuditService } from "@maple/backend-lifecycle/SetupAuditService"
 
 /** Fail-first, then by severity, so the table's top rows are the ones worth acting on. */
 const SEVERITY_RANK: Record<AuditSeverity, number> = { critical: 0, warn: 1, info: 2 } satisfies Record<

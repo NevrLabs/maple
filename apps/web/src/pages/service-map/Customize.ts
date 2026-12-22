@@ -3,13 +3,7 @@ import type { Topology3D } from "./model/three/types"
 import { Array as Arr, Option } from "effect"
 import type * as Policy from "@maple/domain/policy"
 import { BUILDINGS, buildingsFor, defaultBuilding } from "./model/factory/catalog"
-import {
-	canRedo,
-	canUndo,
-	ResetAll,
-	ResetBuilding,
-	SetBuildingType,
-} from "./model/factory/edits"
+import { canRedo, canUndo, ResetAll, ResetBuilding, SetBuildingType } from "./model/factory/edits"
 import { sceneToCell } from "./model/factory/grid"
 import { Message, type Model } from "./model/scene3d"
 import type { CustomLayout } from "./model/scene-layout"
@@ -46,7 +40,7 @@ const saveStatus = <M>(h: Html.H<M>, model: Model, toMessage: (message: Message)
 						.children("Change not allowed, undone")
 				: Typography(h, { size: "2xs", tone: "muted" })
 						.attr("aria-live", "polite")
-						.children(model.isSaving ? "Saving…" : "Saved for your org")
+						.children(model.isSaving ? "Saving…" : "Saved for your organization")
 
 /** Customize (or, while customizing, undo, redo, reset, save state and Done) for the bar. */
 export const CustomizeControls = <M>(

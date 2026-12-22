@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest"
 import { Array as Arr, Deferred, Effect, Fiber, Option, Redacted, DateTime, String as Str } from "effect"
 import { TestClock } from "effect/testing"
 import { HttpServerRequest, HttpServerResponse } from "effect/http"
-import { shadowDirectory, shadowEligible } from "@maple/backend/services/org/shadow-directory"
-import { compileShadow } from "@maple/backend/services/warehouse/shadow-queries"
-import { makeRecordingTracer } from "@maple/backend/testing/recording-tracer"
-import type { SmartAlertsShadowReport } from "@maple/backend/services/alerts/SmartAlertsShadowService"
+import type { OrgId } from "@maple/domain/http"
+import { shadowDirectory, shadowEligible } from "@maple/backend-core/org/shadow-directory"
+import { compileShadow } from "@maple/backend-core/warehouse/shadow-queries"
+import { makeRecordingTracer } from "@maple/backend-testing/recording-tracer"
+import type { SmartAlertsShadowReport } from "@maple/backend-alerting/SmartAlertsShadowService"
 import { SHADOW_NOTIFY_TIMEOUT, shadowHandler } from "./shadow-internal.http"
 
 const token = "independent-worker-token"
@@ -46,7 +47,7 @@ const harness = (
 				seen.push(input.tenant.orgId)
 				if (warehouseUnavailable) return yield* Effect.fail("private query details")
 				expect(input.tenant.userId).toBe("system-smart-alerts")
-				const compiled = yield* compileShadow(input)[input.kind]
+				const compiled = yield* compileShadow(input, "column")[input.kind]
 				expect(compiled.tenantScope).toBe("single-tenant")
 				expect(compiled.sql).toContain("traces.OrgId = 'org_a'")
 				return { rows: [{ series: [] }], rowCount: 1 }
@@ -95,11 +96,12 @@ describe("internal shadow aggregates", () => {
 				MAPLE_AUTH_MODE: "clerk",
 				CLERK_SECRET_KEY: Option.some(Redacted.make("sk_test_shadow")),
 			} as const
-			expect(shadowDirectory(env)).toBeDefined()
-			expect(shadowDirectory({ ...env, MAPLE_REGION: "eu" })).toBeUndefined()
-			expect(shadowDirectory({ ...env, MAPLE_ENVIRONMENT: "pr-1" })).toBeUndefined()
-			expect(shadowDirectory({ ...env, MAPLE_AUTH_MODE: "self_hosted" })).toBeUndefined()
-			expect(shadowDirectory({ ...env, CLERK_SECRET_KEY: Option.none() })).toBeUndefined()
+			const paid = { list: Effect.succeed(new Set<OrgId>()) }
+			expect(shadowDirectory(env, paid)).toBeDefined()
+			expect(shadowDirectory({ ...env, MAPLE_REGION: "eu" }, paid)).toBeUndefined()
+			expect(shadowDirectory({ ...env, MAPLE_ENVIRONMENT: "pr-1" }, paid)).toBeUndefined()
+			expect(shadowDirectory({ ...env, MAPLE_AUTH_MODE: "self_hosted" }, paid)).toBeUndefined()
+			expect(shadowDirectory({ ...env, CLERK_SECRET_KEY: Option.none() }, paid)).toBeUndefined()
 			const h = harness(token, false, false)
 			expect((await h.send(request)).status).toBe(401)
 			expect((await h.send({ kind: "discover", offset: 0 })).status).toBe(401)
@@ -112,11 +114,10 @@ describe("internal shadow aggregates", () => {
 			expect(h.seen).toEqual([])
 		}
 		{
-			// requires US opt-in and a distinct service token
-			expect(shadowEligible({ smartalertsshadow: true, regions: ["us"] })).toBe(true)
-			expect(shadowEligible({ smartalertsshadow: true, regions: ["eu"] })).toBe(false)
-			expect(shadowEligible({ smartalertsshadow: "true" })).toBe(false)
-			expect(shadowEligible({})).toBe(false)
+			// requires US home region (default when omitted) and a distinct service token
+			expect(shadowEligible({ regions: ["us"] })).toBe(true)
+			expect(shadowEligible({ regions: ["eu"] })).toBe(false)
+			expect(shadowEligible({})).toBe(true)
 			const h = harness()
 			for (const bearer of ["", "scraper", "customer-key"]) {
 				expect((await h.send(request, bearer)).status).toBe(401)

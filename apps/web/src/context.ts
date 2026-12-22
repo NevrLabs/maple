@@ -5,7 +5,7 @@
  */
 import { OrgId } from "@maple/domain"
 import { InfraSurfaceLiteral } from "@maple/domain/http"
-import { Schema } from "effect"
+import { Option, Schema } from "effect"
 import { INTEGRATION_IDS } from "./data/infra-surfaces"
 import { PROFILES_ACCESS, type ProfilesAccess } from "./kit/billing/plan-gating"
 import { isClerkAuthEnabled } from "./platform/auth-mode"
@@ -13,6 +13,7 @@ import { isClerkAuthEnabled } from "./platform/auth-mode"
 import { isViewerSession } from "./platform/selfhost-session"
 import type { PageContext } from "./page-context"
 import { NavAudience, NavSurface } from "./root/shell/nav"
+import { Platform } from "./root/shell/shortcuts"
 
 /** The shell's infra surfaces (`ShellInfraSurfaces`), `remembered` as `null` when there is none. */
 export const NativeInfraSurfaces = Schema.Struct({
@@ -47,7 +48,13 @@ export const NativePageContext = Schema.Struct({
 	hasSecurityAudit: Schema.Boolean,
 	/** The org is in the `alertFlows` rollout: rule pages show the flow that routes a rule. */
 	hasAlertFlows: Schema.Boolean,
+	/** Maple AI Alerts runs for the org (a paid plan) and the viewer can read it; always on self-hosted. */
+	hasSmartAlerts: Schema.optionalKey(Schema.Boolean),
+	/** The viewer can read what Maple AI Alerts already found, which outlives the plan. */
+	canReadSmartAlerts: Schema.optionalKey(Schema.Boolean),
 	canReadDeployments: Schema.optionalKey(Schema.Boolean),
+	/** The viewer may change the plan or add a card (`billing:manage`). */
+	canManageBilling: Schema.optionalKey(Schema.Boolean),
 	aiCardGate: Schema.NullOr(Schema.Literals(["trial", "no_plan"])),
 	/** Whether ingest takes the org's profiles: the Profiles tab's empty state says which case applies. */
 	profilesAccess: Schema.Literals(PROFILES_ACCESS),
@@ -56,6 +63,8 @@ export const NativePageContext = Schema.Struct({
 	 * operator has no session and holds every permission.
 	 */
 	requiresSession: Schema.Boolean,
+	/** The host OS platform read at shell boot, for keyboard shortcut hints. */
+	platform: Schema.optionalKey(Platform),
 })
 export type NativePageContext = typeof NativePageContext.Type
 
@@ -115,6 +124,7 @@ export const toNativeContext = (context: PageContext): NativePageContext => ({
 	hasSecurityPosture: context.hasSecurityPosture ?? false,
 	hasSecurityAudit: context.hasSecurityAudit ?? false,
 	hasAlertFlows: context.hasAlertFlows ?? false,
+	hasSmartAlerts: context.hasSmartAlerts ?? false,
 	aiCardGate: context.aiCardGate ?? null,
 	profilesAccess: context.profilesAccess ?? "unknown",
 	requiresSession: sessionRequired(),
@@ -131,7 +141,11 @@ export const fixtureNativeContext = (fields: {
 	readonly hasSecurityPosture?: boolean
 	readonly hasSecurityAudit?: boolean
 	readonly hasAlertFlows?: boolean
+	readonly hasSmartAlerts?: boolean
+	/** Defaults to `hasSmartAlerts`; true alone is an org whose plan ended. */
+	readonly canReadSmartAlerts?: boolean
 	readonly profilesAccess?: ProfilesAccess
+	readonly platform?: Platform
 }): NativePageContext => ({
 	orgId: OrgId.make(fields.orgId),
 	pinnedNamespace: null,
@@ -142,7 +156,13 @@ export const fixtureNativeContext = (fields: {
 	hasSecurityPosture: fields.hasSecurityPosture ?? false,
 	hasSecurityAudit: fields.hasSecurityAudit ?? false,
 	hasAlertFlows: fields.hasAlertFlows ?? false,
+	hasSmartAlerts: fields.hasSmartAlerts ?? false,
+	canReadSmartAlerts: fields.canReadSmartAlerts ?? fields.hasSmartAlerts ?? false,
 	aiCardGate: null,
 	profilesAccess: fields.profilesAccess ?? "unknown",
 	requiresSession: fields.requiresSession ?? false,
+	...Option.match(Option.fromUndefinedOr(fields.platform), {
+		onNone: () => undefined,
+		onSome: (platform) => ({ platform }),
+	}),
 })

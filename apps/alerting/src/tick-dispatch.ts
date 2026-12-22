@@ -77,16 +77,46 @@ export const dispatchTick = Effect.fn("alerting.dispatch_tick")(function* (
 				Effect.fail(
 					new TickDispatchError({
 						message: error.message,
-						...(Option.match(Option.fromUndefinedOr(error.status), { onNone: () => undefined, onSome: (status) => ({ status }) })),
-						...(Option.match(Option.fromUndefinedOr(error.ray), { onNone: () => undefined, onSome: (ray) => ({ ray }) })),
-						...(Option.match(Option.fromUndefinedOr(error.body), { onNone: () => undefined, onSome: (body) => ({ body }) })),
-						...(Option.match(Option.fromUndefinedOr(error.failure), { onNone: () => undefined, onSome: (failure) => ({ failure }) })),
-						...(Option.match(Option.fromUndefinedOr(error.cause), { onNone: () => undefined, onSome: (cause) => ({ cause }) })),
+						...Option.match(Option.fromUndefinedOr(error.status), {
+							onNone: () => undefined,
+							onSome: (status) => ({ status }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.ray), {
+							onNone: () => undefined,
+							onSome: (ray) => ({ ray }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.body), {
+							onNone: () => undefined,
+							onSome: (body) => ({ body }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.failure), {
+							onNone: () => undefined,
+							onSome: (failure) => ({ failure }),
+						}),
+						...Option.match(Option.fromUndefinedOr(error.cause), {
+							onNone: () => undefined,
+							onSome: (cause) => ({ cause }),
+						}),
 					}),
 				),
 		}),
 	)
 })
+
+/**
+ * Starts every lane of a fire at once, each in its own placed invocation. `dispatch` answers true
+ * for a lane that has to run here instead; those run one after another, in schedule order.
+ */
+export const fireLanes = <R, R2>(
+	lanes: ReadonlyArray<string>,
+	handlers: {
+		readonly dispatch: (lane: string) => Effect.Effect<boolean, never, R>
+		readonly runInline: (lane: string) => Effect.Effect<void, never, R2>
+	},
+) =>
+	Effect.filter(lanes, handlers.dispatch, { concurrency: 6 }).pipe(
+		Effect.flatMap((inline) => Effect.forEach(inline, handlers.runInline, { discard: true })),
+	)
 
 export interface PlacedTick {
 	readonly cron: string

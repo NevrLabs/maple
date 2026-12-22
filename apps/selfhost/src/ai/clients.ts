@@ -7,11 +7,11 @@
  * audit queue; the api's own audit path is what this deployment records.
  */
 import { BoundAiClients } from "../../../ai/src/worker/bindings"
-import { MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS, MCP_TOOLS_RATE_LIMIT_REQUESTS } from "@maple/backend/services/auth/McpToolRateLimiter"
+import { MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS, MCP_TOOLS_RATE_LIMIT_REQUESTS } from "@maple/backend-core/auth/McpToolRateLimiter"
 import {
 	DATA_SOURCE_CALL_LIMITS,
 	DATA_SOURCE_SQL_QUERY_LIMIT,
-} from "@maple/backend/services/data-sources/DataSourceCallBudgetLive"
+} from "@maple/backend-integrations/data-sources/DataSourceCallBudgetLive"
 import { Effect, Layer } from "effect"
 
 /** One limiter, as a Cloudflare rate-limit client: `limit({ key })` answers a discharge. */

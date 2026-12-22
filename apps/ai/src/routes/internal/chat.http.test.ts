@@ -9,14 +9,14 @@ import {
 	type ChatProposalSettlement,
 } from "@maple/domain/chat-session"
 import type { ChatSessionStub } from "@maple/domain/chat-session-stub"
-import { fakeChatSessionsLayer } from "@maple/backend/testing/chat-sessions-fake"
-import { envPorts } from "@maple/backend/platform/env-ports-worker"
+import { fakeChatSessionsLayer } from "@maple/backend-testing/chat-sessions-fake"
+import { envPorts } from "@maple/backend-platform/env-ports-worker"
 import { Array as Arr, Context, Effect, Layer } from "effect"
 import { HttpRouter } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { HttpChatLive } from "./chat.http"
-import { ApiErrorBoundaryLive } from "@maple/backend/http/error-boundary"
-import { checkEndpointAccess } from "@maple/backend/services/auth/endpoint-gate"
+import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
+import { checkEndpointAccess } from "@maple/backend-core/auth/endpoint-gate"
 
 class ChatOnlyApi extends HttpApi.make("MapleAiApi")
 	.add(ChatApiGroup)
@@ -130,6 +130,54 @@ const byReference = (decision: "approve" | "deny") => ({
 })
 
 describe("POST /internal/chat/apply", () => {
+	it("keeps an unconfirmed probe approval retryable", async () => {
+		const harness = makeHarness({
+			history: recorded({ output: "" }, "investigate_probe"),
+			tenant: new CurrentTenant.TenantSchema({
+				...TENANT,
+				permissions: Policy.grantsOf(["org:admin"]),
+			}),
+			settle: () => Promise.resolve("unconfirmed"),
+		})
+		try {
+			const response = await harness.apply(byReference("approve"))
+			expect(response.status).toBe(500)
+			expect(JSON.stringify(response.body)).toContain("Retry the same approval")
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("requires probe management before consuming an investigation approval", async () => {
+		const harness = makeHarness({ history: recorded({ output: "" }, "investigate_probe") })
+		try {
+			const response = await harness.apply(byReference("approve"))
+			expect(response.status).toBe(403)
+			expect(JSON.stringify(response.body)).toContain(Policy.denialFor("probes:manage").message)
+			expect(harness.settlements).toEqual([])
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("refuses namespace-limited probe approvals before serializing the tenant", async () => {
+		const harness = makeHarness({
+			history: recorded({ output: "" }, "investigate_probe"),
+			tenant: new CurrentTenant.TenantSchema({
+				...TENANT,
+				permissions: Policy.grantsOf(["org:admin"]),
+				namespaces: ["checkout"],
+			}),
+		})
+		try {
+			const response = await harness.apply(byReference("approve"))
+			expect(response.status).toBe(403)
+			expect(harness.settlements).toEqual([])
+		} finally {
+			await harness.dispose()
+		}
+	})
+
 	it("settles the proposal by reference, as the caller, and answers with what was recorded", async () => {
 		{
 			const harness = makeHarness({})

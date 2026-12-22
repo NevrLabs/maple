@@ -169,12 +169,16 @@ export const mapleSiteProps = (
 	placement: resolveWorkerPlacement(region),
 })
 
+/** Optional custom domain spread for Workers and Website Workers. */
+export const optionalDomain = (domain: string | undefined): { readonly domain?: string } =>
+	domain === undefined ? {} : { domain }
+
 /** {@link mapleSiteProps} plus the compatibility date and the `bun dev` block of a Worker module. */
 export const mapleWorkerProps = (app: string, stack: MapleStackContext) => {
 	const dev = isDevApp(app) ? stack.workerDev(app) : undefined
 	return {
 		...mapleSiteProps(app, stack),
 		compatibility: { date: WORKER_COMPATIBILITY_DATE },
-		...(dev === undefined ? undefined : { dev }),
+		...Option.match(Option.fromUndefinedOr(dev), { onNone: () => undefined, onSome: (dev) => ({ dev }) }),
 	}
 }

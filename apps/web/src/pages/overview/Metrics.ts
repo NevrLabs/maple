@@ -10,6 +10,7 @@ import type { FixedMetricChartInputs } from "@maple/views/charts/fixed-metric-ch
 import {
 	fixedMetricModel,
 	type FixedMetricSeries,
+	hasRequests,
 	LATENCY_SERIES,
 	throughputLegend,
 	throughputPlot,
@@ -31,12 +32,14 @@ import {
 import { ErrorState, type FailureKind, failureKind } from "@maple/views/kit/ErrorState"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { styleText } from "@maple/views/kit/style-text"
+import { AsyncResult } from "effect/reactivity"
 import { Typography } from "@maple/views/kit/Typography"
 import { mergeExactThroughput } from "@maple/web-data/warehouse/custom-charts"
 import { Number as Num, Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { WidgetShell } from "../../kit/WidgetShell"
 import type { OverviewPoint, RefinementPoint } from "./data"
+import { asData } from "./derive"
 
 export type CardId = "throughput" | "error-rate" | "latency" | "log-volume"
 export const CARD_IDS: ReadonlyArray<CardId> = ["throughput", "error-rate", "latency", "log-volume"]
@@ -213,7 +216,7 @@ const gridItem = <M>(
 	const overviewBody = (spec: () => Spec, ariaLabel: string) =>
 		chart(
 			bodyOf(data.overviewSeries, "Overview", (): CardBody =>
-				rows.length === 0 || isNeverReceived(data, "traces")
+				!hasRequests(rows) || isNeverReceived(data, "traces")
 					? emptyBody(data, "traces")
 					: { _tag: "Chart", spec: spec(), ariaLabel },
 			),
@@ -235,7 +238,7 @@ const gridItem = <M>(
 						ErrorState(h, {
 							failure,
 							variant: "inline",
-							title: "Exact request volume unavailable",
+							title: "Couldn't load the exact request volume",
 							onRetry: handlers.onRetry("Refinement"),
 							className: "py-0",
 						}),
@@ -358,6 +361,7 @@ const CardContent = <M>(
 				)
 			return ErrorState(h, {
 				failure: cardFailure,
+				title: `Couldn't load ${Str.toLowerCase(item.title)}`,
 				variant: "panel",
 				className: "border-0",
 				onRetry: handlers.onRetry(retry),
@@ -392,16 +396,69 @@ const CardContent = <M>(
 
 const EMPTY_CHART = Chart.init()
 
+/** The grid's reads as the page holds them: the cards compare them by identity (`h.lazy`). */
+export type MetricsReads = Readonly<{
+	[K in keyof MetricsData]: MetricsData[K] extends AsyncData.AsyncData<infer A, LoadFailure>
+		? AsyncResult.AsyncResult<A, LoadFailure>
+		: never
+}>
+
 export type MetricsGridOptions<M> = Readonly<{
-	data: MetricsData
+	reads: MetricsReads
 	charts: Readonly<Record<string, Chart.Model>>
 	context: GridContext
+	/** One object for every render, or no card is ever reused. */
 	handlers: MetricsHandlers<M>
 }>
 
+/** One card, built again only when its chart or a read it draws changes: hovering one leaves the rest. */
+const MetricCard = <M>(
+	h: Html.H<M>,
+	id: CardId,
+	chart: Chart.Model,
+	overviewSeries: MetricsReads["overviewSeries"],
+	logSeries: MetricsReads["logSeries"],
+	refinement: MetricsReads["refinement"],
+	presence: MetricsReads["presence"],
+	colors: ThemeColors,
+	isChartReady: boolean,
+	timeZone: string,
+	nowMs: number,
+	useRefinement: boolean,
+	pageFailureKeys: string,
+	handlers: MetricsHandlers<M>,
+) => {
+	const data: MetricsData = {
+		overviewSeries: asData(overviewSeries),
+		logSeries: asData(logSeries),
+		refinement: asData(refinement),
+		presence: asData(presence),
+	}
+	const context = { colors, isChartReady, timeZone, nowMs, useRefinement, pageFailureKeys }
+	const item = gridItem(h, data, context, handlers, id)
+	return h.div
+		.key(id)
+		.attrs({ "data-linked-cursor-chart": id, class: "h-[240px] md:h-[280px]" })
+		.children(
+			WidgetShell(
+				h,
+				{
+					title: item.title,
+					legend: item.legend,
+					headerValue: item.headerValue,
+					footer: item.footer,
+				},
+				CardContent(h, chart, item, pageFailureKeys, handlers),
+			),
+		)
+}
+
 /** The four cards in a linked-cursor group: a drag across one zooms the page's window. */
-export const MetricsGrid = <M>(h: Html.H<M>, { data, charts, context, handlers }: MetricsGridOptions<M>) => {
-	const isWaiting = AsyncData.isRefreshing(data.overviewSeries) || AsyncData.isRefreshing(data.logSeries)
+export const MetricsGrid = <M>(h: Html.H<M>, { reads, charts, context, handlers }: MetricsGridOptions<M>) => {
+	const isWaiting = Arr.some(
+		[reads.overviewSeries, reads.logSeries],
+		(read) => AsyncResult.isSuccess(read) && read.waiting,
+	)
 	return h.div
 		.attrs({
 			"data-metrics-grid": "",
@@ -416,29 +473,23 @@ export const MetricsGrid = <M>(h: Html.H<M>, { data, charts, context, handlers }
 		})
 		.onMount(MountLinkedZoom({ timeZone: context.timeZone }).pipe(Mount.map(handlers.onLinkedCursor)))
 		.children(
-			Arr.map(CARD_IDS, (id) => {
-				const item = gridItem(h, data, context, handlers, id)
-				return h.div
-					.key(id)
-					.attrs({ "data-linked-cursor-chart": id, class: "h-[240px] md:h-[280px]" })
-					.children(
-						WidgetShell(
-							h,
-							{
-								title: item.title,
-								legend: item.legend,
-								headerValue: item.headerValue,
-								footer: item.footer,
-							},
-							CardContent(
-								h,
-								charts[id] ?? EMPTY_CHART,
-								item,
-								context.pageFailureKeys,
-								handlers,
-							),
-						),
-					)
-			}),
+			Arr.map(CARD_IDS, (id) =>
+				h.lazy(
+					MetricCard<M>,
+					id,
+					charts[id] ?? EMPTY_CHART,
+					reads.overviewSeries,
+					reads.logSeries,
+					reads.refinement,
+					reads.presence,
+					context.colors,
+					context.isChartReady,
+					context.timeZone,
+					context.nowMs,
+					context.useRefinement,
+					context.pageFailureKeys,
+					handlers,
+				),
+			),
 		)
 }

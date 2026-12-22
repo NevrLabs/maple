@@ -1,12 +1,13 @@
-import { OrganizationFeatureFlagsService } from "@maple/backend/services/org/OrganizationFeatureFlagsService"
-import { OrgProductService } from "@maple/backend/services/org/OrgProductService"
-import { LiveActivitiesService } from "@maple/backend/services/push/LiveActivitiesService"
-import { MobileDevicesService } from "@maple/backend/services/push/MobileDevicesService"
-import { ApnsClient } from "@maple/backend/platform/Apns"
-import { MobilePushService } from "@maple/backend/services/push/MobilePushService"
-import { OrgMembershipService } from "@maple/backend/services/auth/OrgMembershipService"
-import { AlertMemberNotifier } from "@maple/backend/services/alerts/AlertMemberNotifier"
-import { ChatAlertPoster } from "@maple/backend/services/alerts/ChatAlertPoster"
+import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
+import { OrgProductService } from "@maple/backend-core/org/OrgProductService"
+import { LiveActivitiesService } from "@maple/backend-notifications/push/LiveActivitiesService"
+import { MobileDevicesService } from "@maple/backend-notifications/push/MobileDevicesService"
+import { ApnsClient } from "@maple/backend-platform/Apns"
+import { MobilePushService } from "@maple/backend-notifications/push/MobilePushService"
+import { OrgMembershipService } from "@maple/backend-core/auth/OrgMembershipService"
+import { AlertDeliveryService } from "@maple/backend-alerting/AlertDeliveryService"
+import { AlertMemberNotifier } from "@maple/backend-alerting/AlertMemberNotifier"
+import { ChatAlertPoster } from "@maple/backend-notifications/ChatAlertPoster"
 /**
  * Integration test for the `@maple-dev/alchemy` provider package
  * (`packages/alchemy-maple`): drives the real provider lifecycle functions
@@ -34,33 +35,33 @@ import { ApiKey, ApiKeyProvider } from "../../../../../packages/alchemy-maple/sr
 import { Dashboard, DashboardProvider } from "../../../../../packages/alchemy-maple/src/Dashboard.ts"
 import { make as makeMapleApi, MapleApi } from "../../../../../packages/alchemy-maple/src/MapleApi.ts"
 import { MapleEnvironment } from "../../../../../packages/alchemy-maple/src/MapleEnvironment.ts"
-import { CacheBackendLive } from "@maple/backend/platform/CacheBackendLive"
-import { EmailService } from "@maple/backend/platform/EmailService"
-import { EnvTestLive } from "@maple/backend/testing/env-test-support"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
+import { CacheBackendLive } from "@maple/backend-platform/CacheBackendLive"
+import { EmailService } from "@maple/backend-platform/EmailService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { AlertRuntime, AlertsService } from "@maple/backend/services/alerts/AlertsService"
-import { UptimeAlertSource } from "@maple/backend/services/uptime/UptimeAlertSource"
-import { AnomalyAlertSource } from "@maple/backend/services/alerts/anomaly/AnomalyAlertSource"
-import { SloAlertSource } from "@maple/backend/services/slos/SloAlertSource"
-import { AuditTrailService } from "@maple/backend/services/audit-trail/AuditTrailService"
-import { CostBudgetSource } from "@maple/backend/services/cost/CostBudgetSource"
-import { AlertDestinationDelivery } from "@maple/backend/services/alerts/AlertDestinationDelivery"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
-import { AlertReadModelsService } from "@maple/backend/services/alerts/AlertReadModelsService"
-import { AlertRulesService } from "@maple/backend/services/alerts/AlertRulesService"
-import { LinearOAuthService } from "@maple/backend/services/auth/LinearOAuthService"
-import { LinearIssueTracker } from "@maple/backend/services/alerts/LinearIssueTracker"
-import { OrgClickHouseRuntimeConfig } from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
-import { OrgMembersService } from "@maple/backend/services/org/OrgMembersService"
-import { QueryEngineService } from "@maple/backend/services/warehouse/QueryEngineService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { AlertRuntime, AlertsService } from "@maple/backend-alerting/AlertsService"
+import { UptimeAlertSource } from "@maple/backend-alerting/uptime/UptimeAlertSource"
+import { AnomalyAlertSource } from "@maple/backend-alerting/anomaly/AnomalyAlertSource"
+import { SloAlertSource } from "@maple/backend-alerting/slos/SloAlertSource"
+import { AuditTrailService } from "@maple/backend-core/audit-trail/AuditTrailService"
+import { CostBudgetSource, makeCostBudgetSource } from "@maple/backend-cost/CostBudgetSource"
+import { AlertDestinationDelivery } from "@maple/backend-notifications/AlertDestinationDelivery"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
+import { AlertReadModelsService } from "@maple/backend-alerting/AlertReadModelsService"
+import { AlertRulesService } from "@maple/backend-alerting/AlertRulesService"
+import { LinearOAuthService } from "@maple/backend-integrations/oauth/LinearOAuthService"
+import { LinearIssueTracker } from "@maple/backend-notifications/LinearIssueTracker"
+import { OrgClickHouseRuntimeConfig } from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
+import { OrgMembersService } from "@maple/backend-core/org/OrgMembersService"
+import { QueryEngineService } from "@maple/backend-core/warehouse/QueryEngineService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
@@ -68,16 +69,17 @@ import {
 	TelemetryServiceStubsLayer,
 	WarehouseServiceStubLayer,
 } from "./v2-test-support"
-import { DashboardWidgetDataService } from "@maple/backend/services/dashboards/DashboardWidgetDataService"
+import { DashboardWidgetDataService } from "@maple/backend-observability/dashboards/DashboardWidgetDataService"
 import { HttpV2DashboardsLive } from "./dashboards.http"
 import { HttpV2AlertDestinationsLive } from "./alert-destinations.http"
 import { HttpV2AlertRulesLive } from "./alert-rules.http"
 import { HttpV2ApiKeysLive } from "./api-keys.http"
-import { InvestigationService } from "@maple/backend/services/errors/InvestigationService"
+import { InvestigationService } from "@maple/backend-errors/InvestigationService"
 import { compiledQueryOf } from "@maple/query-engine/execution"
-import { InvestigationStarter } from "@maple/backend/services/errors/InvestigationStarter"
-import { SloReadService } from "@maple/backend/services/slos/SloReadService"
-import { PromqlQueryService } from "@maple/backend/services/promql/PromqlQueryService"
+import { InvestigationStarter } from "@maple/backend-errors/InvestigationStarter"
+import { SloReadService } from "@maple/backend-alerting/slos/SloReadService"
+import { PromqlQueryService } from "@maple/backend-core/promql/PromqlQueryService"
+import { InvestigationAlertHooks } from "@maple/backend-errors/investigation-alert-hooks"
 
 const freshDb = useFreshTestDb()
 
@@ -118,6 +120,7 @@ const makeHarness = () => {
 	const edgeCacheLive = EdgeCacheService.layer.pipe(Layer.provide(CacheBackendLive))
 	const bucketCacheLive = BucketCacheService.layer.pipe(Layer.provide(edgeCacheLive))
 	const queryEngineLive = Layer.effect(QueryEngineService, QueryEngineService.make).pipe(
+		Layer.provide(Layer.effect(PromqlQueryService, PromqlQueryService.make)),
 		Layer.provide(warehouseLive),
 		Layer.provide(edgeCacheLive),
 		Layer.provide(bucketCacheLive),
@@ -148,7 +151,7 @@ const makeHarness = () => {
 	// Held by AlertsService only to hand an autonomous investigation turn its `submit_diagnosis`
 	// tool; nothing in these tests starts one. The real layer is cheap — Env plus the database.
 	const investigationsLive = InvestigationService.layer.pipe(
-		Layer.provide(Layer.mergeAll(envLive, testDb.layer)),
+		Layer.provide(Layer.mergeAll(envLive, testDb.layer, InvestigationAlertHooks.noop)),
 	)
 	const orgChSettingsLive = OrgClickHouseRuntimeConfig.layer.pipe(
 		Layer.provide(Layer.mergeAll(envLive, testDb.layer, edgeCacheLive)),
@@ -194,6 +197,31 @@ const makeHarness = () => {
 			),
 		),
 	)
+	const alertDeliveryLive = Layer.effect(AlertDeliveryService, AlertDeliveryService.make).pipe(
+		Layer.provide(ChatAlertPoster.layer),
+		Layer.provide(
+			Layer.mergeAll(
+				envLive,
+				testDb.layer,
+				runtimeLive,
+				destinationDeliveryLive,
+				Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
+					Layer.provide(ChatAlertPoster.layer),
+					Layer.provide(mobilePushLive),
+					Layer.provide(
+						Layer.mergeAll(
+							envLive,
+							testDb.layer,
+							runtimeLive,
+							emailLive,
+							orgMembersLive,
+							orgProductLive,
+						),
+					),
+				),
+			),
+		),
+	)
 	const alertsLive = Layer.effect(AlertsService, AlertsService.make).pipe(
 		Layer.provide(Layer.mergeAll(InvestigationStarter.layer, OrganizationFeatureFlagsService.allEnabled)),
 		Layer.provide(FetchHttpClient.layer),
@@ -215,20 +243,7 @@ const makeHarness = () => {
 				alertDestinationsLive,
 				alertReadModelsLive,
 				alertRulesLive,
-				Layer.effect(AlertMemberNotifier, AlertMemberNotifier.make).pipe(
-					Layer.provide(ChatAlertPoster.layer),
-					Layer.provide(mobilePushLive),
-					Layer.provide(
-						Layer.mergeAll(
-							envLive,
-							testDb.layer,
-							runtimeLive,
-							emailLive,
-							orgMembersLive,
-							orgProductLive,
-						),
-					),
-				),
+				alertDeliveryLive,
 				UptimeAlertSource.layer.pipe(Layer.provide(testDb.layer)),
 				AnomalyAlertSource.layer.pipe(Layer.provide(testDb.layer)),
 				Layer.effect(SloAlertSource, SloAlertSource.make).pipe(
@@ -236,7 +251,7 @@ const makeHarness = () => {
 					Layer.provide(Layer.mergeAll(testDb.layer, warehouseLive)),
 				),
 				Layer.effect(AuditTrailService, AuditTrailService.make).pipe(Layer.provide(warehouseLive)),
-				Layer.effect(CostBudgetSource, CostBudgetSource.make).pipe(
+				Layer.effect(CostBudgetSource, makeCostBudgetSource).pipe(
 					Layer.provide(Layer.mergeAll(testDb.layer, warehouseLive, queryEngineLive)),
 				),
 			),

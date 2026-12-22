@@ -46,11 +46,13 @@ import {
 	ReadErrorNotificationPolicy,
 	ReadEscalationDestinations,
 } from "../../../queries/settings-automation"
+import { failureOf } from "../../../queries/result"
 import {
 	draftOfNotificationPolicy,
 	type EnvironmentRouteDraft,
 	ErrorNotificationDraft,
 	nextRouteId,
+	type ScopeFieldKey,
 	validateNotificationDraft,
 } from "./error-notification-draft"
 
@@ -66,6 +68,7 @@ export const ErrorNotificationsModel = Schema.Struct({
 	isSaving: Schema.Boolean,
 	validationError: Schema.NullOr(Schema.String),
 	validationRouteId: Schema.NullOr(Schema.String),
+	validationField: Schema.NullOr(Schema.String),
 	brokenLogos: Schema.Array(Schema.String),
 })
 export type ErrorNotificationsModel = typeof ErrorNotificationsModel.Type
@@ -75,6 +78,7 @@ export const ERROR_NOTIFICATIONS_ENTRY: ErrorNotificationsModel = {
 	isSaving: false,
 	validationError: null,
 	validationRouteId: null,
+	validationField: null,
 	brokenLogos: [],
 }
 
@@ -87,6 +91,10 @@ export const ErrorNotificationsMessage = UiSchema.TaggedEnum({
 	ToggledResolve: {},
 	ChangedMinOccurrenceCount: { value: Schema.String },
 	ChangedSeverity: { value: Schema.String },
+	ChangedEnvironments: { value: Schema.String },
+	ChangedExcludeEnvironments: { value: Schema.String },
+	ChangedServiceNames: { value: Schema.String },
+	ChangedExcludeServiceNames: { value: Schema.String },
 	ToggledDefaultDestination: { destinationId: Schema.String },
 	ClickedClearDefaultDestinations: {},
 	ClickedAddRoute: {},
@@ -161,11 +169,21 @@ const edit = ($: Step, change: (draft: ErrorNotificationDraft) => ErrorNotificat
 	const draft = draftOf($)
 	return draft === null || !canManageOf($.props) || $.model.isSaving
 		? $.model
-		: $.evolve({ edits: change(draft), validationError: null, validationRouteId: null })
+		: $.evolve({
+				edits: change(draft),
+				validationError: null,
+				validationRouteId: null,
+				validationField: null,
+			})
 }
 
 const toggleId = (ids: ReadonlyArray<string>, id: string): ReadonlyArray<string> =>
 	ids.includes(id) ? Arr.filter(ids, (existing) => existing !== id) : [...ids, id]
+
+const markScopeDirty = (
+	dirty: ReadonlyArray<ScopeFieldKey>,
+	field: ScopeFieldKey,
+): ReadonlyArray<ScopeFieldKey> => (dirty.includes(field) ? dirty : [...dirty, field])
 
 const editRoute =
 	(id: string, change: (route: EnvironmentRouteDraft) => EnvironmentRouteDraft) =>
@@ -196,6 +214,30 @@ const update: Update = {
 			onNone: () => $.model,
 			onSome: (severity) => edit($, (draft) => ({ ...draft, severity })),
 		}),
+	ChangedEnvironments: ($, { value }) =>
+		edit($, (draft) => ({
+			...draft,
+			environmentsText: value,
+			dirtyScopeFields: markScopeDirty(draft.dirtyScopeFields, "environments"),
+		})),
+	ChangedExcludeEnvironments: ($, { value }) =>
+		edit($, (draft) => ({
+			...draft,
+			excludeEnvironmentsText: value,
+			dirtyScopeFields: markScopeDirty(draft.dirtyScopeFields, "excludeEnvironments"),
+		})),
+	ChangedServiceNames: ($, { value }) =>
+		edit($, (draft) => ({
+			...draft,
+			serviceNamesText: value,
+			dirtyScopeFields: markScopeDirty(draft.dirtyScopeFields, "serviceNames"),
+		})),
+	ChangedExcludeServiceNames: ($, { value }) =>
+		edit($, (draft) => ({
+			...draft,
+			excludeServiceNamesText: value,
+			dirtyScopeFields: markScopeDirty(draft.dirtyScopeFields, "excludeServiceNames"),
+		})),
 	ToggledDefaultDestination: ($, { destinationId }) =>
 		edit($, (draft) => ({ ...draft, destinationIds: toggleId(draft.destinationIds, destinationId) })),
 	ClickedClearDefaultDestinations: ($) => edit($, (draft) => ({ ...draft, destinationIds: [] })),
@@ -241,14 +283,24 @@ const update: Update = {
 			return $.evolve({
 				validationError: validated.message,
 				validationRouteId: validated.routeId ?? null,
+				validationField: validated.field ?? null,
 			})
 		}
-		return $.evolve({ isSaving: true, validationError: null, validationRouteId: null }).run(
-			SaveErrorNotificationPolicy.make({ orgId: $.props.orgId, request: validated.request }),
-		)
+		return $.evolve({
+			isSaving: true,
+			validationError: null,
+			validationRouteId: null,
+			validationField: null,
+		}).run(SaveErrorNotificationPolicy.make({ orgId: $.props.orgId, request: validated.request }))
 	},
 	Saved: ($) =>
-		$.evolve({ isSaving: false, edits: null, validationError: null, validationRouteId: null }).run(
+		$.evolve({
+			isSaving: false,
+			edits: null,
+			validationError: null,
+			validationRouteId: null,
+			validationField: null,
+		}).run(
 			ShowToast.make({ type: "success", title: "Error notification policy saved", description: "" }),
 		),
 	FailedSave: ($, { error }) =>
@@ -343,11 +395,11 @@ const EnvironmentRouteCard = (
 			destinations.length === 0 &&
 				route.destinationIds.length > 0 &&
 				Typography(h, { size: "xs", tone: "muted" }).children(
-					`${route.destinationIds.length} saved ${route.destinationIds.length === 1 ? "destination" : "destinations"} unavailable — remove this route or add a destination.`,
+					`${route.destinationIds.length} saved ${route.destinationIds.length === 1 ? "destination" : "destinations"} unavailable. Remove this route or add a destination.`,
 				),
 			route.destinationIds.length === 0 &&
 				Typography(h, { size: "xs", tone: "muted" }).children(
-					"No destinations selected — notifications for matching environments will fall back to default destinations.",
+					"No destinations selected. Matching environments use the default destinations.",
 				),
 		)
 }
@@ -463,6 +515,89 @@ const DestinationsSection = (
 			),
 	)
 }
+
+const ScopePatternField = (
+	h: H,
+	model: ErrorNotificationsModel,
+	input: {
+		readonly field: ScopeFieldKey
+		readonly id: string
+		readonly label: string
+		readonly placeholder: string
+		readonly value: string
+		readonly isLocked: boolean
+		readonly onInput: (value: string) => ErrorNotificationsMessage
+	},
+) => {
+	const ids = {
+		control: input.id,
+		label: `${input.id}-label`,
+		error: `${input.id}-error`,
+	}
+	const fieldError = model.validationField === input.field ? model.validationError : null
+	const state = { ...IDLE, isFilled: input.value !== "", isInvalid: fieldError !== null }
+	return Field(h, { state }).children(
+		FieldLabel(h, { ids, state }).children(input.label),
+		FieldInput(h, { ids, state, isDisabled: input.isLocked })
+			.attrs({ placeholder: input.placeholder, spellcheck: "false" })
+			.value(input.value)
+			.on("input", ({ value }) => input.onInput(value)),
+		fieldError !== null && FieldError(h, { ids, state }).children(fieldError),
+	)
+}
+
+const ScopeSection = (
+	h: H,
+	model: ErrorNotificationsModel,
+	draft: ErrorNotificationDraft,
+	isLocked: boolean,
+) =>
+	VStack(h, { gap: "3", className: "border-t border-border-subtle pt-3" }).children(
+		VStack(h, { gap: "0.5" }).children(
+			Typography(h, { size: "sm", weight: "medium" }).children("Environment & service scope"),
+			Typography(h, { size: "xs", tone: "muted" }).children(
+				"Filter which deployment environments and services trigger notifications before routing. Comma-separated, case-insensitive, and supports * wildcards (e.g. preview-*). Exclusions win over inclusions.",
+			),
+		),
+		h.div.class("grid gap-4 sm:grid-cols-2").children(
+			ScopePatternField(h, model, {
+				field: "environments",
+				id: "error-notif-scope-environments",
+				label: "Only environments",
+				placeholder: "All environments (e.g. production, staging)",
+				value: draft.environmentsText,
+				isLocked,
+				onInput: (value) => Msg.ChangedEnvironments({ value }),
+			}),
+			ScopePatternField(h, model, {
+				field: "excludeEnvironments",
+				id: "error-notif-scope-exclude-environments",
+				label: "Exclude environments",
+				placeholder: "None (e.g. qa, preview-*)",
+				value: draft.excludeEnvironmentsText,
+				isLocked,
+				onInput: (value) => Msg.ChangedExcludeEnvironments({ value }),
+			}),
+			ScopePatternField(h, model, {
+				field: "serviceNames",
+				id: "error-notif-scope-services",
+				label: "Only services",
+				placeholder: "All services (e.g. checkout-api, payments)",
+				value: draft.serviceNamesText,
+				isLocked,
+				onInput: (value) => Msg.ChangedServiceNames({ value }),
+			}),
+			ScopePatternField(h, model, {
+				field: "excludeServiceNames",
+				id: "error-notif-scope-exclude-services",
+				label: "Exclude services",
+				placeholder: "None (e.g. noisy-worker, cron-*)",
+				value: draft.excludeServiceNamesText,
+				isLocked,
+				onInput: (value) => Msg.ChangedExcludeServiceNames({ value }),
+			}),
+		),
+	)
 
 const PolicyForm = (
 	h: H,
@@ -597,6 +732,7 @@ const PolicyForm = (
 					}),
 				),
 			),
+			ScopeSection(h, model, draft, isLocked),
 			DestinationsSection(h, model, props, draft, destinations, destinationsFailure),
 			HStack(h, {
 				align: "stretch",
@@ -625,20 +761,16 @@ const PolicyForm = (
 
 const view: Impl["view"] = (h, model) => {
 	const draft = draftOf({ model, queries: h.queries })
-	const failure = AsyncResult.isFailure(h.queries.policy)
-		? Option.getOrNull(AsyncResult.error(h.queries.policy))
-		: null
+	const failure = failureOf(h.queries.policy)
 	const destinations = Option.getOrNull(AsyncResult.value(h.queries.destinations))
-	const destinationsFailure = AsyncResult.isFailure(h.queries.destinations)
-		? toLoadFailure(Option.getOrUndefined(AsyncResult.error(h.queries.destinations)))
-		: null
+	const destinationsFailure = failureOf(h.queries.destinations)
 	return SettingsSection(
 		h,
 		{
 			id: "automation-error-notifications-heading",
 			title: "Error tracking notifications",
 			description: [
-				"Control which destinations receive first-seen, regression, and auto-resolve notifications, with optional routing by deployment environment.",
+				"Control which environments and services trigger first-seen, regression, and auto-resolve notifications, and which destinations receive them.",
 			],
 			framed: false,
 		},

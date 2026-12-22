@@ -1,17 +1,17 @@
 import { expect, it } from "@effect/vitest"
-import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema } from "effect"
+import { ConfigProvider, Context, Effect, Layer, ManagedRuntime, Schema, Option } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApi, HttpApiBuilder } from "effect/http-api"
 import { OrgId, UserId } from "@maple/domain/http"
 import { MapleApiV2 } from "@maple/domain/http/v2"
-import { inMemoryObjectStore, sourceMapBucketLayer } from "@maple/backend/platform/bindings"
-import { Env } from "@maple/backend/platform/Env"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { SourceMapService } from "@maple/backend/services/sourcemaps/SourceMapService"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
+import { inMemoryObjectStore, sourceMapBucketLayer } from "@maple/backend-platform/bindings"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { SourceMapService } from "@maple/backend-errors/sourcemaps/SourceMapService"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import { HttpV2SourceMapsLive } from "./source-maps.http"
 import { ApiV2RateLimiterAllowAllLayer, Phase1ResourceStubsLayer } from "./v2-test-support"
@@ -42,7 +42,7 @@ const makeHarness = () => {
 	const servicesLive = Layer.mergeAll(ApiKeysService.layer, AuthService.layer, SourceMapService.layer).pipe(
 		Layer.provideMerge(
 			Layer.mergeAll(
-				Env.layer.pipe(Layer.provide(testConfig)),
+				EnvTestLive.pipe(Layer.provideMerge(testConfig)),
 				freshDb().layer,
 				sourceMapBucketLayer(inMemoryObjectStore(objects)),
 			),
@@ -69,16 +69,20 @@ const makeHarness = () => {
 				const keys = yield* ApiKeysService
 				return yield* keys.create(ORG, USER, {
 					name: "source-maps-test",
-					...(options.scopes === undefined ? undefined : { scopes: options.scopes }),
-					...(options.roles === undefined
-						? undefined
-						: {
-								metadataJson: {
-									source: "maple_cli",
-									roles: options.roles,
-									deviceName: "laptop",
-								},
-							}),
+					...Option.match(Option.fromUndefinedOr(options.scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(options.roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: {
+								source: "maple_cli",
+								roles,
+								deviceName: "laptop",
+							},
+						}),
+					}),
 				})
 			}),
 		)
@@ -98,12 +102,19 @@ const makeHarness = () => {
 				method,
 				headers: {
 					authorization: `Bearer ${token}`,
-					...(body === undefined ? undefined : { "content-type": body.contentType }),
-					...(body?.contentLength === undefined
-						? undefined
-						: { "content-length": String(body.contentLength) }),
+					...Option.match(Option.fromUndefinedOr(body), {
+						onNone: () => undefined,
+						onSome: (body) => ({ "content-type": body.contentType }),
+					}),
+					...Option.match(Option.fromUndefinedOr(body?.contentLength), {
+						onNone: () => undefined,
+						onSome: (contentLength) => ({ "content-length": String(contentLength) }),
+					}),
 				},
-				...(body === undefined ? undefined : { body: body.bytes }),
+				...Option.match(Option.fromUndefinedOr(body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: body.bytes }),
+				}),
 			}),
 			Context.empty(),
 		)

@@ -50,19 +50,30 @@ const SpanExample = <M>(h: Html.H<M>) =>
 		)
 
 /** The page body's frame for every empty and quiet state. */
-const EmptyFrame = <M>(h: Html.H<M>) => h.div.class("border-t border-border px-6 py-14")
+const EmptyFrame = <M>(h: Html.H<M>) => h.div.class("border-t border-border px-(--page-gutter) py-14")
 
-/** `/mcp-servers` with no MCP spans: the integration on-ramp, never demo data. */
-export const NoServersState = <M>(h: Html.H<M>, options: Readonly<{ onInstrument: M }>) =>
+/**
+ * `/mcp-servers` with no MCP spans in the window: the integration on-ramp, never demo data. Only the
+ * widest window can say there are none yet.
+ */
+export const NoServersState = <M>(
+	h: Html.H<M>,
+	options: Readonly<{ onInstrument: M; window: string; widen: Widen<M> | undefined }>,
+) =>
 	EmptyFrame(h).children(
 		Empty(h).children(
 			EmptyHeader(h).children(
 				EmptyMedia(h, { variant: "icon" }).children(Icon(h, "PlugIcon")),
-				EmptyTitle(h).children("No MCP servers yet"),
+				EmptyTitle(h).children(
+					options.widen === undefined
+						? "No MCP servers yet"
+						: `No MCP calls in the ${options.window}`,
+				),
 				EmptyDescription(h).children(
 					"See which tools agents call on your MCP server, which clients call them and why calls fail. Maple reads the OpenTelemetry MCP conventions, so any server that emits them shows up here.",
 				),
 			),
+			WidenAction(h, options.widen),
 			EmptyContent(h).children(
 				SpanExample(h),
 				HStack(h, {
@@ -91,15 +102,15 @@ export const NoServersState = <M>(h: Html.H<M>, options: Readonly<{ onInstrument
 /** The server page while its first read is out. */
 export const ServerLoading = <M>(h: Html.H<M>) =>
 	VStack(h, { gap: "5", className: "pt-3" }).children(
-		Skeleton(h, { className: "mx-6 h-8 max-w-2xl" }),
+		Skeleton(h, { className: "mx-(--page-gutter) h-8 max-w-2xl" }),
 		MetricStripLoading(h),
-		Skeleton(h, { className: "mx-6 h-56" }),
-		Skeleton(h, { className: "mx-6 h-80" }),
+		Skeleton(h, { className: "mx-(--page-gutter) h-56" }),
+		Skeleton(h, { className: "mx-(--page-gutter) h-80" }),
 	)
 
 /** The sessions list while its first read is out: the toolbar and the table's rows. */
 export const SessionsLoading = <M>(h: Html.H<M>) =>
-	VStack(h, { gap: "3", className: "px-6 pt-3" }).children(
+	VStack(h, { gap: "3", className: "px-(--page-gutter) pt-3" }).children(
 		Skeleton(h, { className: "h-8 max-w-2xl" }),
 		Skeleton(h, { className: "mt-6 h-4 w-32" }),
 		Arr.map(Arr.range(1, 6), () => Skeleton(h, { className: "h-9" })),

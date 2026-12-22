@@ -1,6 +1,7 @@
 // A CLIENT span per `fetch()`, as OTel JS instrumentation-fetch 0.301 made it:
 // named after the method, `traceparent` to allowed URLs, ended 300ms after the
 // body is read so its resource timing can be attached.
+import { redactUrl } from "@maple/browser-session"
 import { context, diag, type Span, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api"
 import { hrTime, millisToHrTime } from "./time"
 import {
@@ -11,7 +12,6 @@ import {
 	observeResources,
 	parseUrl,
 	type RequestInstrumentationConfig,
-	redactUrl,
 	safely,
 	serverPort,
 	traceHeaders,
@@ -81,14 +81,15 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 		const [input, init] = args
 		if (!enabled) return original.apply(this, args)
 		const url = parseUrl(input instanceof Request ? input.url : String(input)).href
-		const options: Request | RequestInit =
-			input instanceof Request ? (init != null ? new Request(input, init) : input) : (init ?? {})
 		if (isUrlIgnored(url, config.ignoreUrls)) return original.apply(this, args)
+		let options: Request | RequestInit =
+			input instanceof Request ? (init != null ? new Request(input, init) : input) : (init ?? {})
 		const method = methodAttributes(options.method || "GET")
 		const span = config.tracer.startSpan(method["http.request.method"] ?? "GET", {
 			kind: SpanKind.CLIENT,
 			attributes: { ...method, "url.full": redactUrl(url) },
 		})
+		config.onRequestStart?.(span, url)
 		const request: Observed = { ...observeResources(url, "fetch"), url }
 		const settle = (result: Response | Error | undefined, settled: Settled): void => {
 			safely("applyCustomAttributesOnSpan", () =>
@@ -137,7 +138,7 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 			throw error
 		}
 		return context.with(trace.setSpan(context.active(), span), () => {
-			addTraceHeaders(options, url, config.propagateTraceHeaderCorsUrls)
+			options = addTraceHeaders(options, url, config.propagateTraceHeaderCorsUrls)
 			const call: Parameters<typeof fetch> = options instanceof Request ? [options] : [url, options]
 			const pending: Promise<Response> = original.apply(this, call)
 			return pending.then(onSuccess, onError)
@@ -169,16 +170,46 @@ function isEventStream(response: Response): boolean {
 	return type === "text/event-stream"
 }
 
-/** Onto the Request itself, or the init's headers replaced by a `Headers` carrying them. */
-function addTraceHeaders(options: Request | RequestInit, url: string, corsUrls: ReadonlyArray<RegExp>): void {
+/** Onto the Request itself, or a wrapper over `init` carrying them without mutating or flattening `init`. */
+function addTraceHeaders(
+	options: Request | RequestInit,
+	url: string,
+	corsUrls: ReadonlyArray<RegExp>,
+): Request | RequestInit {
 	const headers = traceHeaders(url, corsUrls)
-	if (!headers) return
+	if (!headers) return options
 	const target = options instanceof Request ? options.headers : new Headers(options.headers)
 	// A Request with immutable headers throws on set: send it as it is rather than fail the app's fetch.
 	safely("inject trace headers", () => {
 		for (const [name, value] of Object.entries(headers)) target.set(name, value)
 	})
-	if (!(options instanceof Request)) options.headers = target
+	if (options instanceof Request) return options
+	return withHeaders(options, target)
+}
+
+const isInitObject = (value: unknown): value is Record<PropertyKey, unknown> =>
+	(typeof value === "object" && value !== null) || typeof value === "function"
+
+/** Override `headers` on `init` while preserving prototype lookup, non-enumerable properties, and immutability. */
+function withHeaders(init: RequestInit, headers: Headers): RequestInit {
+	if (!isInitObject(init)) return { headers }
+	const overrides: RequestInit = { headers }
+	return new Proxy(overrides, {
+		get: (target, prop) => (prop === "headers" ? target.headers : init[prop]),
+		has: (_target, prop) => prop === "headers" || prop in init,
+		ownKeys: () => Array.from(new Set([...Reflect.ownKeys(init), "headers"])),
+		getOwnPropertyDescriptor: (target, prop) => {
+			if (prop === "headers") return Object.getOwnPropertyDescriptor(target, prop)
+			const desc = Object.getOwnPropertyDescriptor(init, prop)
+			if (!desc) return undefined
+			return {
+				value: init[prop],
+				writable: true,
+				enumerable: desc.enumerable ?? false,
+				configurable: true,
+			}
+		},
+	})
 }
 
 /** A rejection's own `status`, if it carries one; 0 otherwise. */

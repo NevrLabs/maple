@@ -57,34 +57,34 @@ import {
 	WarehouseUpstreamError,
 } from "@maple/domain/http"
 import { INVESTIGATION_READ_FAMILIES, MapleApiV2, encodePublicId } from "@maple/domain/http/v2"
-import type { ManualStarter } from "@maple/backend/services/errors/InvestigationService"
+import type { ManualStarter } from "@maple/backend-errors/InvestigationService"
 import { WarehouseResponseLimitError, compiledQueryOf } from "@maple/query-engine/execution"
-import { useFreshTestDb } from "@maple/backend/testing/test-pglite"
-import { Database } from "@maple/backend/platform/DatabaseLive"
+import { useFreshTestDb } from "@maple/backend-testing/test-pglite"
+import { Database } from "@maple/backend-platform/DatabaseLive"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { ErrorIssues } from "@maple/db/tables"
-import type { WarehouseQueryServiceApi } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { WarehouseQueryService } from "@maple/backend/services/warehouse/WarehouseQueryService"
-import { Env } from "@maple/backend/platform/Env"
-import { AnomalyDetectionService } from "@maple/backend/services/alerts/AnomalyDetectionService"
-import { ApiAuthorizationV2Live } from "@maple/backend/services/auth/ApiAuthorizationV2Live"
-import { AuditLogService } from "@maple/backend/services/audit/AuditLogService"
-import { ApiKeysService } from "@maple/backend/services/org/ApiKeysService"
-import { AuthService } from "@maple/backend/services/auth/AuthService"
-import { DashboardPersistenceService } from "@maple/backend/services/dashboards/DashboardPersistenceService"
-import { SharedDashboardService } from "@maple/backend/services/dashboards/SharedDashboardService"
-import { ErrorsService } from "@maple/backend/services/errors/ErrorsService"
-import { ErrorActorsService } from "@maple/backend/services/errors/ErrorActorsService"
+import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
+import { EnvTestLive } from "@maple/backend-testing/env-test-support"
+import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
+import { ApiAuthorizationV2Live } from "@maple/backend-core/auth/ApiAuthorizationV2Live"
+import { AuditLogService } from "@maple/backend-core/audit/AuditLogService"
+import { ApiKeysService } from "@maple/backend-core/org/ApiKeysService"
+import { AuthService } from "@maple/backend-core/auth/AuthService"
+import { DashboardPersistenceService } from "@maple/backend-observability/dashboards/DashboardPersistenceService"
+import { SharedDashboardService } from "@maple/backend-observability/dashboards/SharedDashboardService"
+import { ErrorsService } from "@maple/backend-errors/ErrorsService"
+import { ErrorActorsService } from "@maple/backend-errors/ErrorActorsService"
 import {
 	ErrorIssueReadModelsService,
 	type ErrorIssueReadModelsServiceApi,
-} from "@maple/backend/services/errors/ErrorIssueReadModelsService"
-import { ErrorIssueWorkflowService } from "@maple/backend/services/errors/ErrorIssueWorkflowService"
+} from "@maple/backend-errors/ErrorIssueReadModelsService"
+import { ErrorIssueWorkflowService } from "@maple/backend-errors/ErrorIssueWorkflowService"
 import {
 	InvestigationService,
 	type InvestigationServiceApi,
-} from "@maple/backend/services/errors/InvestigationService"
-import { OrganizationService } from "@maple/backend/services/org/OrganizationService"
+} from "@maple/backend-errors/InvestigationService"
+import { OrganizationService } from "@maple/backend-core/org/OrganizationService"
 import { V2TransportErrorBoundaryLive } from "./error-envelope"
 import {
 	ApiV2RateLimiterAllowAllLayer,
@@ -95,10 +95,10 @@ import {
 import type {
 	CompiledQueryStub,
 	WarehouseServiceStubOverrides,
-} from "@maple/backend/testing/warehouse-test-support"
-import { SessionReplayReadService } from "@maple/backend/services/session-replays/SessionReplayReadService"
-import { ReplayBlobStore } from "@maple/backend/services/session-replays/ReplayBlobStore"
-import { UsersReadService } from "@maple/backend/services/users/UsersReadService"
+} from "@maple/backend-core/warehouse/warehouse-test-support"
+import { SessionReplayReadService } from "@maple/backend-observability/session-replays/SessionReplayReadService"
+import { ReplayBlobStore } from "@maple/backend-observability/session-replays/ReplayBlobStore"
+import { UsersReadService } from "@maple/backend-observability/users/UsersReadService"
 import { HttpV2InvestigationsLive } from "./investigations.http"
 import { HttpV2AnomaliesLive } from "./anomalies.http"
 import { HttpV2OrganizationLive } from "./organization.http"
@@ -305,6 +305,18 @@ const errorIncidentFixture = new ErrorIncidentDocument({
 	occurrenceCount: 12,
 })
 
+const REOPENED_INCIDENT_UUID = "00000000-0000-4000-8000-000000000022"
+const reopenedIncidentFixture = new ErrorIncidentDocument({
+	id: Schema.decodeSync(ErrorIncidentDocument.fields.id)(REOPENED_INCIDENT_UUID),
+	issueId: decodeIssueId(ISS_UUID),
+	status: "open",
+	reason: "reopened",
+	firstTriggeredAt: decodeIso("2026-07-15T10:12:00.000Z"),
+	lastTriggeredAt: decodeIso("2026-07-15T10:18:00.000Z"),
+	resolvedAt: null,
+	occurrenceCount: 3,
+})
+
 const errorIssueFixture = new ErrorIssueDocument({
 	id: decodeIssueId(ISS_UUID),
 	kind: "error",
@@ -375,7 +387,7 @@ const errorIssueDetailFixture = new ErrorIssueDetailResponse({
 			userId: "",
 		}),
 	],
-	incidents: [errorIncidentFixture],
+	incidents: [errorIncidentFixture, reopenedIncidentFixture],
 	environments: [new ErrorIssueEnvironment({ name: "production", count: 12 })],
 	latestStacktrace: null,
 	latestStack: null,
@@ -443,10 +455,9 @@ const makeHarness = (
 	warehouseService: WarehouseQueryServiceApi = warehouseStub,
 	issueReadFailure: IssueReadFailure = "none",
 	investigationStartMode: InvestigationStartMode = "success",
-	organization: { readonly smartAlertsShadow?: boolean } = {},
 ) => {
 	const testDb = freshDb()
-	const envLive = Env.layer.pipe(Layer.provide(testConfig()))
+	const envLive = EnvTestLive.pipe(Layer.provideMerge(testConfig()))
 
 	// Functional stubs for the groups under test — provided first so they win
 	// over the inert stubs in Phase1ResourceStubsLayer.
@@ -659,6 +670,7 @@ const makeHarness = (
 			hydrateIssue: die,
 			recordEvent: die,
 			buildEvent: dieSync,
+			applyTransitionInTx: die,
 			applyTransition: die,
 			heartbeatIssue: die,
 			releaseIssue: (_org, actorId, issueId, opts) =>
@@ -698,7 +710,6 @@ const makeHarness = (
 		Layer.mock(OrganizationService)({
 			retrieve: (orgId) =>
 				Effect.succeed({
-					...organization,
 					id: orgId,
 					name: "Acme Inc",
 					slug: "acme",
@@ -768,12 +779,16 @@ const makeHarness = (
 			new Request(`http://maple.test${path}`, {
 				method,
 				headers: {
-					...(options.token !== undefined
-						? { authorization: `Bearer ${options.token}` }
-						: undefined),
+					...Option.match(Option.fromUndefinedOr(options.token), {
+						onNone: () => undefined,
+						onSome: (token) => ({ authorization: `Bearer ${token}` }),
+					}),
 					...(options.body !== undefined ? { "content-type": "application/json" } : undefined),
 				},
-				...(options.body === undefined ? undefined : { body: JSON.stringify(options.body) }),
+				...Option.match(Option.fromUndefinedOr(options.body), {
+					onNone: () => undefined,
+					onSome: (body) => ({ body: JSON.stringify(body) }),
+				}),
 			}),
 			Context.empty(),
 		)
@@ -795,19 +810,24 @@ const makeHarness = (
 				const service = yield* ApiKeysService
 				return yield* service.create(ORG, USER, {
 					name: "phase1-test",
-					...(scopes === undefined ? undefined : { scopes }),
-					...(roles === undefined
-						? undefined
-						: {
-								metadataJson: {
-									source: "maple_cli",
-									roles,
-									deviceName: "laptop",
-									...(permissionCodes === undefined
-										? undefined
-										: { permissions: permissionCodes }),
-								},
-							}),
+					...Option.match(Option.fromUndefinedOr(scopes), {
+						onNone: () => undefined,
+						onSome: (scopes) => ({ scopes }),
+					}),
+					...Option.match(Option.fromUndefinedOr(roles), {
+						onNone: () => undefined,
+						onSome: (roles) => ({
+							metadataJson: {
+								source: "maple_cli",
+								roles,
+								deviceName: "laptop",
+								...Option.match(Option.fromUndefinedOr(permissionCodes), {
+									onNone: () => undefined,
+									onSome: (permissionCodes) => ({ permissions: permissionCodes }),
+								}),
+							},
+						}),
+					}),
 				})
 			}),
 		)
@@ -887,6 +907,10 @@ describe("v2 error_issues over HTTP", () => {
 		// A sample with no span answers with null ids beside the one that has them.
 		expect(detail.body.sample_traces[1]).toMatchObject({ trace_id: null, span_id: null })
 		expect(detail.body.incidents[0].id).toBe(ERROR_INCIDENT_ID)
+		expect(detail.body.incidents[0]).toMatchObject({ reason: "first_seen", open_reason: "first_seen" })
+		// Reopened incidents keep `reason` within the pre-change closed enum for shipped iOS builds
+		// while exposing the exact reason via the additive `open_reason` field.
+		expect(detail.body.incidents[1]).toMatchObject({ reason: "first_seen", open_reason: "reopened" })
 		expect(harness.lastIssueDetailCall()).toMatchObject({
 			orgId: ORG,
 			options: {
@@ -991,7 +1015,7 @@ describe("v2 error_issues over HTTP", () => {
 		})
 		expect(refused.status).toBe(403)
 		expect(refused.body.error.code).toBe("insufficient_permissions")
-		expect(refused.body.error.message).toContain("You need Triage error issues")
+		expect(refused.body.error.message).toContain("This needs the Triage error issues permission")
 		expect(harness.issueActions()).toEqual([])
 		await harness.dispose()
 	})
@@ -1012,7 +1036,7 @@ describe("v2 error_issues over HTTP", () => {
 			body: {},
 		})
 		expect(refused.status).toBe(403)
-		expect(refused.body.error.message).toContain("You need Triage error issues")
+		expect(refused.body.error.message).toContain("This needs the Triage error issues permission")
 		expect(harness.issueActions()).toEqual([])
 		await harness.dispose()
 	})
@@ -1509,25 +1533,8 @@ describe("v2 organization over HTTP", () => {
 		expect(org.body.name).toBe("Acme Inc")
 		expect(org.body.slug).toBe("acme")
 		expect(org.body.created_at).toBe("2026-01-15T12:00:00.000Z")
-		expect(org.body).not.toHaveProperty("smart_alerts_shadow")
 		await harness.dispose()
 	})
-
-	it.each([true, false])(
-		"only emits smart_alerts_shadow for opt-in (flag %s)",
-		async (smartAlertsShadow) => {
-			const harness = makeHarness(warehouseStub, "none", "success", { smartAlertsShadow })
-			const key = await harness.bootstrapKey()
-			const org = await harness.request("GET", "/v2/organization", { token: key.secret })
-			expect(org.status).toBe(200)
-			if (smartAlertsShadow) {
-				expect(org.body).toHaveProperty("smart_alerts_shadow", true)
-			} else {
-				expect(org.body).not.toHaveProperty("smart_alerts_shadow")
-			}
-			await harness.dispose()
-		},
-	)
 })
 
 describe("v2 session_replays over HTTP", () => {

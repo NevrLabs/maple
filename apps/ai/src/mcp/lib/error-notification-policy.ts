@@ -5,12 +5,12 @@
 import { Number as Num, Effect, Option, Array as Arr } from "effect"
 import type { AlertDestinationId, ErrorNotificationPolicyDocument, OrgId } from "@maple/domain/http"
 import { encodePublicId, PublicIdPrefixes } from "@maple/domain/http/v2"
-import type { ErrorNotificationPolicyOutput } from "@maple/domain/mcp-outputs"
-import { AlertDestinationsService } from "@maple/backend/services/alerts/AlertDestinationsService"
+import type { ErrorNotificationPolicyOutput } from "@maple/mcp-outputs"
+import { AlertDestinationsService } from "@maple/backend-notifications/AlertDestinationsService"
 import {
 	EarlyPromotionsPerDay,
 	PROMOTION_MIN_OCCURRENCES,
-} from "@maple/backend/services/errors/error-tick-persistence"
+} from "@maple/backend-errors/error-tick-persistence"
 import { doc, type ToolDoc } from "./tool-doc"
 
 type PolicyOutput = typeof ErrorNotificationPolicyOutput.Type
@@ -57,6 +57,10 @@ export const policyOutput = Effect.fn("McpTool.errorNotificationPolicyOutput")(f
 			destinationIds: route.destinationIds,
 			destinations: Arr.map(route.destinationIds, mapDestination),
 		})),
+		environments: policy.environments,
+		excludeEnvironments: policy.excludeEnvironments,
+		serviceNames: policy.serviceNames,
+		excludeServiceNames: policy.excludeServiceNames,
 		notifyOnFirstSeen: policy.notifyOnFirstSeen,
 		notifyOnRegression: policy.notifyOnRegression,
 		notifyOnResolve: policy.notifyOnResolve,
@@ -115,6 +119,22 @@ export const renderPolicy = (title: string, output: PolicyOutput): ToolDoc => ({
 							}),
 							"; ",
 						),
+			],
+			[
+				"Environment scope",
+				output.environments.length === 0 ? "all environments" : Arr.join(output.environments, ", "),
+			],
+			[
+				"Excluded environments",
+				output.excludeEnvironments.length === 0 ? "none" : Arr.join(output.excludeEnvironments, ", "),
+			],
+			[
+				"Service scope",
+				output.serviceNames.length === 0 ? "all services" : Arr.join(output.serviceNames, ", "),
+			],
+			[
+				"Excluded services",
+				output.excludeServiceNames.length === 0 ? "none" : Arr.join(output.excludeServiceNames, ", "),
 			],
 			["First seen", yesNo(output.notifyOnFirstSeen)],
 			["Regression", yesNo(output.notifyOnRegression)],

@@ -31,6 +31,9 @@ export const RuleEditorModel = Schema.Struct({
 	/** What the metric picker searched. */
 	metricSearch: Schema.String,
 	dryRun: Schema.NullOr(DryRun),
+	/** The "Unsaved changes" dialog, and where the navigation it holds was going. */
+	isLeaveOpen: Schema.Boolean,
+	pendingLeaveUrl: Schema.NullOr(Schema.String),
 	/** The dry run or Send test in flight, keyed by the form it ran; an answer for another is dropped. */
 	test: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(["dryRun", "send"]), key: Schema.String })),
 	isSaving: Schema.Boolean,
@@ -45,7 +48,6 @@ export const RuleEditorModel = Schema.Struct({
 	touchedFields: Schema.Array(Schema.String),
 	isSqlCollapsed: Schema.Boolean,
 	isMessageTemplateOpen: Schema.Boolean,
-	tagDraft: Schema.String,
 	isTemplatesOpen: Schema.Boolean,
 	/** The Add destination menus' workspace connect popup, and the menu it was started from. */
 	chatConnect: ChatConnect.Model,
@@ -85,7 +87,6 @@ export const ENTRY_MODEL: RuleEditorModel = {
 	touchedFields: [],
 	isSqlCollapsed: false,
 	isMessageTemplateOpen: false,
-	tagDraft: "",
 	isTemplatesOpen: false,
 	chatConnect: ChatConnect.init(),
 	chatConnectMenuId: null,
@@ -94,4 +95,6 @@ export const ENTRY_MODEL: RuleEditorModel = {
 	destinationTier: "warning",
 	brokenLogos: [],
 	chart: Chart.init(),
+	isLeaveOpen: false,
+	pendingLeaveUrl: null,
 }

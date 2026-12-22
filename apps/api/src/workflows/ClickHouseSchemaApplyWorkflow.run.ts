@@ -16,11 +16,8 @@ import {
 	ClickHouseSettingsStore,
 	type RunFence,
 	type RunPatch,
-} from "@maple/backend/services/org/ClickHouseSettingsStore"
-export {
-	SchemaApplyRunSupersededError,
-	type RunFence,
-} from "@maple/backend/services/org/ClickHouseSettingsStore"
+} from "@maple/backend-core/org/ClickHouseSettingsStore"
+export { SchemaApplyRunSupersededError, type RunFence } from "@maple/backend-core/org/ClickHouseSettingsStore"
 import {
 	clickHouseSchemaVersion,
 	clickHouseSchemaFeatures,
@@ -65,25 +62,25 @@ import {
 } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { EdgeCacheService } from "@maple/cache"
-import { EdgeCacheServiceLive } from "@maple/backend/platform/CacheBackendLive"
-import type { Database, DatabaseError } from "@maple/backend/platform/DatabaseLive"
+import { nonInterruptCause } from "@maple/backend-platform/describe-cause"
+import type { Database, DatabaseError } from "@maple/backend-platform/DatabaseLive"
 import {
 	invalidateOrgRuntimeConfigMemo,
 	ORG_CH_CONFIG_CACHE_BUCKET,
 	resolveClickHouseAccessHeaders,
 	validateClickHouseCredentialTransport,
-} from "@maple/backend/services/org/OrgClickHouseRuntimeConfig"
-import { CLICKHOUSE_MAX_RESPONSE_BYTES } from "@maple/backend/services/org/OrgClickHouseSettingsService"
-import { durableStep, type DurableStepConfig } from "@maple/backend/platform/durable-step"
+} from "@maple/backend-core/org/OrgClickHouseRuntimeConfig"
+import { CLICKHOUSE_MAX_RESPONSE_BYTES } from "@maple/backend-core/org/OrgClickHouseSettingsService"
+import { durableStep, type DurableStepConfig } from "@maple/backend-platform/durable-step"
 import {
 	DECRYPTION_KEYS_ENV,
 	openSecret,
 	parseSecretKeyring,
 	PRIMARY_KEY_ENV,
 	type SecretKeyring,
-} from "@maple/backend/platform/SecretBox"
-import { clickHouseAccessSecretSlot, clickHousePasswordSlot } from "@maple/backend/platform/secret-slots"
-import { readTextPrefix, readTextWithin } from "@maple/backend/services/auth/external-url"
+} from "@maple/backend-platform/SecretBox"
+import { clickHouseAccessSecretSlot, clickHousePasswordSlot } from "@maple/backend-platform/secret-slots"
+import { readTextPrefix, readTextWithin } from "@maple/backend-core/auth/external-url"
 
 /**
  * Bust the cached runtime config after the workflow writes to
@@ -101,17 +98,12 @@ import { readTextPrefix, readTextWithin } from "@maple/backend/services/auth/ext
  * `Effect.ignore` covers the case where this isolate has no Cache API at all.
  * A missed eviction costs an annotation, never a routing decision.
  */
-const bustRuntimeConfigCache = (orgId: OrgId): Effect.Effect<void> =>
+const bustRuntimeConfigCache = (orgId: OrgId): Effect.Effect<void, never, EdgeCacheService> =>
 	Effect.gen(function* () {
 		invalidateOrgRuntimeConfigMemo(orgId)
 		const cache = yield* EdgeCacheService
 		yield* cache.invalidate({ bucket: ORG_CH_CONFIG_CACHE_BUCKET, key: orgId })
-	}).pipe(
-		// The workflow isolate has no application runtime to own this cache layer.
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(EdgeCacheServiceLive),
-		Effect.ignore,
-	)
+	}).pipe(Effect.ignore)
 
 export interface SchemaApplyWorkflowPayload {
 	readonly orgId: string
@@ -400,18 +392,8 @@ const loadConfig = (
 		yield* validateClickHouseCredentialTransport(row.chUrl, password, hasAccessCredentials).pipe(
 			Effect.mapError((error) => new SchemaApplyConfigError({ message: error.message })),
 		)
-		const envAccessClientId = yield* Config.option(Config.String("CLICKHOUSE_ACCESS_CLIENT_ID")).pipe(
-			Effect.orElseSucceed(() => Option.none<string>()),
-		)
-		const envAccessClientSecret = yield* Config.option(
-			Config.Redacted("CLICKHOUSE_ACCESS_CLIENT_SECRET"),
-		).pipe(Effect.orElseSucceed(() => Option.none<Redacted.Redacted>()))
 		const headers = resolveClickHouseAccessHeaders(
 			hasAccessCredentials ? { accessClientId: row.accessClientId, accessClientSecret } : {},
-			{
-				CLICKHOUSE_ACCESS_CLIENT_ID: envAccessClientId,
-				CLICKHOUSE_ACCESS_CLIENT_SECRET: envAccessClientSecret,
-			},
 			row.chUrl,
 		)
 		return {
@@ -419,7 +401,10 @@ const loadConfig = (
 			user: row.chUser,
 			password,
 			database: row.chDatabase,
-			...(headers !== undefined ? { headers } : undefined),
+			...Option.match(Option.fromUndefinedOr(headers), {
+				onNone: () => undefined,
+				onSome: (headers) => ({ headers }),
+			}),
 		}
 	})
 
@@ -575,7 +560,7 @@ export const runPlannedStep = <A, E, R, E2, R2>(
 			: Effect.exit(cleanup("restore-default", restore.sql)).pipe(
 					Effect.andThen(cleanup("verify-default", restore.verifySql)),
 					Effect.map((response) => defaultRestored(restore, response)),
-					Effect.catchCause((cause) =>
+					Effect.catchCauseFilter(nonInterruptCause, (cause) =>
 						Effect.logError("[schema-apply] could not confirm the restored DEFAULT").pipe(
 							Effect.annotateLogs({
 								"maple.clickhouse.restore_sql": restore.sql,
@@ -637,7 +622,7 @@ export const runClickHouseSchemaApply = (
 	| ClickHouseExecError
 	| DatabaseError
 	| SchemaApplyMergesLeftStoppedError,
-	Database | Cloudflare.WorkflowStep | HttpClient.HttpClient
+	Database | Cloudflare.WorkflowStep | HttpClient.HttpClient | EdgeCacheService
 > =>
 	Effect.gen(function* () {
 		const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId).pipe(

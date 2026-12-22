@@ -13,6 +13,7 @@ import {
 import { anomalyScopeSummary, anomalySeverityLabel } from "./anomaly-rule"
 import { incidentGroup } from "./incident-timeline"
 import { type DerivedRuleStatus, needsAttention } from "./rule-status"
+import { parseEpochMs } from "../lib/parse-epoch-ms"
 import { Number as Num, Array as Arr, String as Str } from "effect"
 
 /** The four mutually exclusive buckets the Rules tab filters by. */
@@ -52,7 +53,8 @@ export function ruleConditionSummary(rule: AlertRuleDocument): string {
 type IncidentLine = Pick<
 	AlertIncidentDocument,
 	"signalType" | "ruleName" | "groupKey" | "groupLabel" | "status" | "lastObservedValue" | "threshold"
->
+> &
+	Partial<Pick<AlertIncidentDocument, "severity" | "labels">>
 
 /** Uptime incidents name the monitor ("checkout-api is down"), not a signal and a value. */
 const isUptime = (incident: Pick<AlertIncidentDocument, "signalType">) => incident.signalType === "uptime"
@@ -66,6 +68,31 @@ export const sloNameOf = (ruleName: string): string => sloNameFromRuleName(ruleN
 /** Raw SQL and builder rules: "Raw SQL 5" says nothing, so the rule name is what fired. */
 export const isQueryIncident = (incident: Pick<AlertIncidentDocument, "signalType">) =>
 	incident.signalType === "raw_query" || incident.signalType === "builder_query"
+
+const SMART_REASON_TOKENS = new Map<string, string>([
+	["severe_errors", "Severe errors"],
+	["robust_errors", "Sustained errors"],
+	["request_errors", "Request errors"],
+	["http_5xx", "HTTP 5xx"],
+	["diluted_5xx", "Elevated HTTP 5xx"],
+	["database_latency", "Database latency"],
+	["latency", "Latency spike"],
+	["errors", "Error spike"],
+])
+
+const formatSmartAlertReason = (raw: string | undefined): string | null => {
+	if (raw === undefined) return null
+	const parts = Arr.filter(
+		Arr.map(Str.split(raw, ","), (part) => Str.trim(part)),
+		(part) => part !== "",
+	)
+	if (parts.length === 0) return null
+	const formatted = Arr.map(
+		parts,
+		(part) => SMART_REASON_TOKENS.get(part) ?? Str.capitalize(Str.replaceAll("_", " ")(part)),
+	)
+	return Arr.join(formatted, ", ")
+}
 
 /** "Error rate 8.4% on checkout", "checkout-api is down", or a query rule's name: what an incident is about, in one line. */
 export function incidentTitle(incident: IncidentLine): string {
@@ -82,6 +109,13 @@ export function incidentTitle(incident: IncidentLine): string {
 	if (incident.signalType === "anomaly") {
 		const group = incidentGroup(incident)
 		return group === null ? "Anomaly" : `Anomaly on ${group}`
+	}
+	if (incident.signalType === "smart_alert") {
+		const group = incidentGroup(incident)
+		const reason = formatSmartAlertReason(incident.labels?.reason)
+		if (group !== null && reason !== null) return `${group}: ${reason}`
+		if (reason !== null) return reason
+		return group === null ? "Maple AI Alert" : `Maple AI Alert on ${group}`
 	}
 	const value = formatSignalValue(incident.signalType, incident.lastObservedValue)
 	const base = `${signalLabels[incident.signalType]} ${value}`
@@ -116,6 +150,17 @@ export function incidentValues(incident: IncidentLine): Readonly<{ now: string; 
 	// An anomaly's threshold is the detector's, not the rule's: its severity is the whole reading.
 	if (incident.signalType === "anomaly")
 		return { now: anomalySeverityLabel(incident.lastObservedValue), threshold: null }
+	// Maple AI Alerts scores services against learned baselines rather than a fixed threshold.
+	if (incident.signalType === "smart_alert")
+		return {
+			now:
+				incident.status === "resolved"
+					? "Resolved"
+					: incident.severity === "critical"
+						? "Critical"
+						: "Warning",
+			threshold: null,
+		}
 	return {
 		now: formatSignalValue(incident.signalType, incident.lastObservedValue),
 		threshold: formatSignalValue(incident.signalType, incident.threshold),
@@ -189,6 +234,7 @@ export interface FireBar {
 export interface FireLane {
 	readonly ruleId: string
 	readonly ruleName: string
+	readonly signalType?: AlertIncidentDocument["signalType"]
 	readonly bars: ReadonlyArray<FireBar>
 }
 
@@ -200,10 +246,13 @@ export function fireLanes(
 	range: { readonly min: number; readonly max: number },
 ): FireLane[] {
 	const span = Num.ReducerMax.combine(1, Num.subtract(range.max, range.min))
-	const lanes = new Map<string, { ruleName: string; bars: FireBar[] }>()
+	const lanes = new Map<
+		string,
+		{ ruleName: string; signalType: AlertIncidentDocument["signalType"]; bars: FireBar[] }
+	>()
 	for (const incident of incidents) {
-		const start = Date.parse(incident.firstTriggeredAt)
-		const end = incident.resolvedAt === null ? range.max : Date.parse(incident.resolvedAt)
+		const start = parseEpochMs(incident.firstTriggeredAt)
+		const end = incident.resolvedAt === null ? range.max : parseEpochMs(incident.resolvedAt)
 		if (end < range.min || start > range.max) continue
 		const s = Num.divideUnsafe(Num.subtract(Num.ReducerMax.combine(start, range.min), range.min), span)
 		const e = Num.divideUnsafe(Num.subtract(Num.ReducerMin.combine(end, range.max), range.min), span)
@@ -217,11 +266,17 @@ export function fireLanes(
 		}
 		const lane = lanes.get(incident.ruleId)
 		if (lane) lane.bars.push(bar)
-		else lanes.set(incident.ruleId, { ruleName: incident.ruleName, bars: [bar] })
+		else
+			lanes.set(incident.ruleId, {
+				ruleName: incident.ruleName,
+				signalType: incident.signalType,
+				bars: [bar],
+			})
 	}
 	return Arr.map([...lanes.entries()], ([ruleId, lane]) => ({
 		ruleId,
 		ruleName: lane.ruleName,
+		signalType: lane.signalType,
 		bars: lane.bars,
 	})).sort((a, b) =>
 		b.bars.length !== a.bars.length
@@ -244,8 +299,8 @@ export function ruleRibbon(
 	// Each incident paints only the cells it overlaps (±1 for float edges), so a row costs
 	// O(incidents + cells), not O(incidents × cells) timestamp parses.
 	for (const incident of incidents) {
-		const start = Date.parse(incident.firstTriggeredAt)
-		const end = incident.resolvedAt === null ? range.max : Date.parse(incident.resolvedAt)
+		const start = parseEpochMs(incident.firstTriggeredAt)
+		const end = incident.resolvedAt === null ? range.max : parseEpochMs(incident.resolvedAt)
 		const first = Num.ReducerMax.combine(
 			0,
 			Num.decrement(Math.floor(Num.divideUnsafe(Num.subtract(start, range.min), width))),

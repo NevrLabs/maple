@@ -620,10 +620,10 @@ const takeCheckpointQuietly = (
 			),
 		(child) =>
 			child.exitCode === null && child.signalCode === null
-				? Effect.promise(async () => {
-						child.kill("SIGTERM")
-						await child.exited
-					})
+				? Effect.sync(() => child.kill("SIGTERM")).pipe(
+						Effect.andThen(Effect.promise(() => child.exited)),
+						Effect.asVoid,
+					)
 				: Effect.void,
 	).pipe(
 		Effect.matchEffect({
@@ -940,6 +940,21 @@ const reportPreserved = (count: number, scope: CommandScope): Effect.Effect<void
 				),
 			)
 
+/**
+ * Closing the terminal sends SIGHUP, whose default kills the server with chDB open and leaves the
+ * store dirty. Shut down as `maple stop` does instead. Only with a terminal: `nohup` ignores the
+ * signal and always redirects stdout, and a listener here would undo that.
+ */
+export const stopOnTerminalClose = (isTerminal: boolean) =>
+	Effect.acquireRelease(
+		Effect.sync(() => {
+			const onHangup = () => process.kill(process.pid, "SIGTERM")
+			if (isTerminal) process.on("SIGHUP", onHangup)
+			return onHangup
+		}),
+		(onHangup) => Effect.sync(() => process.removeListener("SIGHUP", onHangup)),
+	)
+
 /** A `start -d` parent's PID, when this process is its detached child. */
 const pidHandoverFrom = (): number | undefined => {
 	const pid = Number.parseInt(process.env[PID_HANDOVER_ENV] ?? "", 10)
@@ -1065,6 +1080,8 @@ export const start = Command.make("start", {
 							if (started) process.stderr.write(`\n${green("✓")} maple stopped\n`)
 						}),
 					)
+
+					yield* stopOnTerminalClose(process.stdout.isTTY === true)
 
 					// Claimed FIRST, before any reconcile, reset, wipe or restore: a
 					// second concurrent start must be refused before it can read this
@@ -1339,17 +1356,27 @@ export const start = Command.make("start", {
 							),
 						),
 						// None when offline: only the same-origin bundled UI is trusted.
-						...(hostedUiUrl === undefined
-							? undefined
-							: { corsOrigin: hostedUiOrigin(hostedUiUrl) }),
+						...Option.match(Option.fromUndefinedOr(hostedUiUrl), {
+							onNone: () => undefined,
+							onSome: (hostedUiUrl) => ({ corsOrigin: hostedUiOrigin(hostedUiUrl) }),
+						}),
 						advertiseHost,
 						port: targetPort,
 						dataDir,
-						...(chdbConfigFile === undefined ? undefined : { configFile: chdbConfigFile }),
-						...(requestedRetentionDays === undefined
-							? undefined
-							: { minimumRawTelemetryRetentionDays: requestedRetentionDays }),
-						...(assets === undefined ? undefined : { assets }),
+						...Option.match(Option.fromUndefinedOr(chdbConfigFile), {
+							onNone: () => undefined,
+							onSome: (chdbConfigFile) => ({ configFile: chdbConfigFile }),
+						}),
+						...Option.match(Option.fromUndefinedOr(requestedRetentionDays), {
+							onNone: () => undefined,
+							onSome: (requestedRetentionDays) => ({
+								minimumRawTelemetryRetentionDays: requestedRetentionDays,
+							}),
+						}),
+						...Option.match(Option.fromUndefinedOr(assets), {
+							onNone: () => undefined,
+							onSome: (assets) => ({ assets }),
+						}),
 						auth,
 						projectors,
 						telemetryLayer: TelemetryLayer,
@@ -1664,8 +1691,7 @@ export const checkpoint = Command.make("checkpoint", {
 							),
 						),
 					)
-			const result = yield* createCheckpoint({
-				dataDir,
+			const target = {
 				host: Option.match(discovered, {
 					onNone: () => connectionHostForBindHost(a.host),
 					onSome: (url) => Str.replace(/^\[(.*)\]$/, "$1")(url.hostname),
@@ -1676,7 +1702,24 @@ export const checkpoint = Command.make("checkpoint", {
 						onSome: (url) => Number(url.port || DEFAULT_LOCAL_PORT),
 					}),
 				),
-			})
+			}
+			const result = yield* createCheckpoint({ dataDir, ...target }).pipe(
+				Effect.catchTag("@maple/cli/CheckpointCreateError", (error) =>
+					Effect.gen(function* () {
+						// A server that recorded itself and then dropped the backup is a real failure.
+						if (error.stage !== "backup" || Option.isSome(discovered)) return yield* error
+						const url = serverUrl(target.host, target.port)
+						const status = yield* fetchLocalStatus(url, "1 second")
+						if (Option.isSome(status)) return yield* error
+						return yield* new ServerStateError({
+							message:
+								`maple is not running for ${prettyPath(dataDir)} (nothing answered at ${url}). ` +
+								`The running server takes the checkpoint: start it with ` +
+								`\`${mapleCommand("start", commandScope({ dataDir }))}\`, then try again.`,
+						})
+					}),
+				),
+			)
 			// Status on stderr like every lifecycle command; stdout is reserved for
 			// machine output (`--format json`).
 			if (jsonFormatRequested()) {

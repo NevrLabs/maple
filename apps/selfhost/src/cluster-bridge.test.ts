@@ -2,7 +2,7 @@
 // the entry point's own workers against fake upstream modules and upstream's own schedule tables.
 import { describe, expect, setSystemTime, test } from "bun:test"
 import { Effect, Option } from "effect"
-import type { AlertingClusterTrigger, PollersClusterTrigger } from "@maple/backend/platform/cluster-wake"
+import type { AlertingClusterTrigger, PollersClusterTrigger } from "@maple/backend-platform/cluster-wake"
 import type { AlertingClusterEnvDeps } from "../../alerting/src/scheduled"
 import type * as AlertingModule from "../../alerting/src/scheduled"
 import type * as PollersModule from "../../pollers/src/scheduled"

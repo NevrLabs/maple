@@ -34,15 +34,13 @@ import { PageDocsLink } from "../../../kit/SignalEmptyState"
 
 /** The ghost tiles: four stats, two charts, one wide chart. */
 export const ViewSkeleton = <M>(h: Html.H<M>) => {
-	const ghost = (index: number, className: string, variant: ChartSkeletonVariant) =>
-		Card(h, `overflow-hidden animate-tile-in motion-reduce:animate-none ${className}`)
-			.attr("style", `animation-delay: ${Num.multiply(index, 40)}ms`)
-			.children(
-				HStack(h, { align: "center", className: "px-3 pt-2.5 pb-1.5" }).children(
-					Skeleton(h, { className: "h-3 w-24" }),
-				),
-				h.div.class("min-h-0 flex-1 px-3 pb-2.5").children(ChartSkeleton(h, variant)),
-			)
+	const ghost = (className: string, variant: ChartSkeletonVariant) =>
+		Card(h, `overflow-hidden ${className}`).children(
+			HStack(h, { align: "center", className: "px-3 pt-2.5 pb-1.5" }).children(
+				Skeleton(h, { className: "h-3 w-24" }),
+			),
+			h.div.class("min-h-0 flex-1 px-3 pb-2.5").children(ChartSkeleton(h, variant)),
+		)
 	return h.div.attrs({ role: "status", "aria-label": "Loading dashboard" }).children(
 		h.span.class("sr-only").children("Loading dashboard"),
 		VStack(h, { gap: "3" })
@@ -50,12 +48,9 @@ export const ViewSkeleton = <M>(h: Html.H<M>) => {
 			.children(
 				h.div
 					.class("grid grid-cols-2 gap-3 lg:grid-cols-4")
-					.children(...Arr.map([0, 1, 2, 3], (index) => ghost(index, "h-28", "stat"))),
-				Grid(h, { cols: 1, lg: 2, gap: "3" }).children(
-					ghost(4, "h-64", "area"),
-					ghost(5, "h-64", "bar"),
-				),
-				ghost(6, "h-64", "line"),
+					.children(...Arr.makeBy(4, () => ghost("h-28", "stat"))),
+				Grid(h, { cols: 1, lg: 2, gap: "3" }).children(ghost("h-64", "area"), ghost("h-64", "bar")),
+				ghost("h-64", "line"),
 			),
 	)
 }
@@ -129,17 +124,20 @@ export const BlankDashboard = <M>(
 			Typography(h, { size: "2xs", tone: "muted", mono: true, as: "p" }).children(
 				options.isReadOnly || !options.canEdit
 					? "Read-only. You can't add widgets to this dashboard."
-					: "Templates create a new dashboard from this org's data.",
+					: "Templates create a new dashboard from this organization's data.",
 			),
 		),
 	)
 
-/** A write failed: editing is off until Try again. */
-export const PersistenceBanner = <M>(h: Html.H<M>, error: string, onRetry: M) =>
+/** A write failed: editing is off until the button, which sends the edit again when it was kept. */
+export const PersistenceBanner = <M>(h: Html.H<M>, error: string, isEditKept: boolean, onRetry: M) =>
 	Alert(h, { variant: "crit", size: "sm", className: "mb-4" }).children(
 		AlertDescription(h, TONE_TEXT.crit).children(error, ". Dashboard editing is temporarily disabled."),
 		AlertAction(h).children(
-			Button(h, { size: "sm", variant: "outline" }, ["Try again"]).on("click", onRetry),
+			Button(h, { size: "sm", variant: "outline" }, [isEditKept ? "Try again" : "Resume editing"]).on(
+				"click",
+				onRetry,
+			),
 		),
 	)
 
@@ -170,7 +168,7 @@ export const BoardTitle = <M>(
 			DetailEyebrow(h, ["Dashboard"]),
 			h.form.on("submit", messages.onSubmit, { preventDefault: true }).children(
 				InlineRenameInput(h, { isPageTitle: true, className: "w-full" })
-					.attrs({ value: options.draft, autofocus: "" })
+					.attrs({ value: options.draft, autofocus: "", "aria-label": "Dashboard name" })
 					.on("input", ({ value }) => messages.onDraft(value))
 					.on("blur", messages.onSubmit)
 					.on("keydown", ({ key }) => (key === "Escape" ? messages.onCancel : undefined), {

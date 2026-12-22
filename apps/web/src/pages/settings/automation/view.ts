@@ -39,6 +39,7 @@ import { SeverityDot } from "../../../kit/IssueTriage"
 import { ProviderLogo } from "../../../kit/ProviderLogo"
 import { RelativeTime } from "../../../kit/RelativeTime"
 import { AdminOnlyNote, SettingsSection, SettingsSections } from "../../../kit/SettingsSection"
+import { failureOf } from "../../../queries/result"
 import {
 	type AutomationTabModel,
 	AutomationTabMessage as Msg,
@@ -82,9 +83,6 @@ const CONFIDENCE_ENTRIES: ReadonlyArray<SelectEntry> = Arr.map(
 	(item): SelectEntry => ({ _tag: "Item", item }),
 )
 
-const failureOf = <A>(result: AsyncResult.AsyncResult<A, LoadFailure>) =>
-	AsyncResult.isFailure(result) ? Option.getOrNull(AsyncResult.error(result)) : null
-
 const destinationsOf = (queries: AutomationQueries): ReadonlyArray<AlertDestinationDocument> | null =>
 	Option.getOrNull(AsyncResult.value(queries.destinations))
 
@@ -95,7 +93,7 @@ const destinationOptions = (
 ) =>
 	Arr.map(destinations, (destination) => ({
 		value: destination.id,
-		ariaLabel: destination.id,
+		ariaLabel: `${destination.name} (${providerOf(destination.type).label})`,
 		icon: ProviderLogo(h, {
 			type: destination.type,
 			size: 24,
@@ -237,7 +235,7 @@ const PolicySection = (h: H, ctx: AutomationCtx) => {
 			id: "automation-policy-heading",
 			title: "Severity and confidence routing",
 			description: [
-				"Confidence gates apply only to AI decisions. A manual severity change is explicit human intent and bypasses the confidence threshold.",
+				"The minimum confidence applies only to severities the AI sets. A severity a person sets always goes through.",
 			],
 			framed: false,
 		},

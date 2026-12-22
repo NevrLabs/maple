@@ -284,7 +284,7 @@ const TokenDialog = (ctx: SsoCtx, h: H) => {
 						Alert(h, { variant: "warn", size: "sm", role: "status" }).children(
 							Icon(h, "AlertWarningIcon"),
 							AlertDescription(h).children(
-								"You will not see this token again. Rotate it to get a new one if you lose it.",
+								"You will not see this token again. Roll it to get a new one if you lose it.",
 							),
 						),
 					),
@@ -359,6 +359,10 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 	const { model } = ctx
 	const document = documentOf(ctx.queries)
 	const connection = document?.connection ?? null
+	const isDomainInUse =
+		model.removingDomain !== null && (connection?.domains ?? []).includes(model.removingDomain)
+	// A provider needs a domain, and cannot be edited without the plan: only removing it frees this one.
+	const mustRemoveProvider = connection?.domains.length === 1 || document?.ssoEntitled === false
 	return [
 		AddDomainDialog(ctx, h),
 		ConfirmDialog(h, {
@@ -366,8 +370,13 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			open: model.isRemoveDomainOpen,
 			onClose: Msg.ClosedRemoveDomain(),
 			title: `Remove ${model.removingDomain ?? "domain"}?`,
-			description: "Members on this domain can no longer sign in through your identity provider.",
+			description: isDomainInUse
+				? mustRemoveProvider
+					? "Your identity provider uses this domain. Remove the provider first, which also stops SCIM provisioning."
+					: "Your identity provider uses this domain. Edit the provider and take it off there first."
+				: "Your identity provider doesn't use this domain, so nobody's sign-in changes.",
 			confirmLabel: "Remove domain",
+			isConfirmDisabled: isDomainInUse,
 			isPending: model.pending === "removeDomain",
 			onConfirm: Msg.ClickedConfirmRemoveDomain(),
 		}),
@@ -397,7 +406,7 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			title: "Remove identity provider?",
 			description:
 				"Members go back to signing in with their own email and password. SCIM provisioning stops too.",
-			confirmLabel: "Remove",
+			confirmLabel: "Remove provider",
 			isPending: model.pending === "deleteConnection",
 			onConfirm: Msg.ClickedConfirmRemoveConnection(),
 		}),
@@ -409,7 +418,7 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			title: "Remove break-glass access?",
 			description:
 				"This member will have to sign in through the identity provider when SSO is required.",
-			confirmLabel: "Remove",
+			confirmLabel: "Remove access",
 			isPending: model.pending === "removeBypass",
 			onConfirm: Msg.ClickedConfirmRemoveBypass(),
 		}),
@@ -417,10 +426,10 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			id: "sso-token-rotate",
 			open: model.isRotateOpen,
 			onClose: Msg.ClosedRotate(),
-			title: "Rotate the SCIM token?",
+			title: "Roll the SCIM token?",
 			description:
 				"The current token keeps working for a short grace period, then stops. Paste the new one into your identity provider before then.",
-			confirmLabel: "Rotate token",
+			confirmLabel: "Roll token",
 			isPending: model.pending === "rotateToken",
 			onConfirm: Msg.ClickedConfirmRotate(),
 		}),
@@ -447,7 +456,7 @@ export const SsoDialogs = (ctx: SsoCtx, h: H) => {
 			title: "Remove SCIM provisioning?",
 			description:
 				"Your identity provider stops adding and removing members. Members it already added keep their access.",
-			confirmLabel: "Remove",
+			confirmLabel: "Remove SCIM",
 			isPending: model.pending === "deleteDirectory",
 			onConfirm: Msg.ClickedConfirmRemoveDirectory(),
 		}),
