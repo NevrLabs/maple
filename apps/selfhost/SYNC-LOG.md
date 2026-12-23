@@ -2953,3 +2953,40 @@ the line moved. `selfhost` fast-forwarded `f8d714a45d` → that head. NOT deploy
   changes three error MVs' queries (new rows only), 0088 adds `traces.DeploymentEnv` (computed default). Neither
   recreates a raw or rollup table, so `ch-retention` does not rerun. The migration is undone only by restoring the
   pre-deploy dump; the new columns and tables are ignored by the previous image.
+
+## Run 30 — 2026-12-23 — upstream 09cf004f09 → 6c89019d8c (PlanetScale read-only, webhooks optional; alchemy recordDeploys docs)
+
+Status: **COMPLETE — merged, gated (Actions), pushed.** Staging branch `selfhost-up-20261223-2`; merge `e9db358d06`
+(parents `ba4016e7d2` selfhost tip + `6c89019d8c`), which is the gated head (no follow-ups; run 51228286055, 27 of 27
+steps). `selfhost` fast-forwarded `ba4016e7d2` → `e9db358d06`. NOT deployed.
+
+- Frozen: selfhost tip `ba4016e7d230c22c5f484d33b96001d8b7ece7be`, upstream `6c89019d8c54722994713935212b2e1ca396f3fa`,
+  base `09cf004f09f230633291575a9162429010c82759`; 2 commits (#3661 landing docs for `recordDeploys`; the PlanetScale fix).
+  Mirror `main` pushed `09cf004f09` → `6c89019d8c` (ff-only, read back).
+- Merge: clean — `git merge-tree --write-tree` exit 0, 0 unmerged paths, none of the 16 files among the fork's 509
+  touched files (`comm -12` empty). The fix drops `organization:write_databases` from the default OAuth scopes, makes
+  webhooks optional (`needs_reauthorization` is the read-only normal) and rewords the setup steps, states, view and the
+  v2 descriptions; no schema shape, route (`HttpApiEndpoint` diff empty), migration, schedule, env or session-wire file
+  in the range, so the route table needed no regen. PATCHES #33's PlanetScale code (`PlanetScaleMetricsService`,
+  `api-metrics`, `planetscale-infra`) lives in other files and reads only: the scope change does not reach it.
+- Survival sweep (`fork-survival-sweep.sh 09cf004f09 HEAD 6c89019d8c`): 16 range files, 0 MISSING lines. The range's 60
+  added web lines carry no `isClerkAuthEnabled` / `Policy.allPermissions` gate.
+- Gate: run 51228286055 green at `e9db358d06` (27 of 27). `bun.lock` artifact sha256 `4f62e644…` byte-identical to the
+  committed lock — no commit.
+- The run-29 range re-read for the deploy decision (nothing of it is new in this range): #3647 adds `smartAlertsUnscored`
+  to `LANE_TICKS.cluster_reconcile`, which #40's cron bridge fires every minute on both workers. Its layer
+  (`SmartAlertsShadowService.layer` → `PaidOrgs` → `AutumnClient`) is deliberately not a layer failure without
+  `AUTUMN_SECRET_KEY`; the tick never calls billing — it resolves `smart_alert` incidents for orgs whose
+  `SmartAlertsShadowState` report is stale, an empty set on the selfhost (no `apps/smart-alerts` worker in the image
+  set), so it is one empty SELECT per fire. `laneProgram` runs a lane's ticks in order with `Effect.forEach`, and every
+  tick is `Effect<void, never>`, so a failing one cannot starve the bridge seed. `aiCardGateOf`'s server gate
+  (`AiCredits`) predates this range (present at `c34cde90`). 64 env names first appear in the run-29 range and none is
+  set by the selfhost compose: every one is an optional config read (the five in upstream `Env.ts` included, e.g.
+  `MAPLE_INGEST_KEY_DECRYPTION_KEYS` is `optionalRedacted`); all 48 names the compose sets are still read by the new tree.
+- Deploy notes (both targets on `c34cde90`, run 28; nothing deployed): PostgreSQL 283 → 287 —
+  `error_notification_policy_scoping` (additive columns with defaults), `probe_revisions`, `probe_reports` (new tables),
+  `merge_probe_and_error_policy_migrations` (empty SQL); 0 data-changing statements, no `GRANT` / `SET ROLE`.
+  ClickHouse 86 → 88 — 0087 `ALTER TABLE … MODIFY QUERY` on three error MVs (new rows only), 0088
+  `traces.DeploymentEnv` (`ADD COLUMN`, computed default). Images for this head are not built (`selfhost-images.yml`
+  last ran at `c34cde90`), and the fork-side delta since that pin (`1c52911656` with its thirteen follow-ups, then this
+  merge) has had no independent review yet. No unanswered hold: CT130's ceilings stand as recorded for run 28.
