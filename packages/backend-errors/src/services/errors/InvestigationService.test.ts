@@ -70,6 +70,25 @@ const makeHarness = (
 
 const makeLayer = () => makeHarness().layer
 
+// NevrLabs selfhost (PATCHES #38): upstream's settle path writes the badge through the alerting
+// hooks (`InvestigationAlertHooksLive`), which `backend-errors` may not import. The fork's cases
+// read the badge a deployment would see, so its hooks perform that write as the Live layer does.
+const settlingHooks = Layer.succeed(InvestigationAlertHooks, {
+	setAnomalyTriageStatus: (db, orgId, ids, triageStatus, nowMs) =>
+		db.run(
+			PG.update(AnomalyIncidents)
+				.set({ triageStatus, updatedAt: nowMs })
+				.where(($) => [
+					$.orgId.eq(orgId),
+					$.id.in_(...ids),
+					triageStatus === "pending" ? undefined : $.triageStatus.in_("none", "pending"),
+				]),
+		),
+	recordDiagnosisReady: () => Effect.succeed([]),
+	wakeFlowRunsAfterCommit: () => Effect.void,
+	deleteIssueEscalations: () => Effect.void,
+})
+
 const ORG = Schema.decodeSync(OrgId)("org_investigation_test")
 /** A manual start by a key or session nobody is named for. */
 const NOBODY = { userId: null, roles: [], permissions: [], mayReadDataSources: false } as const
@@ -679,7 +698,7 @@ describe("InvestigationService", () => {
 		).pipe(Layer.provide(testDb.layer))
 		const layer = InvestigationService.layer.pipe(
 			Layer.provideMerge(racing),
-			Layer.provide(InvestigationAlertHooks.noop),
+			Layer.provide(settlingHooks),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
@@ -793,7 +812,7 @@ describe("InvestigationService", () => {
 		).pipe(Layer.provide(testDb.layer))
 		const layer = InvestigationService.layer.pipe(
 			Layer.provideMerge(racing),
-			Layer.provide(InvestigationAlertHooks.noop),
+			Layer.provide(settlingHooks),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
@@ -885,7 +904,7 @@ describe("InvestigationService", () => {
 		const chat = chatSessionHarness()
 		const layer = InvestigationService.layer.pipe(
 			Layer.provideMerge(freshDb().layer),
-			Layer.provide(InvestigationAlertHooks.noop),
+			Layer.provide(settlingHooks),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
@@ -973,7 +992,7 @@ describe("InvestigationService", () => {
 		).pipe(Layer.provide(testDb.layer))
 		const layer = InvestigationService.layer.pipe(
 			Layer.provideMerge(racing),
-			Layer.provide(InvestigationAlertHooks.noop),
+			Layer.provide(settlingHooks),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
@@ -1153,7 +1172,7 @@ describe("InvestigationService", () => {
 		).pipe(Layer.provide(testDb.layer))
 		const layer = InvestigationService.layer.pipe(
 			Layer.provideMerge(racing),
-			Layer.provide(InvestigationAlertHooks.noop),
+			Layer.provide(settlingHooks),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),

@@ -32,7 +32,9 @@ Merge onto upstream `09cf004f09` (upstream side `9c9deafc32`). Per-patch outcome
   fork's Worker-only module wins and the name leaves upstream's statement.
 - #14: the toolbar is upstream's `ListToolbar`; `DeadToggle` and the `N dead hidden` tally ride its `trailing`.
 - #38: `InvestigationService.ts` keeps `restoreAnomalyTriage` (fenced to `pending`); the settle path writes through
-  upstream's `alertHooks.setAnomalyTriageStatus`.
+  upstream's `alertHooks.setAnomalyTriageStatus` (the hooks are a required dependency now, and `backend-errors` sits
+  below alerting). The fork's badge-reading cases provide `settlingHooks`, a test layer that performs the Live
+  layer's `AnomalyIncidents` write, where upstream's cases take `InvestigationAlertHooks.noop`.
 - #32 / #31: the pod-inventory and liveness handlers upstream extracted from `query-engine.http.ts` live in
   `apps/api/src/routes/internal/query-engine-k8s-infra.ts`, the hourly rollup fallback (`withInfraMetricsHourlyFallback`,
   `podFacets`, `podFacetsRaw`) with them.
