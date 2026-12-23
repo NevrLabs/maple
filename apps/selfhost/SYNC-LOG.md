@@ -3032,15 +3032,65 @@ last); the pins are by index digest, not by tag.
   manifest green; the run's conclusion is `failure` only because `smoke arm64` asserts the noovoleum bundle
   (`grep -lF "Noovoleum SSO"`, the `10.100.1.68:3474` ingest URL) while only the image tag follows `$FLAVOR`.
   `nginx -t` passed before it, the same selfhost image passed the noovoleum smoke, and the web build job's own
-  sign-in-button and homelab-URL guard passed. Index digests:
-  `maple-selfhost:e9db358d@sha256:a91c5b8ce90e398dc604986d638301ec961829dc60f1f6fbb6efbc0d21445685`,
-  `maple-web:e9db358d-homelab@sha256:1c811b45660fc16cbcd02cb81a25d29b56f0fdc1297fd0ecda0d2af947cd782d`
-  (also built, not to be pinned: `maple-ingest:e9db358d@sha256:275486493ce075d3845c3b0ea468172157a7d673797f3293680300954d84e206`,
-  `maple-otel-collector-selfhost:e9db358d@sha256:7ec32060707b702253a05df4d7dd5e1d3690e1fdda4a698c643244a5e3ec4b18`).
+  sign-in-button and homelab-URL guard passed. Index digests (each read back from the registry: the manifest
+  request for the digest returns it with the run's amd64 and arm64 children):
+  `maple-selfhost:e9db358d@sha256:300fad6cc4462b735364c96b762190607f64a34200d91ddc1a4b5cd3ac514e91`
+  (amd64 child `f269689a9537…`),
+  `maple-web:e9db358d-homelab@sha256:d57f89a840bd3c97e1a0feee580dc11163e9f968c0802a4bf4ca44ad3889c372`
+  (amd64 child `2984b40e4d37…`; pulled on CT130 by this digest — `Id` equals it, linux/amd64)
+  (also built, not to be pinned: `maple-ingest:e9db358d@sha256:5c2a0ddb9f859b0e06bdac39243e05c3bf96abea65219598fa4cb068a75fa13f`,
+  `maple-otel-collector-selfhost:e9db358d@sha256:224ddab1b29ee484bda9f5d35146a947ffb07108159f7b2ed92c26777b9d349b`).
 - noovoleum, run [51234165279](https://github.com/NevrLabs/maple/actions/runs/51234165279) — green including
-  `smoke arm64`. Index digests:
-  `maple-selfhost:e9db358d@sha256:5107a73eef5122891ff0cefb042ffea51790223e3473b608579e5bb6a10bc30d`,
-  `maple-web:e9db358d-noovoleum@sha256:7afd7ef052d3350a365d722baacb4edd0003f9cbba848c2680d940f0294a745f`.
+  `smoke arm64`. Index digests (what the tags resolve to now):
+  `maple-selfhost:e9db358d@sha256:020671ea19b573657bcb3eae9021888e48b202f1774a3ec7b0414b8a27a12e66`
+  (amd64 child `b4ab285a0115…`),
+  `maple-web:e9db358d-noovoleum@sha256:f60d1c2fb0781a616fc6ec4f6a51c29b09cd9898738643451e745e5210d4c6ec`
+  (amd64 child `7afd7ef052d3…`).
+- Correction, same day: this entry first recorded the per-platform children — the `Name: …@sha256:` lines under
+  each tag in the manifest job's log — as the digests. The index digest is that job's `pushing sha256:…` line and
+  equals the tag's `Docker-Content-Digest`; a pull by a child digest yields that platform only (the first pull of
+  `1c811b45…` brought an arm64 image onto the amd64 guest: `exec format error`).
 - Leftover: the smoke's flavor-specific greps (a fork-only workflow fix; it moves nothing until the next image run).
-- The rendered UI acceptance the owner asked for has no builder at this hour (MacBook and fxcompute unreachable, no
-  docker on the control host, talos 97% full); its route waits for the owner's answer.
+- The rendered UI acceptance had no builder at that hour (MacBook and fxcompute unreachable, no docker on the control
+  host, talos 97% full); it ran on CT130 instead — the next section.
+
+## UI gate — 2026-12-23T10:25Z–10:55Z — runs 29 + 30 web, before/after on CT130 (owner go: "yea sure go"); nothing deployed
+
+Owner go for the CT130 route after the first ask timed out. Builders stayed down, so the candidate web ran beside
+the live stack on the guest: `uigate-web` (`maple-web@sha256:d57f89a8…`, index digest, amd64) behind `uigate-proxy`
+(caddy with a copy of the live Caddyfile — `:8099`, default route to `uigate-web:80`), both on `maple_default`,
+published on the LAN IP only; api, electric-sync, status and ingest were the live services. "Before" = the live web
+`c34cde90` through the live caddy. Both were reached from the control host through an ssh tunnel; the session was
+minted the `health.sh` way and placed into the web's `sessionStorage` (`maple.self_hosted.token`) — no password
+through the browser, the token never displayed, its file shredded and both origins' storage cleared afterwards.
+
+- Captures: 30 PNGs, 15 labelled before/after pairs — 11 pages at 1440×900 (overview, services, infra, traces,
+  errors, alerts, cost, dashboards, sources, settings, sign-in) and 4 at 390×844 CSS (overview, services, alerts,
+  errors; PNG 780×1688). Local `~/.local/share/terminus/maple-ui-gate/run30/` (`manifest.json`: sha256 per file,
+  entry chunk, text length, probes), copied to talos `~/deploy/maple/verify/shots/run30-ui/` (48 files, aggregate
+  sha256 of the sorted sha256sum list `9c8d334df3305772ff55…`, equal both ends).
+- Integrity: entry chunks differ as expected (`index-CuPpg4P7.js` → `index-BWnpUznR.js`); 0 JS errors and 0
+  load-error markers on all 30; every page settled; fork surfaces intact (Infrastructure sub-pages, Settings tabs,
+  Sources grouping, "Sign in with Zitadel" on sign-in; no homelab URL in the bundle). Limits: the session was root
+  (the viewer role is not exercised), and "after" is the new web against the current api.
+- What changes, as rendered: Overview relaid out (#3653: services and infrastructure health wide, cost in a rail,
+  host band boxed, an "Explore the service map" line; on the phone the firing title truncates); Services adds status
+  badges and a summary line (the same 68 rows and 106 service links before and after — the shorter DOM text is the
+  charts no longer emitting point labels); Errors sorts by Impact by default (#3615) and leads rows with the
+  message; Alerts shows a Maple AI strip and renames "Rules that can't fire…" to "Blind spots"; Traces moves the
+  search under a subtitle and expands the Analyze group (Logs, Metrics, Replays, Product analytics, Agent sessions,
+  MCP servers); Cloud cost relabels its stat cards; Dashboards, Sources and sign-in are unchanged.
+- Finding for the owner — **the Alerts inbox carries a non-dismissable "Maple AI Alerts · Waiting for first report ·
+  Recording only. Add a destination to start alerting · Enable alerting →" strip on every load.** Mechanism: upstream
+  `apps/web/src/root/shell/state.ts` — "Maple AI Alerts is always on": `canReadSmartAlerts` is true whenever Clerk
+  auth is off, and `hasSmartAlerts` follows it; `view-body.ts` mounts `MapleAiInboxStrip` (no dismiss control)
+  whenever `hasSmartAlerts`. No `apps/smart-alerts` worker runs on the selfhost, so the report never arrives and the
+  strip never clears; it sits 86 px above the incidents on desktop, pushes them below the fold on the phone, and
+  "Enable alerting" leads to a page that cannot work here. The same class as the review's service-map nit (no Clerk ⇒
+  everything on). Smallest fix: in the fork, `canReadSmartAlerts` is false when Clerk auth is disabled (the false
+  paths are live upstream code, for orgs whose plan ended). Not applied: a new patch, and it moves the deploy
+  candidate; the owner's decision is pending.
+- CT130 left as found: both containers removed, the Caddyfile copy removed, port 8099 closed, live services' uptimes
+  and the compose, Caddyfile and `.env` mtimes unchanged, health 200. Kept on purpose: the candidate web image
+  (135 MB, for the cutover); disk 1.4 GB free. The minted session is stateless (no revoke route) and expires
+  2026-12-23T22:26Z.
