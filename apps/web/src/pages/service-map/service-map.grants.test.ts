@@ -3,17 +3,19 @@
 import * as Policy from "@maple/domain/policy"
 import { AsyncResult } from "effect/reactivity"
 import { expect, it } from "vitest"
-import { grantsOf, type ServiceMapQueries } from "./ServiceMapPage"
+import { grantsOf } from "./ServiceMapPage"
 
-const held = (grants: ReadonlyArray<Policy.Permission>): ServiceMapQueries["grants"] =>
-	AsyncResult.success(grants) as ServiceMapQueries["grants"]
+type GrantsQueries = Parameters<typeof grantsOf>[0]
+
+/** The page's queries with only `grants` answered, as the component hands them to the view. */
+const queries = (result: unknown): GrantsQueries => ({ grants: result }) as GrantsQueries
 
 it("service map grants follow the viewer rule (PATCHES #41)", () => {
 	// a viewer session holds nothing, and nothing until the session answers
-	expect(grantsOf(held([]), true)).toEqual([])
-	expect(grantsOf(AsyncResult.initial() as ServiceMapQueries["grants"], true)).toEqual([])
+	expect(grantsOf(queries(AsyncResult.success([])), true)).toEqual([])
+	expect(grantsOf(queries(AsyncResult.initial()), true)).toEqual([])
 	// a role that holds the edit permission customizes
-	expect(grantsOf(held(["service_map:edit"]), true)).toEqual(["service_map:edit"])
+	expect(grantsOf(queries(AsyncResult.success(["service_map:edit"])), true)).toEqual(["service_map:edit"])
 	// without a session (root on the self-hosted deployment), every permission
-	expect(grantsOf(held([]), false)).toBe(Policy.allPermissions)
+	expect(grantsOf(queries(AsyncResult.success([])), false)).toBe(Policy.allPermissions)
 })
