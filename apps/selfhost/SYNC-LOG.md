@@ -2865,3 +2865,91 @@ Rollback: restore the pre-cutover override from the backup directory and recreat
 migrations are additive or a backfill of malformed rows, and the ClickHouse changes are additive columns and recreated
 views, which the previous image ignores. Accepted ceilings for later preflights: CFG-ATTR-01 ≤ 2, ING-01 ≤ 2, LOG-01 ≤ 3,
 LOG-02 ≤ 2, RES-02 ≤ 46, RES-04 ≤ 51, RES-05 ≤ 51, STAT-02 ≤ 1, STAT-04 ≤ 1, TRC-01 ≤ 1.
+
+## Run 29 — 2026-12-23 — upstream 9c9deafc32 → 09cf004f09 (the backend split into thirteen layered packages)
+
+Status: **COMPLETE — merged, gated (Actions), pushed.** Staging branch `selfhost-up-20261223`; merge `1c52911656`
+(parents `f8d714a45d` selfhost tip + `09cf004f09`); gated head `e71104d1a3` (eleven follow-ups on top of the merge;
+run 51218822600, 27 of 27 steps); the lock and this entry ride on top and were gated again on their own head before
+the line moved. `selfhost` fast-forwarded `f8d714a45d` → that head. NOT deployed.
+
+- Frozen: selfhost tip `f8d714a45dfd80ef40f79183a1097ddab1b5b394`, upstream `09cf004f09f230633291575a9162429010c82759`,
+  base `9c9deafc329fc48c98e4673a1c386ba4467880ad`; 91 commits, PRs #3564–#3660. Mirror `main` was already at
+  `09cf004f09` when pushed (ff-only, "Everything up-to-date").
+- Builders: `fxrun` to fxcompute-01 timed out (connection closed), so every step ran on Actions: the regen workflow
+  (new, below) and nine gate runs, each one fixing what the previous run reported (the gate's typecheck now runs every
+  workspace before failing, so one run reports every package).
+- Incoming range: #3574 splits `packages/backend` into `backend-platform/-testing/-core/-vcs/-integrations/-pr-review/
+  -notifications/-errors/-alerting/-observability/-security/-cost/-lifecycle`; #3600 splits the large factories (the api
+  service graph, the setup-audit engine, the security-audit store, the query-engine infra handlers, the dashboard's
+  list toolbars); #3614 audits factory sizes and backend package layers (`scripts/workspace-layers.test.ts`: declared
+  layers, manifests, cycles); #3616 scopes Worker config by capability (44 env keys leave `Env` for config reads);
+  #3609 makes the cross-domain hooks required dependencies (`InvestigationAlertHooks`); #3598 code-splits the web
+  routes (`RootModel.pageChunkLoad`); #3586 unifies Smart Alerts; four migrations that branch off the alert-tier backfill
+  and merge again; ClickHouse 0087 (three error MVs' `MODIFY QUERY`) and 0088 (`traces.DeploymentEnv`, additive).
+- Merge: 79 conflicted paths (1 add/add, 27 add/modify, 2 modify/delete, 49 content), all resolved by hand; per-patch
+  outcomes in PATCHES, "Upstream merge reconciliation — run 29". The split moved every fork file under
+  `packages/backend/src/**`; each was re-pointed the way upstream re-pointed its own (1 531 path mappings from
+  upstream's renames), the fork-only modules re-homed (`env-ports-worker`, `chat-sessions-worker` → `backend-platform`;
+  the model provider → `backend-core`; the Mongo and Twilio cost providers → `backend-cost`; the Mongo test fixtures →
+  `backend-testing`). 154 import statements that upstream's version of a file no longer has and the body never used
+  were dropped (149 in the api's `service-graph.ts`, which is upstream's composition root again).
+- #37 re-layered: `backend-core` may import only the layers below it, so the generic OIDC signer (`makeOidcSigner`,
+  `OidcSigner`, `oidcDiscovery`, `MODEL_TOKEN_SECONDS`, `AwsOidcKeyError`, same tag) moved to
+  `packages/backend-platform/src/platform/oidc-signer.ts` and the AWS wrapper re-exports it; the test RSA keys moved to
+  `backend-testing/src/testing/oidc-test-key.ts`. The signing key is a config read now (`modelOidcKey`), not an `Env`
+  field; the api's `models-oidc.http.ts` reads it as its AWS sibling does. The fork's three services ride their
+  domain's composition (`CoreServicesLive`, `CostServicesLive`), not the api graph.
+- #16 re-applied inside the split engine (`types.ts`, `helpers.ts`, `classifiers.ts`, `checks-telemetry.ts`,
+  `checks-traces.ts`; all eight call sites of the fork's three helpers present); the first gate run caught LOG-02's
+  pass missing its native note. #37's sandbox fee lives in `backend-security/.../security-audit-spend.ts`.
+- #38: the settle path writes through upstream's `alertHooks.setAnomalyTriageStatus`; the fork's badge-reading cases
+  provide `settlingHooks`, a test layer performing the Live layer's write, where upstream's take the noop.
+- #40: upstream's new `ai_outbox_wake` minute lane dispatches through `AlertingClusterWake` (unbound here, a no-op) and
+  lists the triggers #40's minute `cluster_reconcile` seed already runs; nothing ported.
+- Snapshots: upstream's four new migrations branch off the backfill (`error_notification_policy_scoping`,
+  `probe_revisions`) and merge (`merge_probe_and_error_policy_migrations`, empty SQL). Both roots were relinked onto
+  the fork's recomputed backfill id `58c7b33fe9`, the 16 fork-only entities written into all four, ids recomputed in
+  order (`900502cc95`, `dcae24eb82`, `a3a601f7de`; leaf `194a2ac041`; 2 871 entities at the leaf). Parity green (gate).
+- Route table 764 → 767 (`authSession.mcpOAuthAuthorizationApprove`, `errors.detachIssueFingerprint`,
+  `errors.unlinkIssuePullRequest`, `integrations.github*` ×5, `setupEmail.send`, `orgClickHouseSettings.applySchemaStatus`,
+  `queryEngine.*Infra*` ×13, `deviceCredentials.attestationChallenge`, `chatIntegration.startChatIdentityLink`,
+  `probes.config`, `probeReports.report`; the regenerated file is the generator's one-line rows). Policy: every
+  allowlisted id and group still exists; the viewer-read groups carry no PUT/PATCH/DELETE.
+- `.github/workflows/selfhost-regen.yml` (new): a push that touches the file runs it on its own branch (the fork's
+  default branch is the mirror), it builds the SDK, regenerates the route table and the kit index, and commits them
+  back (run 51202109928 → `a5bd5593fb`; a first run failed on the kit index's old path and an empty `REF`).
+- `gates.yml`: typechecks the thirteen packages where it typechecked the monolith, runs the backend suites from their
+  new homes (core: org + warehouse; lifecycle: setup audit; integrations: Cloudflare, the signer, PlanetScale; cost;
+  alerting: the fence, status pages, the monitor tier), adds the pass fence, the chat runtime's fork cases and the
+  audit's grants, runs the status-page suite's node project (upstream added a Chromium project the runner has no
+  browser for), and reports every workspace's typecheck before failing.
+- What the gate caught, fixed in the follow-ups (each a commit on the branch): the OIDC key off `Env`; the
+  warehouse-stub test's layer without the capability configs (`EnvTestLive` carries them); `fake-aws`'s re-export was
+  not a local binding; the fork's services missing from upstream's composition root; the hooks a required dependency
+  (five fork cases); `AnomalyIncidentId` dropped from an import; `InvestigationAlertHooksLive.test.ts` and
+  `resources/env.test.ts` reading `envPorts` from the module the fork emptied (re-pointed at the twin); the fleet
+  band is boxed by default (`FLEET_BAND_BOXED`, its `className`, gone); `pageChunkLoad` in the root model; the OG
+  renderer an Effect (`makeOgRenderer` returns `Effect<OgRender>`, the Bun variant rebuilt on `cachedRecoverable`);
+  `Schema` dropped from the investigation suite's import; upstream's new stop-the-displayed-turn scenario without the
+  investigation the fork's session id must name (seeded, as every other scenario).
+- `bun.lock`: the merge had kept the fork's lock (still `@maple/backend`); the gate's `bun install` regenerated it
+  (`lockfileVersion` 2 under the pinned bun; the split packages; a few third-party patch bumps — PGlite 0.6.4, babel
+  7.29.20, astro 0.14.1 — all under the green suites). sha256 `4f62e644…`, committed from the green run's artifact.
+- Survival sweep (`sweep-mapped.py`, `9c9deafc32` → `f8d714a45d` → `09cf004f09`): 163 overlap files, 301 fork lines not
+  found verbatim — 60 specifier rewrites to the split packages, the rest relocations (setup-audit → the split modules,
+  the security-audit store → spend/views, `aws/oidc` → `platform/oidc-signer`, `service-graph` → `layers.ts`,
+  `query-engine.http` → `query-engine-k8s-infra.ts`, `ListView` → `ListToolbar`, `UptimeMonitorsService` →
+  check-folding and `Option.match`), superseded test edits (`app.test.ts`, `stateless-http.ts`), and semicolon-style
+  imports. Files differing from upstream that the fork's delta did not list: this run's (the regen workflow, the
+  signer, the test key, the four snapshots, the regenerated route table, the lock).
+- Gate: run 51218822600 green at `e71104d1a3` (27 of 27). The lock + entry head gated again before the fast-forward.
+- Deploy notes (read from the migration files; nothing deployed): PostgreSQL — `error_notification_policy_scoping`
+  is additive (`error_incidents.triggering_scopes_json` jsonb `[]`, `error_incidents.notification_dispatched` boolean
+  `true`, `error_notification_policies.{environments,exclude_environments,service_names,exclude_service_names}_json`
+  jsonb `[]`, all `NOT NULL` with defaults); `probe_revisions` and `probe_reports` are new tables (primary keys
+  `(org_id, service, environment, revision)` and `(org_id, service, environment, instance)`, one btree index on
+  `probe_reports (org_id, reported_at)`); the merge migration is empty. No `GRANT` or `SET ROLE`. ClickHouse: 0087
+  changes three error MVs' queries (new rows only), 0088 adds `traces.DeploymentEnv` (computed default). Neither
+  recreates a raw or rollup table, so `ch-retention` does not rerun. The migration is undone only by restoring the
+  pre-deploy dump; the new columns and tables are ignored by the previous image.
