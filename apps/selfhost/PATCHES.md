@@ -1333,6 +1333,36 @@ then `/health` shows the lane; cost sync and Cloudflare analytics rows keep arri
 **Retire:** delete `cluster-bridge.ts`, its test, and in `workers.ts` the two seed arguments and the bridge's
 schedule entries when upstream ships a non-Cloudflare runner (none planned as of 2026-12-20).
 
+## #41 — Maple AI Alerts is off on the selfhost; the service map follows the viewer rule (web shell)
+
+**Why:** upstream #3586 folded Smart Alerts into Alerts as "Maple AI Alerts", scored by `apps/smart-alerts`, an
+Alchemy Worker. `apps/web/src/root/shell/state.ts` treats "no Clerk auth" as "every feature on"
+(`canReadSmartAlerts`: self-hosted holds every permission), so after the run-29 merge the selfhost advertised a
+feature nothing runs there: a non-dismissable "Maple AI Alerts · Waiting for first report · Recording only ·
+Enable alerting" strip above the inbox on every load (the whole first screen on a phone), a nav view and page that
+cannot work, and — because the UI assumes Maple AI replaced them — the Rules tab hiding the `Anomaly detection`
+rule that still does the work (`pages/alerts/hub/view-rules.ts`). Found in the run-30 rendered UI gate. The same
+class in the service map: `ServiceMapPage.ts` keyed "every permission" off `isClerkAuthEnabled` alone, so a
+self-hosted VIEWER session was offered the `service_map:edit` Customize controls (the writes were still refused at
+the gate) — the one page not on PATCHES #5's `requiresSession` (the run-30 review's nit; present since before
+run 29).
+
+**Change (2026-12-23):** `apps/web/src/root/shell/state.ts`: `canReadSmartAlerts` is true only under Clerk, for a
+role holding `telemetry:read`; `hasSmartAlerts` and the nav follow, so the selfhost takes upstream's own path for
+an org that is not scored — it keeps the anomaly alerts and threshold rules that run for it. Web only: the
+`anomaly` lane, the rules, flows, escalations and destinations are untouched. `ServiceMapPage.ts`: the grants read
+runs, and `grantsOf` resolves, on `props.context.requiresSession`, as every other page does; `View.ts` passes it.
+
+**Verify after rebase:** `apps/web/src/root/shell/nav.test.ts` (`canReadSmartAlerts`, `hasSmartAlerts`, and the
+self-hosted nav offering no Maple AI Alerts view) and `apps/web/src/pages/service-map/service-map.grants.test.ts`
+(a viewer holds nothing, no session holds everything), both in the gate's web suite. Rendered: the Alerts inbox
+has no Maple AI strip, Alerts → Rules lists the Anomaly detection rule, the service map's Customize is locked for
+a viewer and open for root.
+
+**Retire:** when upstream gates the feature on something the selfhost can answer (a capability that is false
+without the scoring worker), take its predicate and drop the first change here; the service-map half goes when
+upstream moves the page onto a shared grants rule.
+
 ## Noovoleum images
 
 **Why:** the Noovoleum host `clickhouse-monitoring-prod-1` is arm64; `apps/selfhost/dev/build-images.sh` builds
