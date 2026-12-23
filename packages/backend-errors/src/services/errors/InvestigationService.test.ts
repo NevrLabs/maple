@@ -16,7 +16,7 @@ import {
 	OrgId,
 	SubmitDiagnosisRequest,
 } from "@maple/domain/http"
-import { ErrorIssueId, RoleName, UserId } from "@maple/primitives"
+import { AnomalyIncidentId, ErrorIssueId, RoleName, UserId } from "@maple/primitives"
 import type { ChatTurnOrigin } from "@maple/domain/chat-session"
 import * as Orm from "@maple-dev/effect-orm/database"
 import * as PG from "@maple-dev/effect-orm/postgres"
@@ -679,6 +679,7 @@ describe("InvestigationService", () => {
 		).pipe(Layer.provide(testDb.layer))
 		const layer = InvestigationService.layer.pipe(
 			Layer.provideMerge(racing),
+			Layer.provide(InvestigationAlertHooks.noop),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
@@ -792,6 +793,7 @@ describe("InvestigationService", () => {
 		).pipe(Layer.provide(testDb.layer))
 		const layer = InvestigationService.layer.pipe(
 			Layer.provideMerge(racing),
+			Layer.provide(InvestigationAlertHooks.noop),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
@@ -883,6 +885,7 @@ describe("InvestigationService", () => {
 		const chat = chatSessionHarness()
 		const layer = InvestigationService.layer.pipe(
 			Layer.provideMerge(freshDb().layer),
+			Layer.provide(InvestigationAlertHooks.noop),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
@@ -970,6 +973,7 @@ describe("InvestigationService", () => {
 		).pipe(Layer.provide(testDb.layer))
 		const layer = InvestigationService.layer.pipe(
 			Layer.provideMerge(racing),
+			Layer.provide(InvestigationAlertHooks.noop),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),
@@ -1149,6 +1153,7 @@ describe("InvestigationService", () => {
 		).pipe(Layer.provide(testDb.layer))
 		const layer = InvestigationService.layer.pipe(
 			Layer.provideMerge(racing),
+			Layer.provide(InvestigationAlertHooks.noop),
 			Layer.provideMerge(Env.layer),
 			Layer.provide(testConfig()),
 			Layer.provideMerge(Layer.merge(envPorts(chat.env), chat.chatSessions)),

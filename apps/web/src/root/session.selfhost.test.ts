@@ -12,7 +12,7 @@ import { afterEach, describe, expect, test, vi } from "vitest"
 vi.hoisted(() => Object.assign(globalThis, { window: new EventTarget() }))
 import { initCustomer } from "../pages/onboarding/model/plan-gate"
 import { AppRoute } from "../route"
-import { ClerkPhase, type RootModel, Session } from "./model"
+import { ClerkPhase, PageChunkLoad, type RootModel, Session } from "./model"
 import { initPreload } from "./preload"
 import { connectContextOf, pageContextOf } from "./session"
 import { initShell } from "./shell/state"
@@ -33,6 +33,7 @@ const signedIn: RootModel = {
 	toastActions: {},
 	toastRootActions: {},
 	page: null,
+	pageChunkLoad: PageChunkLoad.Idle(),
 	parked: [],
 	signInVisit: 0,
 	isPaletteOpen: false,

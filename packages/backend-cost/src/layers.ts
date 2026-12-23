@@ -6,9 +6,11 @@ import { CostServiceLinksService } from "./services/cost/CostServiceLinksService
 import { GcpCostSourceService } from "./services/cost/GcpCostSourceService"
 import { GithubCostSourceService } from "./services/cost/GithubCostSourceService"
 import { MorphCostConnectionService } from "./services/cost/MorphCostConnectionService"
+import { MongodbCostConnectionService } from "./services/cost/MongodbCostConnectionService"
 import { OpenAiCostConnectionService } from "./services/cost/OpenAiCostConnectionService"
 import { OpenRouterCostConnectionService } from "./services/cost/OpenRouterCostConnectionService"
 import { PlanetScaleCostSourceService } from "./services/cost/PlanetScaleCostSourceService"
+import { TwilioCostConnectionService } from "./services/cost/TwilioCostConnectionService"
 import { VercelCostSourceService } from "./services/cost/VercelCostSourceService"
 
 /** Cost source connections, budgets, and service-link services. */
@@ -18,6 +20,8 @@ export const CostServicesLive = Layer.mergeAll(
 	AnthropicCostConnectionService.layer,
 	OpenAiCostConnectionService.layer,
 	MorphCostConnectionService.layer,
+	MongodbCostConnectionService.layer,
+	TwilioCostConnectionService.layer,
 	GithubCostSourceService.layer,
 	PlanetScaleCostSourceService.layer,
 	VercelCostSourceService.layer,

@@ -22,7 +22,7 @@ import { appRequestsLayer, Navigate } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
 import { nativePageProps } from "../../../context"
 import { ColumnHead, DataTable, DataTableEmpty, SkeletonRows } from "../../../kit/DataTable"
-import { FLEET_BAND_BOXED, FleetBand, FleetBandLoading, SearchToolbar } from "../../../kit/InfraListParts"
+import { FleetBand, FleetBandLoading, SearchToolbar } from "../../../kit/InfraListParts"
 import { MeterRows, MetaLine, SeverityDot } from "../../../kit/InfraRowParts"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
@@ -490,7 +490,6 @@ const guestsSection = <M>({ h, actions }: Ctx<M>, state: ProxmoxViewState, data:
 			],
 			activeScope: state.guestScope,
 			onScopeChange: (scope) => actions.scope(scope),
-			className: FLEET_BAND_BOXED,
 		}),
 		SearchToolbar(h, {
 			id: "proxmox-guest-search",
@@ -895,7 +894,7 @@ const backupsSection = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 export const proxmoxLoadingBody = <M>(h: Html.H<M>): ReadonlyArray<View.Content<M>> => [
 	StatRailLoading(h, 4, 4),
 	h.div.class("grid gap-3 md:grid-cols-3").children(...[0, 1, 2].map((key) => nodeCardSkeleton(h, key))),
-	FleetBandLoading(h, 2, FLEET_BAND_BOXED),
+	FleetBandLoading(h, 2),
 	DataTable(
 		h,
 		{ ariaLabel: "Guests", isWaiting: true },

@@ -12,7 +12,7 @@ import {
 } from "@maple/domain/http"
 import { AnomalyIncidentId } from "@maple/primitives"
 import { Database } from "@maple/backend-platform/DatabaseLive"
-import { envPorts } from "@maple/backend-platform/env-ports"
+import { envPorts } from "@maple/backend-platform/env-ports-worker"
 import { fakeChatSessionsLayer } from "@maple/backend-testing/chat-sessions-fake"
 import { testEnvLayer } from "@maple/backend-testing/env-test-support"
 import { useFreshTestDb } from "@maple/backend-testing/test-pglite"

@@ -9,7 +9,9 @@ import { Effect, Option, Schema, Array as Arr, Record as Rec, String as Str } fr
 import { HttpClient, HttpClientResponse } from "effect/http"
 // The test keys are `backend-testing`'s: `backend-core`'s model-provider tests use them too, and
 // may import only the layers below it.
-export { MAPLE_TEST_OIDC_KEY, OTHER_TEST_OIDC_KEY } from "@maple/backend-testing/oidc-test-key"
+import { MAPLE_TEST_OIDC_KEY, OTHER_TEST_OIDC_KEY } from "@maple/backend-testing/oidc-test-key"
+
+export { MAPLE_TEST_OIDC_KEY, OTHER_TEST_OIDC_KEY }
 
 interface FakeRole {
 	readonly accountId: string

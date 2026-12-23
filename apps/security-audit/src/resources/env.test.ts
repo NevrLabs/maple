@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import { boundSecrets, configuredEnv, DEPLOY_CASES, grantedSecrets } from "@maple/infra/configured-env"
 import { AuditEventsQueueProducer, SecurityAuditWorkflowStarter } from "@maple/backend-platform/bindings"
-import { envPorts } from "@maple/backend-platform/env-ports"
+import { envPorts } from "@maple/backend-platform/env-ports-worker"
 import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
 import { Context, Effect, Layer } from "effect"
 import { runServices } from "../security-audit/workflow.host"

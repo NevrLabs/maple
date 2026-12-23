@@ -32,6 +32,7 @@ import { RetentionService } from "./services/retention/RetentionService"
 import { SelfHostedLoginRateLimiter } from "./services/auth/SelfHostedLoginRateLimiter"
 import { SignalPresenceService } from "./services/org/SignalPresenceService"
 import { SourceUsageService } from "./services/org/SourceUsageService"
+import { OrgModelProviderService } from "./services/org/OrgModelProviderService"
 import { SourcesService } from "./services/org/SourcesService"
 import { StripeClient } from "./services/billing/stripe-http"
 import { TelemetryReadService } from "./services/warehouse/TelemetryReadService"
@@ -50,6 +51,7 @@ export const CoreServicesLive = Layer.mergeAll(
 	OrgIngestKeysService.layer,
 	SourcesService.layer,
 	SourceUsageService.layer,
+	OrgModelProviderService.layer,
 	OrgClickHouseRuntimeConfig.layer,
 	OrgClickHouseSettingsService.layer,
 	OrganizationService.layer,
