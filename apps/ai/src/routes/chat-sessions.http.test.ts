@@ -427,6 +427,7 @@ describe("ChatSessionsRouter", () => {
 			for (const role of ["org:member", "org:admin"] as const) {
 				const mayStopProbe = role === "org:admin"
 				const testDb = freshDb()
+				yield* seedInvestigation(testDb)
 				yield* withHandler(
 					testDb,
 					[],
