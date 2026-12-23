@@ -5,7 +5,7 @@
 import { MAPLE_NATIVE_SESSION_ID_ATTR } from "@maple/domain/gen-ai"
 import { InvestigationTransitionError } from "@maple/domain/http"
 import { InvestigationId } from "@maple/primitives"
-import { Effect, String as Str } from "effect"
+import { Effect, Schema, String as Str } from "effect"
 import { assert, describe, it } from "vitest"
 import { MapleToolFailure } from "../mcp/tools/llm-tools"
 import { type CompletionRun, SUBMIT_DIAGNOSIS } from "./completion"
