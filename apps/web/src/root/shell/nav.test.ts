@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest"
 import { type NavFlags, navGroups, navPreview, partitionSubItems } from "./nav"
-import { canReadSmartAlerts, hasSmartAlerts } from "./state"
+import { canReadSmartAlerts, hasSmartAlerts, shellNavGroups } from "./state"
 import { Array as Arr, Option } from "effect"
 
 const OFF: NavFlags = { security: false, alertFlows: false }
@@ -170,8 +170,8 @@ describe("canReadSmartAlerts", () => {
 		expect(canReadSmartAlerts(viewer(["billing:manage"]), true)).toBe(false)
 		expect(canReadSmartAlerts({ maybeGrants: Option.none() }, true)).toBe(false)
 		expect(canReadSmartAlerts(null, true)).toBe(false)
-		// Self-hosted holds every permission.
-		expect(canReadSmartAlerts(null, false)).toBe(true)
+		// NevrLabs selfhost (PATCHES #41): no scoring worker runs on the self-hosted deployment.
+		expect(canReadSmartAlerts(null, false)).toBe(false)
 	})
 
 	test("runs only for an org the AI card gate lets through", () => {
@@ -180,6 +180,16 @@ describe("canReadSmartAlerts", () => {
 		expect(hasSmartAlerts(reader, "trial", true)).toBe(false)
 		expect(hasSmartAlerts(reader, "no_plan", true)).toBe(false)
 		expect(hasSmartAlerts(viewer(["billing:manage"]), null, true)).toBe(false)
-		expect(hasSmartAlerts(null, null, false)).toBe(true)
+		expect(hasSmartAlerts(null, null, false)).toBe(false)
+	})
+})
+
+describe("shellNavGroups on the self-hosted deployment (PATCHES #41)", () => {
+	test("never offers Maple AI Alerts: no scoring worker runs there", () => {
+		const rules = Arr.findFirst(
+			Arr.flatMap(shellNavGroups(null), (group) => group.items),
+			(item) => item.title === "Alerts",
+		).pipe(Option.flatMap((item) => Arr.findFirst(item.subItems ?? [], (sub) => sub.href === "/alerts/rules")))
+		expect(Option.getOrUndefined(rules)?.views).toBeUndefined()
 	})
 })
