@@ -89,7 +89,9 @@ jobs:
               run: |
                   set -e
                   bun run --cwd packages/domain test src/status-page.test.ts
-                  bun run --cwd packages/status-page test
+                  # Upstream added a Chromium project (the pages' inline scripts) in the run-29 range; the
+                  # fork's tier cases are node tests, and the runner has no browser installed.
+                  bun run --cwd packages/status-page test --project node
                   bun run --cwd packages/backend-alerting test src/services/alerts/AlertsService.uptime.test.ts src/services/alerts/AlertsService.claim-fence.test.ts src/services/status-pages src/services/uptime/UptimeMonitorsService.test.ts
 
             # Run 29: the pass fence (#38), the chat runtime (#36, #38) and the audit's grants (#37) met
