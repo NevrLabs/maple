@@ -30,6 +30,7 @@ import {
 	type OidcSigner,
 	makeOidcSigner,
 } from "@maple/backend-platform/oidc-signer"
+import { modelOidcKey } from "./model-provider-choice"
 
 const decodeIso = Schema.decodeUnknownSync(IsoDateTimeString)
 
@@ -112,10 +113,11 @@ export class OrgModelProviderService extends Context.Service<
 				}),
 			)
 
+		const oidcKey = yield* modelOidcKey
 		const signer = (
 			issuer: string,
 		): Effect.Effect<Option.Option<OidcSigner>, ModelProviderFederationUnavailableError> =>
-			Option.match(env.MAPLE_AWS_OIDC_SIGNING_KEY, {
+			Option.match(oidcKey, {
 				onNone: () => Effect.succeedNone,
 				onSome: (key) =>
 					makeOidcSigner(issuer, MODEL_OIDC_AUDIENCE, key, MODEL_TOKEN_SECONDS).pipe(
@@ -132,7 +134,7 @@ export class OrgModelProviderService extends Context.Service<
 
 		// The issuer and audience are the deployment's public contract, so the page can hand them out
 		// before the org has saved anything; absent only when this deployment cannot sign at all.
-		const deploymentOidc = Option.isSome(env.MAPLE_AWS_OIDC_SIGNING_KEY)
+		const deploymentOidc = Option.isSome(oidcKey)
 			? {
 					issuer: modelOidcIssuer(env.MAPLE_API_BASE_URL),
 					audience: MODEL_OIDC_AUDIENCE,

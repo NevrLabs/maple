@@ -1,6 +1,8 @@
 import { Clock, Effect, Number as Num, Option, Redacted, Schedule, Schema } from "effect"
 import type { PrReviewFailureReason } from "@maple/domain/http"
 import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
+import { optionalRedacted } from "@maple/infra/config-helpers"
+import { readOptionalConfig } from "@maple/backend-platform/config-read"
 import { type ModelFederation, ModelProvider } from "@maple/domain/model-provider"
 import { MODEL_TOKEN_SECONDS, makeOidcSigner, type OidcSigner } from "@maple/backend-platform/oidc-signer"
 import { type ModelFederationExchangeError, liveExchange } from "./model-federation"
@@ -100,6 +102,9 @@ export const renewingCredential = (
 				return renewed({ credential: next?.credential, since: at })
 			})
 	})
+
+/** The deployment's signing key for model tokens; unset where the deployment cannot federate. */
+export const modelOidcKey = readOptionalConfig(optionalRedacted("MAPLE_AWS_OIDC_SIGNING_KEY"))
 
 /** The two env values federation needs, read off a raw env record. */
 export interface ModelOidcEnv {

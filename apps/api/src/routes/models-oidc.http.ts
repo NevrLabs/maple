@@ -1,7 +1,7 @@
 import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
 import { Effect, Option } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
-import { Env } from "@maple/backend-platform/Env"
+import { readAwsOidcConfig } from "@maple/backend-integrations/aws/config"
 import { makeOidcSigner, type OidcSigner, oidcDiscovery } from "@maple/backend-integrations/aws/oidc"
 
 /**
@@ -17,10 +17,10 @@ const PUBLIC_CACHE = { "cache-control": "public, max-age=300" }
 
 export const ModelsOidcRouter = HttpRouter.use((router) =>
 	Effect.gen(function* () {
-		const env = yield* Env
-		const issuer = modelOidcIssuer(env.MAPLE_API_BASE_URL)
+		const awsConfig = yield* readAwsOidcConfig
+		const issuer = modelOidcIssuer(awsConfig.MAPLE_API_BASE_URL)
 		// No key, or one that does not load: the issuer is absent, as a verifier sees it.
-		const signer = yield* Option.match(env.MAPLE_AWS_OIDC_SIGNING_KEY, {
+		const signer = yield* Option.match(awsConfig.MAPLE_AWS_OIDC_SIGNING_KEY, {
 			onNone: () => Effect.succeedNone,
 			onSome: (key) =>
 				makeOidcSigner(issuer, MODEL_OIDC_AUDIENCE, key).pipe(
