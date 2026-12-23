@@ -2990,3 +2990,57 @@ steps). `selfhost` fast-forwarded `ba4016e7d2` → `e9db358d06`. NOT deployed.
   `traces.DeploymentEnv` (`ADD COLUMN`, computed default). Images for this head are not built (`selfhost-images.yml`
   last ran at `c34cde90`), and the fork-side delta since that pin (`1c52911656` with its thirteen follow-ups, then this
   merge) has had no independent review yet. No unanswered hold: CT130's ceilings stand as recorded for run 28.
+
+## Review — 2026-12-23 — runs 29 + 30 fork-side delta before deploy (`e9db358d06`): independent review SHIP
+
+Owner's decision 2026-12-23 ("Prepare only: independent review → images → UI before/after screenshots, no live
+change; you decide on the screenshots"): review and images, no cutover. Model `hermes` / `dv/swe-2-1` (SWE-2.1; the
+`acpRegistry_devin` instance listed no model at dispatch), read-only, the public fork cloned by URL at the exact
+commits; brief = the fork-side delta since `c34cde90` (merge `1c52911656`'s 138 hand-resolved hunks, the thirteen
+follow-ups, merge `e9db358d06`), upstream's own commits marked proven. One round, completed.
+
+**Verdict: SHIP** — no blocker, no should-fix, two nits; the candidate did not move.
+
+- nit — `apps/web/src/pages/service-map/ServiceMapPage.ts:199` keys `grantsOf` off `isClerkAuthEnabled`
+  (`!isClerkAuthEnabled ? Policy.allPermissions : …`) instead of the fork's viewer rule, so a viewer session sees the
+  `service_map:edit` customize controls on that page; the writes themselves are refused at the gate (deny-default for
+  non-GET). Present at `c34cde90` too (line 189 there), so not this range's regression. Known and left before a
+  deploy; candidate for its own patch: thread the `requiresSession` flag into that page's `grantsOf` as the sibling
+  pages do.
+- nit — commit `ae71a80737`'s message quotes the lock as `sha256 4f6264af…`; the blob is `4f62e644…` (verified: the
+  blob at that commit and at `e9db358d06` hash identically). Text only; history left as is.
+- Verified by the reviewer and re-checked here: the fork glue (`gate.ts`, `session.ts`, `workers.ts`, `api.ts`)
+  byte-identical across the merge and the other glue differing only in import specifiers; #16, #37, #38 and #33
+  survive; every dynamic import in the glue resolves; the ports the selfhost omits are all consumed optionally; no new
+  required config read in the range (`Env.ts` 35 → 15 `MAPLE_*` keys); the session HKDF derivation unchanged; the lane
+  diff since `c34` is exactly `ai_outbox_wake`; the trigger unions unchanged; the migrations additive as recorded
+  below; 0088's column is `requiredForIngest: false`, so the unbumped ingest cannot skew; the snapshot chain ids exact;
+  the route table 767 rows, duplicate-free; no secrets in the range's added text.
+- Objections it raised: not all 138 files read hunk by hunk (priority patches verified semantically, the glue diffed
+  whole); `workers.ts` passes `undefined as any` for `chatSessions` and relies on default-parameter positions —
+  byte-identical to `c34`, the signatures unmoved, type-only.
+- Its note on the public repo: the deploy entries name the targets by name (the fork's standing convention).
+
+## Images — 2026-12-23T03:04Z — `e9db358d06` published in both flavors; not deployed
+
+`selfhost-images.yml` dispatched twice for source `e9db358d06` (the gated head; the docs commits on top change no
+image). The selfhost image is rebuilt per run, so each flavor's run has its own `maple-selfhost` index digest — pin
+per target from its own run. The tag `maple-selfhost:e9db358d` now resolves to the noovoleum run's list (pushed
+last); the pins are by index digest, not by tag.
+
+- homelab, run [51234160179](https://github.com/NevrLabs/maple/actions/runs/51234160179) — every build job and
+  manifest green; the run's conclusion is `failure` only because `smoke arm64` asserts the noovoleum bundle
+  (`grep -lF "Noovoleum SSO"`, the `10.100.1.68:3474` ingest URL) while only the image tag follows `$FLAVOR`.
+  `nginx -t` passed before it, the same selfhost image passed the noovoleum smoke, and the web build job's own
+  sign-in-button and homelab-URL guard passed. Index digests:
+  `maple-selfhost:e9db358d@sha256:a91c5b8ce90e398dc604986d638301ec961829dc60f1f6fbb6efbc0d21445685`,
+  `maple-web:e9db358d-homelab@sha256:1c811b45660fc16cbcd02cb81a25d29b56f0fdc1297fd0ecda0d2af947cd782d`
+  (also built, not to be pinned: `maple-ingest:e9db358d@sha256:275486493ce075d3845c3b0ea468172157a7d673797f3293680300954d84e206`,
+  `maple-otel-collector-selfhost:e9db358d@sha256:7ec32060707b702253a05df4d7dd5e1d3690e1fdda4a698c643244a5e3ec4b18`).
+- noovoleum, run [51234165279](https://github.com/NevrLabs/maple/actions/runs/51234165279) — green including
+  `smoke arm64`. Index digests:
+  `maple-selfhost:e9db358d@sha256:5107a73eef5122891ff0cefb042ffea51790223e3473b608579e5bb6a10bc30d`,
+  `maple-web:e9db358d-noovoleum@sha256:7afd7ef052d3350a365d722baacb4edd0003f9cbba848c2680d940f0294a745f`.
+- Leftover: the smoke's flavor-specific greps (a fork-only workflow fix; it moves nothing until the next image run).
+- The rendered UI acceptance the owner asked for has no builder at this hour (MacBook and fxcompute unreachable, no
+  docker on the control host, talos 97% full); its route waits for the owner's answer.
