@@ -5,7 +5,6 @@ import { CreateSourceRequest, OrgId, UpdateSourceRequest, UserId } from "@maple/
 
 import { hashIngestKey } from "@maple/backend-platform/credential-tokens"
 import { EnvTestLive } from "@maple/backend-testing/env-test-support"
-import { Env } from "@maple/backend-platform/Env"
 import { useFreshTestDb, executeSql, queryFirstRow, type TestDb } from "@maple/backend-testing/test-pglite"
 import { SourcesService } from "./SourcesService"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
@@ -38,7 +37,7 @@ const makeLayerWithWarehouse = (testDb: TestDb, warehouse: Layer.Layer<Warehouse
 	Layer.effect(SourcesService, SourcesService.make).pipe(
 		Layer.provide(warehouse),
 		Layer.provide(testDb.layer),
-		Layer.provide(Env.layer),
+		Layer.provide(EnvTestLive),
 		Layer.provide(config),
 	)
 
