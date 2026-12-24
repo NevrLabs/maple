@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import {Effect, Record as Rec, Array as Arr, String as Str, DateTime} from "effect"
+import {Effect, Record as Rec, Array as Arr, String as Str} from "effect"
 import { compile, compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { compileUnionUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import {

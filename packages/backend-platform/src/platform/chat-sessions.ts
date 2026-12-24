@@ -5,7 +5,7 @@
  */
 import { chatSessionClient, type ChatSessionRpc } from "@maple/domain/chat-session-stub"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
-import { Config, Context, Effect, Layer, Option } from "effect"
+import { Config, Effect, Layer, Option } from "effect"
 import { ChatSessions } from "./bindings"
 
 /** The namespace client alchemy hands out, as far as the port reads it. */

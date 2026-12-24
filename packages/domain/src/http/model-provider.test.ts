@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest"
 import { type CalledEndpoint, decideEndpointAccess, handlerPermissions } from "./endpoint-access"
 import { ModelProviderApiGroup } from "./model-provider"
 
-const write = {
+const write: CalledEndpoint = {
 	group: ModelProviderApiGroup,
 	endpoint: { method: "PUT", annotations: Context.empty() },
-} as unknown as CalledEndpoint
+}
 
 /** An unmarked endpoint is refused at the edge whoever calls it: the bug this pins. */
 describe("model provider endpoint marking", () => {

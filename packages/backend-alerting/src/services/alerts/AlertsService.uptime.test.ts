@@ -2,7 +2,7 @@
 // BOUNDARY: Test doubles preserve opaque values so the consuming boundary can be exercised.
 import { AlertValidationError } from "@maple/domain/http"
 import { afterEach, assert, describe, it } from "@effect/vitest"
-import {Clock, Effect, Array as Arr, Option, Duration} from "effect"
+import {Clock, Effect, Array as Arr, Option, Duration, String as Str} from "effect"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import { TestClock } from "effect/testing"
 import { type AlertDestinationId, AlertRuleUpsertRequest, OrgId } from "@maple/domain/http"
@@ -249,7 +249,7 @@ describe("AlertsService uptime rules", () => {
 				config: httpMonitorConfig,
 				status: "down",
 			})
-			const pageId = crypto.randomUUID()
+			const pageId = SecureRandom.uuidV4Unsafe()
 			yield* Effect.promise(() =>
 				executeSql(
 					testDb,
@@ -267,7 +267,7 @@ describe("AlertsService uptime rules", () => {
 						testDb,
 						`INSERT INTO status_page_components (id, org_id, page_id, name, group_name, monitor_id, created_at, updated_at)
 						 VALUES ($1, $2, $3, $4, $5, $6, now(), now())`,
-						[crypto.randomUUID(), orgId, pageId, name, group, monitorId],
+						[SecureRandom.uuidV4Unsafe(), orgId, pageId, name, group, monitorId],
 					),
 				)
 			}
@@ -294,7 +294,7 @@ describe("AlertsService uptime rules", () => {
 				seedUptimeMonitor(testDb, {
 					orgId,
 					name,
-					serviceName: name.toLowerCase(),
+					serviceName: Str.toLowerCase(name),
 					destinationIds: [],
 					config: httpMonitorConfig,
 					status: "down",
@@ -305,9 +305,10 @@ describe("AlertsService uptime rules", () => {
 			yield* seed("Printer", "info")
 
 			yield* alerts.runSchedulerTick()
-			const open = (yield* alerts.listIncidents(orgId)).incidents.filter((i) => i.status === "open")
+			const before = (yield* alerts.listIncidents(orgId)).incidents
+			const open = Arr.filter(before, (i) => i.status === "open")
 			assert.deepStrictEqual(
-				open.map((incident) => [incident.ruleName, incident.severity]),
+				Arr.map(open, (incident) => [incident.ruleName, incident.severity]),
 				[["Postgres", "critical"]],
 			)
 
@@ -319,7 +320,7 @@ describe("AlertsService uptime rules", () => {
 			yield* alerts.runSchedulerTick()
 			const after = (yield* alerts.listIncidents(orgId)).incidents
 			assert.deepStrictEqual(
-				after.map((incident) => [incident.ruleName, incident.status]),
+				Arr.map(after, (incident) => [incident.ruleName, incident.status]),
 				[["Postgres", "resolved"]],
 			)
 		}).pipe(Effect.provide(makeLayer(testDb, makeWarehouseStub({}))))
