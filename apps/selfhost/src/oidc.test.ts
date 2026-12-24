@@ -228,14 +228,11 @@ describe("handleOidc", () => {
 		const cookie = `maple_oidc_flow=${sealFlow(flowState, "k")}`
 		const nowS = DateTime.toEpochSeconds(DateTime.nowUnsafe())
 		const idToken = sign(good({ iat: nowS - 5, exp: nowS + 300, ...idClaims }))
-		const tokenFetcher = async (
-			url: string,
-			init?: { body?: URLSearchParams; headers?: Record<string, string> },
-		) => {
+		const tokenFetcher = async (url: string, init?: RequestInit) => {
 			if (url.endsWith("/oauth/v2/token")) {
-				const body = new URLSearchParams(init?.body ?? "")
+				const body = init?.body instanceof URLSearchParams ? init.body : new URLSearchParams()
 				expect(body.get("code_verifier")).toBe("ver")
-				expect(String(init?.headers?.authorization)).toStartWith("Basic ")
+				expect(new Headers(init?.headers).get("authorization") ?? "").toStartWith("Basic ")
 				return Response.json({ id_token: idToken })
 			}
 			if (url.endsWith("/oauth/v2/keys")) return Response.json({ keys: [jwk] })

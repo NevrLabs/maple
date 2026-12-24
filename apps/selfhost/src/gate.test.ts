@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
+import { createHmac } from "node:crypto"
 import { DateTime } from "effect"
 import { gate } from "./gate"
 import { allRoutes, isViewerReadEndpoint, matchRoute, PUBLIC_GROUPS, VIEWER_READ_ENDPOINTS, VIEWER_READ_GROUPS, viewerMay } from "./route-policy"
-import { mintSession, readSession, renewSession, type SessionClaims, signSession } from "./session"
+import { mintSession, readSession, renewSession, signSession } from "./session"
 import { makeUsersStore, memorySql } from "./users"
 
 // NevrLabs selfhost: viewer read-only enforcement, instant revoke, and the Members API (PATCHES #5).
@@ -101,7 +102,9 @@ describe("gate", () => {
 		const cfg = { secret: SECRET, users: store() }
 		const base = { sub: "oidc:v1", org_id: "default", authMode: "self_hosted", iat: now(), exp: now() + 3600 }
 		for (const claims of [base, { ...base, roles: "org:member" }, { ...base, roles: ["org:member"], name: 1 }]) {
-			const token = signSession(claims as unknown as SessionClaims, SECRET)
+			// Signed by hand: `signSession` only takes claims that decode.
+			const data = [{ alg: "HS256" }, claims].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".")
+			const token = `${data}.${createHmac("sha256", SECRET).update(data).digest("base64url")}`
 			expect((await gate(req("POST", "/v2/dashboards", token), cfg))?.status).toBe(401)
 		}
 	})
