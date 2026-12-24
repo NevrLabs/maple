@@ -54,11 +54,9 @@ const list = async (db: Db, prefix: string, limit: number, cursor?: string): Pro
 		ORDER BY key LIMIT ${limit + 1}`) as Array<{ key: string }>
 	const page = rows.slice(0, limit)
 	const complete = rows.length <= limit
-	return {
-		keys: page.map((row) => ({ name: row.key })),
-		list_complete: complete,
-		...(complete || page.length === 0 ? {} : { cursor: page[page.length - 1]!.key }),
-	}
+	const last = page[page.length - 1]
+	const base = { keys: page.map((row) => ({ name: row.key })), list_complete: complete }
+	return complete || page.length === 0 ? base : { ...base, cursor: last.key }
 }
 
 /** The KV namespace + bucket `StatusPageStore.fromBindings` wants, over Postgres. */
