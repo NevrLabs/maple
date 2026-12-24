@@ -11,7 +11,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { ChatSessions } from "@maple/backend-platform/bindings"
 import { chatSessionClient, type ChatSessionRpc } from "@maple/domain/chat-session-stub"
-import { Array as Arr, Effect, Layer, Option } from "effect"
+import { Array as Arr, Effect, Layer, Number as Num, Option } from "effect"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -78,12 +78,13 @@ const buildSession = (options: ChatSessionsOptions, ctx: ReturnType<typeof openS
 const activate = (options: ChatSessionsOptions, sessionId: string, remove: () => void) => {
 	let users = 0
 	const release = () => {
-		if (--users !== 0) return
+		users = Num.decrement(users)
+		if (users !== 0) return
 		remove()
 		ctx.close()
 	}
 	const waitUntil = (work: Promise<unknown>) => {
-		users++
+		users = Num.increment(users)
 		void work.then(release, release)
 	}
 	const ctx = openSessionCtx({
@@ -97,7 +98,7 @@ const activate = (options: ChatSessionsOptions, sessionId: string, remove: () =>
 	return {
 		ready,
 		retain: () => {
-			users++
+			users = Num.increment(users)
 		},
 		release,
 	}

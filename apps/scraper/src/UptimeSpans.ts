@@ -3,6 +3,8 @@ import {
 	BigInt as Big,
 	DateTime,
 	Array as Arr,
+	Config,
+	Effect,
 	Option,
 	Record as Rec,
 	String as Str,
@@ -67,7 +69,7 @@ const SCOPE = { name: UPTIME_SERVICE_NAME, version: "1.0" } as const
 
 /** NevrLabs selfhost (PATCHES #8): opt-in target spans + environment on check spans. Off = upstream. */
 const TARGET_SPANS =
-	typeof process !== "undefined" && process.env?.MAPLE_SELFHOST_UPTIME_TARGET_SPANS === "1"
+	Effect.runSync(Config.String("MAPLE_SELFHOST_UPTIME_TARGET_SPANS").pipe(Config.withDefault(""))) === "1"
 
 const anyValue = (value: string | number | boolean): OtlpAnyValue => {
 	if (typeof value === "string") return { stringValue: value }

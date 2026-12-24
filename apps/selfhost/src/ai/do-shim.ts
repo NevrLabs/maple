@@ -8,6 +8,7 @@
  * session's SQL is written as if it owned the database (`SELECT ... FROM session`, no namespace).
  */
 import { Database } from "bun:sqlite"
+import { DateTime, Number as Num } from "effect"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
@@ -94,7 +95,10 @@ export const openSessionCtx = (options: {
 			sql: { exec: execOf(db) },
 			setAlarm: async (at) => {
 				clearTimeout(alarm)
-				alarm = setTimeout(options.onAlarm, Math.max(0, at - Date.now()))
+				alarm = setTimeout(
+					options.onAlarm,
+					Num.ReducerMax.combine(0, Num.subtract(at, DateTime.nowUnsafe().epochMilliseconds)),
+				)
 			},
 			deleteAlarm: async () => {
 				clearTimeout(alarm)

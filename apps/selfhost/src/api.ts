@@ -34,7 +34,7 @@ const aiBaseUrl = env.MAPLE_AI_URL
 const sessions = chatSessionsLayer({
 	dir: typeof env.MAPLE_CHAT_SESSIONS_DIR === "string" ? env.MAPLE_CHAT_SESSIONS_DIR : "data/chat-sessions",
 	env,
-	clients: selfhostAiClients(),
+	clients: selfhostAiClients,
 })
 const aiFetcher =
 	typeof aiBaseUrl === "string" && aiBaseUrl !== ""

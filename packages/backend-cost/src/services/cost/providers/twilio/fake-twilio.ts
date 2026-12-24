@@ -1,7 +1,7 @@
 // A fake Twilio for tests: the account resource and the daily usage records answered from a mutable
 // world, with every API call recorded. Like the real API it filters records by date, pages them by
 // `Page`, and names the next page until the last.
-import { Layer, Array as Arr, String as Str } from "effect"
+import { Layer, Array as Arr, Number as Num, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend-platform/Env"
 import type { TestDb } from "@maple/backend-testing/test-pglite"
@@ -62,7 +62,7 @@ const wireOf = (record: FakeRecord) => ({
 	count: `${record.count ?? 1}`,
 	count_unit: record.countUnit ?? "messages",
 	// Usage records carry a charge as a positive price (Message/Call resources are the negative ones).
-	price: (record.cents / 100).toFixed(4),
+	price: Num.divideUnsafe(record.cents, 100).toFixed(4),
 	price_unit: record.priceUnit ?? "usd",
 	as_of: null,
 })
@@ -89,14 +89,14 @@ const fetchStub =
 		if (typeof world.records === "string") return new Response(world.records, { status: 200 })
 		const startDate = url.searchParams.get("StartDate") ?? ""
 		const endDate = url.searchParams.get("EndDate") ?? ""
-		const size = Math.min(world.pageSize, Number(url.searchParams.get("PageSize") ?? "500"))
+		const size = Num.ReducerMin.combine(world.pageSize, Number(url.searchParams.get("PageSize") ?? "500"))
 		const page = Number(url.searchParams.get("Page") ?? "0")
 		const held = Arr.filter(world.records, (record) => record.day >= startDate && record.day <= endDate)
-		const slice = Arr.take(Arr.drop(held, page * size), size)
-		const more = (page + 1) * size < held.length
+		const slice = Arr.take(Arr.drop(held, Num.multiply(page, size)), size)
+		const more = Num.multiply(Num.increment(page), size) < held.length
 		return Response.json({
 			usage_records: Arr.map(slice, wireOf),
-			next_page_uri: more ? `${url.pathname}?Page=${page + 1}` : null,
+			next_page_uri: more ? `${url.pathname}?Page=${Num.increment(page)}` : null,
 		})
 	}
 

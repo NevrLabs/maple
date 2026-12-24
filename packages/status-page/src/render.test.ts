@@ -707,9 +707,10 @@ describe("informational tier", () => {
 		)
 		expect(heroOf(html)).toContain("We're fully operational")
 		expect(heroOf(html)).not.toContain("Jellyfin")
-		expect(html.split(`class="tier-head"`)).toHaveLength(2)
-		expect(html.indexOf("Postgres")).toBeLessThan(html.indexOf(`class="tier-head"`))
-		expect(html.indexOf(`class="tier-head"`)).toBeLessThan(html.indexOf("Jellyfin"))
+		expect(Str.split(`class="tier-head"`)(html)).toHaveLength(2)
+		const at = (needle: string) => Option.getOrElse(Str.indexOf(needle)(html), () => -1)
+		expect(at("Postgres")).toBeLessThan(at(`class="tier-head"`))
+		expect(at(`class="tier-head"`)).toBeLessThan(at("Jellyfin"))
 	})
 	it("shows a degraded icon and below-100% uptime when today's checks failed", () => {
 		const days = makeDays(FIXTURE_NOW, { 89: "degraded" })
