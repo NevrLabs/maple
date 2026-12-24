@@ -332,21 +332,17 @@ const barCell = <M>(h: Html.H<M>, fraction: number | null, detail?: string) =>
 	HStack(h, { className: cn("h-4", GUEST_COLS.bar) })
 		.attrs({ title: detail })
 		.children(
-			...(fraction === null
-				? [
-						Typography(h, {
-							size: "2xs",
-							tone: "faint",
-							mono: true,
-							className: "leading-none",
-						}).children("—"),
-					]
-				: [
-						MeterRows(h, [{ label: "", fraction: fraction < 0.0001 ? 0 : fraction }], {
-							hideLabels: true,
-							className: "w-full",
-						}),
-					]),
+			fraction === null
+				? Typography(h, {
+						size: "2xs",
+						tone: "faint",
+						mono: true,
+						className: "leading-none",
+					}).children("—")
+				: MeterRows(h, [{ label: "", fraction: fraction < 0.0001 ? 0 : fraction }], {
+						hideLabels: true,
+						className: "w-full",
+					}),
 		)
 
 const guestHead = <M>(h: Html.H<M>): ReadonlyArray<View.Content<M>> => [
