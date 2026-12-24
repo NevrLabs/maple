@@ -1333,6 +1333,17 @@ then `/health` shows the lane; cost sync and Cloudflare analytics rows keep arri
 **Retire:** delete `cluster-bridge.ts`, its test, and in `workers.ts` the two seed arguments and the bridge's
 schedule entries when upstream ships a non-Cloudflare runner (none planned as of 2026-12-20).
 
+## #42 — Chart tooltips keep a long series name inside the card (upstream issue #3695)
+
+**Why:** the bucket tooltip's grid had an implicit column, which grows to the longest unbroken label, so `truncate`
+never applied: a long cost or service name pushed the value, badge and summary outside the 20rem card. The pie
+tooltip had no truncation at all. Upstream carries the same code.
+
+**Change:** `packages/views/src/kit/charts/BucketTooltip.ts` (`grid-cols-1` on both grids, the row's label and value
+stack may shrink) and `PieChart.ts` (the slice name truncates, the swatch and category count keep their size).
+
+**Rollback:** classes only; revert the commit. **Retire:** take upstream's version once it fixes MapleTechLabs/maple#3695.
+
 ## Noovoleum images
 
 **Why:** the Noovoleum host `clickhouse-monitoring-prod-1` is arm64; `apps/selfhost/dev/build-images.sh` builds
