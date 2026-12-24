@@ -1,0 +1,47 @@
+name: tmp lint lane
+# TEMPORARY, removed before merge: apps/selfhost has no typecheck script, so compare its compiler errors on
+# the base and on this branch, and run its suites plus the ones that are red on this PR against the base.
+on:
+    push:
+        branches: [fix/selfhost-effect-lint]
+permissions:
+    contents: read
+jobs:
+    check:
+        name: check (${{ matrix.name }})
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { name: base, ref: selfhost }
+                    - { name: head, ref: fix/selfhost-effect-lint }
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              with:
+                  ref: ${{ matrix.ref }}
+            - uses: ./.github/actions/setup
+            - run: bun turbo build --filter=@maple-dev/effect-sdk --filter=@maple-dev/alchemy --filter=@maple-dev/browser --concurrency=3
+            - name: Typecheck apps/selfhost
+              if: ${{ !cancelled() }}
+              run: |
+                  cp apps/alerting/tsconfig.json apps/selfhost/tsconfig.json
+                  cd apps/selfhost
+                  sed -i 's/"types": \[[^]]*\]/"types": ["node", "bun", "@cloudflare\/workers-types"]/' tsconfig.json
+                  ../../node_modules/.bin/tsrs --noEmit --pretty false > /tmp/ts.txt 2>&1 || true
+                  grep -E 'TS[0-9]+' /tmp/ts.txt | sed 's/^/TSC /' || true
+                  echo "TSCOUNT $(grep -cE 'error TS[0-9]+' /tmp/ts.txt)"
+                  rm tsconfig.json
+            - name: Selfhost suite
+              if: ${{ !cancelled() }}
+              run: bun test apps/selfhost/src
+            - name: Bundle selfhost entry points
+              if: ${{ !cancelled() }}
+              run: OUT="$RUNNER_TEMP/maple-build" bash apps/selfhost/dev/build-images.sh bundles
+            - name: Suites red on the PR, for comparison
+              if: ${{ !cancelled() }}
+              run: |
+                  (cd packages/query-engine && bunx vitest run src/benchmark/catalog.test.ts src/ch/queries/service-map.test.ts) || true
+                  (cd apps/ai && bunx vitest run src/mcp/tools/__tests__/service-activity-tools.test.ts) || true
+                  (cd apps/api && bunx vitest run src/routes/v2/telemetry.http.test.ts) || true
