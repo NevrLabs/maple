@@ -5,6 +5,7 @@
  * every migration statement is `IF NOT EXISTS` and progress is tracked in
  * `_maple_schema_migrations`, so a crashed run is simply re-applied.
  */
+import { EdgeCacheServiceLive } from "@maple/backend-platform/CacheBackendLive"
 import { DatabasePgLive } from "@maple/backend-platform/DatabasePgLive"
 import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-scope"
 import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
@@ -52,10 +53,10 @@ export const runSchemaApplyInline = (orgId: string, runId: string, env: Record<s
 		withPgConnectionScope(runClickHouseSchemaApply({ orgId, runId })).pipe(
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- this function is the entry point: the workflow body has no other caller.
 			Effect.provide(
-				Layer.mergeAll(DatabasePgLive, workerEnvLayer(env), FetchHttpClient.layer, InlineWorkflowStep).pipe(
+				Layer.mergeAll(DatabasePgLive, EdgeCacheServiceLive, workerEnvLayer(env), FetchHttpClient.layer, InlineWorkflowStep).pipe(
 					Layer.provideMerge(layerMapleDbConnection(env)),
 				),
 			),
 			Effect.tap((r) => Effect.logInfo("selfhost: schema apply finished", r)),
-		) as Effect.Effect<unknown, unknown>,
+		),
 	).then(() => undefined)
