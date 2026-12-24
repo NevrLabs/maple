@@ -1,3 +1,4 @@
+import { Array as Arr, Option, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { countDead, LIVENESS_SQL, livenessState, toLiveness, withoutDead } from "./liveness"
 import type { ServiceRow } from "./list-data"
@@ -21,6 +22,10 @@ const row = (serviceName: string): ServiceRow => ({
 	spanCount: 1,
 })
 
+/** The query's legs that read `from` (a table and its alias). */
+const legsOn = (from: string) =>
+	Arr.filter(Str.split(LIVENESS_SQL, "UNION ALL"), (leg) => Str.includes(leg, `FROM ${from}\n`))
+
 describe("service liveness (PATCHES #14)", () => {
 	it("alive under 15 min, stale under 24 h, dead after or never seen", () => {
 		expect(livenessState(NOW - 14 * MIN, NOW)).toBe("alive")
@@ -33,7 +38,7 @@ describe("service liveness (PATCHES #14)", () => {
 	it("hides dead rows unless asked, and hides nothing while liveness is unknown", () => {
 		const rows = [row("zitadel"), row("odoo"), row("crucix")]
 		const liveness = { zitadel: NOW - MIN, crucix: NOW - 2 * 60 * MIN }
-		expect(withoutDead(rows, liveness, NOW, false).map((r) => r.serviceName)).toEqual([
+		expect(Arr.map(withoutDead(rows, liveness, NOW, false), (r) => r.serviceName)).toEqual([
 			"zitadel",
 			"crucix",
 		])
@@ -56,27 +61,37 @@ describe("service liveness (PATCHES #14)", () => {
 	})
 
 	it("a failed uptime probe never counts as a sign of life, and workload-state gauges are ignored", () => {
-		expect(LIVENESS_SQL.match(/SpanAttributes\['maple\.uptime\.ok'\] = 'true'/g)).toHaveLength(2)
-		expect(LIVENESS_SQL).toContain("$__orgFilter(t)")
+		expect(
+			Option.getOrNull(Str.match(LIVENESS_SQL, /SpanAttributes\['maple\.uptime\.ok'\] = 'true'/g)),
+		).toHaveLength(2)
+		const traceLegs = legsOn("traces t")
+		expect(traceLegs).toHaveLength(2)
+		expect(Arr.filter(traceLegs, (leg) => Str.includes(leg, "$__orgFilter(t)"))).toHaveLength(2)
 		expect(LIVENESS_SQL).toMatch(/k8s\[\.\]\(deployment\|/)
 	})
 
 	it("reads traces at the raw edge and from the hourly rollup behind it", () => {
-		expect(LIVENESS_SQL).toContain("FROM traces_aggregates_hourly a")
-		expect(LIVENESS_SQL).toContain("$__orgFilter(a)")
-		expect(LIVENESS_SQL).toContain("Hour >= $__endTime - INTERVAL 25 HOUR")
-		expect(LIVENESS_SQL).toContain("NOT startsWith(SpanName, 'uptime ')")
-		expect(LIVENESS_SQL).toContain("Timestamp >= $__endTime - INTERVAL 20 MINUTE")
-		expect(LIVENESS_SQL).toContain("least(max(Hour) + INTERVAL 3599 SECOND, $__endTime - INTERVAL 20 MINUTE)")
+		const rollupLegs = legsOn("traces_aggregates_hourly a")
+		expect(rollupLegs).toHaveLength(1)
+		const [rollup] = rollupLegs
+		expect(rollup).toContain("$__orgFilter(a)")
+		expect(rollup).toContain("Hour >= $__endTime - INTERVAL 25 HOUR")
+		expect(rollup).toContain("NOT startsWith(SpanName, 'uptime ')")
+		expect(rollup).toContain("least(max(Hour) + INTERVAL 3599 SECOND, $__endTime - INTERVAL 20 MINUTE)")
+		const [rawEdge] = legsOn("traces t")
+		expect(rawEdge).toContain("Timestamp >= $__endTime - INTERVAL 20 MINUTE")
 	})
 
 	it("does not look the metric and usage rollups back beyond the dead line", () => {
 		expect(LIVENESS_SQL).not.toContain("INTERVAL 30 DAY")
-		expect(LIVENESS_SQL.match(/Hour >= \$__endTime - INTERVAL 25 HOUR/g)).toHaveLength(3)
+		expect(
+			Option.getOrNull(Str.match(LIVENESS_SQL, /Hour >= \$__endTime - INTERVAL 25 HOUR/g)),
+		).toHaveLength(3)
 	})
 
 	it("bounds the logs leg by its partition timestamp", () => {
-		expect(LIVENESS_SQL).toContain(
+		const [logs] = legsOn("logs l")
+		expect(logs).toContain(
 			"AND TimestampTime >= $__endTime - INTERVAL 1 DAY AND TimestampTime <= $__endTime",
 		)
 	})

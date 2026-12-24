@@ -82,7 +82,7 @@ const RADIO_ITEMS = [
 
 /** A card's radio only exists for a listed item, so an unlisted provider is one you cannot pick. */
 const asProvider = (value: string): Provider =>
-	RADIO_ITEMS.find((item) => item.value === value)?.value ?? "managed"
+	Option.getOrUndefined(Arr.findFirst(RADIO_ITEMS, (item) => item.value === value))?.value ?? "managed"
 
 const radioConfig = (selected: Provider): RadioGroupConfig<Msg> => ({
 	value: Option.some(selected),
@@ -326,25 +326,28 @@ const WorkloadIdentityGuide = (
 			}).children(
 				"This deployment has no OIDC signing key, so it cannot mint tokens. Use an API key instead.",
 			)
-		: h.div.class("flex flex-col gap-1.5 rounded-sm border border-border bg-muted/40 p-3").children(
+		: VStack(h, {
+				gap: "1.5",
+				className: "rounded-sm border border-border bg-surface-sunken p-3",
+			}).children(
 				Typography(h, { size: "xs", weight: "medium" }).children(
 					"What the provider, or your endpoint, must trust",
 				),
-				...(
+				...Arr.map(
 					[
 						["Issuer", options.issuer],
 						["Discovery", `${options.issuer}/.well-known/openid-configuration`],
 						["JWKS", `${options.issuer}/jwks.json`],
 						["Audience", options.audience ?? "maple-models"],
 						["Subject", `org:${options.orgId}:${options.provider}:model`],
-					] as ReadonlyArray<readonly [string, string]>
-				).map(([label, value]) =>
-					HStack(h, { gap: "2", as: "span" }).children(
-						Typography(h, { size: "xs", tone: "muted", className: "w-16 shrink-0" }).children(
-							label,
+					] as ReadonlyArray<readonly [string, string]>,
+					([label, value]) =>
+						HStack(h, { gap: "2", as: "span" }).children(
+							Typography(h, { size: "xs", tone: "muted", className: "w-16 shrink-0" }).children(
+								label,
+							),
+							Typography(h, { size: "xs", mono: true, className: "break-all" }).children(value),
 						),
-						Typography(h, { size: "xs", mono: true, className: "break-all" }).children(value),
-					),
 				),
 				Typography(h, {
 					size: "xs",
@@ -398,7 +401,11 @@ const EndpointForm = (h: H, ctx: AiCtx, picked: "openai" | "anthropic" | "custom
 					picked === "anthropic"
 						? ([
 								["federationRuleId", "Federation rule ID", "fdrl_..."],
-								["organizationId", "Organization ID", "the org's UUID in its console"],
+								[
+									"organizationId",
+									"Organization ID",
+									"the organization's UUID in its console",
+								],
 								["serviceAccountId", "Service account ID", "svac_..."],
 								[
 									"workspaceId",

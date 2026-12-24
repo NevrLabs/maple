@@ -1,3 +1,4 @@
+import { String as Str } from "effect"
 import { envUrl } from "./env-url"
 
 /**
@@ -5,7 +6,7 @@ import { envUrl } from "./env-url"
  * runtime, so one web image serves every hostname behind a same-origin proxy.
  */
 const sameOrigin = (url: string): string =>
-	url.startsWith("/") && typeof globalThis.location !== "undefined"
+	Str.startsWith("/")(url) && typeof globalThis.location !== "undefined"
 		? `${globalThis.location.origin}${url}`
 		: url
 

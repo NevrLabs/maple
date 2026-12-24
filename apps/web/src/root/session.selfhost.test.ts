@@ -6,6 +6,7 @@
 import { OrgId } from "@maple/domain"
 import * as Toast from "@maple/views/kit/toast.helpers"
 import { Option } from "effect"
+import { Base64Url } from "effect/encoding"
 import { afterEach, describe, expect, test, vi } from "vitest"
 
 // The shell's favorites listener targets `window` at import; nothing here runs it.
@@ -45,13 +46,9 @@ const signedIn: RootModel = {
 
 /** A stored selfhost session token carrying `roles`: only its payload is read (`identityOfToken`). */
 const signInWithRoles = (roles: ReadonlyArray<string>) => {
-	const payload = btoa(JSON.stringify({ sub: "oidc:ada", roles }))
-		.replaceAll("+", "-")
-		.replaceAll("/", "_")
-		.replaceAll("=", "")
-	const win = new EventTarget() as EventTarget & { sessionStorage: Storage }
-	win.sessionStorage = { getItem: () => `header.${payload}.signature` } as unknown as Storage
-	vi.stubGlobal("window", win)
+	const payload = Base64Url.encode(JSON.stringify({ sub: "oidc:ada", roles }))
+	const sessionStorage = { getItem: () => `header.${payload}.signature` }
+	vi.stubGlobal("window", Object.assign(new EventTarget(), { sessionStorage }))
 }
 
 describe("the root's page context and the selfhost role", () => {

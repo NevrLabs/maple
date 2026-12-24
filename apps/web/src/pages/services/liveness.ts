@@ -3,7 +3,7 @@
 import { RawSqlExecuteRequest } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-client"
 import { Query } from "effect/ui"
-import { Array as Arr, Effect, Schema } from "effect"
+import { Array as Arr, Effect, Number as Num, Option, Record as Rec, Schema } from "effect"
 import { LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../platform/api-clients"
 import type { ServiceRow } from "./list-data"
@@ -58,13 +58,13 @@ export type Liveness = typeof Liveness.Type
 export type LivenessState = "alive" | "stale" | "dead"
 
 /** Alive: data in the last 15 min. Stale: within 24 h. Dead: older, or nothing in the liveness windows. */
-export const ALIVE_MS = 15 * 60_000
-export const STALE_MS = 24 * 60 * 60_000
+export const ALIVE_MS = 900_000
+export const STALE_MS = 86_400_000
 
 export const livenessState = (lastSeenMs: number | undefined, nowMs: number): LivenessState =>
-	lastSeenMs === undefined || !Number.isFinite(lastSeenMs) || nowMs - lastSeenMs > STALE_MS
+	lastSeenMs === undefined || !Number.isFinite(lastSeenMs) || Num.subtract(nowMs, lastSeenMs) > STALE_MS
 		? "dead"
-		: nowMs - lastSeenMs > ALIVE_MS
+		: Num.subtract(nowMs, lastSeenMs) > ALIVE_MS
 			? "stale"
 			: "alive"
 
@@ -74,7 +74,11 @@ export const stateOf = (
 	service: Pick<ServiceRow, "serviceName">,
 	nowMs: number,
 ): LivenessState | undefined =>
-	liveness === undefined ? undefined : livenessState(liveness[service.serviceName], nowMs)
+	Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(liveness), (seen) =>
+			livenessState(seen[service.serviceName], nowMs),
+		),
+	)
 
 /** Rows the table shows: dead ones only when `showDead`. */
 export const withoutDead = (
@@ -97,7 +101,7 @@ export const countDead = (
 		: Arr.filter(services, (service) => stateOf(liveness, service, nowMs) === "dead").length
 
 export const toLiveness = (rows: ReadonlyArray<Readonly<Record<string, unknown>>>): Liveness =>
-	Object.fromEntries(
+	Rec.fromEntries(
 		Arr.flatMap(rows, (row) => {
 			const name = typeof row.service === "string" ? row.service : ""
 			const ms = Number(row.lastSeenMs)
@@ -113,11 +117,11 @@ export const loadLiveness = (nowMs: number) =>
 			payload: new RawSqlExecuteRequest({
 				sql: LIVENESS_SQL,
 				displayType: "table",
-				startTime: formatWarehouseDateTime(nowMs - STALE_MS),
+				startTime: formatWarehouseDateTime(Num.subtract(nowMs, STALE_MS)),
 				endTime: formatWarehouseDateTime(nowMs),
 			}),
 		})
-		return toLiveness(response.data as ReadonlyArray<Readonly<Record<string, unknown>>>)
+		return toLiveness(response.data)
 	}).pipe(Effect.mapError(toLoadFailure))
 /** The page's liveness read, keyed on the window's end so a reload re-reads it. */
 export class ReadServicesLiveness extends Query.Service<ReadServicesLiveness>()(

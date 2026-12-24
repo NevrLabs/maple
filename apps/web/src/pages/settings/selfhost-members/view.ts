@@ -35,14 +35,10 @@ const COLUMN = { role: "w-24", seen: "w-32", idp: "w-44", actions: "w-72" } as c
 
 const labelOf = (user: UserRow): string => user.name ?? user.email ?? user.sub
 
-const hostOf = (url: string | null): string => {
-	if (url === null) return "—"
-	try {
-		return new URL(url).host
-	} catch {
-		return url
-	}
-}
+const parsedHost = Option.liftThrowable((url: string) => new URL(url).host)
+
+const hostOf = (url: string | null): string =>
+	url === null ? "—" : (Option.getOrNull(parsedHost(url)) ?? url)
 
 const ActionButton = (h: H, model: SelfhostMembersModel, user: UserRow, action: UserAction, text: string) =>
 	Button(
@@ -188,7 +184,7 @@ export const selfhostMembersView = (
 					: [
 							HStack(h, { gap: "3", justify: "between", className: "px-4 py-3" }).children(
 								SectionNote(h, failure.message),
-								Button(h, { size: "xs", variant: "outline" }, ["Retry"]).on(
+								Button(h, { size: "xs", variant: "outline" }, ["Try again"]).on(
 									"click",
 									SelfhostMembersMessage.ClickedRetry(),
 								),
