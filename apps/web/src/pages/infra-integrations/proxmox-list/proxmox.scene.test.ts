@@ -3,7 +3,7 @@
 // NevrLabs selfhost: /infra/proxmox reads and the drawn page (PATCHES #3, #14, #28).
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { Array as Arr, Effect, type Scope } from "effect"
 import { describe, expect, it, test } from "vitest"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import { assembleSnapshot } from "../model/proxmox/data"
@@ -113,7 +113,7 @@ describe("proxmox route", () => {
 		expect(data.cluster).toBe("FxCluster")
 		expect(data.pveVersion).toBe("9.2.21")
 		expect(data.nodes[0]?.cpuSpark).toHaveLength(28)
-		expect(data.guests.map((guest) => guest.status)).toEqual(["running", "running", "stopped"])
+		expect(Arr.map(data.guests, (guest) => guest.status)).toEqual(["running", "running", "stopped"])
 		expect(data.storage[0]).toMatchObject({ type: "nfs", shared: true })
 		expect(data.backups[0]).toMatchObject({ ctime: NOW - 3_600_000, sizeKnown: true })
 		expect(data.backups[1]?.sizeKnown).toBe(false)
@@ -236,7 +236,7 @@ describe("proxmox route", () => {
 				{ name: "local-lvm", type: "lvmthin", shared: 0, snapshotMs: NOW },
 			],
 		})
-		expect(data.storage.map((s) => [s.name, s.nodes.join("+")])).toEqual([
+		expect(Arr.map(data.storage, (s) => [s.name, Arr.join(s.nodes, "+")])).toEqual([
 			["DeepVault", "akasha+thinkcentre-01"],
 			["local-lvm", "thinkcentre-01"],
 			["local", "thinkcentre-01"],
@@ -269,9 +269,16 @@ describe("proxmox route", () => {
 			),
 		).resolves.toBeUndefined()
 		expect(
-			shownGuests({ tab: "overview", query: "", guestScope: undefined, nodeFilter: undefined }, data)
-				.filter((row) => row.state === "unknown")
-				.map((row) => row.guest.vmid),
+			Arr.map(
+				Arr.filter(
+					shownGuests(
+						{ tab: "overview", query: "", guestScope: undefined, nodeFilter: undefined },
+						data,
+					),
+					(row) => row.state === "unknown",
+				),
+				(row) => row.guest.vmid,
+			),
 		).toEqual(["101", "130"])
 	})
 

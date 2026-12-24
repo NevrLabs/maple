@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
-import { Array as Arr, Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer, Number as Num } from "effect"
 import { defineNativePage } from "../../island"
 import { appRequestsLayer } from "../../app-requests"
 import { assembleSnapshot } from "../../pages/infra-integrations/model/postgres/data"
@@ -18,8 +18,13 @@ const ITEMS = ["live", "healthy", "loading", "empty"] as const
 type PostgresLabState = (typeof ITEMS)[number]
 
 const NOW = 1794750800000
-const STALE = NOW - 55 * 60_000
-const node = (host: string, connections: number, sizeBytes: number, lastSeenMs = NOW - 20_000) => ({
+const STALE = Num.subtract(NOW, Num.multiply(55, 60_000))
+const node = (
+	host: string,
+	connections: number,
+	sizeBytes: number,
+	lastSeenMs = Num.subtract(NOW, 20_000),
+) => ({
 	host,
 	connections,
 	sizeBytes,
@@ -27,7 +32,12 @@ const node = (host: string, connections: number, sizeBytes: number, lastSeenMs =
 	lastSeenMs,
 	maxConnections: 100,
 })
-const patroni = (host: string, isPrimary: number, version: number, lastSeenMs = NOW - 30_000) => ({
+const patroni = (
+	host: string,
+	isPrimary: number,
+	version: number,
+	lastSeenMs = Num.subtract(NOW, 30_000),
+) => ({
 	host,
 	scope: "pg-cluster",
 	isPrimary,
@@ -67,7 +77,10 @@ const snapshotOf = (state: PostgresLabState) =>
 		state === "healthy"
 			? {
 					...ROWS,
-					nodes: [...Arr.map(ROWS.nodes, (row) => ({ ...row, lastSeenMs: NOW - 20_000 })), STANDALONE],
+					nodes: [
+						...Arr.map(ROWS.nodes, (row) => ({ ...row, lastSeenMs: Num.subtract(NOW, 20_000) })),
+						STANDALONE,
+					],
 					patroni: Arr.map([patroni("pg1", 0, 170004), patroni("pg2", 0, 170009), patroni("pg3", 1, 170009)], (row) => ({
 						...row,
 						streaming: row.isPrimary === 1 ? 0 : 1,

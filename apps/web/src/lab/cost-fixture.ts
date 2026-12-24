@@ -611,7 +611,7 @@ const mongodbSource = source({
 	accountId: "68d4c8f1b1c2d3e4f5a6b7c8",
 	accountName: "NevrLabs",
 	backfillDate: "2026-10-01",
-	lastSyncedAt: LAB_NOW_MS - 15 * 60_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(15, 60_000)),
 	requestsThisMonth: 0,
 })
 
@@ -623,7 +623,7 @@ const twilioSource = source({
 	accountId: "twilio-nevrlabs",
 	accountName: "NevrLabs",
 	backfillDate: "2026-10-01",
-	lastSyncedAt: LAB_NOW_MS - 15 * 60_000,
+	lastSyncedAt: Num.subtract(LAB_NOW_MS, Num.multiply(15, 60_000)),
 	requestsThisMonth: 0,
 })
 

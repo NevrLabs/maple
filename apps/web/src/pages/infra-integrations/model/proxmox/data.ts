@@ -1,6 +1,6 @@
 import { RawSqlExecuteRequest } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-client"
-import { Effect } from "effect"
+import { Array as Arr, Effect, Number as Num, Order } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import type {
@@ -19,7 +19,7 @@ import type {
 const PVE = "ServiceName = 'proxmox-ve'"
 
 /** The last hour: the node sparklines span it; the latest-value reads take each series' last sample. */
-export const WINDOW_MS = 60 * 60 * 1000
+export const WINDOW_MS = 3_600_000
 
 export const NODES_SQL = `SELECT ResourceAttributes['proxmox.node'] AS name,
   any(ResourceAttributes['proxmox.cluster']) AS cluster,
@@ -124,10 +124,16 @@ const num = (value: unknown): number => {
 	const n = typeof value === "number" ? value : Number(value)
 	return Number.isFinite(n) ? n : 0
 }
-const str = (value: unknown): string => (value === null || value === undefined ? "" : String(value))
+/** A cell as text. Every column read as text is a scalar, so a list or an object reads as empty. */
+const str = (value: unknown): string =>
+	typeof value === "string"
+		? value
+		: typeof value === "number" || typeof value === "boolean"
+			? String(value)
+			: ""
 const bool = (value: unknown): boolean => value === true || num(value) > 0
-const nums = (value: unknown): ReadonlyArray<number> => (Array.isArray(value) ? value.map(num) : [])
-const strs = (value: unknown): ReadonlyArray<string> => (Array.isArray(value) ? value.map(str) : [])
+const nums = (value: unknown): ReadonlyArray<number> => (Arr.isArray(value) ? Arr.map(value, num) : [])
+const strs = (value: unknown): ReadonlyArray<string> => (Arr.isArray(value) ? Arr.map(value, str) : [])
 
 /** The last 28 two-minute buckets: the card's sparkline width, as in the mockup. */
 const SPARK_POINTS = 28
@@ -162,17 +168,18 @@ export const toGuest = (row: Row): ProxmoxGuest => ({
 	maxmem: num(row.maxmem),
 	disk: num(row.disk),
 	maxdisk: num(row.maxdisk),
-	netIn: Math.max(num(row.netIn), 0),
-	netOut: Math.max(num(row.netOut), 0),
-	diskRead: Math.max(num(row.diskRead), 0),
-	diskWrite: Math.max(num(row.diskWrite), 0),
+	netIn: Num.ReducerMax.combine(num(row.netIn), 0),
+	netOut: Num.ReducerMax.combine(num(row.netOut), 0),
+	diskRead: Num.ReducerMax.combine(num(row.diskRead), 0),
+	diskWrite: Num.ReducerMax.combine(num(row.diskWrite), 0),
 })
 
 export const toStorage = (row: Row, meta: ReadonlyMap<string, Row>): ProxmoxStorage => {
 	const name = str(row.name)
 	const known = meta.get(name)
 	// Older rows (and the lab fixture) carry `nodes`; per-node rows carry `node`.
-	const nodes = row.node === undefined ? strs(row.nodes) : [str(row.node)].filter((node) => node !== "")
+	const nodes =
+		row.node === undefined ? strs(row.nodes) : Arr.filter([str(row.node)], (node) => node !== "")
 	return {
 		name,
 		type: known === undefined ? "" : str(known.type),
@@ -191,10 +198,10 @@ export const assembleStorage = (
 	rows: ReadonlyArray<Row>,
 	meta: ReadonlyMap<string, Row>,
 ): ReadonlyArray<ProxmoxStorage> => {
-	const stores = rows.map((row) => toStorage(row, meta))
+	const stores = Arr.map(rows, (row) => toStorage(row, meta))
 	const shared = new Map<string, ProxmoxStorage>()
 	const local: Array<ProxmoxStorage> = []
-	stores.forEach((store) => {
+	Arr.forEach(stores, (store) => {
 		if (!store.shared) {
 			local.push(store)
 			return
@@ -207,13 +214,13 @@ export const assembleStorage = (
 				: {
 						...seen,
 						nodes: [...new Set([...seen.nodes, ...store.nodes])].sort(),
-						used: Math.max(seen.used, store.used),
-						total: Math.max(seen.total, store.total),
+						used: Num.ReducerMax.combine(seen.used, store.used),
+						total: Num.ReducerMax.combine(seen.total, store.total),
 					},
 		)
 	})
-	const fill = (store: ProxmoxStorage) => (store.total > 0 ? store.used / store.total : 0)
-	return [...shared.values(), ...local].toSorted((a, b) => fill(b) - fill(a))
+	const fill = (store: ProxmoxStorage) => (store.total > 0 ? Num.divideUnsafe(store.used, store.total) : 0)
+	return Arr.sort([...shared.values(), ...local], Order.mapInput(Order.flip(Order.Number), fill))
 }
 
 /** Storage key: shared ones by name, node-local ones by node + name. */
@@ -223,7 +230,7 @@ export const storageKey = (store: ProxmoxStorage): string =>
 export const toBackup = (row: Row): ProxmoxBackup => ({
 	vmid: str(row.vmid),
 	storage: str(row.storage),
-	ctime: num(row.ctime) * 1000,
+	ctime: Num.multiply(num(row.ctime), 1000),
 	size: num(row.size),
 	sizeKnown: bool(row.sizeKnown),
 	format: str(row.format),
@@ -252,18 +259,18 @@ export type SnapshotRows = Readonly<{
 
 /** Pure: the query answers as one snapshot (the shape the lab fixture has). */
 export const assembleSnapshot = (rows: SnapshotRows): ProxmoxSnapshot => {
-	const meta = new Map(rows.storageMeta.map((row) => [str(row.name), row] as const))
+	const meta = new Map(Arr.map(rows.storageMeta, (row) => [str(row.name), row] as const))
 	const first = rows.nodes[0]
 	const backupsAsOf = rows.backups[0] ?? rows.jobs[0]
 	return {
 		capturedAtMs: rows.nowMs,
 		cluster: first === undefined || str(first.cluster) === "" ? "Proxmox" : str(first.cluster),
 		pveVersion: first === undefined ? "" : str(first.version),
-		nodes: rows.nodes.map(toNode),
-		guests: rows.guests.map(toGuest),
+		nodes: Arr.map(rows.nodes, toNode),
+		guests: Arr.map(rows.guests, toGuest),
 		storage: assembleStorage(rows.storage, meta),
-		backups: rows.backups.map(toBackup),
-		backupJobs: rows.jobs.map(toJob),
+		backups: Arr.map(rows.backups, toBackup),
+		backupJobs: Arr.map(rows.jobs, toJob),
 		backupsAsOfMs: backupsAsOf === undefined ? null : num(backupsAsOf.snapshotMs),
 	}
 }
@@ -274,11 +281,11 @@ export const runSql = (sql: string, window: Readonly<{ startTime: string; endTim
 		const response = yield* client.queryEngine.executeRawSql({
 			payload: new RawSqlExecuteRequest({ sql, displayType: "table", ...window }),
 		})
-		return response.data as ReadonlyArray<Row>
+		return response.data
 	})
 
 export const windowEndingAt = (nowMs: number) => ({
-	startTime: formatWarehouseDateTime(nowMs - WINDOW_MS),
+	startTime: formatWarehouseDateTime(Num.subtract(nowMs, WINDOW_MS)),
 	endTime: formatWarehouseDateTime(nowMs),
 })
 
@@ -301,8 +308,10 @@ export const loadProxmoxSnapshot = (nowMs: number) => {
 		},
 		{ concurrency: "unbounded" },
 	).pipe(
-		Effect.map((rows) => assembleSnapshot({ ...rows, nowMs })),
-		Effect.mapError(toLoadFailure),
+		Effect.mapBoth({
+			onFailure: toLoadFailure,
+			onSuccess: (rows) => assembleSnapshot({ ...rows, nowMs }),
+		}),
 	)
 }
 

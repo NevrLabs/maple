@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
-import { Array as Arr, Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer, Number as Num } from "effect"
 import { defineNativePage } from "../../island"
 import { appRequestsLayer } from "../../app-requests"
 import { assembleSnapshot } from "../../pages/infra-integrations/model/atlas/data"
@@ -158,17 +158,17 @@ const qa = (n: number, over: Partial<Row>): Row => ({
 	replicaSet: "atlas-fghij2-shard-0",
 	provider: "AWS",
 	region: "ap-southeast-1",
-	zone: `apse1-az${n + 1}`,
+	zone: `apse1-az${Num.sum(n, 1)}`,
 	state: "2",
 	up: 1,
-	connections: 41 + n,
-	connectionsFree: 2958 - n,
+	connections: Num.sum(41, n),
+	connectionsFree: Num.subtract(2958, n),
 	queue: 0,
 	residentMiB: 912,
 	cacheBytes: 1073741824,
 	oplogBytes: 1927483648,
 	oplogMaxBytes: 3174515712,
-	lastSeenMs: NOW - 10_000,
+	lastSeenMs: Num.subtract(NOW, 10_000),
 	...over,
 })
 const QA_RATES: ReadonlyArray<Rate> = Arr.map([0, 1, 2], (n) => ({
@@ -190,7 +190,7 @@ export const atlasLabSnapshot = (state: AtlasLabState): AtlasSnapshot =>
 					nodes: [
 						...ROWS.nodes,
 						qa(0, { state: "1" }),
-						qa(1, { lastSeenMs: NOW - 5 * 60_000 }),
+						qa(1, { lastSeenMs: Num.subtract(NOW, Num.multiply(5, 60_000)) }),
 						qa(2, {}),
 					],
 					rates: [...ROWS.rates, ...QA_RATES],
@@ -199,7 +199,9 @@ export const atlasLabSnapshot = (state: AtlasLabState): AtlasSnapshot =>
 				? {
 						...ROWS,
 						nodes: Arr.map(ROWS.nodes, (row) =>
-							row.state === "1" ? { ...row, lastSeenMs: NOW - 5 * 60_000 } : row,
+							row.state === "1"
+								? { ...row, lastSeenMs: Num.subtract(NOW, Num.multiply(5, 60_000)) }
+								: row,
 						),
 					}
 				: state === "degraded"

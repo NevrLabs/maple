@@ -3,7 +3,7 @@
 import { Component, UiSchema } from "effect/ui"
 import { Html } from "effect/ui/html"
 import type { View } from "effect/ui"
-import { formatBytes, formatLoad, formatPercent, formatUptime } from "@maple/ui/lib/format"
+import { EMPTY_VALUE, formatBytes, formatLoad, formatPercent, formatUptime } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import type { Tone } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
@@ -12,10 +12,13 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@m
 import { Icon } from "@maple/views/kit/Icon"
 import { Meter } from "@maple/views/kit/Meter"
 import { MiniBars } from "@maple/views/kit/MiniBars"
+import { Pressable } from "@maple/views/kit/Pressable"
 import { SegmentedSelect } from "@maple/views/kit/SegmentedSelect"
 import { Skeleton } from "@maple/views/kit/Skeleton"
+import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
-import { Schema } from "effect"
+import { Typography } from "@maple/views/kit/Typography"
+import { Array as Arr, DateTime, Number as Num, Option, Order, Schema, String as Str } from "effect"
 import { AppRoute, hrefOf } from "../../../route"
 import { InfraProxmoxSearch } from "../../../route/search"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
@@ -42,6 +45,7 @@ import {
 } from "../model/proxmox/model"
 import { ReadProxmoxSnapshot, RefreshPushPlatforms } from "../../../queries/push-platforms"
 import { formatBusyCores, formatBytesOfAllocatable, severityLevel } from "../../infra/kit/format"
+import { DATA_TABLE_ROW } from "../push-kit/parts"
 import {
 	type PushPlatformPage,
 	PushPlatformView,
@@ -67,10 +71,10 @@ type Ctx<M> = Readonly<{ h: Html.H<M>; actions: ProxmoxActions<M> }>
 export const SILENT_AFTER_MS = 120_000
 
 const nowOf = (data: ProxmoxSnapshot) => data.capturedAtMs
-export const isSilent = (node: ProxmoxNode, nowMs: number) => nowMs - node.lastSeenMs > SILENT_AFTER_MS
-const memFraction = (node: ProxmoxNode) =>
-	node.memTotal > 0 ? (node.memUsed - node.arc) / node.memTotal : Number.NaN
-const ratio = (used: number, total: number) => (total > 0 ? used / total : Number.NaN)
+export const isSilent = (node: ProxmoxNode, nowMs: number) =>
+	Num.subtract(nowMs, node.lastSeenMs) > SILENT_AFTER_MS
+const ratio = (used: number, total: number) => (total > 0 ? Num.divideUnsafe(used, total) : Number.NaN)
+const memFraction = (node: ProxmoxNode) => ratio(Num.subtract(node.memUsed, node.arc), node.memTotal)
 const toneOf = (fraction: number): Tone => {
 	const level = severityLevel(fraction)
 	return level === "ok" ? "ok" : level
@@ -79,17 +83,22 @@ const toneOf = (fraction: number): Tone => {
 /** A guest's shown state: its last sample is stale when its node stopped reporting, so it is unknown, not running. */
 export type GuestState = "running" | "stopped" | "unknown"
 export const silentNodes = (data: ProxmoxSnapshot): ReadonlySet<string> =>
-	new Set(data.nodes.filter((node) => isSilent(node, nowOf(data))).map((node) => node.name))
+	new Set(
+		Arr.map(
+			Arr.filter(data.nodes, (node) => isSilent(node, nowOf(data))),
+			(node) => node.name,
+		),
+	)
 export const guestState = (guest: ProxmoxGuest, silent: ReadonlySet<string>): GuestState =>
 	silent.has(guest.node) ? "unknown" : guest.status
 
 /** Ages: minutes, then hours up to 48h (so they read against the 36h backup threshold), then days. */
 export const formatAge = (ms: number): string => {
-	const minutes = Math.floor(ms / 60_000)
-	if (minutes < 60) return `${Math.max(minutes, 1)}m`
-	const hours = Math.floor(minutes / 60)
+	const minutes = Math.floor(Num.divideUnsafe(ms, 60_000))
+	if (minutes < 60) return `${Num.ReducerMax.combine(minutes, 1)}m`
+	const hours = Math.floor(Num.divideUnsafe(minutes, 60))
 	if (hours < 48) return `${hours}h`
-	return `${Math.floor(hours / 24)}d`
+	return `${Math.floor(Num.divideUnsafe(hours, 24))}d`
 }
 
 /** Compact byte rate for the dense guest table, unit included: `782 B/s`, `650 KB/s`, `1.6 MB/s` (decimal). */
@@ -97,11 +106,11 @@ const compactRate = (bytesPerSecond: number): string => {
 	const units = ["B/s", "KB/s", "MB/s", "GB/s"]
 	let value = bytesPerSecond
 	let unit = 0
-	while (value >= 1000 && unit < units.length - 1) {
-		value /= 1000
-		unit++
+	while (value >= 1000 && unit < Num.decrement(units.length)) {
+		value = Num.divideUnsafe(value, 1000)
+		unit = Num.increment(unit)
 	}
-	return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
+	return `${value >= 100 || unit === 0 ? Num.round(value, 0) : value.toFixed(1)} ${units[unit]}`
 }
 
 /**
@@ -120,53 +129,48 @@ const nodeCard = <M>(
 ) => {
 	const now = nowOf(data)
 	const silent = isSilent(node, now)
-	const guests = data.guests.filter((guest) => guest.node === node.name)
-	const running = guests.filter((guest) => guest.status === "running").length
+	const guests = Arr.filter(data.guests, (guest) => guest.node === node.name)
+	const running = Arr.filter(guests, (guest) => guest.status === "running").length
 	const isSelected = state.nodeFilter === node.name
-	return h.button
+	return Pressable(h, {
+		className: cn(
+			"flex min-w-0 flex-col gap-3 rounded-md border bg-card p-4 text-left",
+			"hover:bg-surface-sunken active:bg-surface-sunken",
+			isSelected && "border-primary ring-1 ring-primary",
+			silent && "border-severity-error/50",
+		),
+	})
 		.attrs({
-			type: "button",
 			"data-proxmox-node": node.name,
 			"data-proxmox-node-state": silent ? "offline" : "online",
-			class: cn(
-				"flex min-w-0 flex-col gap-3 rounded-md border bg-card p-4 text-left",
-				"hover:bg-surface-sunken active:bg-surface-sunken",
-				isSelected && "border-primary ring-1 ring-primary",
-				silent && "border-severity-error/50",
-			),
 		})
 		.key(node.name)
 		.on("click", actions.node(node.name))
 		.children(
-			h.div
-				.class("flex items-center justify-between gap-2")
-				.children(
-					h.div
-						.class("flex min-w-0 items-center gap-2")
-						.children(
-							silent
-								? StatusDot(h, { tone: "crit", size: "lg" }).attrs({
-										"aria-hidden": "false",
-										"aria-label": "offline",
-									})
-								: SeverityDot(h, { status: "active", size: "md" }),
-							h.span
-								.class(
-									cn(
-										"truncate font-mono text-sm font-medium",
-										silent ? CAPTION : "text-foreground",
-									),
-								)
-								.children(node.name),
-						),
+			HStack(h, { gap: "2", justify: "between" }).children(
+				HStack(h, { gap: "2", shrink: true }).children(
 					silent
-						? Badge(h, { variant: "crit", size: "xs", mono: true })
-								.attrs({ "data-proxmox-offline-badge": "" })
-								.children(`OFFLINE · ${formatAge(now - node.lastSeenMs)} ago`)
-						: h.span
-								.class(cn("font-mono text-2xs", CAPTION))
-								.children(`up ${formatUptime(node.uptime)}`),
-				), // Offline: the last values are frozen, not current. Grey them so nothing reads as healthy.
+						? StatusDot(h, { tone: "crit", size: "lg" }).attrs({
+								"aria-hidden": "false",
+								"aria-label": "offline",
+							})
+						: SeverityDot(h, { status: "active", size: "md" }),
+					Typography(h, {
+						size: "sm",
+						tone: silent ? "soft" : "foreground",
+						weight: "medium",
+						mono: true,
+						truncate: true,
+					}).children(node.name),
+				),
+				silent
+					? Badge(h, { variant: "crit", size: "xs", mono: true })
+							.attrs({ "data-proxmox-offline-badge": "" })
+							.children(`OFFLINE · ${formatAge(Num.subtract(now, node.lastSeenMs))} ago`)
+					: Typography(h, { size: "2xs", tone: "soft", mono: true }).children(
+							`up ${formatUptime(node.uptime)}`,
+						),
+			), // Offline: the last values are frozen, not current. Grey them so nothing reads as healthy.
 			h.div
 				.attrs({
 					class: cn(silent && "opacity-50 grayscale"),
@@ -190,7 +194,7 @@ const nodeCard = <M>(
 								detail:
 									node.memUsed > 0
 										? formatBytesOfAllocatable(
-												Math.max(node.memUsed - node.arc, 0),
+												Num.ReducerMax.combine(Num.subtract(node.memUsed, node.arc), 0),
 												node.memTotal,
 											)
 										: undefined,
@@ -217,47 +221,45 @@ const nodeCard = <M>(
 						{ figureLane: true },
 					),
 				),
-			h.div
-				.class(cn("flex items-center justify-between gap-3", silent && "opacity-50 grayscale"))
-				.children(
-					h.span
-						.class(cn("font-mono text-3xs uppercase tracking-caption", CAPTION))
-						.children("CPU · 1h"),
-					MiniBars(h, {
-						values: node.cpuSpark,
-						color: silent ? "var(--muted-foreground)" : SPARK_COLOR[toneOf(node.cpu)],
-						className: "h-5 w-40 shrink-0",
-						label: `${node.name} CPU, last hour`,
-					}),
-				), // Footer on its own row: specs left, guest count right — never truncated (review item 7).
-			h.div
-				.class(
-					cn(
-						"flex items-center justify-between gap-3 border-t border-border-subtle pt-2 text-2xs",
-						CAPTION,
-					),
-				)
-				.children(
-					h.span
-						.class("min-w-0 truncate font-mono")
-						.children(`${node.cpus} cores · load ${formatLoad(node.load1)}`),
-					h.span
-						.attrs({
-							class: "shrink-0 whitespace-nowrap font-mono",
-							"data-proxmox-node-guests": "",
-						})
-						.children(
-							silent
-								? `${guests.length} guests · unknown`
-								: `${running}/${guests.length} guests running`,
-						),
+			HStack(h, {
+				gap: "3",
+				justify: "between",
+				className: cn(silent && "opacity-50 grayscale"),
+			}).children(
+				Typography(h, {
+					size: "3xs",
+					tone: "soft",
+					mono: true,
+					className: "uppercase tracking-caption",
+				}).children("CPU · 1h"),
+				MiniBars(h, {
+					values: node.cpuSpark,
+					color: silent ? "var(--muted-foreground)" : SPARK_COLOR[toneOf(node.cpu)],
+					className: "h-5 w-40 shrink-0",
+					label: `${node.name} CPU, last hour`,
+				}),
+			), // Footer on its own row: specs left, guest count right — never truncated (review item 7).
+			HStack(h, {
+				gap: "3",
+				justify: "between",
+				className: cn("border-t border-border-subtle pt-2 text-2xs", CAPTION),
+			}).children(
+				Typography(h, { mono: true, truncate: true, className: "min-w-0" }).children(
+					`${node.cpus} cores · load ${formatLoad(node.load1)}`,
 				),
+				Typography(h, { mono: true, className: "shrink-0 whitespace-nowrap" })
+					.attrs({ "data-proxmox-node-guests": "" })
+					.children(
+						silent
+							? `${guests.length} guests · unknown`
+							: `${running}/${guests.length} guests running`,
+					),
+			),
 		)
 }
 
 const nodeCardSkeleton = <M>(h: Html.H<M>, key: number) =>
-	h.div
-		.class("flex flex-col gap-3 rounded-md border bg-card p-4")
+	VStack(h, { gap: "3", className: "min-w-0 rounded-md border bg-card p-4" })
 		.key(String(key))
 		.children(
 			Skeleton(h, { className: "h-4 w-32" }),
@@ -269,12 +271,15 @@ const nodeCardSkeleton = <M>(h: Html.H<M>, key: number) =>
 
 const clusterRail = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 	const now = nowOf(data)
-	const live = data.nodes.filter((node) => !isSilent(node, now))
-	const down = data.nodes.filter((node) => isSilent(node, now)).map((node) => node.name)
-	const cpus = live.reduce((sum, node) => sum + node.cpus, 0)
-	const cpuUsed = live.reduce((sum, node) => sum + node.cpu * node.cpus, 0)
-	const memUsed = live.reduce((sum, node) => sum + node.memUsed - node.arc, 0)
-	const memTotal = live.reduce((sum, node) => sum + node.memTotal, 0)
+	const live = Arr.filter(data.nodes, (node) => !isSilent(node, now))
+	const down = Arr.map(
+		Arr.filter(data.nodes, (node) => isSilent(node, now)),
+		(node) => node.name,
+	)
+	const cpus = Arr.reduce(live, 0, (sum, node) => Num.sum(sum, node.cpus))
+	const cpuUsed = Arr.reduce(live, 0, (sum, node) => Num.sum(sum, Num.multiply(node.cpu, node.cpus)))
+	const memUsed = Arr.reduce(live, 0, (sum, node) => Num.subtract(Num.sum(sum, node.memUsed), node.arc))
+	const memTotal = Arr.reduce(live, 0, (sum, node) => Num.sum(sum, node.memTotal))
 	const fullest = data.storage[0]
 	const fullestFraction = fullest === undefined ? Number.NaN : ratio(fullest.used, fullest.total)
 	return StatRail(h, { columns: 4 }).children(
@@ -282,14 +287,14 @@ const clusterRail = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 			eyebrow: "Nodes",
 			value: `${live.length}/${data.nodes.length}`,
 			valueClassName: down.length === 0 ? undefined : TONE_TEXT.crit,
-			subline: down.length === 0 ? "all reporting" : `${down.join(", ")} not reporting`,
+			subline: down.length === 0 ? "all reporting" : `${Arr.join(down, ", ")} not reporting`,
 			tone: live.length === data.nodes.length ? "ok" : "crit",
 		}),
 		StatRailItem(h, {
 			eyebrow: "Cluster CPU",
-			value: formatPercent(cpus > 0 ? cpuUsed / cpus : Number.NaN),
+			value: formatPercent(ratio(cpuUsed, cpus)),
 			subline: `${cpus} vCPU across live nodes`,
-			tone: toneOf(cpus > 0 ? cpuUsed / cpus : 0),
+			tone: toneOf(ratio(cpuUsed, cpus)),
 		}),
 		StatRailItem(h, {
 			eyebrow: "Cluster memory",
@@ -303,7 +308,7 @@ const clusterRail = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 			subline:
 				fullest === undefined
 					? "no storage"
-					: `${storageLabel(fullest)} · ${formatBytes(fullest.total - fullest.used)} free`,
+					: `${storageLabel(fullest)} · ${formatBytes(Num.subtract(fullest.total, fullest.used))} free`,
 			tone: toneOf(fullestFraction),
 		}),
 	)
@@ -324,11 +329,18 @@ const GUEST_COLS = {
  * 0.01% reads `0%`: the kit's `<0.01%` is one character too wide for the meter's fixed value slot.
  */
 const barCell = <M>(h: Html.H<M>, fraction: number | null, detail?: string) =>
-	h.div
-		.attrs({ class: cn("flex h-4 items-center", GUEST_COLS.bar), title: detail })
+	HStack(h, { className: cn("h-4", GUEST_COLS.bar) })
+		.attrs({ title: detail })
 		.children(
 			...(fraction === null
-				? [h.span.class("font-mono text-2xs leading-none text-foreground-faint").children("—")]
+				? [
+						Typography(h, {
+							size: "2xs",
+							tone: "faint",
+							mono: true,
+							className: "leading-none",
+						}).children("—"),
+					]
 				: [
 						MeterRows(h, [{ label: "", fraction: fraction < 0.0001 ? 0 : fraction }], {
 							hideLabels: true,
@@ -351,50 +363,44 @@ const STATE_TONE = { running: "ok", stopped: "neutral", unknown: "warn" } as con
 
 const guestRow = <M>(h: Html.H<M>, guest: ProxmoxGuest, state: GuestState) => {
 	const running = state === "running"
-	return h.div
-		.attrs({
-			"data-proxmox-guest": guest.vmid,
-			"data-proxmox-guest-state": state,
-			class: cn(
-				"flex items-center gap-4 border-b border-border-subtle px-4 py-2 last:border-0",
-				!running && CAPTION,
-			),
-		})
+	return HStack(h, {
+		gap: "4",
+		className: cn("border-b border-border-subtle px-4 py-2 last:border-0", !running && CAPTION),
+	})
+		.attrs({ "data-proxmox-guest": guest.vmid, "data-proxmox-guest-state": state })
 		.key(guest.vmid)
 		.children(
-			h.div
-				.class(cn("flex items-center gap-2.5", GUEST_COLS.name))
-				.children(
-					StatusDot(h, { tone: STATE_TONE[state], size: "lg" }).attrs({
-						"aria-hidden": "false",
-						"aria-label":
-							state === "unknown" ? "unknown: node not reporting, last values stale" : state,
-						title:
-							state === "unknown"
-								? `Unknown — ${guest.node} is not reporting; last values are stale`
-								: state,
-					}),
-					h.span
-						.attrs({
-							class: cn("w-16 shrink-0 font-mono text-2xs tabular-nums", CAPTION),
-							title: guest.type === "qemu" ? "virtual machine" : "container",
-						})
-						.children(
-							`${guest.vmid} `,
-							h.span
-								.class("text-3xs uppercase opacity-70")
-								.children(guest.type === "qemu" ? "vm" : "ct"),
-						),
-					h.span
-						.attrs({
-							class: cn(
-								"min-w-0 truncate text-xs font-medium",
-								running ? "text-foreground" : CAPTION,
-							),
-							title: guest.name,
-						})
-						.children(guest.name),
-				),
+			HStack(h, { gap: "2.5", className: GUEST_COLS.name }).children(
+				StatusDot(h, { tone: STATE_TONE[state], size: "lg" }).attrs({
+					"aria-hidden": "false",
+					"aria-label":
+						state === "unknown" ? "unknown: node not reporting, last values stale" : state,
+					title:
+						state === "unknown"
+							? `Unknown: ${guest.node} is not reporting; last values are stale`
+							: state,
+				}),
+				h.span
+					.attrs({
+						class: cn("w-16 shrink-0 font-mono text-2xs", CAPTION),
+						title: guest.type === "qemu" ? "virtual machine" : "container",
+					})
+					.children(
+						`${guest.vmid} `,
+						h.span
+							.class("text-3xs uppercase opacity-70")
+							.children(guest.type === "qemu" ? "vm" : "ct"),
+					),
+				Typography(h, {
+					size: "xs",
+					tone: running ? "foreground" : "soft",
+					weight: "medium",
+					truncate: true,
+					className: "min-w-0",
+				})
+					.attrs({ title: guest.name })
+					.children(guest.name),
+			),
 			h.span.class(cn("truncate font-mono text-2xs", CAPTION, GUEST_COLS.node)).children(guest.node),
 			barCell(h, running ? guest.cpu : null, `${guest.cpus} vCPU`),
 			barCell(
@@ -410,47 +416,61 @@ const guestRow = <M>(h: Html.H<M>, guest: ProxmoxGuest, state: GuestState) => {
 			h.span
 				.class(
 					cn(
-						"shrink-0 justify-end whitespace-nowrap pl-2 text-right font-mono text-2xs tabular-nums",
+						"shrink-0 justify-end whitespace-nowrap pl-2 text-right text-2xs tabular-nums",
 						CAPTION,
 						GUEST_COLS.io,
 					),
 				)
 				.children(running ? `${compactRate(guest.netIn)} / ${compactRate(guest.netOut)}` : "—"),
 			h.span
-				.class(cn("whitespace-nowrap text-right font-mono text-2xs tabular-nums", GUEST_COLS.uptime))
+				.class(cn("whitespace-nowrap text-right text-2xs tabular-nums", GUEST_COLS.uptime))
 				.children(running ? formatUptime(guest.uptime) : "—"),
 		)
 }
 
 const STATE_ORDER = { running: 0, unknown: 1, stopped: 2 } as const
 
+type ShownGuest = Readonly<{ guest: ProxmoxGuest; state: GuestState }>
+
+/** By state; the busiest first among running guests (CPU does not order the others); then by VMID. */
+const shownOrder = Order.combineAll([
+	Order.mapInput(Order.Number, (row: ShownGuest) => STATE_ORDER[row.state]),
+	Order.mapInput(Order.flip(Order.Number), (row: ShownGuest) =>
+		row.state === "running" ? row.guest.cpu : 0,
+	),
+	Order.mapInput(Order.Number, (row: ShownGuest) => Number(row.guest.vmid)),
+])
+
 /** The guest list as shown: node + scope + search, running first (busiest first), then stale, then stopped by VMID. */
-export const shownGuests = (
-	state: ProxmoxViewState,
-	data: ProxmoxSnapshot,
-): ReadonlyArray<Readonly<{ guest: ProxmoxGuest; state: GuestState }>> => {
+export const shownGuests = (state: ProxmoxViewState, data: ProxmoxSnapshot): ReadonlyArray<ShownGuest> => {
 	const silent = silentNodes(data)
-	const q = state.query.trim().toLowerCase()
-	return data.guests
-		.filter((guest) => state.nodeFilter === undefined || guest.node === state.nodeFilter)
-		.map((guest) => ({ guest, state: guestState(guest, silent) }))
-		.filter((row) => state.guestScope === undefined || row.state === state.guestScope)
-		.filter(({ guest }) => q === "" || guest.name.toLowerCase().includes(q) || guest.vmid.includes(q))
-		.toSorted((a, b) =>
-			a.state !== b.state
-				? STATE_ORDER[a.state] - STATE_ORDER[b.state]
-				: (a.state === "running" ? b.guest.cpu - a.guest.cpu : 0) ||
-					Number(a.guest.vmid) - Number(b.guest.vmid),
-		)
+	const q = Str.toLowerCase(Str.trim(state.query))
+	const inNode = Arr.filter(
+		data.guests,
+		(guest) => state.nodeFilter === undefined || guest.node === state.nodeFilter,
+	)
+	const rows = Arr.map(inNode, (guest): ShownGuest => ({ guest, state: guestState(guest, silent) }))
+	return Arr.sort(
+		Arr.filter(
+			rows,
+			(row) =>
+				(state.guestScope === undefined || row.state === state.guestScope) &&
+				(q === "" ||
+					Str.includes(q)(Str.toLowerCase(row.guest.name)) ||
+					Str.includes(q)(row.guest.vmid)),
+		),
+		shownOrder,
+	)
 }
 
 const guestsSection = <M>({ h, actions }: Ctx<M>, state: ProxmoxViewState, data: ProxmoxSnapshot) => {
 	const silent = silentNodes(data)
-	const inNode = data.guests.filter(
+	const inNode = Arr.filter(
+		data.guests,
 		(guest) => state.nodeFilter === undefined || guest.node === state.nodeFilter,
 	)
 	const shown = shownGuests(state, data)
-	const count = (s: GuestState) => inNode.filter((guest) => guestState(guest, silent) === s).length
+	const count = (s: GuestState) => Arr.filter(inNode, (guest) => guestState(guest, silent) === s).length
 	const running = count("running")
 	const stopped = count("stopped")
 	const unknown = count("unknown")
@@ -463,11 +483,14 @@ const guestsSection = <M>({ h, actions }: Ctx<M>, state: ProxmoxViewState, data:
 		FleetBand(h, {
 			total: inNode.length,
 			noun: "guest",
-			caption: [
-				`${running} running`,
-				...(unknown > 0 ? [`${unknown} unknown`] : []),
-				`${stopped} stopped`,
-			].join(" · "),
+			caption: Arr.join(
+				[
+					`${running} running`,
+					...(unknown > 0 ? [`${unknown} unknown`] : []),
+					`${stopped} stopped`,
+				],
+				" · ",
+			),
 			segments: [
 				{ key: "running", count: running, className: BAR_FILL.ok },
 				{ key: "unknown", count: unknown, className: BAR_FILL.warn },
@@ -504,8 +527,8 @@ const guestsSection = <M>({ h, actions }: Ctx<M>, state: ProxmoxViewState, data:
 			{ ariaLabel: "Guests" },
 			guestHead(h),
 			shown.length === 0
-				? [DataTableEmpty(h, ["No guests match."])]
-				: shown.map(({ guest, state: s }) => guestRow(h, guest, s)),
+				? [DataTableEmpty(h, ["No guests match"])]
+				: Arr.map(shown, ({ guest, state: s }) => guestRow(h, guest, s)),
 		),
 	)
 }
@@ -523,7 +546,7 @@ const storageRow = <M>(h: Html.H<M>, store: ProxmoxStorage, compact: boolean, in
 	const pct = h.span
 		.class(
 			cn(
-				"w-11 shrink-0 text-right font-mono text-xs tabular-nums",
+				"w-11 shrink-0 text-right text-xs tabular-nums",
 				level === "ok" ? CAPTION : TONE_TEXT[level],
 			),
 		)
@@ -534,42 +557,37 @@ const storageRow = <M>(h: Html.H<M>, store: ProxmoxStorage, compact: boolean, in
 		fillClassName: BAR_FILL[level],
 		label: `${storageLabel(store)} used`,
 	})
-	const free = `${formatBytes(Math.max(store.total - store.used, 0))} free of ${formatBytes(store.total)}`
-	const title = h.div
-		.class("flex min-w-0 items-center gap-2")
-		.children(
-			Icon(h, "DatabaseIcon", { size: 14, className: "shrink-0 text-muted-foreground" }),
-			h.span
-				.class("truncate font-mono text-xs font-medium text-foreground")
-				.children(compact ? storageLabel(store) : store.name),
-		)
+	const freeBytes = Num.ReducerMax.combine(Num.subtract(store.total, store.used), 0)
+	const free = `${formatBytes(freeBytes)} free of ${formatBytes(store.total)}`
+	const title = HStack(h, { gap: "2", shrink: true }).children(
+		Icon(h, "DatabaseIcon", { size: 14, className: "shrink-0 text-muted-foreground" }),
+		Typography(h, {
+			size: "xs",
+			tone: "foreground",
+			weight: "medium",
+			mono: true,
+			truncate: true,
+		}).children(compact ? storageLabel(store) : store.name),
+	)
 	// Narrow side panel: two lines per store (name + % / bar + free), so nothing runs to the edge.
 	if (compact)
-		return h.div
-			.attrs({
-				"data-proxmox-storage": key,
-				class: "flex flex-col gap-1.5 border-b border-border-subtle px-4 py-2.5 last:border-0",
-			})
+		return VStack(h, { gap: "1.5", className: DATA_TABLE_ROW })
+			.attrs({ "data-proxmox-storage": key })
 			.key(key)
 			.children(
-				h.div.class("flex items-center justify-between gap-3").children(title, pct),
-				h.div
-					.class("flex items-center gap-3")
-					.children(
-						bar,
-						h.span
-							.class(cn("shrink-0 whitespace-nowrap font-mono text-3xs tabular-nums", CAPTION))
-							.children(free),
-					),
+				HStack(h, { gap: "3", justify: "between" }).children(title, pct),
+				HStack(h, { gap: "3" }).children(
+					bar,
+					Typography(h, {
+						size: "3xs",
+						tone: "soft",
+						numeric: true,
+						className: "shrink-0 whitespace-nowrap",
+					}).children(free),
+				),
 			)
-	return h.div
-		.attrs({
-			"data-proxmox-storage": key,
-			class: cn(
-				"flex items-center gap-4 border-b border-border-subtle px-4 py-3 last:border-0",
-				inHostGroup && "pl-8",
-			),
-		})
+	return HStack(h, { gap: "4", className: cn(DATA_TABLE_ROW, "py-3", inHostGroup && "pl-8") })
+		.attrs({ "data-proxmox-storage": key })
 		.key(key)
 		.children(
 			h.div
@@ -578,12 +596,12 @@ const storageRow = <M>(h: Html.H<M>, store: ProxmoxStorage, compact: boolean, in
 					title,
 					MetaLine(h, [
 						store.type === "" ? "storage" : store.type,
-						store.shared ? `shared · ${store.nodes.length} nodes` : store.nodes.join(", "),
+						store.shared ? `shared · ${store.nodes.length} nodes` : Arr.join(store.nodes, ", "),
 					]),
 				),
-			h.div.class("flex w-80 items-center gap-3").children(bar, pct),
+			HStack(h, { gap: "3", className: "w-80" }).children(bar, pct),
 			h.span
-				.class(cn("w-56 whitespace-nowrap pr-1 text-right font-mono text-2xs tabular-nums", CAPTION))
+				.class(cn("w-56 whitespace-nowrap pr-1 text-right text-2xs tabular-nums", CAPTION))
 				.children(free),
 		)
 }
@@ -592,19 +610,16 @@ const COMPACT_STORAGE = 4
 
 /** PATCHES #14: a group header inside the storage table ("Cluster storage", then one per host). */
 const storageGroupHeader = <M>(h: Html.H<M>, id: string, label: string, hint: string) =>
-	h.div
-		.attrs({
-			"data-proxmox-storage-group": id,
-			class: "flex items-center gap-2 border-b border-border-subtle bg-surface-sunken px-4 py-1.5",
-		})
+	HStack(h, { gap: "2", className: "border-b border-border-subtle bg-surface-sunken px-4 py-1.5" })
+		.attrs({ "data-proxmox-storage-group": id })
 		.key(`group-${id}`)
 		.children(
 			Icon(h, id === "cluster" ? "DatabaseIcon" : "ServerIcon", {
 				size: 12,
 				className: "shrink-0 text-muted-foreground",
 			}),
-			h.span.class("font-mono text-2xs font-medium text-foreground").children(label),
-			h.span.class(cn("text-2xs", CAPTION)).children(hint),
+			Typography(h, { size: "2xs", tone: "foreground", weight: "medium", mono: true }).children(label),
+			Typography(h, { size: "2xs", tone: "soft" }).children(hint),
 		)
 
 /** Shared stores once under "Cluster storage"; node-local ones under their host (hosts by name). */
@@ -612,9 +627,9 @@ const groupedStorageRows = <M>(
 	h: Html.H<M>,
 	storage: ReadonlyArray<ProxmoxStorage>,
 ): ReadonlyArray<View.Content<M>> => {
-	const shared = storage.filter((store) => store.shared || store.nodes.length !== 1)
-	const local = storage.filter((store) => !(store.shared || store.nodes.length !== 1))
-	const hosts = [...new Set(local.map((store) => store.nodes[0] ?? ""))].sort()
+	const shared = Arr.filter(storage, (store) => store.shared || store.nodes.length !== 1)
+	const local = Arr.filter(storage, (store) => !(store.shared || store.nodes.length !== 1))
+	const hosts = [...new Set(Arr.map(local, (store) => store.nodes[0] ?? ""))].sort()
 	return [
 		...(shared.length === 0
 			? []
@@ -625,13 +640,13 @@ const groupedStorageRows = <M>(
 						"Cluster storage",
 						`${shared.length} shared · counted once`,
 					),
-					...shared.map((store) => storageRow(h, store, false)),
+					...Arr.map(shared, (store) => storageRow(h, store, false)),
 				]),
-		...hosts.flatMap((host) => {
-			const rows = local.filter((store) => store.nodes[0] === host)
+		...Arr.flatMap(hosts, (host) => {
+			const rows = Arr.filter(local, (store) => store.nodes[0] === host)
 			return [
 				storageGroupHeader(h, host, host, `${rows.length} local`),
-				...rows.map((store) => storageRow(h, store, false, true)),
+				...Arr.map(rows, (store) => storageRow(h, store, false, true)),
 			]
 		}),
 	]
@@ -639,7 +654,7 @@ const groupedStorageRows = <M>(
 
 const storageSection = <M>({ h, actions }: Ctx<M>, data: ProxmoxSnapshot, compact: boolean) => {
 	const shown = compact ? data.storage.slice(0, COMPACT_STORAGE) : data.storage
-	const hidden = data.storage.length - shown.length
+	const hidden = Num.subtract(data.storage.length, shown.length)
 	return h.section.attrs({ class: "space-y-3", "data-proxmox-section": "storage" }).children(
 		SectionHeading(h, {
 			title: "Storage",
@@ -663,22 +678,22 @@ const storageSection = <M>({ h, actions }: Ctx<M>, data: ProxmoxSnapshot, compac
 					],
 			[
 				...(shown.length === 0
-					? [DataTableEmpty(h, ["No storage reported."])]
+					? [DataTableEmpty(h, ["No storage reported"])]
 					: compact
-						? shown.map((store) => storageRow(h, store, true))
+						? Arr.map(shown, (store) => storageRow(h, store, true))
 						: groupedStorageRows(h, shown)),
 				...(hidden > 0
 					? [
-							h.button
-								.attrs({
-									type: "button",
-									"data-proxmox-storage-more": String(hidden),
-									class: "flex w-full items-center justify-between px-4 py-2 text-2xs font-medium text-primary hover:bg-surface-sunken",
-								})
+							// The table clips at its edge, so the focus ring draws inside the row.
+							Pressable(h, {
+								className:
+									"flex w-full items-center justify-between px-4 py-2 text-2xs font-medium text-primary hover:bg-surface-sunken active:bg-surface-sunken focus-visible:ring-inset",
+							})
+								.attrs({ "data-proxmox-storage-more": String(hidden) })
 								.on("click", actions.tab("storage"))
 								.children(
 									`+${hidden} more storage`,
-									h.span.class("font-mono").children("Storage tab →"),
+									Typography(h, { mono: true }).children("Storage tab →"),
 								),
 						]
 					: []),
@@ -689,13 +704,14 @@ const storageSection = <M>({ h, actions }: Ctx<M>, data: ProxmoxSnapshot, compac
 
 // ── Backups ───────────────────────────────────────────────────────────────────
 
-const DAY_MS = 86_400_000
+/** 36 hours: a guest whose last archive is this old counts as stale. */
+const STALE_BACKUP_MS = 129_600_000
 
-const BACKUP_TEXT: Record<"ok" | "warn" | "crit", string> = {
+const BACKUP_TEXT = {
 	ok: CAPTION,
 	warn: TONE_TEXT.warn,
 	crit: TONE_TEXT.crit,
-}
+} satisfies Record<"ok" | "warn" | "crit", string>
 
 const isSized = (backup: ProxmoxBackup) => backup.sizeKnown !== false
 
@@ -703,54 +719,68 @@ const isSized = (backup: ProxmoxBackup) => backup.sizeKnown !== false
 const sumLabel = (bytes: number, hasUnknown: boolean): string =>
 	hasUnknown && bytes === 0 ? "—" : `${hasUnknown ? "≥ " : ""}${formatBytes(bytes)}`
 
+type BackupRow = Readonly<{ guest: ProxmoxGuest; last: ProxmoxBackup | undefined }>
+
+/** Oldest last backup first, a guest without one before them all; then by VMID. */
+const oldestBackupFirst = Order.combine(
+	Order.mapInput(Order.Number, (row: BackupRow) => row.last?.ctime ?? 0),
+	Order.mapInput(Order.Number, (row: BackupRow) => Number(row.guest.vmid)),
+)
+
 const backupsSection = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 	const now = nowOf(data)
-	const guestIds = new Set(data.guests.map((guest) => guest.vmid))
+	const guestIds = new Set(Arr.map(data.guests, (guest) => guest.vmid))
 	const latest = new Map<string, ProxmoxBackup>()
 	const kept = new Map<string, { count: number; bytes: number; unknown: boolean }>()
 	for (const backup of data.backups) {
 		const k = kept.get(backup.vmid) ?? { count: 0, bytes: 0, unknown: false }
 		kept.set(backup.vmid, {
-			count: k.count + 1,
-			bytes: k.bytes + backup.size,
+			count: Num.increment(k.count),
+			bytes: Num.sum(k.bytes, backup.size),
 			unknown: k.unknown || !isSized(backup),
 		})
 		const seen = latest.get(backup.vmid)
 		if (seen === undefined || backup.ctime > seen.ctime) latest.set(backup.vmid, backup)
 	}
-	const rows = data.guests
-		.map((guest) => ({
+	const rows = Arr.sort(
+		Arr.map(data.guests, (guest) => ({
 			guest,
 			last: latest.get(guest.vmid),
 			kept: kept.get(guest.vmid) ?? { count: 0, bytes: 0, unknown: false },
-		}))
-		.toSorted(
-			(a, b) =>
-				(a.last?.ctime ?? 0) - (b.last?.ctime ?? 0) || Number(a.guest.vmid) - Number(b.guest.vmid),
-		)
+		})),
+		oldestBackupFirst,
+	)
 	// Archives of guests that no longer exist: listed as one row so the column totals add up to the header.
-	const orphans = data.backups.filter((backup) => !guestIds.has(backup.vmid))
-	const orphanIds = new Set(orphans.map((backup) => backup.vmid))
-	const orphanBytes = orphans.reduce((sum, backup) => sum + backup.size, 0)
-	const orphanUnknown = orphans.some((backup) => !isSized(backup))
-	const fresh = rows.filter((row) => row.last !== undefined && now - row.last.ctime < 1.5 * DAY_MS).length
-	const stale = rows.filter((row) => row.last !== undefined && now - row.last.ctime >= 1.5 * DAY_MS).length
-	const none = rows.filter((row) => row.last === undefined).length
-	const totalBytes = data.backups.reduce((sum, backup) => sum + backup.size, 0)
-	const unsized = data.backups.filter((backup) => !isSized(backup)).length
-	const storages = [...new Set(data.backups.map((backup) => backup.storage))].sort()
-	const enabledJobs = data.backupJobs.filter((job) => job.enabled).length
+	const orphans = Arr.filter(data.backups, (backup) => !guestIds.has(backup.vmid))
+	const orphanIds = [...new Set(Arr.map(orphans, (backup) => backup.vmid))].sort((a, b) =>
+		Num.subtract(Number(a), Number(b)),
+	)
+	const orphanBytes = Arr.reduce(orphans, 0, (sum, backup) => Num.sum(sum, backup.size))
+	const orphanUnknown = Arr.some(orphans, (backup) => !isSized(backup))
+	const fresh = Arr.filter(
+		rows,
+		(row) => row.last !== undefined && Num.subtract(now, row.last.ctime) < STALE_BACKUP_MS,
+	).length
+	const stale = Arr.filter(
+		rows,
+		(row) => row.last !== undefined && Num.subtract(now, row.last.ctime) >= STALE_BACKUP_MS,
+	).length
+	const none = Arr.filter(rows, (row) => row.last === undefined).length
+	const totalBytes = Arr.reduce(data.backups, 0, (sum, backup) => Num.sum(sum, backup.size))
+	const unsized = Arr.filter(data.backups, (backup) => !isSized(backup)).length
+	const storages = [...new Set(Arr.map(data.backups, (backup) => backup.storage))].sort()
+	const enabledJobs = Arr.filter(data.backupJobs, (job) => job.enabled).length
 	const cell = (className: string, text: string) =>
-		h.span.class(cn("text-right font-mono text-2xs tabular-nums", className)).children(text)
+		h.span.class(cn("text-right text-2xs tabular-nums", className)).children(text)
 	const asOf =
 		data.backupsAsOfMs === null
 			? "backup collector has not reported yet"
-			: `backup data as of ${formatAge(Math.max(now - data.backupsAsOfMs, 0))} ago`
+			: `backup data as of ${formatAge(Num.ReducerMax.combine(Num.subtract(now, data.backupsAsOfMs), 0))} ago`
 	return h.section.attrs({ class: "space-y-3", "data-proxmox-section": "backups" }).children(
 		SectionHeading(h, {
 			title: "Backups",
 			count: `${data.backups.length} archives · ${sumLabel(totalBytes, unsized > 0)}`,
-			hint: `vzdump archives on ${storages.length === 0 ? "backup storage" : storages.join(", ")}, oldest last-backup first · ${asOf}`,
+			hint: `vzdump archives on ${storages.length === 0 ? "backup storage" : Arr.join(storages, ", ")}, oldest last-backup first · ${asOf}`,
 		}),
 		StatRail(h, { columns: 4 }).children(
 			StatRailItem(h, {
@@ -775,7 +805,7 @@ const backupsSection = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 			StatRailItem(h, {
 				eyebrow: "Jobs enabled",
 				value: `${enabledJobs}/${data.backupJobs.length}`,
-				subline: `${data.backupJobs.length - enabledJobs} disabled in jobs.cfg`,
+				subline: `${Num.subtract(data.backupJobs.length, enabledJobs)} disabled in jobs.cfg`,
 			}),
 		),
 		DataTable(
@@ -789,36 +819,39 @@ const backupsSection = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 				ColumnHead(h, { label: "Total size", width: "w-24", align: "right" }),
 			],
 			[
-				...rows.map(({ guest, last, kept: k }) => {
-					const age = last === undefined ? Number.POSITIVE_INFINITY : now - last.ctime
-					const tone = last === undefined ? "crit" : age >= 1.5 * DAY_MS ? "warn" : "ok"
-					return h.div
-						.attrs({
-							"data-proxmox-backup": guest.vmid,
-							"data-proxmox-backup-tone": tone,
-							class: "flex items-center gap-4 border-b border-border-subtle px-4 py-2 last:border-0",
-						})
+				...Arr.map(rows, ({ guest, last, kept: k }) => {
+					const age = last === undefined ? Number.POSITIVE_INFINITY : Num.subtract(now, last.ctime)
+					const tone = last === undefined ? "crit" : age >= STALE_BACKUP_MS ? "warn" : "ok"
+					return HStack(h, {
+						gap: "4",
+						className: "border-b border-border-subtle px-4 py-2 last:border-0",
+					})
+						.attrs({ "data-proxmox-backup": guest.vmid, "data-proxmox-backup-tone": tone })
 						.key(guest.vmid)
 						.children(
-							h.div
-								.class("flex w-0 min-w-56 flex-1 items-center gap-2.5")
-								.children(
-									StatusDot(h, { tone, size: "lg" }).attrs({
-										"aria-hidden": "false",
-										"aria-label": tone,
-									}),
-									h.span
-										.class(cn("w-12 shrink-0 font-mono text-2xs tabular-nums", CAPTION))
-										.children(guest.vmid),
-									h.span
-										.class("truncate text-xs font-medium text-foreground")
-										.children(guest.name),
-								),
+							HStack(h, { gap: "2.5", className: "w-0 min-w-56 flex-1" }).children(
+								StatusDot(h, { tone, size: "lg" }).attrs({
+									"aria-hidden": "false",
+									"aria-label": tone,
+								}),
+								h.span
+									.class(cn("w-12 shrink-0 font-mono text-2xs", CAPTION))
+									.children(guest.vmid),
+								Typography(h, {
+									size: "xs",
+									tone: "foreground",
+									weight: "medium",
+									truncate: true,
+								}).children(guest.name),
+							),
 							h.span
 								.attrs({
 									class: cn("w-28 font-mono text-2xs", BACKUP_TEXT[tone]),
-									title:
-										last === undefined ? undefined : new Date(last.ctime).toISOString(),
+									title: Option.getOrUndefined(
+										Option.map(Option.fromUndefinedOr(last), (backup) =>
+											DateTime.formatIso(DateTime.makeUnsafe(backup.ctime)),
+										),
+									),
 								})
 								.children(last === undefined ? "never" : `${formatAge(age)} ago`),
 							cell(
@@ -831,24 +864,21 @@ const backupsSection = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 				}),
 				...(orphans.length > 0
 					? [
-							h.div
-								.attrs({
-									"data-proxmox-backup": "orphans",
-									class: "flex items-center gap-4 border-b border-border-subtle bg-surface-sunken/50 px-4 py-2 last:border-0",
-								})
+							HStack(h, {
+								gap: "4",
+								className:
+									"border-b border-border-subtle bg-surface-sunken/50 px-4 py-2 last:border-0",
+							})
+								.attrs({ "data-proxmox-backup": "orphans" })
 								.key("orphans")
 								.children(
-									h.div
-										.class(
-											cn(
-												"flex w-0 min-w-56 flex-1 items-center gap-2.5 text-xs",
-												CAPTION,
-											),
-										)
-										.children(
-											StatusDot(h, { tone: "neutral", size: "lg" }),
-											`Deleted guests (${[...orphanIds].sort((a, b) => Number(a) - Number(b)).join(", ")})`,
-										),
+									HStack(h, {
+										gap: "2.5",
+										className: cn("w-0 min-w-56 flex-1 text-xs", CAPTION),
+									}).children(
+										StatusDot(h, { tone: "neutral", size: "lg" }),
+										`Deleted guests (${Arr.join(orphanIds, ", ")})`,
+									),
 									cell(cn("w-28", CAPTION), ""),
 									cell(cn("w-24", CAPTION), "—"),
 									cell(cn("w-28", CAPTION), String(orphans.length)),
@@ -857,11 +887,8 @@ const backupsSection = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 						]
 					: []),
 				// Totals: equal the header by construction.
-				h.div
-					.attrs({
-						"data-proxmox-backup-totals": `${data.backups.length}|${totalBytes}`,
-						class: "flex items-center gap-4 border-t px-4 py-2 font-medium",
-					})
+				HStack(h, { gap: "4", className: "border-t px-4 py-2 font-medium" })
+					.attrs({ "data-proxmox-backup-totals": `${data.backups.length}|${totalBytes}` })
 					.key("totals")
 					.children(
 						h.span.class("w-0 min-w-56 flex-1 text-2xs text-foreground").children("Total"),
@@ -880,7 +907,7 @@ const backupsSection = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 								})
 								.key("unsized")
 								.children(
-									`≥ marks a sum that leaves out unknown sizes (—): ${unsized} ${unsized === 1 ? "archive is" : "archives are"} older than PVE's task history.`,
+									`≥ marks a sum that leaves out unknown sizes (${EMPTY_VALUE}): ${unsized} ${unsized === 1 ? "archive is" : "archives are"} older than PVE's task history.`,
 								),
 						]
 					: []),
@@ -893,7 +920,9 @@ const backupsSection = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 
 export const proxmoxLoadingBody = <M>(h: Html.H<M>): ReadonlyArray<View.Content<M>> => [
 	StatRailLoading(h, 4, 4),
-	h.div.class("grid gap-3 md:grid-cols-3").children(...[0, 1, 2].map((key) => nodeCardSkeleton(h, key))),
+	h.div
+		.class("grid gap-3 md:grid-cols-3")
+		.children(...Arr.map([0, 1, 2], (key) => nodeCardSkeleton(h, key))),
 	FleetBandLoading(h, 2),
 	DataTable(
 		h,
@@ -936,7 +965,7 @@ export const proxmoxTabs = <M>(h: Html.H<M>, tab: Tab, actions: ProxmoxActions<M
 	SegmentedSelect(h, {
 		size: "sm",
 		ariaLabel: "Proxmox section",
-		options: TABS.map((value) => ({ value, label: TAB_LABEL[value] })),
+		options: Arr.map(TABS, (value) => ({ value, label: TAB_LABEL[value] })),
 		value: tab,
 		onChange: (next) => actions.tab(next),
 	})
@@ -966,7 +995,7 @@ export const proxmoxBody = <M>(
 						}),
 						h.div
 							.class("grid gap-3 md:grid-cols-3")
-							.children(...data.nodes.map((node) => nodeCard(ctx, node, state, data))),
+							.children(...Arr.map(data.nodes, (node) => nodeCard(ctx, node, state, data))),
 					),
 				h.div
 					.class("grid gap-6 2xl:grid-cols-[minmax(0,1fr)_22rem]")

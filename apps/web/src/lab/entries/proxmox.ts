@@ -1,7 +1,7 @@
 // Effect UI is a public preview: every API is experimental by design here.
 // @effect-diagnostics experimentalApiUsage:off
 import { Component } from "effect/ui"
-import { Effect, Layer } from "effect"
+import { Array as Arr, Effect, Layer, Number as Num } from "effect"
 import { defineNativePage } from "../../island"
 import { appRequestsLayer } from "../../app-requests"
 import type { ProxmoxSnapshot } from "../../pages/infra-integrations/model/proxmox/model"
@@ -19,7 +19,7 @@ const ITEMS = ["live", "storage", "backups", "offline", "loading", "empty"] as c
 type ProxmoxLabState = (typeof ITEMS)[number]
 
 const BASE: ProxmoxSnapshot = {
-	...(PROXMOX_FIXTURE as unknown as ProxmoxSnapshot),
+	...PROXMOX_FIXTURE,
 	backupsAsOfMs: PROXMOX_FIXTURE.capturedAtMs,
 }
 
@@ -27,8 +27,11 @@ const snapshotOf = (state: ProxmoxLabState): ProxmoxSnapshot =>
 	state === "offline"
 		? {
 				...BASE,
-				nodes: BASE.nodes.map((node) =>
-					node.name === "thinkcentre-02" ? { ...node, lastSeenMs: BASE.capturedAtMs - 7 * 60_000 } : node,
+				// Seven minutes before the snapshot.
+				nodes: Arr.map(BASE.nodes, (node) =>
+					node.name === "thinkcentre-02"
+						? { ...node, lastSeenMs: Num.subtract(BASE.capturedAtMs, 420_000) }
+						: node,
 				),
 			}
 		: state === "empty"

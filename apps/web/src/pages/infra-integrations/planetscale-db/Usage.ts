@@ -10,7 +10,7 @@ import type * as Chart from "@maple/views/charts/chart"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
 import type { LinkedCursorMessage } from "@maple/views/kit/charts/LinkedCursor"
 import type { LoadFailure } from "@maple/views/data/load-failure"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Number as Num, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import type { TimeseriesRow } from "../model/planetscale/data"
 import { type MetricChart, MetricChartCards, MetricChartsLoading } from "../../../kit/MetricChartCards"
@@ -80,14 +80,14 @@ export const StorageRail = <M>(h: Html.H<M>, rows: ReadonlyArray<TimeseriesRow>)
 			value: formatStorageBytes(used),
 			subline:
 				capacity > 0
-					? `${formatPercent(used / capacity)} of ${formatStorageBytes(capacity)}`
+					? `${formatPercent(Num.divideUnsafe(used, capacity))} of ${formatStorageBytes(capacity)}`
 					: undefined,
 		}),
 		StatRailItem(h, { compact: true, eyebrow: "Volume size", value: formatStorageBytes(capacity) }),
 		StatRailItem(h, {
 			compact: true,
 			eyebrow: "Free",
-			value: formatStorageBytes(Math.max(capacity - used, 0)),
+			value: formatStorageBytes(Num.ReducerMax.combine(Num.subtract(capacity, used), 0)),
 		}),
 		StatRailItem(h, {
 			compact: true,

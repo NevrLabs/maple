@@ -15,7 +15,7 @@ import { HStack, VStack } from "@maple/views/kit/Stack"
 import { StatusDot } from "@maple/views/kit/StatusDot"
 import { styleText } from "@maple/views/kit/style-text"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Order, Schema, String as Str } from "effect"
+import { Array as Arr, Number as Num, Order, Schema, String as Str } from "effect"
 import { InfraAtlasSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
@@ -30,7 +30,7 @@ import {
 	type OpKind,
 } from "../model/atlas/model"
 import { ReadAtlasSnapshot, RefreshPushPlatforms } from "../../../queries/push-platforms"
-import { DATA_TABLE_ROW } from "../push-kit/parts"
+import { DATA_TABLE_ROW, sparkBars } from "../push-kit/parts"
 import {
 	PushPlatformMessage,
 	type PushPlatformPage,
@@ -47,11 +47,13 @@ import {
 export const SILENT_AFTER_MS = 120_000
 
 export const isDown = (node: AtlasNode, nowMs: number) =>
-	node.up < 1 || nowMs - node.lastSeenMs > SILENT_AFTER_MS
+	node.up < 1 || Num.subtract(nowMs, node.lastSeenMs) > SILENT_AFTER_MS
 
 /** `silent 5m`: how long a down member has been quiet (Atlas keeps reporting `up 0` for a stopped one). */
 const silentFor = (node: AtlasNode, now: number) =>
-	node.up < 1 ? "down" : `silent ${Math.max(1, Math.round((now - node.lastSeenMs) / 60_000))}m`
+	node.up < 1
+		? "down"
+		: `silent ${Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(Num.subtract(now, node.lastSeenMs), 60_000), 0))}m`
 
 /** `other` is every state but the two (recovering, starting up, arbiter); this scrape carries no state name. */
 export type Role = "primary" | "secondary" | "other"
@@ -74,9 +76,10 @@ const OP_COLOR = {
 	delete: "var(--severity-error)",
 } satisfies Record<OpKind, string>
 
-export const opsTotal = (node: AtlasNode) => Arr.reduce(OP_KINDS, 0, (sum, kind) => sum + node.ops[kind])
-const mib = (n: number) => n * 1024 * 1024
-const ratio = (used: number, total: number) => (total > 0 ? used / total : 0)
+export const opsTotal = (node: AtlasNode) =>
+	Arr.reduce(OP_KINDS, 0, (sum, kind) => Num.sum(sum, node.ops[kind]))
+const mib = (n: number) => Num.multiply(n, 1_048_576)
+const ratio = (used: number, total: number) => (total > 0 ? Num.divideUnsafe(used, total) : 0)
 const rate = (n: number) => (n >= 100 ? n.toFixed(0) : n.toFixed(1))
 
 const byHost: Order.Order<AtlasNode> = (a, b) => Str.localeCompare(b.host)(a.host)
@@ -202,7 +205,7 @@ const healthOf = (cluster: AtlasCluster, now: number): ClusterHealth => {
 	}
 }
 const sumOf = <A>(items: ReadonlyArray<A>, value: (item: A) => number): number =>
-	Arr.reduce(items, 0, (sum, item) => sum + value(item))
+	Arr.reduce(items, 0, (sum, item) => Num.sum(sum, value(item)))
 
 // ── Pieces ────────────────────────────────────────────────────────────────────
 
@@ -243,7 +246,9 @@ const opMix = <M>(h: Html.H<M>, node: AtlasNode, className: string) => {
 			})),
 		}),
 		Typography(h, { size: "2xs", tone: "soft", mono: true, className: "whitespace-nowrap" }).children(
-			total > 0 ? `${top} ${Math.round((node.ops[top] / total) * 100)}%` : "idle",
+			total > 0
+				? `${top} ${Num.round(Num.multiply(Num.divideUnsafe(node.ops[top], total), 100), 0)}%`
+				: "idle",
 		),
 	)
 }
@@ -251,28 +256,27 @@ const opMix = <M>(h: Html.H<M>, node: AtlasNode, className: string) => {
 const connSpark = <M>(h: Html.H<M>, node: AtlasNode, className: string) => {
 	const values = node.connectionsSpark
 	if (values.length < 2) return Typography(h, { size: "2xs", tone: "faint", mono: true }).children("—")
-	const lo = Math.min(...values)
-	const hi = Math.max(...values)
+	const lo = Num.ReducerMin.combineAll(values)
+	const hi = Num.ReducerMax.combineAll(values)
 	return HStack(h, { gap: "2", className: "w-full min-w-0" }).children(
 		MiniBars(h, {
-			values: Arr.map(values, (v) => v - lo + (hi - lo) * 0.15 + 1),
+			values: sparkBars(values, lo, hi),
 			color: "var(--chart-2)",
 			className,
-			label: `${shortName(node)} connections, last 6 hours, ${Math.round(lo)} to ${Math.round(hi)}`,
+			label: `${shortName(node)} connections, last 6 hours, ${Num.round(lo, 0)} to ${Num.round(hi, 0)}`,
 		}),
 		Typography(h, {
 			size: "2xs",
 			tone: "soft",
-			mono: true,
 			numeric: true,
 			className: "whitespace-nowrap",
-		}).children(`${Math.round(lo)}–${Math.round(hi)} conns`),
+		}).children(`${Num.round(lo, 0)}–${Num.round(hi, 0)} conns`),
 	)
 }
 
 const oplogBar = <M>(h: Html.H<M>, node: AtlasNode) =>
 	VStack(h, { gap: "1", className: "w-full" }).children(
-		Typography(h, { size: "xs", mono: true, numeric: true, className: "text-right" }).children(
+		Typography(h, { size: "xs", numeric: true, className: "text-right" }).children(
 			`${formatBytes(node.oplogBytes)} / ${formatBytes(node.oplogMaxBytes)}`,
 		),
 		Meter(h, {
@@ -285,11 +289,10 @@ const oplogBar = <M>(h: Html.H<M>, node: AtlasNode) =>
 
 const twoLine = <M>(h: Html.H<M>, value: string, sub: string, className: string) =>
 	VStack(h, { gap: "0", className: cn("items-end", className) }).children(
-		Typography(h, { size: "xs", mono: true, numeric: true }).children(value),
+		Typography(h, { size: "xs", numeric: true }).children(value),
 		Typography(h, {
 			size: "2xs",
 			tone: "soft",
-			mono: true,
 			numeric: true,
 			className: "whitespace-nowrap",
 		}).children(sub),
@@ -359,7 +362,8 @@ const rail = <M>(h: Html.H<M>, clusters: ReadonlyArray<AtlasCluster>, now: numbe
 	const live = Arr.flatMap(health, (one) => one.live)
 	const healthy = Arr.filter(health, (one) => one.ok).length
 	const connections = sumOf(live, (node) => node.connections)
-	const minFree = live.length === 0 ? 0 : Math.min(...Arr.map(live, (node) => node.connectionsFree))
+	const minFree =
+		live.length === 0 ? 0 : Num.ReducerMin.combineAll(Arr.map(live, (node) => node.connectionsFree))
 	const ops = sumOf(live, opsTotal)
 	const queue = sumOf(live, (node) => node.queue)
 	const biggest = Arr.reduce<AtlasNode, AtlasNode | undefined>(live, undefined, (best, node) =>
@@ -426,7 +430,7 @@ const clusterHead = <M>(h: Html.H<M>): ReadonlyArray<View.Content<M>> => [
 	}),
 ]
 
-const FIGURE = { size: "xs", mono: true, numeric: true } as const
+const FIGURE = { size: "xs", numeric: true } as const
 
 /** A right-aligned figure; `className` is its column (a conditional one starts with `hidden`). */
 const figure = <M>(h: Html.H<M>, value: string, className: string, tone?: "error") =>
@@ -615,7 +619,6 @@ const row = <M>(h: Html.H<M>, node: AtlasNode, now: number) => {
 			h.div.class(COLS.spark).children(connSpark(h, node, "h-5 w-14 shrink-0")),
 			Typography(h, {
 				size: "xs",
-				mono: true,
 				numeric: true,
 				className: cn("text-right", COLS.ops),
 			}).children(rate(opsTotal(node))),
@@ -626,10 +629,10 @@ const row = <M>(h: Html.H<M>, node: AtlasNode, now: number) => {
 		)
 }
 
-const fact = <M>(h: Html.H<M>, label: string, value: string) =>
+const fact = <M>(h: Html.H<M>, label: string, value: string, isMachine = false) =>
 	VStack(h, { gap: "0", className: "min-w-0" }).children(
 		Typography(h, { size: "2xs", tone: "soft" }).children(label),
-		Typography(h, { size: "xs", mono: true, numeric: true, truncate: true }).children(value),
+		Typography(h, { size: "xs", mono: isMachine, numeric: !isMachine, truncate: true }).children(value),
 	)
 
 const card = <M>(h: Html.H<M>, node: AtlasNode, now: number) => {
@@ -672,7 +675,7 @@ const card = <M>(h: Html.H<M>, node: AtlasNode, now: number) => {
 					fact(h, "Resident", formatBytes(mib(node.residentMiB))),
 					fact(h, "Oplog", `${formatBytes(node.oplogBytes)} / ${formatBytes(node.oplogMaxBytes)}`),
 					fact(h, "Asserts/s", node.asserts.toFixed(2)),
-					fact(h, "Zone", node.zone),
+					fact(h, "Zone", node.zone, true),
 				),
 			opMix(h, node, "h-2 min-w-0 flex-1 rounded-xs"),
 			connSpark(h, node, "h-6 min-w-0 flex-1"),
@@ -728,7 +731,7 @@ const members = <M>(h: Html.H<M>, cluster: AtlasCluster, now: number, isFirst: b
 export const atlasBody = <M>(h: Html.H<M>, data: AtlasSnapshot): ReadonlyArray<View.Content<M>> => {
 	const now = data.capturedAtMs
 	const clusters = clustersOf(data)
-	const last = clusters.length - 1
+	const last = Num.subtract(clusters.length, 1)
 	return [
 		rail(h, clusters, now),
 		clustersSection(h, clusters, now),
