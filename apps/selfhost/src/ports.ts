@@ -32,7 +32,7 @@ import {
 	type WorkflowStarter,
 	WorkflowStartError,
 } from "@maple/backend-platform/bindings"
-import { Effect, Layer, Option } from "effect"
+import { Clock, Console, Effect, Layer, Number as Num, Option, String as Str } from "effect"
 import {
 	MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS,
 	MCP_TOOLS_RATE_LIMIT_REQUESTS,
@@ -49,13 +49,14 @@ import { pgStatusBindings, statusDb } from "./status-store"
  */
 export const pgUrlOf = (env: Record<string, unknown>): Option.Option<string> =>
 	Option.filter(
+		// oxlint-disable-next-line effecttsgo/process-env -- this module is the seam that turns process.env into the Worker-style ports.
 		Option.fromNullishOr(env.MAPLE_PG_URL ?? process.env.MAPLE_PG_URL),
 		(value): value is string => typeof value === "string" && value.length > 0,
 	)
 
 /** Process env as the Worker env record; `MAPLE_DB` is synthesised from `MAPLE_PG_URL`. */
 export const selfhostEnv = (): Record<string, unknown> => {
-	const env: Record<string, unknown> = { ...process.env }
+	const env: Record<string, unknown> = { ...process.env } satisfies Record<string, unknown>
 	const pg = Option.getOrUndefined(pgUrlOf(env))
 	if (pg) {
 		const u = new URL(pg)
@@ -64,7 +65,7 @@ export const selfhostEnv = (): Record<string, unknown> => {
 			connectionString: pg,
 			host: u.hostname,
 			port: Number(u.port || "5432"),
-			database: u.pathname.replace(/^\//, "") || "postgres",
+			database: Str.replace(u.pathname, /^\//, "") || "postgres",
 		}
 	}
 	return env
@@ -82,25 +83,24 @@ const LIMITER_MAX_KEYS = 10_000
 /** Fixed-window in-memory limiter (single replica). */
 const memoryLimiter = (limit: number, periodSeconds: number): RateLimiter => {
 	const windows = new Map<string, { start: number; count: number }>()
-	const periodMs = periodSeconds * 1000
+	const periodMs = Num.multiply(periodSeconds, 1000)
 	return {
 		limit: (key) =>
-			Effect.sync(() => {
-				const now = Date.now()
+			Effect.map(Clock.currentTimeMillis, (now) => {
 				const w = windows.get(key)
-				if (!w || now - w.start >= periodMs) {
+				if (!w || Num.subtract(now, w.start) >= periodMs) {
 					// Keys are per credential, and MCP OAuth access tokens rotate hourly with a fresh id,
 					// so stale windows must leave the map. Swept only when it grows past the cap; a burst
 					// of more distinct live keys than the cap clears the map (one window of generous
 					// budgets) instead of unbounded memory. Per process: one replica serves the budgets.
 					if (windows.size >= LIMITER_MAX_KEYS) {
-						for (const [k, v] of windows) if (now - v.start >= periodMs) windows.delete(k)
+						for (const [k, v] of windows) if (Num.subtract(now, v.start) >= periodMs) windows.delete(k)
 						if (windows.size >= LIMITER_MAX_KEYS) windows.clear()
 					}
 					windows.set(key, { start: now, count: 1 })
 					return { success: true }
 				}
-				w.count += 1
+				w.count = Num.increment(w.count)
 				return { success: w.count <= limit }
 			}),
 	}
@@ -121,8 +121,8 @@ const schemaApplyStarter: WorkflowStarter<{ readonly orgId: string; readonly run
 			? Effect.fail(new WorkflowStartError({ message: "selfhost: schema apply runner not ready", cause: undefined }))
 			: Effect.sync(() => {
 					// Fire and forget, as a Workflow start is: the UI polls the run row.
-					void schemaApplyRunner!(params.orgId, params.runId).catch((error) =>
-						console.error("selfhost: schema apply run failed", error),
+					void schemaApplyRunner?.(params.orgId, params.runId).catch((error: unknown) =>
+						Effect.runSync(Console.error("selfhost: schema apply run failed", error)),
 					)
 				}),
 }
@@ -132,7 +132,7 @@ export const selfhostStatusBindings = (() => {
 	let bindings: ReturnType<typeof pgStatusBindings> | null | undefined
 	return () => {
 		if (bindings === undefined)
-			bindings = process.env.MAPLE_PG_URL ? pgStatusBindings(statusDb(process.env.MAPLE_PG_URL)) : null
+			bindings = Option.getOrNull(Option.map(pgUrlOf(process.env), (url) => pgStatusBindings(statusDb(url))))
 		return bindings
 	}
 })()
@@ -184,10 +184,10 @@ export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProdu
 		Layer.succeed(DataSourceSqlQueryLimit, limiters.dataSourceSqlQuery),
 		// `/mcp`'s per-credential limiter (PATCHES #29): the budget the Worker binding carries upstream.
 		Layer.succeed(McpToolsRateLimit, limiters.mcpTools),
-		Layer.succeed(ReplayBlobBucket, { getBytes: () => Effect.succeed(Option.none()) }),
+		Layer.succeed(ReplayBlobBucket, { getBytes: () => Effect.succeedNone }),
 		// Keep the graph usable without silently accepting uploads into volatile storage.
 		sourceMapBucketLayer({
-			getBytes: () => Effect.succeed(Option.none()),
+			getBytes: () => Effect.succeedNone,
 			put: sourceMapsUnavailable,
 			delete: sourceMapsUnavailable,
 			list: sourceMapsUnavailable,
@@ -203,7 +203,7 @@ export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProdu
 				return {
 					connectionString,
 					attributes: {
-						"db.namespace": u.pathname.replace(/^\//, ""),
+						"db.namespace": Str.replace(u.pathname, /^\//, ""),
 						"server.address": u.hostname,
 						"server.port": Number(u.port || "5432"),
 					},

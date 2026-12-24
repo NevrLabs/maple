@@ -10,12 +10,19 @@ import { withPgConnectionScope } from "@maple/backend-platform/pg-connection-sco
 import { layerMapleDbConnection } from "@maple/backend-platform/pg-connection-source"
 import { workerEnvLayer } from "@maple/infra/worker-runtime"
 import * as Cloudflare from "@alchemy.run/cloudflare"
-import { Duration, Effect, Layer, Schedule } from "effect"
+import { Clock, Duration, Effect, Layer, Number as Num, Schedule } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { runClickHouseSchemaApply } from "../../api/src/workflows/ClickHouseSchemaApplyWorkflow.run"
 
 const toDuration = (delay: string | number | undefined): Duration.Duration =>
 	typeof delay === "number" ? Duration.millis(delay) : delay ? Duration.fromInputUnsafe(delay as Duration.Input) : Duration.seconds(1)
+
+/** A step's Effect as alchemy's `task` hands it to `do`. */
+const stepEffect = <T, E, R, RR>(options: Cloudflare.WorkflowTaskOptions<T, R, RR, E>) =>
+	// SAFETY: `task` provides the workflow body's services first. It leaves out the Scope, which `do` supplies per attempt, and
+	// WorkflowStepContext, which no schema-apply step reads.
+	// oxlint-disable-next-line effecttsgo/unsafe-effect-type-assertion -- the step API types the remaining requirements as any; alchemy narrows them the same way.
+	options.effect as Effect.Effect<T, E>
 
 const InlineWorkflowStep = Layer.succeed(Cloudflare.WorkflowStep, {
 	do: (options) => {
@@ -26,15 +33,19 @@ const InlineWorkflowStep = Layer.succeed(Cloudflare.WorkflowStep, {
 				? Schedule.exponential(base)
 				: // ponytail: "linear" retries at a constant delay (effect 4 has no linear schedule); fine for a few retries.
 					Schedule.spaced(base)
-		return Effect.scoped(options.effect as Effect.Effect<any, any, any>).pipe(
+		return Effect.scoped(stepEffect(options)).pipe(
 			Effect.retry(Schedule.max([schedule, Schedule.recurs(retries)])),
 			Effect.withSpan(`schema-apply.step ${options.name}`),
-		) as any
+		)
 	},
 	sleep: (_name, duration) => Effect.sleep(toDuration(duration)),
-	sleepUntil: (_name, ts) => Effect.sleep(Duration.millis(Math.max(0, new Date(ts).getTime() - Date.now()))),
+	sleepUntil: (_name, ts) =>
+		Effect.flatMap(Clock.currentTimeMillis, (now) =>
+			Effect.sleep(Duration.millis(Num.max(0, Num.subtract(typeof ts === "number" ? ts : ts.getTime(), now)))),
+		),
+	// oxlint-disable-next-line maple/no-effect-die -- the step API gives waitForEvent no error channel, and the schema apply never waits for an event.
 	waitForEvent: () => Effect.die(new Error("selfhost: waitForEvent unsupported")),
-} as any)
+})
 
 export const runSchemaApplyInline = (orgId: string, runId: string, env: Record<string, unknown>) =>
 	Effect.runPromise(
