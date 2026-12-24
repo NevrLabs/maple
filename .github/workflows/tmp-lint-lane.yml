@@ -40,9 +40,12 @@ jobs:
             - name: Bundle selfhost entry points
               if: ${{ !cancelled() }}
               run: OUT="$RUNNER_TEMP/maple-build" bash apps/selfhost/dev/build-images.sh bundles
-            - name: Suites red on the PR, for comparison
-              if: ${{ !cancelled() }}
+            - name: Every lint:ui step on its own, so one failure does not hide the next
+              if: ${{ !cancelled() && matrix.name == 'head' }}
               run: |
-                  (cd packages/query-engine && bunx vitest run src/benchmark/catalog.test.ts src/ch/queries/service-map.test.ts) || true
-                  (cd apps/ai && bunx vitest run src/mcp/tools/__tests__/service-activity-tools.test.ts) || true
-                  (cd apps/api && bunx vitest run src/routes/v2/telemetry.http.test.ts) || true
+                  for t in apps/web apps/local-ui "packages/views packages/ui"; do
+                    echo "STEP $t"; bunx oxlint -c .oxlintrc.effect.json --quiet $t || true
+                  done
+                  echo "STEP css"; bun run ui:css:check || true
+                  echo "STEP variants"; bun run ui:variants:check || true
+                  echo "STEP patterns"; bun run ui:patterns:check || true
