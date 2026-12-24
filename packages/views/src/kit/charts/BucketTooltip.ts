@@ -24,7 +24,7 @@ export const BucketTooltipBody = <M>(h: Html.H<M>, tooltip: BucketTooltip) => {
 			justify: "between",
 			className: "border-border-subtle border-b pb-1.5 font-medium text-foreground",
 		}).children(
-			h.span.class("truncate").children(tooltip.heading),
+			h.span.class("truncate").attr("title", tooltip.heading).children(tooltip.heading),
 			tooltip.badge !== undefined &&
 				h.span
 					.class(

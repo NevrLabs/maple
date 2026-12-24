@@ -43,7 +43,7 @@ const SliceTooltipBody = <M>(h: Html.H<M>, slice: PieSlice, unit: string | undef
 					"background-color": "var(--series-color)",
 				}),
 			}),
-			Typography(h, { truncate: true }).children(slice.name),
+			Typography(h, { truncate: true }).attr("title", slice.name).children(slice.name),
 			(slice.collapsedCount ?? 0) > 0 &&
 				Typography(h, { tone: "muted", weight: "normal", className: "shrink-0" }).children(
 					`(${slice.collapsedCount} categories)`,
