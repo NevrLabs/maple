@@ -8,6 +8,7 @@
  * Reads are cached for REVOKE_CACHE_MS so a busy page does not hit Postgres per request; a write through this
  * store invalidates the cache at once, so a revoke from the Members page is immediate on this instance.
  */
+import { DateTime, Number as Num, Option } from "effect"
 import type { Identity, MapleRole } from "./session"
 
 export type UserRow = Readonly<{
@@ -51,13 +52,10 @@ export type UsersStore = Readonly<{
 	seen: (sub: string) => void
 }>
 
-export const makeUsersStore = (sql: Sql, now: () => Date = () => new Date()): UsersStore => {
+export const makeUsersStore = (sql: Sql, now: () => Date = () => DateTime.toDateUtc(DateTime.nowUnsafe())): UsersStore => {
 	/** A stored timestamp as epoch seconds, or null when it is absent or unreadable. */
-	const secondsOf = (value: string | null): number | null => {
-		if (value === null) return null
-		const ms = new Date(value).getTime()
-		return Number.isFinite(ms) ? Math.floor(ms / 1000) : null
-	}
+	const secondsOf = (value: string | null): number | null =>
+		value === null ? null : Option.getOrNull(Option.map(DateTime.make(value), DateTime.toEpochSeconds))
 	const cache = new Map<string, { at: number; state: RevokeState | null }>()
 	const touched = new Map<string, number>()
 	const stateOf = (row: UserRow | null): RevokeState | null =>
@@ -73,7 +71,7 @@ export const makeUsersStore = (sql: Sql, now: () => Date = () => new Date()): Us
 	}
 	const revokeState = async (sub: string) => {
 		const hit = cache.get(sub)
-		if (hit && now().getTime() - hit.at < REVOKE_CACHE_MS) return hit.state
+		if (hit && Num.subtract(now().getTime(), hit.at) < REVOKE_CACHE_MS) return hit.state
 		const row = await sql.get(sub)
 		remember(row, sub)
 		return stateOf(row)
@@ -93,7 +91,7 @@ export const makeUsersStore = (sql: Sql, now: () => Date = () => new Date()): Us
 		signOutEverywhere: async (sub) => remember(await sql.signOutEverywhere(sub, now()), sub),
 		seen: (sub) => {
 			const at = now().getTime()
-			if (at - (touched.get(sub) ?? 0) < TOUCH_EVERY_MS) return
+			if (Num.subtract(at, touched.get(sub) ?? 0) < TOUCH_EVERY_MS) return
 			touched.set(sub, at)
 			void sql.touch(sub, now()).catch(() => {})
 		},
@@ -120,10 +118,10 @@ const toRow = (r: DbRow): UserRow => ({
 	name: r.name,
 	idp: r.idp,
 	role: r.role === "admin" ? "admin" : "viewer",
-	firstSeen: new Date(r.first_seen).toISOString(),
-	lastSeen: new Date(r.last_seen).toISOString(),
+	firstSeen: DateTime.formatIso(DateTime.makeUnsafe(r.first_seen)),
+	lastSeen: DateTime.formatIso(DateTime.makeUnsafe(r.last_seen)),
 	disabled: r.disabled,
-	sessionsValidAfter: r.sessions_valid_after === null ? null : new Date(r.sessions_valid_after).toISOString(),
+	sessionsValidAfter: r.sessions_valid_after === null ? null : DateTime.formatIso(DateTime.makeUnsafe(r.sessions_valid_after)),
 })
 
 export const pgSql = (url: string): Sql => {

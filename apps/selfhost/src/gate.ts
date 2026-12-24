@@ -15,7 +15,8 @@
  *   POST /api/selfhost/users/:sub/sign-out    admin: sessions_valid_after = now
  * Root (break-glass) and API keys pass straight through: the root row cannot be revoked from the UI.
  */
-import { bearerOf, readSession, renewSession, roleOf, type SessionClaims, type SessionSecret } from "./session"
+import { DateTime, Number as Num } from "effect"
+import { bearerOf, isUnreadableSession, readSession, renewSession, roleOf, type SessionClaims, type SessionSecret } from "./session"
 import type { UsersStore } from "./users"
 import { viewerMay } from "./route-policy"
 
@@ -68,9 +69,11 @@ export const gate = async (request: Request, cfg: GateConfig): Promise<Response 
 	const path = url.pathname
 	const token = bearerOf(request)
 	// API keys (maple_sk_...) and anonymous requests: the graph decides.
-	const claims = token === undefined ? null : readSession(token, cfg.secret, Math.floor(Date.now() / 1000))
+	const claims = token === undefined ? null : readSession(token, cfg.secret, DateTime.toEpochSeconds(DateTime.nowUnsafe()))
 	const isSelfhostApi = path === "/api/selfhost" || path.startsWith("/api/selfhost/")
 
+	if (claims === null && token !== undefined && isUnreadableSession(token, cfg.secret))
+		return problem(401, "Sign in required", "Invalid session. Sign in again.")
 	if (claims === null) return isSelfhostApi ? problem(401, "Sign in required", "Invalid or missing session.") : null
 
 	// 1. revocation (OIDC subjects only)
@@ -86,14 +89,14 @@ export const gate = async (request: Request, cfg: GateConfig): Promise<Response 
 
 	// 3. renewal keeps the identity (and is the viewer's one allowed non-read besides reads)
 	if (request.method === "POST" && path === "/api/auth/session/refresh" && isOidc(claims)) {
-		const renewed = renewSession(claims, cfg.secret, Math.floor(Date.now() / 1000))
+		const renewed = renewSession(claims, cfg.secret, DateTime.toEpochSeconds(DateTime.nowUnsafe()))
 		return Response.json(
 			{
 				token: renewed.token,
 				orgId: claims.org_id,
 				userId: claims.sub,
-				expiresAt: renewed.expiresAt * 1000,
-				sessionExpiresAt: renewed.sessionExpiresAt * 1000,
+				expiresAt: Num.multiply(renewed.expiresAt, 1000),
+				sessionExpiresAt: Num.multiply(renewed.sessionExpiresAt, 1000),
 			},
 			{ headers: { "cache-control": "no-store" } },
 		)

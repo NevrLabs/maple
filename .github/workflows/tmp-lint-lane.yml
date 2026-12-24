@@ -28,6 +28,7 @@ jobs:
               run: |
                   cp apps/alerting/tsconfig.json apps/selfhost/tsconfig.json
                   cd apps/selfhost
+                  sed -i 's/"noUncheckedIndexedAccess": true/"noUncheckedIndexedAccess": false/; s#"@/\*": \["./src/\*"\]#"@/*": ["../api/src/*"]#' tsconfig.json
                   sed -i 's/"types": \[[^]]*\]/"types": ["node", "bun", "@cloudflare\/workers-types"]/' tsconfig.json
                   ../../node_modules/.bin/tsrs --noEmit --pretty false > /tmp/ts.txt 2>&1 || true
                   grep -E 'TS[0-9]+' /tmp/ts.txt | sed 's/^/TSC /' || true

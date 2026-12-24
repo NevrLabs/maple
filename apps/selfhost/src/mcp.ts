@@ -1,5 +1,5 @@
 /** Self-host AI binding. Select a router before building its HTTP Effect; only the outer bridge handles Worker events. */
-import { Context, Duration, Effect, Layer, Option, Scope } from "effect"
+import { Context, Duration, Effect, Layer, Option, Scope, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { API_CORS_OPTIONS, API_CORS_RESPONSE_HEADERS } from "@maple/backend-platform/http/api-cors"
@@ -37,7 +37,7 @@ const noSessions = (): Response =>
 	new Response("chat sessions are not configured", { status: 501, headers: API_CORS_RESPONSE_HEADERS })
 
 /** The paths this transport answers, and nothing else: `/mcp`, and the chat routes the api forwards. */
-export const servesAi = (path: string): boolean => servesMcp(path) || path.startsWith("/api/chat/")
+export const servesAi = (path: string): boolean => servesMcp(path) || Str.startsWith(path, "/api/chat/")
 
 /** The bridge's per-request entry, typed as api.ts types its own. */
 type Serve = (event: {
@@ -72,6 +72,7 @@ const buildServe = (env: Record<string, unknown>, sessions?: Layer.Layer<ChatSes
 		const fetchEffect = Effect.gen(function* () {
 			const afterResponse = yield* waitUntilOfEvent
 			return yield* withPgConnectionScope(transport).pipe(provideAfterResponse(afterResponse))
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide -- this function is the composition root: it builds the ports and the graph that reads them.
 		}).pipe(Effect.provide(ports))
 		return {
 			serve: Cloudflare.Workers.makeRequestHandler(fetchEffect) as Serve,
@@ -111,7 +112,7 @@ export const makeMcpFetcher = (
 			const graph = route === "chat" ? chat : mcp
 			if (graph === undefined) return noSessions()
 			const built = await Effect.runPromise(graph).catch((cause: unknown) => {
-				console.error(`selfhost: ${route} graph failed to build`, cause)
+				Effect.runSync(Effect.logError(`selfhost: ${route} graph failed to build`, cause))
 				return undefined
 			})
 			if (!built) return unavailable()
@@ -123,9 +124,10 @@ export const makeMcpFetcher = (
 			return Effect.runPromise(
 				// `withRequestContext` is what api.ts gives its own requests: the event's
 				// `waitUntil`, which the executor's prewarm needs.
+				// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the request IS the boundary the ports belong to.
 				withRequestContext(Effect.scoped(effect).pipe(Effect.provide(built.runLayer)), graphEnv),
 			).catch((cause: unknown) => {
-				console.error(`selfhost: ${route} ${request.method} failed`, cause)
+				Effect.runSync(Effect.logError(`selfhost: ${route} ${request.method} failed`, cause))
 				return unavailable()
 			})
 		},
@@ -148,6 +150,7 @@ export const makeHttpFetcher = (baseUrl: string): InProcessFetcher => ({
 	fetch: async (input, init) => {
 		const request = input instanceof Request && init === undefined ? input : new Request(input, init)
 		const url = new URL(request.url)
+		// oxlint-disable-next-line effecttsgo/global-fetch -- a service binding: the caller's Request goes out and the Response comes back untouched, streams included.
 		return fetch(new URL(`${url.pathname}${url.search}`, baseUrl), request)
 	},
 })

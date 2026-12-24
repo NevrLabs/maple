@@ -212,7 +212,7 @@ export const parsePrivateAllowlist = (raw: string): PrivateAllowlist => {
 		if (cidr && cidr[1] !== undefined && cidr[2] !== undefined) {
 			const bits = Number(cidr[2])
 			if (bits < 8 || bits > 32) continue
-			const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0
+			const mask = bits === 0 ? 0 : (0xffffffff << Num.subtract(32, bits)) >>> 0
 			cidrs.push([(ipv4ToInt(cidr[1]) & mask) >>> 0, mask])
 		} else if (/^\.?[a-z0-9-]+(?:\.[a-z0-9-]+)*$/u.test(entry)) {
 			suffixes.push(Str.replace(entry, /^\./u, ""))
@@ -224,6 +224,7 @@ export const parsePrivateAllowlist = (raw: string): PrivateAllowlist => {
 const NEVER_ALLOWED_IPV4: ReadonlyArray<RegExp> = [/^0\./, /^127\./, /^169\.254\./]
 
 const privateAllowlist: PrivateAllowlist = parsePrivateAllowlist(
+	// oxlint-disable-next-line effecttsgo/process-env -- read once at module load, before any runtime exists; the typeof guard keeps Workers on the empty list.
 	(typeof process !== "undefined" && process.env?.MAPLE_SELFHOST_PRIVATE_NETWORKS) || "",
 )
 

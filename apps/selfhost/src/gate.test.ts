@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test"
+import { DateTime } from "effect"
 import { gate } from "./gate"
 import { allRoutes, isViewerReadEndpoint, matchRoute, PUBLIC_GROUPS, VIEWER_READ_ENDPOINTS, VIEWER_READ_GROUPS, viewerMay } from "./route-policy"
-import { mintSession, readSession, renewSession, signSession } from "./session"
+import { mintSession, readSession, renewSession, type SessionClaims, signSession } from "./session"
 import { makeUsersStore, memorySql } from "./users"
 
 // NevrLabs selfhost: viewer read-only enforcement, instant revoke, and the Members API (PATCHES #5).
 
 const SECRET = "root-password"
-const now = () => Math.floor(Date.now() / 1000)
+const now = () => DateTime.toEpochSeconds(DateTime.nowUnsafe())
 const viewer = () => mintSession({ sub: "oidc:v1", role: "viewer", email: "v@example.com", name: "Vee", idp: "https://idp" }, "default", SECRET, now()).token
 const admin = () => mintSession({ sub: "oidc:a1", role: "admin", email: "a@example.com", name: "Ay", idp: "https://idp" }, "default", SECRET, now()).token
 const root = () => signSession({ sub: "root", org_id: "default", roles: ["root"], authMode: "self_hosted", iat: now(), exp: now() + 3600 }, SECRET)
@@ -95,6 +96,18 @@ describe("gate", () => {
 		const cfg = { secret: SECRET, users: store() }
 		expect(await gate(req("POST", "/v2/dashboards"), cfg)).toBeNull()
 		expect(await gate(req("POST", "/v2/dashboards", "maple_sk_abc"), cfg)).toBeNull()
+	})
+	test("a token we signed whose claims do not decode is refused, never passed on unchecked", async () => {
+		const cfg = { secret: SECRET, users: store() }
+		const base = { sub: "oidc:v1", org_id: "default", authMode: "self_hosted", iat: now(), exp: now() + 3600 }
+		for (const claims of [base, { ...base, roles: "org:member" }, { ...base, roles: ["org:member"], name: 1 }]) {
+			const token = signSession(claims as unknown as SessionClaims, SECRET)
+			expect((await gate(req("POST", "/v2/dashboards", token), cfg))?.status).toBe(401)
+		}
+	})
+	test("an expired session still reaches the graph, so a stale bearer cannot block signing in", async () => {
+		const token = signSession({ sub: "oidc:v1", org_id: "default", roles: ["org:member"], authMode: "self_hosted", iat: now() - 7200, exp: now() - 3600 }, SECRET)
+		expect(await gate(req("POST", "/api/auth/login", token), { secret: SECRET, users: store() })).toBeNull()
 	})
 	test("viewer: GET passes, POST create is 403 with a problem body", async () => {
 		const cfg = { secret: SECRET, users: store() }

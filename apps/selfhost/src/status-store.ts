@@ -9,6 +9,7 @@
  *
  * Fork-only file. Upstream files are not edited.
  */
+import { Number as Num } from "effect"
 import type {
 	StatusPageBucket,
 	StatusPageKvListResult,
@@ -51,10 +52,10 @@ const list = async (db: Db, prefix: string, limit: number, cursor?: string): Pro
 	const after = cursor ?? ""
 	const rows = (await db`SELECT key FROM selfhost_status_kv
 		WHERE ns = 'kv' AND key LIKE ${like} AND key > ${after}
-		ORDER BY key LIMIT ${limit + 1}`) as Array<{ key: string }>
+		ORDER BY key LIMIT ${Num.increment(limit)}`) as Array<{ key: string }>
 	const page = rows.slice(0, limit)
 	const complete = rows.length <= limit
-	const last = page[page.length - 1]
+	const last = page[Num.decrement(page.length)]
 	const base = { keys: page.map((row) => ({ name: row.key })), list_complete: complete }
 	return complete || page.length === 0 ? base : { ...base, cursor: last.key }
 }
