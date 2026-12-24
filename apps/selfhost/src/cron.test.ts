@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test"
+import { DateTime } from "effect"
 import { ALERTING_SCHEDULE } from "../../alerting/src/schedule"
 import { cronMatches } from "./cron"
 
 // NevrLabs selfhost: every cron alerting declares must fire here, or its lanes silently never run
 // (`2-59/5` once matched nothing, so cost_sync, vercel and aws_security never ran self-hosted).
-const at = (minute: number, hour = 3) => new Date(Date.UTC(2026, 10, 19, hour, minute))
+const at = (minute: number, hour = 3) =>
+	DateTime.toDateUtc(DateTime.makeUnsafe(Date.UTC(2026, 10, 19, hour, minute)))
 const minutesFiring = (cron: string) => Array.from({ length: 60 }, (_, m) => m).filter((m) => cronMatches(cron, at(m)))
 
 describe("cronMatches", () => {
