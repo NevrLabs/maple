@@ -1,5 +1,5 @@
 /** Self-host AI binding. Select a router before building its HTTP Effect; only the outer bridge handles Worker events. */
-import { Context, Duration, Effect, Layer, Option, Scope, String as Str } from "effect"
+import { Console, Context, Duration, Effect, Layer, Option, Scope, String as Str } from "effect"
 import { HttpRouter } from "effect/http"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { API_CORS_OPTIONS, API_CORS_RESPONSE_HEADERS } from "@maple/backend-platform/http/api-cors"
@@ -112,7 +112,7 @@ export const makeMcpFetcher = (
 			const graph = route === "chat" ? chat : mcp
 			if (graph === undefined) return noSessions()
 			const built = await Effect.runPromise(graph).catch((cause: unknown) => {
-				Effect.runSync(Effect.logError(`selfhost: ${route} graph failed to build`, cause))
+				Effect.runSync(Console.error(`selfhost: ${route} graph failed to build`, cause))
 				return undefined
 			})
 			if (!built) return unavailable()
@@ -127,7 +127,7 @@ export const makeMcpFetcher = (
 				// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the request IS the boundary the ports belong to.
 				withRequestContext(Effect.scoped(effect).pipe(Effect.provide(built.runLayer)), graphEnv),
 			).catch((cause: unknown) => {
-				Effect.runSync(Effect.logError(`selfhost: ${route} ${request.method} failed`, cause))
+				Effect.runSync(Console.error(`selfhost: ${route} ${request.method} failed`, cause))
 				return unavailable()
 			})
 		},

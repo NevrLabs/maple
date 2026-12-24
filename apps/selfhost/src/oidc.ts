@@ -305,7 +305,7 @@ export const handleOidc = async (
 		const flow = openFlow(readCookie(req.headers.get("cookie"), FLOW_COOKIE), cfg.cookieKey, now)
 		if (!flow) return failTo(origin, "Sign-in expired or was started in another browser. Try again.")
 		const errorCode = url.searchParams.get("error")
-		if (errorCode !== null)
+		if (errorCode !== null && errorCode !== "")
 			return failTo(origin, url.searchParams.get("error_description") ?? errorCode)
 		const state = url.searchParams.get("state") ?? ""
 		const code = url.searchParams.get("code") ?? ""
