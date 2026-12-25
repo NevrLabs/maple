@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test"
-import { maskNumber, selectNew, severityOf, toLogRecord, toOtlpLogs } from "./twilio"
+import { describe, expect, spyOn, test } from "bun:test"
+import { maskNumber, pollStream, selectNew, severityOf, toLogRecord, toOtlpLogs } from "./twilio"
 
 const MESSAGE = {
 	sid: "SM" + "0123456789abcdef0123456789abcdef",
@@ -85,6 +85,28 @@ describe("Twilio exporter", () => {
 		expect(selectNew([older, inOverlap, same, changed], since, seen).map((record) => record.sid)).toEqual(
 			["SMoverlap", "SMagain"],
 		)
+	})
+
+	test("the poll after a record filters by that record's day, read from Twilio's own date format", async () => {
+		const days: Array<string | null> = []
+		const answer = async (input: string | URL | Request) => {
+			days.push(new URL(input instanceof Request ? input.url : input).searchParams.get("DateSent>="))
+			return Response.json({
+				messages: [{ sid: "SM1", status: "sent", date_created: "Fri, 27 Nov 2026 00:02:00 +0000" }],
+			})
+		}
+		const fetching = spyOn(globalThis, "fetch").mockImplementation(
+			Object.assign(answer, { preconnect: globalThis.fetch.preconnect }),
+		)
+		const empty = { messages: { since: null }, calls: { since: null }, seen: [] }
+		// A lookback long enough to reach the record whenever this runs.
+		const first = await pollStream("message", empty, "AC1", "token", 1_700_000_000_000)
+		const second = await pollStream("message", first?.state ?? empty, "AC1", "token", 0)
+		fetching.mockRestore()
+		expect(first?.chosen).toHaveLength(1)
+		// Two minutes past midnight, less the five-minute overlap: the day before.
+		expect(days[1]).toBe("2026-11-26")
+		expect(second?.chosen).toHaveLength(0)
 	})
 
 	test("the batch is one OTLP log export under the twilio service", () => {

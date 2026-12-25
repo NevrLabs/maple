@@ -45,10 +45,12 @@ export const clearSessionToken: Effect.Effect<void> = Effect.gen(function* () {
  * so the normal stored-session check takes over. A fragment never reaches a server or its logs.
  */
 const OIDC_FRAGMENT = "maple_session="
+/** `None` for a malformed escape (`%`): `decodeURIComponent` throws, and a throw here would stop the boot. */
+const decodeFragment = Option.liftThrowable(decodeURIComponent)
 export const adoptOidcSessionFromUrl: Effect.Effect<void> = Effect.gen(function* () {
 	const hash = Str.replace(/^#/, "")(window.location.hash)
 	if (!Str.startsWith(OIDC_FRAGMENT)(hash)) return
-	const token = decodeURIComponent(Str.slice(OIDC_FRAGMENT.length)(hash))
+	const token = Option.getOrElse(decodeFragment(Str.slice(OIDC_FRAGMENT.length)(hash)), () => "")
 	window.history.replaceState(
 		window.history.state,
 		"",

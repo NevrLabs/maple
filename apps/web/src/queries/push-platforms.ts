@@ -2,7 +2,7 @@
 // @effect-diagnostics experimentalApiUsage:off
 /**
  * NevrLabs selfhost: the push platforms' pages (`/infra/proxmox`, `/infra/atlas`, `/infra/postgres`). Each
- * reads one snapshot of raw SQL over the last hour, keyed on a tick so the 30 s poll and Try again re-read.
+ * reads one snapshot of raw SQL over the last hour (Proxmox also finds nodes silent for up to a day), keyed on a tick so the 30 s poll and Try again re-read.
  */
 import { Command, Query } from "effect/ui"
 import { LoadFailure } from "@maple/views/data/load-failure"

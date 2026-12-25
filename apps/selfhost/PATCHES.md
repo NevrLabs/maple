@@ -1344,6 +1344,21 @@ stack may shrink) and `PieChart.ts` (the slice name truncates, the swatch and ca
 
 **Rollback:** classes only; revert the commit. **Retire:** take upstream's version once it fixes MapleTechLabs/maple#3695.
 
+## #43 — Failures that showed nothing: chat audit entries, silent Proxmox nodes, a malformed sign-in link, Twilio's cursor
+
+**Why:** each of these failed without a visible error. A self-hosted chat session handed its audit entries to a
+queue that does not exist, so none was stored. A Proxmox node silent for 10 minutes lost its guests (their archives
+then read as deleted) and after an hour its card. `/#maple_session=%` threw while the dashboard started. The Twilio
+exporter cut its cursor's RFC 2822 date to ten characters and sent that as the day filter.
+
+**Change (upstream file):** `apps/ai/src/worker/bindings.ts` `aiSessionPorts` leaves `AuditEventsQueueProducer` out when
+no audit client is bound; `AuditLogService` then writes directly, as in the self-hosted api.
+**Change (fork files):** `model/proxmox/data.ts` (`LAST_SEEN_SQL`, `withLastReports`: a silent node's reads run as of its
+last sample) and its page; `platform/auth-api.ts`; `apps/selfhost/src/twilio.ts`; `apps/selfhost/src/ai/clients.ts`.
+
+**Verify after rebase:** `bun test apps/selfhost/src/ai/clients.test.ts apps/selfhost/src/twilio.test.ts`;
+`vitest run src/pages/infra-integrations/proxmox-list src/platform/oidc-session-url.test.ts` in `apps/web`.
+
 ## Noovoleum images
 
 **Why:** the Noovoleum host `clickhouse-monitoring-prod-1` is arm64; `apps/selfhost/dev/build-images.sh` builds

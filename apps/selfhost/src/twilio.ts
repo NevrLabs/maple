@@ -161,8 +161,6 @@ export const toOtlpLogs = (records: ReadonlyArray<ReturnType<typeof toLogRecord>
 	],
 })
 
-const dayOf = (iso: string): string => Str.slice(0, 10)(iso)
-
 /** The records of one poll: new ones, and older ones whose status changed, newest first. */
 export const selectNew = (
 	records: ReadonlyArray<TwilioRecord>,
@@ -184,7 +182,7 @@ export const selectNew = (
 const keyOf = (record: TwilioRecord) => `${record.sid}|${record.status}|${record.date_updated ?? ""}`
 
 /**
- * Twilio timestamps arrive as ISO-8601 with an explicit zone ("2026-11-27T10:00:00Z"), so parsing is
+ * Twilio timestamps are RFC 2822 with an explicit zone ("Fri, 27 Nov 2026 10:00:00 +0000"), so parsing is
  * unambiguous. Blank and malformed values are the real hazard: Date.parse gives NaN, and a NaN that
  * reaches BigInt() throws a RangeError mid-record. Returns null instead, and callers decide.
  */
@@ -282,7 +280,8 @@ const listPage = async (
 	return { records, more: typeof next === "string" && next !== "" }
 }
 
-const pollStream = async (
+/** One log read from its cursor. Exported for the test: Twilio dates its records in RFC 2822. */
+export const pollStream = async (
 	kind: "message" | "call",
 	state: State,
 	sid: string,
@@ -290,23 +289,22 @@ const pollStream = async (
 	lookbackMs: number,
 ): Promise<{ chosen: ReadonlyArray<TwilioRecord>; state: State } | null> => {
 	const stream = kind === "message" ? state.messages : state.calls
-	const since =
-		stream.since ??
-		DateTime.formatIso(
-			DateTime.makeUnsafe(Num.subtract(DateTime.nowUnsafe().epochMilliseconds, lookbackMs)),
-		)
-	const sinceMs = instant(since)
+	const sinceMs = instant(stream.since) ?? Num.subtract(DateTime.nowUnsafe().epochMilliseconds, lookbackMs)
+	const since = DateTime.formatIso(DateTime.makeUnsafe(sinceMs))
+	const floorMs = Num.subtract(sinceMs, OVERLAP_MS)
+	// The filter takes a UTC day. Counted from the overlap, so a poll just after midnight still reads the day before.
+	const day = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(floorMs))
 	const dayParam = kind === "message" ? "DateSent>=" : "StartTime>="
 	const collected: Array<TwilioRecord> = []
 	const seen = new Set(state.seen)
 	for (let page = 0; page < MAX_PAGES; page = Num.increment(page)) {
-		const answer = await listPage(sid, auth, kind, dayParam, dayOf(since), page)
+		const answer = await listPage(sid, auth, kind, dayParam, day, page)
 		if (answer === null) return null
 		collected.push(...answer.records)
 		// The list is newest first: a page that reaches before the cursor is the last one read.
 		const oldest = answer.records[Num.subtract(answer.records.length, 1)]
 		const oldestMs = oldest === undefined ? null : instant(oldest.date_created ?? oldest.start_time)
-		const reached = oldestMs !== null && sinceMs !== null && oldestMs < Num.subtract(sinceMs, OVERLAP_MS)
+		const reached = oldestMs !== null && oldestMs < floorMs
 		if (!answer.more || reached) break
 	}
 	const chosen = selectNew(collected, since, seen)
@@ -390,12 +388,14 @@ const main = async () => {
 		)
 		process.exit(1)
 	}
+	const pollSeconds = Number(env("TWILIO_POLL_SECONDS") ?? 60)
 	const config: Config = {
 		sid,
 		auth,
 		ingestUrl,
 		token,
-		pollMs: Num.multiply(Number(env("TWILIO_POLL_SECONDS") ?? 60), 1000),
+		// A malformed value is NaN, which sleeps for no time at all.
+		pollMs: Num.multiply(pollSeconds > 0 ? pollSeconds : 60, 1000),
 		statePath: env("TWILIO_STATE_PATH"),
 		lookbackMs: Num.multiply(Number(env("TWILIO_LOOKBACK_HOURS") ?? 24), 3_600_000),
 		calls: Str.toLowerCase(env("TWILIO_CALLS") ?? "on") !== "off",
