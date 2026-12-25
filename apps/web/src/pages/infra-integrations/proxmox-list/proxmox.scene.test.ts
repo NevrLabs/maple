@@ -10,6 +10,7 @@ import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
 import {
 	assembleSnapshot,
 	BACKUPS_SQL,
+	GUEST_OWNERS_SQL,
 	GUESTS_SQL,
 	JOBS_SQL,
 	LAST_SEEN_SQL,
@@ -124,6 +125,7 @@ describe("proxmox route", () => {
 		for (const sql of [
 			NODES_SQL,
 			LAST_SEEN_SQL,
+			GUEST_OWNERS_SQL,
 			GUESTS_SQL,
 			STORAGE_SQL,
 			BACKUPS_SQL,
@@ -336,9 +338,15 @@ describe("proxmox route", () => {
 							guestRow("101", "adguard", "akasha", 1000),
 							guestRow("130", "maple", "akasha", 2000),
 							guestRow("106", "deleted-since", "thinkcentre-01", 5),
+							guestRow("107", "moved-then-deleted", "akasha", 5),
 						],
 						storage: [store("DeepVault", "akasha", 1, 90e9), store("local", "akasha", 0, 20e9)],
 					},
+				],
+				[
+					{ vmid: "101", node: "thinkcentre-01" },
+					{ vmid: "107", node: "thinkcentre-01" },
+					{ vmid: "130", node: "akasha" },
 				],
 			),
 		)
@@ -369,6 +377,32 @@ describe("proxmox route", () => {
 			),
 		).resolves.toBeUndefined()
 	})
+
+	test("a shared store reads as stale only once every node that reports it is silent", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const staleStore = Locator.inside(
+						Locator.attr("data-proxmox-section", "storage"),
+						Locator.attr("title", "Last values before reporting stopped"),
+					)
+					const seenMs = NOW - 3 * 3_600_000
+					const s = yield* HtmlScene.make(ProxmoxPageNoDeps, props({ tab: "storage" }))
+					s.loaded(
+						"snapshot",
+						snapshot({ nodes: [nodeRow("akasha", seenMs), nodeRow("thinkcentre-01")] }),
+					)
+					s.expect(staleStore).toBeAbsent()
+					const all = yield* HtmlScene.make(ProxmoxPageNoDeps, props({ tab: "storage" }))
+					all.loaded(
+						"snapshot",
+						snapshot({ nodes: [nodeRow("akasha", seenMs), nodeRow("thinkcentre-01", seenMs)] }),
+					)
+					all.expect(staleStore).toExist()
+					all.expect(Locator.text("no storage reporting")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
 
 	test("no node in the window shows the setup state, not an empty table", () =>
 		expect(

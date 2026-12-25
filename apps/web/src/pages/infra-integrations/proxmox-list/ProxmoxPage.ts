@@ -88,9 +88,9 @@ export const silentNodes = (data: ProxmoxSnapshot): ReadonlySet<string> =>
 			(node) => node.name,
 		),
 	)
-/** A node-local store whose node stopped reporting: its figures are the last ones known. */
+/** A store no reporting node is left to speak for: its figures are the last ones known. */
 const isStaleStore = (store: ProxmoxStorage, silent: ReadonlySet<string>) =>
-	!store.shared && store.nodes.length > 0 && Arr.every(store.nodes, (node) => silent.has(node))
+	store.nodes.length > 0 && Arr.every(store.nodes, (node) => silent.has(node))
 export const guestState = (guest: ProxmoxGuest, silent: ReadonlySet<string>): GuestState =>
 	silent.has(guest.node) ? "unknown" : guest.status
 
@@ -310,7 +310,7 @@ const clusterRail = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 			value: formatPercent(fullestFraction),
 			subline:
 				fullest === undefined
-					? "no storage"
+					? "no storage reporting"
 					: `${storageLabel(fullest)} · ${formatBytes(Num.subtract(fullest.total, fullest.used))} free`,
 			tone: toneOf(fullestFraction),
 		}),
@@ -547,7 +547,7 @@ const storageRow = <M>(
 ) => {
 	const isStale = isStaleStore(store, silent)
 	const stale = isStale && "opacity-50 grayscale"
-	const staleTitle = isStale ? "Last values before the node stopped reporting" : undefined
+	const staleTitle = isStale ? "Last values before reporting stopped" : undefined
 	const key = storageKey(store)
 	const fraction = ratio(store.used, store.total)
 	const level = severityLevel(fraction)

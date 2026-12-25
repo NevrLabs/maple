@@ -37,6 +37,13 @@ WHERE $__orgFilter(m) AND $__timeFilter(TimeUnix) AND ${PVE} AND MetricName = 'p
   AND ResourceAttributes['proxmox.node'] NOT IN ('', 'synthetic-probe')
 GROUP BY name ORDER BY lastSeenMs DESC`
 
+/** The node each guest of the last day was last seen on. Read only while a node is silent. */
+export const GUEST_OWNERS_SQL = `SELECT Attributes['vmid'] AS vmid, argMax(Attributes['node'], TimeUnix) AS node
+FROM metrics_gauge m
+WHERE $__orgFilter(m) AND $__timeFilter(TimeUnix) AND ${PVE} AND MetricName = 'proxmox_vm_uptime'
+  AND Attributes['vmid'] NOT IN ('', '99999')
+GROUP BY vmid`
+
 export const NODES_SQL = `SELECT ResourceAttributes['proxmox.node'] AS name,
   any(ResourceAttributes['proxmox.cluster']) AS cluster,
   any(splitByChar('/', ResourceAttributes['service.version'])[1]) AS version,
@@ -281,9 +288,15 @@ export type LastReport = NodeRows & Readonly<{ name: string }>
 /**
  * The live reads, with each silent node's part taken from its last report (newest first). The live windows are
  * short so a deleted guest drops off; without this a silent node's guests would drop off with it and read as
- * deleted. A guest that moved to a live node, and a shared store a live node still reports, stay live.
+ * deleted. A guest whose last known node (`owners`) is another one moved away, so the old report does not bring
+ * it back, and a shared store a live node still reports stays live.
  */
-export const withLastReports = (live: NodeRows, reports: ReadonlyArray<LastReport>): NodeRows => {
+export const withLastReports = (
+	live: NodeRows,
+	reports: ReadonlyArray<LastReport>,
+	owners: ReadonlyArray<Row>,
+): NodeRows => {
+	const ownerOf = new Map(Arr.map(owners, (row) => [str(row.vmid), str(row.node)] as const))
 	const silent = new Set(Arr.map(reports, (report) => report.name))
 	const storage = Arr.filter(live.storage, (row) => !silent.has(str(row.node)))
 	const sharedLive = new Set(
@@ -306,7 +319,12 @@ export const withLastReports = (live: NodeRows, reports: ReadonlyArray<LastRepor
 			[
 				...Arr.filter(live.guests, (row) => !silent.has(str(row.node))),
 				...Arr.flatMap(reports, (report) =>
-					Arr.filter(report.guests, (row) => str(row.node) === report.name),
+					Arr.filter(
+						report.guests,
+						(row) =>
+							str(row.node) === report.name &&
+							(ownerOf.get(str(row.vmid)) ?? report.name) === report.name,
+					),
 				),
 			],
 			(a, b) => str(a.vmid) === str(b.vmid),
@@ -390,19 +408,24 @@ export const loadProxmoxSnapshot = (nowMs: number) => {
 		},
 		{ concurrency: "unbounded" },
 	).pipe(
-		Effect.flatMap(({ lastSeen, ...rows }) =>
-			Effect.map(
-				Effect.forEach(
-					Arr.filter(
-						lastSeen,
-						(node) => Num.subtract(nowMs, num(node.lastSeenMs)) > SILENT_AFTER_MS,
-					),
-					lastReportOf,
+		Effect.flatMap(({ lastSeen, ...rows }) => {
+			const silent = Arr.filter(
+				lastSeen,
+				(node) => Num.subtract(nowMs, num(node.lastSeenMs)) > SILENT_AFTER_MS,
+			)
+			if (silent.length === 0) return Effect.succeed(assembleSnapshot({ ...rows, nowMs }))
+			return Effect.map(
+				Effect.all(
+					{
+						reports: Effect.forEach(silent, lastReportOf, { concurrency: "unbounded" }),
+						owners: runSql(GUEST_OWNERS_SQL, windowEndingAt(nowMs, KNOWN_NODE_MS)),
+					},
 					{ concurrency: "unbounded" },
 				),
-				(reports) => assembleSnapshot({ ...rows, ...withLastReports(rows, reports), nowMs }),
-			),
-		),
+				({ reports, owners }) =>
+					assembleSnapshot({ ...rows, ...withLastReports(rows, reports, owners), nowMs }),
+			)
+		}),
 		Effect.mapError(toLoadFailure),
 	)
 }
