@@ -139,12 +139,12 @@ export class TwilioCostProvider extends Context.Service<TwilioCostProvider, Cost
 							const answer = yield* mapTwilio(
 								Twilio.usagePage(httpClient, account, query, page),
 							)
+							pages = Num.increment(pages)
 							held.push(...answer.usage_records)
 							// The last page has no next one; a full one is followed by the next.
 							if (answer.next_page_uri === null || answer.next_page_uri === undefined) {
 								return yield* readFrom(addDays(from, MAX_QUERY_DAYS), 0)
 							}
-							pages = Num.increment(pages)
 							return yield* readFrom(from, Num.increment(page))
 						})
 					yield* readFrom(window.startDay, 0)

@@ -30,7 +30,7 @@ import { MeterRows, MetaLine, SeverityDot } from "../../../kit/InfraRowParts"
 import { SectionHeading } from "../../../kit/SectionHeading"
 import { StatRail, StatRailItem, StatRailLoading } from "../../../kit/StatRail"
 import { BAR_FILL, SPARK_COLOR } from "../../../kit/severity-tokens"
-import { storageKey } from "../model/proxmox/data"
+import { SILENT_AFTER_MS, storageKey } from "../model/proxmox/data"
 import {
 	GuestScope,
 	type ProxmoxBackup,
@@ -67,14 +67,13 @@ export type ProxmoxActions<M> = Readonly<{
 
 type Ctx<M> = Readonly<{ h: Html.H<M>; actions: ProxmoxActions<M> }>
 
-/** A node silent this long is offline (PVE pushes every ~10 s); its guests' last values are stale. */
-export const SILENT_AFTER_MS = 120_000
-
 const nowOf = (data: ProxmoxSnapshot) => data.capturedAtMs
 export const isSilent = (node: ProxmoxNode, nowMs: number) =>
 	Num.subtract(nowMs, node.lastSeenMs) > SILENT_AFTER_MS
 const ratio = (used: number, total: number) => (total > 0 ? Num.divideUnsafe(used, total) : Number.NaN)
-const memFraction = (node: ProxmoxNode) => ratio(Num.subtract(node.memUsed, node.arc), node.memTotal)
+/** Used memory without the ZFS ARC. The two are sampled apart, so the ARC can read as more than the total used. */
+const memInUse = (node: ProxmoxNode) => Num.ReducerMax.combine(Num.subtract(node.memUsed, node.arc), 0)
+const memFraction = (node: ProxmoxNode) => ratio(memInUse(node), node.memTotal)
 const toneOf = (fraction: number): Tone => {
 	const level = severityLevel(fraction)
 	return level === "ok" ? "ok" : level
@@ -89,6 +88,9 @@ export const silentNodes = (data: ProxmoxSnapshot): ReadonlySet<string> =>
 			(node) => node.name,
 		),
 	)
+/** A node-local store whose node stopped reporting: its figures are the last ones known. */
+const isStaleStore = (store: ProxmoxStorage, silent: ReadonlySet<string>) =>
+	!store.shared && store.nodes.length > 0 && Arr.every(store.nodes, (node) => silent.has(node))
 export const guestState = (guest: ProxmoxGuest, silent: ReadonlySet<string>): GuestState =>
 	silent.has(guest.node) ? "unknown" : guest.status
 
@@ -143,6 +145,7 @@ const nodeCard = <M>(
 		.attrs({
 			"data-proxmox-node": node.name,
 			"data-proxmox-node-state": silent ? "offline" : "online",
+			"aria-pressed": isSelected ? "true" : "false",
 		})
 		.key(node.name)
 		.on("click", actions.node(node.name))
@@ -193,10 +196,7 @@ const nodeCard = <M>(
 								// used bytes: with nothing but ARC in use the figure is a real "0 B / total", not a missing one.
 								detail:
 									node.memUsed > 0
-										? formatBytesOfAllocatable(
-												Num.ReducerMax.combine(Num.subtract(node.memUsed, node.arc), 0),
-												node.memTotal,
-											)
+										? formatBytesOfAllocatable(memInUse(node), node.memTotal)
 										: undefined,
 							},
 							// A size was collected: an empty swap is a real "0 B / 8.0 GB".
@@ -278,9 +278,12 @@ const clusterRail = <M>(h: Html.H<M>, data: ProxmoxSnapshot) => {
 	)
 	const cpus = Arr.reduce(live, 0, (sum, node) => Num.sum(sum, node.cpus))
 	const cpuUsed = Arr.reduce(live, 0, (sum, node) => Num.sum(sum, Num.multiply(node.cpu, node.cpus)))
-	const memUsed = Arr.reduce(live, 0, (sum, node) => Num.subtract(Num.sum(sum, node.memUsed), node.arc))
+	const memUsed = Arr.reduce(live, 0, (sum, node) => Num.sum(sum, memInUse(node)))
 	const memTotal = Arr.reduce(live, 0, (sum, node) => Num.sum(sum, node.memTotal))
-	const fullest = data.storage[0]
+	const silent = silentNodes(data)
+	const fullest = Option.getOrUndefined(
+		Arr.findFirst(data.storage, (store) => !isStaleStore(store, silent)),
+	)
 	const fullestFraction = fullest === undefined ? Number.NaN : ratio(fullest.used, fullest.total)
 	return StatRail(h, { columns: 4 }).children(
 		StatRailItem(h, {
@@ -535,7 +538,16 @@ const guestsSection = <M>({ h, actions }: Ctx<M>, state: ProxmoxViewState, data:
 const storageLabel = (store: ProxmoxStorage): string =>
 	store.shared || store.nodes.length !== 1 ? store.name : `${store.nodes[0]} · ${store.name}`
 
-const storageRow = <M>(h: Html.H<M>, store: ProxmoxStorage, compact: boolean, inHostGroup = false) => {
+const storageRow = <M>(
+	h: Html.H<M>,
+	store: ProxmoxStorage,
+	silent: ReadonlySet<string>,
+	compact: boolean,
+	inHostGroup = false,
+) => {
+	const isStale = isStaleStore(store, silent)
+	const stale = isStale && "opacity-50 grayscale"
+	const staleTitle = isStale ? "Last values before the node stopped reporting" : undefined
 	const key = storageKey(store)
 	const fraction = ratio(store.used, store.total)
 	const level = severityLevel(fraction)
@@ -567,8 +579,8 @@ const storageRow = <M>(h: Html.H<M>, store: ProxmoxStorage, compact: boolean, in
 	)
 	// Narrow side panel: two lines per store (name + % / bar + free), so nothing runs to the edge.
 	if (compact)
-		return VStack(h, { gap: "1.5", className: DATA_TABLE_ROW })
-			.attrs({ "data-proxmox-storage": key })
+		return VStack(h, { gap: "1.5", className: cn(DATA_TABLE_ROW, stale) })
+			.attrs({ "data-proxmox-storage": key, title: staleTitle })
 			.key(key)
 			.children(
 				HStack(h, { gap: "3", justify: "between" }).children(title, pct),
@@ -582,8 +594,8 @@ const storageRow = <M>(h: Html.H<M>, store: ProxmoxStorage, compact: boolean, in
 					}).children(free),
 				),
 			)
-	return HStack(h, { gap: "4", className: cn(DATA_TABLE_ROW, "py-3", inHostGroup && "pl-8") })
-		.attrs({ "data-proxmox-storage": key })
+	return HStack(h, { gap: "4", className: cn(DATA_TABLE_ROW, "py-3", inHostGroup && "pl-8", stale) })
+		.attrs({ "data-proxmox-storage": key, title: staleTitle })
 		.key(key)
 		.children(
 			h.div
@@ -622,6 +634,7 @@ const storageGroupHeader = <M>(h: Html.H<M>, id: string, label: string, hint: st
 const groupedStorageRows = <M>(
 	h: Html.H<M>,
 	storage: ReadonlyArray<ProxmoxStorage>,
+	silent: ReadonlySet<string>,
 ): ReadonlyArray<View.Content<M>> => {
 	const shared = Arr.filter(storage, (store) => store.shared || store.nodes.length !== 1)
 	const local = Arr.filter(storage, (store) => !(store.shared || store.nodes.length !== 1))
@@ -636,13 +649,18 @@ const groupedStorageRows = <M>(
 						"Cluster storage",
 						`${shared.length} shared · counted once`,
 					),
-					...Arr.map(shared, (store) => storageRow(h, store, false)),
+					...Arr.map(shared, (store) => storageRow(h, store, silent, false)),
 				]),
 		...Arr.flatMap(hosts, (host) => {
 			const rows = Arr.filter(local, (store) => store.nodes[0] === host)
 			return [
-				storageGroupHeader(h, host, host, `${rows.length} local`),
-				...Arr.map(rows, (store) => storageRow(h, store, false, true)),
+				storageGroupHeader(
+					h,
+					host,
+					host,
+					`${rows.length} local${silent.has(host) ? " · node not reporting, last values" : ""}`,
+				),
+				...Arr.map(rows, (store) => storageRow(h, store, silent, false, true)),
 			]
 		}),
 	]
@@ -651,6 +669,7 @@ const groupedStorageRows = <M>(
 const storageSection = <M>({ h, actions }: Ctx<M>, data: ProxmoxSnapshot, compact: boolean) => {
 	const shown = compact ? data.storage.slice(0, COMPACT_STORAGE) : data.storage
 	const hidden = Num.subtract(data.storage.length, shown.length)
+	const silent = silentNodes(data)
 	return h.section.attrs({ class: "space-y-3", "data-proxmox-section": "storage" }).children(
 		SectionHeading(h, {
 			title: "Storage",
@@ -676,8 +695,8 @@ const storageSection = <M>({ h, actions }: Ctx<M>, data: ProxmoxSnapshot, compac
 				...(shown.length === 0
 					? [DataTableEmpty(h, ["No storage reported"])]
 					: compact
-						? Arr.map(shown, (store) => storageRow(h, store, true))
-						: groupedStorageRows(h, shown)),
+						? Arr.map(shown, (store) => storageRow(h, store, silent, true))
+						: groupedStorageRows(h, shown, silent)),
 				...(hidden > 0
 					? [
 							// The table clips at its edge, so the focus ring draws inside the row.
@@ -940,7 +959,7 @@ export const proxmoxEmptyBody = <M>(h: Html.H<M>): ReadonlyArray<View.Content<M>
 	Empty(h).children(
 		EmptyHeader(h).children(
 			EmptyMedia(h, { variant: "icon" }).children(Icon(h, "StackPerspectiveIcon")),
-			EmptyTitle(h).children("No Proxmox metrics in the last hour"),
+			EmptyTitle(h).children("No Proxmox metrics in the last 24 hours"),
 			EmptyDescription(h).children(
 				"Add an OpenTelemetry metric server in Proxmox (Datacenter → Metric Server) pointing at this Maple's ingest with an ingest key. Nodes appear within a minute.",
 			),
