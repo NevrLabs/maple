@@ -3094,3 +3094,23 @@ through the browser, the token never displayed, its file shredded and both origi
   and the compose, Caddyfile and `.env` mtimes unchanged, health 200. Kept on purpose: the candidate web image
   (135 MB, for the cutover); disk 1.4 GB free. The minted session is stateless (no revoke route) and expires
   2026-12-23T22:26Z.
+
+## Deploy — 2026-12-25 — runs 29 + 30 with PRs #54 to #57 (`cc258ec0`) on CT130 and Noovoleum — COMPLETE
+
+Source `cc258ec09212`: gated head `0936d49a6c` (`selfhost gates` run 51717980251), identical tree after the merge of #57.
+Images: `selfhost-images.yml` 51719190933 (homelab; `smoke arm64` red on the noovoleum-only grep, as before) and
+51719241646 (noovoleum, green). Index digests: homelab selfhost `569407521c1c…`, web `c3dbe6976241…`; noovoleum selfhost
+`54c487fb5096…`, web `8b24e193bbef…`. Ingest, collector and (CT130) status keep their pins.
+
+**CT130**, cutover 04:54:41Z to 04:55:30Z: owner go, with RES-02 at 47 and STAT-02 at 2 accepted. Snapshot first; PostgreSQL
+283 -> 287 and ClickHouse 86 -> 88, both rehearsed (0087's new queries gave the same rows as the old ones on 5,000 live error
+spans). It waited about 30 minutes for the host's disk: another job was moving containers on it. One alerting minute (05:06Z) failed
+on a PostgreSQL connection timeout under the same disk load and recovered on the next tick. Read in a browser: Overview, Alerts,
+Errors, Proxmox, Members, the malformed sign-in link. Accepted ceilings: CFG-ATTR-01 <= 2, ING-01 <= 2, LOG-01 <= 3,
+LOG-02 <= 2, RES-02 <= 47, RES-04 <= 51, RES-05 <= 51, STAT-02 <= 2, STAT-04 <= 1, TRC-01 <= 1.
+Rollback: `compose.override.pre-feature.yaml` in `run30-cc258ec0-20261225T035529Z`, then recreate the six services.
+
+**Noovoleum**, infra-deploy-docker #260 (squash `d84f70c979`), merged 05:24:23Z, migrate 05:25:56Z. Rehearsed on the structure
+of the 2026-12-24T18:15Z backup: 283 -> 287, 86 -> 88, gate PASS, retention assert OK. Accepted through Maple's own read tools:
+the six services on `cc258ec0`, no restart, no error-level line, no open incident, telemetry seconds fresh. The ledgers were not
+read directly there; the services start only after `migrate` succeeds. Rollback: revert #260.
