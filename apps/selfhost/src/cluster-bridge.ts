@@ -1,5 +1,5 @@
 // NevrLabs selfhost: cron bridge for the work upstream #3542 moved off cron onto Effect Cluster.
-import { Cause, Clock, Effect } from "effect"
+import { Array as Arr, Cause, Clock, DateTime, Effect } from "effect"
 import type { AlertingClusterTrigger, PollersClusterTrigger } from "@maple/backend-platform/cluster-wake"
 import type { AlertingClusterEnvDeps } from "../../alerting/src/scheduled"
 import type { PollersWorkerEnv } from "../../pollers/src/worker"
@@ -53,7 +53,7 @@ export const alertingSchedule = (): Schedule => ({
 	},
 	[HOURLY]: {
 		...ALERTING_SCHEDULE[HOURLY],
-		lanes: ALERTING_SCHEDULE[HOURLY].lanes.filter((lane) => lane !== BRIDGE_LANE),
+		lanes: Arr.filter(ALERTING_SCHEDULE[HOURLY].lanes, (lane) => lane !== BRIDGE_LANE),
 	},
 })
 
@@ -63,7 +63,7 @@ export const pollersSchedule = (): Schedule => ({
 	[MINUTE]: { lanes: [BRIDGE_LANE], deadline: BRIDGE_DEADLINE },
 	[HOURLY]: {
 		...POLLERS_SCHEDULE[HOURLY],
-		lanes: POLLERS_SCHEDULE[HOURLY].lanes.filter((lane) => lane !== BRIDGE_LANE),
+		lanes: Arr.filter(POLLERS_SCHEDULE[HOURLY].lanes, (lane) => lane !== BRIDGE_LANE),
 	},
 })
 
@@ -94,7 +94,7 @@ export const duePollers = (
 	now: Date,
 ): ReadonlyArray<PollersClusterTrigger> => {
 	const nowMs = now.getTime()
-	return triggers.filter((t): boolean => {
+	return Arr.filter(triggers, (t): boolean => {
 		switch (t._tag) {
 			case "IntegrationPoller":
 				return cronMatches(POLLER_CRON[t.target.kind], now) && (t.immediate === true || due(t.dueAt, nowMs))
@@ -119,7 +119,7 @@ export const dueAlerting = (
 	triggers: ReadonlyArray<AlertingClusterTrigger>,
 	nowMs: number,
 ): ReadonlyArray<AlertingClusterTrigger> =>
-	triggers.filter((t): boolean => {
+	Arr.filter(triggers, (t): boolean => {
 		switch (t._tag) {
 			case "FixVerification":
 				return t.verifyAfter <= nowMs
@@ -130,13 +130,13 @@ export const dueAlerting = (
 		}
 	})
 
-type EffectOf<A> = Effect.Effect<A, unknown, never>
+type EffectOf<A> = Effect.Effect<A, unknown>
 
 /**
  * Runs each due target through `run`, four at a time as the Cluster dispatch does. One failure is
  * logged and never stops the rest; an interrupt still interrupts.
  */
-export const runEach = <A>(items: ReadonlyArray<A>, run: (item: A) => EffectOf<unknown>) =>
+export const runEach = <A, E>(items: ReadonlyArray<A>, run: (item: A) => Effect.Effect<unknown, E>): Effect.Effect<void> =>
 	Effect.forEach(
 		items,
 		(item) =>
@@ -149,7 +149,7 @@ export const runEach = <A>(items: ReadonlyArray<A>, run: (item: A) => EffectOf<u
 				),
 			),
 		{ concurrency: 4, discard: true },
-	) as Effect.Effect<void>
+	)
 
 export type SeedPollers = (input: { readonly triggers: ReadonlyArray<PollersClusterTrigger> }) => Effect.Effect<void>
 export type SeedAlerting = (triggers: ReadonlyArray<AlertingClusterTrigger>) => Effect.Effect<void>
@@ -161,7 +161,8 @@ type AlertingModule = typeof import("../../alerting/src/scheduled")
 export const pollersSeed = (env: PollersWorkerEnv, module: Promise<PollersModule>): SeedPollers =>
 	({ triggers }) =>
 		Effect.gen(function* () {
-			const dueNow = duePollers(triggers, new Date(yield* Clock.currentTimeMillis))
+			const now = yield* DateTime.nowAsDate
+			const dueNow = duePollers(triggers, now)
 			const m = yield* Effect.promise(() => module)
 			yield* runEach(dueNow, (t): EffectOf<unknown> => {
 				switch (t._tag) {
@@ -181,7 +182,8 @@ export const pollersSeed = (env: PollersWorkerEnv, module: Promise<PollersModule
 export const alertingSeed = (deps: AlertingClusterEnvDeps, module: Promise<AlertingModule>): SeedAlerting =>
 	(triggers) =>
 		Effect.gen(function* () {
-			const dueNow = dueAlerting(triggers, yield* Clock.currentTimeMillis)
+			const nowMs = yield* Clock.currentTimeMillis
+			const dueNow = dueAlerting(triggers, nowMs)
 			const m = yield* Effect.promise(() => module)
 			yield* runEach(dueNow, (t): EffectOf<unknown> => {
 				switch (t._tag) {

@@ -24,8 +24,8 @@ describe("vcs-sync queue", () => {
 		await store.enqueue([{ body: "x" }])
 		let seen = 0
 		await runOnce(store, async (msgs) => {
-			seen = msgs[0]!.attempts
-			msgs[0]!.ack()
+			seen = msgs[0].attempts
+			msgs[0].ack()
 		})
 		expect(seen).toBe(1)
 		expect((await store.depth()).total).toBe(0)
@@ -34,14 +34,14 @@ describe("vcs-sync queue", () => {
 	test("retry with delay hides the row for exactly that delay", async () => {
 		const { store, advance } = clocked()
 		await store.enqueue([{ body: "x" }])
-		await runOnce(store, async (msgs) => msgs[0]!.retry({ delaySeconds: 120 }))
+		await runOnce(store, async (msgs) => msgs[0].retry({ delaySeconds: 120 }))
 		advance(119)
 		expect((await store.depth()).due).toBe(0)
 		advance(1)
 		let attempts = 0
 		await runOnce(store, async (msgs) => {
-			attempts = msgs[0]!.attempts
-			msgs[0]!.ack()
+			attempts = msgs[0].attempts
+			msgs[0].ack()
 		})
 		expect(attempts).toBe(2)
 	})
@@ -65,7 +65,7 @@ describe("vcs-sync queue", () => {
 		advance(LEASE_SECONDS)
 		const again = await store.claim(5)
 		expect(again.length).toBe(1)
-		expect(again[0]!.attempts).toBe(2)
+		expect(again[0].attempts).toBe(2)
 	})
 
 	test("ack after retry wins (upstream may call both); batches are capped", async () => {

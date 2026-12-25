@@ -19,7 +19,7 @@ import { MODEL_OIDC_AUDIENCE, modelOidcIssuer } from "@maple/domain/model-oidc"
 import { type OrgId, type UserId } from "@maple/domain/http"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { OrgModelProviders, type OrgModelProviderRow } from "@maple/db/tables"
-import { Clock, Context, Effect, Layer, Option, Redacted, Schema, String as Str } from "effect"
+import { Clock, Context, DateTime, Effect, Layer, Option, Redacted, Schema, String as Str } from "effect"
 import { Database } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute, makePersistenceErrorMapper } from "@maple/backend-platform/db-execute"
 import { Env } from "@maple/backend-platform/Env"
@@ -77,12 +77,9 @@ export interface OrgModelProviderServiceApi {
 
 /** A URL the agent can dial: http(s) only, so a stored value cannot become another scheme. */
 const isDialableUrl = (value: string): boolean => {
-	try {
-		const url = new URL(value)
-		return url.protocol === "https:" || url.protocol === "http:"
-	} catch {
-		return false
-	}
+	if (!URL.canParse(value)) return false
+	const url = new URL(value)
+	return url.protocol === "https:" || url.protocol === "http:"
 }
 
 export class OrgModelProviderService extends Context.Service<
@@ -128,7 +125,7 @@ export class OrgModelProviderService extends Context.Service<
 								}),
 							),
 						),
-						Effect.map(Option.some),
+						Effect.asSome,
 					),
 			})
 
@@ -170,7 +167,7 @@ export class OrgModelProviderService extends Context.Service<
 						federation: r.federation,
 						oidcIssuer: deploymentOidc.issuer,
 						oidcAudience: deploymentOidc.audience,
-						updatedAt: decodeIso(new Date(r.updatedAt).toISOString()),
+						updatedAt: decodeIso(DateTime.formatIso(DateTime.makeUnsafe(r.updatedAt))),
 						updatedBy: r.updatedBy,
 					})
 				},
@@ -178,7 +175,8 @@ export class OrgModelProviderService extends Context.Service<
 
 		const get = Effect.fn("OrgModelProviderService.get")(function* (orgId: OrgId) {
 			yield* Effect.annotateCurrentSpan({ orgId })
-			return toDocument(yield* loadRow(orgId))
+			const row = yield* loadRow(orgId)
+			return toDocument(row)
 		})
 
 		const clear = (orgId: OrgId) =>
@@ -321,7 +319,8 @@ export class OrgModelProviderService extends Context.Service<
 						.onConflictDoUpdate({ target: ["orgId"], set: next }),
 				),
 			)
-			return toDocument(yield* loadRow(orgId))
+			const row = yield* loadRow(orgId)
+			return toDocument(row)
 		})
 
 		const remove = Effect.fn("OrgModelProviderService.remove")(function* (orgId: OrgId) {
@@ -340,21 +339,17 @@ export class OrgModelProviderService extends Context.Service<
 					value.keyCiphertext !== null &&
 					value.keyIv !== null &&
 					value.keyTag !== null
-						? Option.some(
-								Redacted.make(
-									yield* openSecret(
-										keyring,
-										modelProviderKeySlot,
-										{ orgId: value.orgId },
-										{
-											ciphertext: value.keyCiphertext,
-											iv: value.keyIv,
-											tag: value.keyTag,
-										},
-										(message) => new ModelProviderPersistenceError({ message }),
-									),
-								),
-							)
+						? yield* openSecret(
+								keyring,
+								modelProviderKeySlot,
+								{ orgId: value.orgId },
+								{
+									ciphertext: value.keyCiphertext,
+									iv: value.keyIv,
+									tag: value.keyTag,
+								},
+								(message) => new ModelProviderPersistenceError({ message }),
+							).pipe(Effect.map((plaintext) => Option.some(Redacted.make(plaintext))))
 						: Option.none<Redacted.Redacted>()
 				return Option.some<ResolvedModelProvider>({
 					orgId: value.orgId,

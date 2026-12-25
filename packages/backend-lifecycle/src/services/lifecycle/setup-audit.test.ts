@@ -1225,13 +1225,13 @@ describe("native instrumentation applicability", () => {
 				{ serviceName: "target", logCount: 500, traceCount: 900, metricCount: 0 },
 				{ serviceName: "silent", logCount: 0, traceCount: 900, metricCount: 0 },
 			],
-			spanShape: ["target", "silent", "maple-uptime"].map((serviceName) => ({
+			spanShape: Arr.map(["target", "silent", "maple-uptime"], (serviceName) => ({
 				...healthyWarehouse.spanShape[0]!,
 				serviceName,
 				errorCount: 0,
 				serverCount: 0,
 			})),
-			nativeSpanShape: ["target", "silent", "maple-uptime"].map((serviceName) => ({
+			nativeSpanShape: Arr.map(["target", "silent", "maple-uptime"], (serviceName) => ({
 				serviceName,
 				spanCount: nativeSpanCount,
 				errorCount: 0,
@@ -1265,13 +1265,13 @@ describe("native instrumentation applicability", () => {
 		const report = runSetupAudit(
 			inputsWith({
 				...data,
-				spanShape: data.spanShape.map((s) => ({ ...s, serverCount: 900, errorCount: 20 })),
+				spanShape: Arr.map(data.spanShape, (s) => ({ ...s, serverCount: 900, errorCount: 20 })),
 			}),
 		)
 		for (const id of ["LOG-01", "LOG-02", "STAT-02", "STAT-04"])
 			expect(check(report, id).status).toBe("fail")
-		expect(check(report, "LOG-02").affected.map((s) => s.name)).toEqual(["target"])
-		expect(check(report, "STAT-02").affected.map((s) => s.name)).toEqual(["target"])
+		expect(Arr.map(check(report, "LOG-02").affected, (s) => s.name)).toEqual(["target"])
+		expect(Arr.map(check(report, "STAT-02").affected, (s) => s.name)).toEqual(["target"])
 	})
 
 	it("does not hide malformed synthetic telemetry from unrelated checks", () => {
@@ -1279,7 +1279,7 @@ describe("native instrumentation applicability", () => {
 		const report = runSetupAudit(
 			inputsWith({
 				...data,
-				spanShape: data.spanShape.map((s) => ({ ...s, badStatusCodes: ["ERROR"] })),
+				spanShape: Arr.map(data.spanShape, (s) => ({ ...s, badStatusCodes: ["ERROR"] })),
 				logSeverity: [{ serviceName: "target", severityText: "BROKEN", logCount: 500 }],
 			}),
 		)

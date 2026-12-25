@@ -263,8 +263,12 @@ describe("CiTraceService", () => {
 			yield* sink.onWorkflowJob(orgId, job, [])
 			yield* sink.onWorkflowJobLog(orgId, job, Stream.fromIterable([stamped(100, "hello")]))
 			const resources = [
-				...calls.flatMap((call) => call.body.resourceSpans.map((rs) => rs.resource.attributes)),
-				...logCalls.flatMap((call) => call.resourceLogs.map((rl) => rl.resource.attributes)),
+				...Arr.flatMap(calls, (call) =>
+					Arr.map(call.body.resourceSpans, (rs) => rs.resource.attributes),
+				),
+				...Arr.flatMap(logCalls, (call) =>
+					Arr.map(call.resourceLogs, (rl) => rl.resource.attributes),
+				),
 			]
 			assert.strictEqual(resources.length, 3)
 			for (const attributes of resources) {

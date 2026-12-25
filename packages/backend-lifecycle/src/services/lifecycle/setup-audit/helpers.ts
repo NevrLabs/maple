@@ -1,4 +1,4 @@
-import { Number as Num, pipe, Array as Arr, String as Str } from "effect"
+import { Number as Num, Option, pipe, Array as Arr, String as Str } from "effect"
 import type { AuditAffectedEntity } from "@maple/domain/setup-audit"
 import type { AuditEvaluation, WarehouseAuditInputs } from "./types"
 
@@ -33,9 +33,9 @@ export const PASS: AuditEvaluation = { status: "pass" }
 // narrow-typed helpers (classifyLogCorrelation) can call them.
 export const nativeSpanProfiles = (warehouse: Pick<WarehouseAuditInputs, "spanShape" | "nativeSpanShape">) => {
 	if (warehouse.nativeSpanShape === undefined) return warehouse.spanShape
-	const native = new Map(warehouse.nativeSpanShape.map((s) => [s.serviceName, s]))
+	const native = new Map(Arr.map(warehouse.nativeSpanShape, (s) => [s.serviceName, s] as const))
 	// Native counts replace the all-span counts; root-span name/kind notes keep the all-span row.
-	return warehouse.spanShape.map((s) => {
+	return Arr.map(warehouse.spanShape, (s) => {
 		const n = native.get(s.serviceName)
 		return n === undefined
 			? s
@@ -48,14 +48,13 @@ export const nativeSpanProfiles = (warehouse: Pick<WarehouseAuditInputs, "spanSh
 				}
 	})
 }
-export const hasNativeSpans = (warehouse: object, serviceName: string) =>
-	(
-		warehouse as { readonly nativeSpanShape?: WarehouseAuditInputs["nativeSpanShape"] }
-	).nativeSpanShape?.find((s) => s.serviceName === serviceName)?.spanCount !== 0
-export const nativeAuditPass = (warehouse: object): AuditEvaluation =>
-	(
-		warehouse as { readonly nativeSpanShape?: WarehouseAuditInputs["nativeSpanShape"] }
-	).nativeSpanShape?.some((s) => s.spanCount === 0)
+export const hasNativeSpans = (warehouse: Partial<WarehouseAuditInputs>, serviceName: string) =>
+	!Option.exists(
+		Arr.findFirst(warehouse.nativeSpanShape ?? [], (s) => s.serviceName === serviceName),
+		(s) => s.spanCount === 0,
+	)
+export const nativeAuditPass = (warehouse: Partial<WarehouseAuditInputs>): AuditEvaluation =>
+	Arr.some(warehouse.nativeSpanShape ?? [], (s) => s.spanCount === 0)
 		? {
 				status: "pass",
 				detail: "Synthetic uptime spans do not establish native application tracing; only native spans are checked.",

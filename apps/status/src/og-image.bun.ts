@@ -1,6 +1,6 @@
 import { cachedRecoverable } from "@maple/infra/cached-recoverable"
 import type { StatusOgCard } from "@maple/status-page"
-import { Effect } from "effect"
+import { Effect, Number as Num, String as Str } from "effect"
 import { readFile } from "node:fs/promises"
 import { inlineLogo, LOGO_MAX_BYTES, NO_LOGO } from "./og-logo"
 import { makeOgRenderer, type OgFonts, type OgLogo } from "./og-render"
@@ -55,7 +55,9 @@ const render = (card: StatusOgCard, logo: OgLogo) =>
 export const bunOgImage: StatusEnv["ogImage"] = Effect.fn("status.og_image.bun")(function* (_key, card) {
 	// Never fetch remote logo URLs from the selfhost network. Render the page name instead.
 	const logo: OgLogo =
-		card.logoUrl?.startsWith("data:") && card.logoUrl.length <= 4 * Math.ceil(LOGO_MAX_BYTES / 3) + 64
+		card.logoUrl != null &&
+		Str.startsWith("data:")(card.logoUrl) &&
+		card.logoUrl.length <= Num.sum(Num.multiply(4, Math.ceil(Num.divideUnsafe(LOGO_MAX_BYTES, 3))), 64)
 			? inlineLogo(card.logoUrl)
 			: NO_LOGO
 	// A logo takumi cannot draw still leaves a card with the name.

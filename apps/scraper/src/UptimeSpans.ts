@@ -3,6 +3,8 @@ import {
 	BigInt as Big,
 	DateTime,
 	Array as Arr,
+	Config,
+	Effect,
 	Option,
 	Record as Rec,
 	String as Str,
@@ -67,7 +69,7 @@ const SCOPE = { name: UPTIME_SERVICE_NAME, version: "1.0" } as const
 
 /** NevrLabs selfhost (PATCHES #8): opt-in target spans + environment on check spans. Off = upstream. */
 const TARGET_SPANS =
-	typeof process !== "undefined" && process.env?.MAPLE_SELFHOST_UPTIME_TARGET_SPANS === "1"
+	Effect.runSync(Config.String("MAPLE_SELFHOST_UPTIME_TARGET_SPANS").pipe(Config.withDefault(""))) === "1"
 
 const anyValue = (value: string | number | boolean): OtlpAnyValue => {
 	if (typeof value === "string") return { stringValue: value }
@@ -270,10 +272,10 @@ const resourceAttributes = (monitor: UptimeCheckSpan["monitor"]) =>
 
 /** Deterministic 16-hex child span id derived from the check span id (no extra randomness to carry). */
 const targetSpanId = (spanId: string): string =>
-	spanId
-		.split("")
-		.map((c) => (Number.parseInt(c, 16) ^ 0xa).toString(16))
-		.join("")
+	Arr.join(
+		Arr.map(Str.split(spanId, ""), (c) => (Number.parseInt(c, 16) ^ 0xa).toString(16)),
+		"",
+	)
 
 const toTargetSpan = (check: UptimeCheckSpan): OtlpSpan => {
 	const base = toOtlpSpan(check)
@@ -293,14 +295,14 @@ const toTargetSpan = (check: UptimeCheckSpan): OtlpSpan => {
 /** One export request; checks of the same monitor share a resource. */
 export const encodeTraceExport = (checks: ReadonlyArray<UptimeCheckSpan>): OtlpTraceExportRequest => {
 	const byMonitor = Arr.groupBy(checks, (check) => check.monitor.id)
-	const groups = Object.values(byMonitor)
-	const checkSpans = groups.map((group) => ({
+	const groups = Rec.values(byMonitor)
+	const checkSpans = Arr.map(groups, (group) => ({
 		// The newest check names the resource, so a rename shows up at once.
 		resource: { attributes: resourceAttributes(Arr.lastNonEmpty(group).monitor) },
 		scopeSpans: [{ scope: SCOPE, spans: Arr.flatMap(group, toOtlpSpans) }],
 	}))
 	if (!TARGET_SPANS) return { resourceSpans: checkSpans }
-	const targetSpans = groups.flatMap((group) => {
+	const targetSpans = Arr.flatMap(groups, (group) => {
 		const monitor = Arr.lastNonEmpty(group).monitor
 		if (monitor.serviceName === null || monitor.serviceName === "") return []
 		return [
@@ -313,7 +315,7 @@ export const encodeTraceExport = (checks: ReadonlyArray<UptimeCheckSpan>): OtlpT
 						"maple.uptime.monitor_name": monitor.name,
 					}),
 				},
-				scopeSpans: [{ scope: SCOPE, spans: group.map(toTargetSpan) }],
+				scopeSpans: [{ scope: SCOPE, spans: Arr.map(group, toTargetSpan) }],
 			},
 		]
 	})

@@ -3,10 +3,23 @@
 // NevrLabs selfhost: /infra/proxmox reads and the drawn page (PATCHES #3, #14, #28).
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { Locator } from "effect/ui/testing"
-import { Effect, type Scope } from "effect"
+import { Array as Arr, Effect, type Scope } from "effect"
+import { rawSqlIssue } from "@maple/domain/raw-sql"
 import { describe, expect, it, test } from "vitest"
 import { DESKTOP_MEDIA, fixtureNativeContext } from "../../../context"
-import { assembleSnapshot } from "../model/proxmox/data"
+import {
+	assembleSnapshot,
+	BACKUPS_SQL,
+	GUEST_OWNERS_SQL,
+	GUESTS_SQL,
+	JOBS_SQL,
+	LAST_SEEN_SQL,
+	NODES_SQL,
+	PRESENCE_SQL,
+	STORAGE_META_SQL,
+	STORAGE_SQL,
+	withLastReports,
+} from "../model/proxmox/data"
 import type { ProxmoxSnapshot } from "../model/proxmox/model"
 import { Component } from "effect/ui"
 import { Navigate } from "../../../app-requests"
@@ -108,12 +121,27 @@ const snapshot = (overrides: Partial<Parameters<typeof assembleSnapshot>[0]> = {
 	})
 
 describe("proxmox route", () => {
+	it("every query passes the raw-SQL validator the warehouse applies", () => {
+		for (const sql of [
+			NODES_SQL,
+			LAST_SEEN_SQL,
+			GUEST_OWNERS_SQL,
+			GUESTS_SQL,
+			STORAGE_SQL,
+			BACKUPS_SQL,
+			JOBS_SQL,
+			STORAGE_META_SQL,
+			PRESENCE_SQL,
+		])
+			expect(rawSqlIssue(sql)).toBeNull()
+	})
+
 	it("raw-SQL rows assemble into the snapshot the view draws", () => {
 		const data = snapshot()
 		expect(data.cluster).toBe("FxCluster")
 		expect(data.pveVersion).toBe("9.2.21")
 		expect(data.nodes[0]?.cpuSpark).toHaveLength(28)
-		expect(data.guests.map((guest) => guest.status)).toEqual(["running", "running", "stopped"])
+		expect(Arr.map(data.guests, (guest) => guest.status)).toEqual(["running", "running", "stopped"])
 		expect(data.storage[0]).toMatchObject({ type: "nfs", shared: true })
 		expect(data.backups[0]).toMatchObject({ ctime: NOW - 3_600_000, sizeKnown: true })
 		expect(data.backups[1]?.sizeKnown).toBe(false)
@@ -236,7 +264,7 @@ describe("proxmox route", () => {
 				{ name: "local-lvm", type: "lvmthin", shared: 0, snapshotMs: NOW },
 			],
 		})
-		expect(data.storage.map((s) => [s.name, s.nodes.join("+")])).toEqual([
+		expect(Arr.map(data.storage, (s) => [s.name, Arr.join(s.nodes, "+")])).toEqual([
 			["DeepVault", "akasha+thinkcentre-01"],
 			["local-lvm", "thinkcentre-01"],
 			["local", "thinkcentre-01"],
@@ -269,11 +297,112 @@ describe("proxmox route", () => {
 			),
 		).resolves.toBeUndefined()
 		expect(
-			shownGuests({ tab: "overview", query: "", guestScope: undefined, nodeFilter: undefined }, data)
-				.filter((row) => row.state === "unknown")
-				.map((row) => row.guest.vmid),
+			Arr.map(
+				Arr.filter(
+					shownGuests(
+						{ tab: "overview", query: "", guestScope: undefined, nodeFilter: undefined },
+						data,
+					),
+					(row) => row.state === "unknown",
+				),
+				(row) => row.guest.vmid,
+			),
 		).toEqual(["101", "130"])
 	})
+
+	test("a node silent for hours keeps its card, and its guests are not read as deleted", async () => {
+		const seenMs = NOW - 3 * 3_600_000
+		const store = (name: string, node: string, shared: number, used: number) => ({
+			name,
+			node,
+			shared,
+			used,
+			total: 100e9,
+		})
+		const data = snapshot(
+			withLastReports(
+				{
+					nodes: [nodeRow("thinkcentre-01")],
+					// adguard moved here after akasha went silent.
+					guests: [
+						guestRow("105", "nocodb", "thinkcentre-01", 0),
+						guestRow("101", "adguard", "thinkcentre-01", 10),
+					],
+					storage: [store("DeepVault", "thinkcentre-01", 1, 50e9)],
+				},
+				[
+					{
+						name: "akasha",
+						nodes: [nodeRow("akasha", seenMs), nodeRow("thinkcentre-01", seenMs)],
+						guests: [
+							guestRow("101", "adguard", "akasha", 1000),
+							guestRow("130", "maple", "akasha", 2000),
+							guestRow("106", "deleted-since", "thinkcentre-01", 5),
+							guestRow("107", "moved-then-deleted", "akasha", 5),
+						],
+						storage: [store("DeepVault", "akasha", 1, 90e9), store("local", "akasha", 0, 20e9)],
+					},
+				],
+				[
+					{ vmid: "101", node: "thinkcentre-01" },
+					{ vmid: "107", node: "thinkcentre-01" },
+					{ vmid: "130", node: "akasha" },
+				],
+			),
+		)
+		expect(Arr.map(data.nodes, (node) => [node.name, node.lastSeenMs])).toEqual([
+			["akasha", seenMs],
+			["thinkcentre-01", NOW - 5_000],
+		])
+		expect(Arr.map(data.guests, (guest) => [guest.vmid, guest.node])).toEqual([
+			["105", "thinkcentre-01"],
+			["101", "thinkcentre-01"],
+			["130", "akasha"],
+		])
+		expect(Arr.map(data.storage, (s) => [s.name, Arr.join(s.nodes, "+"), s.used])).toEqual([
+			["DeepVault", "thinkcentre-01", 50e9],
+			["local", "akasha", 20e9],
+		])
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const overview = yield* HtmlScene.make(ProxmoxPageNoDeps, props({}))
+					overview.loaded("snapshot", data)
+					overview.expect(Locator.text("OFFLINE · 3h ago")).toExist()
+					// 130 has an archive: only 999, which no node ever reported, is deleted.
+					const backups = yield* HtmlScene.make(ProxmoxPageNoDeps, props({ tab: "backups" }))
+					backups.loaded("snapshot", data)
+					backups.expect(Locator.text("Deleted guests (999)")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	test("a shared store reads as stale only once every node that reports it is silent", () =>
+		expect(
+			run(
+				Effect.gen(function* () {
+					const staleStore = Locator.inside(
+						Locator.attr("data-proxmox-section", "storage"),
+						Locator.attr("title", "Last values before reporting stopped"),
+					)
+					const seenMs = NOW - 3 * 3_600_000
+					const s = yield* HtmlScene.make(ProxmoxPageNoDeps, props({ tab: "storage" }))
+					s.loaded(
+						"snapshot",
+						snapshot({ nodes: [nodeRow("akasha", seenMs), nodeRow("thinkcentre-01")] }),
+					)
+					s.expect(staleStore).toBeAbsent()
+					const all = yield* HtmlScene.make(ProxmoxPageNoDeps, props({ tab: "storage" }))
+					all.loaded(
+						"snapshot",
+						snapshot({ nodes: [nodeRow("akasha", seenMs), nodeRow("thinkcentre-01", seenMs)] }),
+					)
+					all.expect(staleStore).toExist()
+					all.expect(Locator.text("no storage reporting")).toExist()
+				}),
+			),
+		).resolves.toBeUndefined())
 
 	test("no node in the window shows the setup state, not an empty table", () =>
 		expect(
@@ -281,7 +410,7 @@ describe("proxmox route", () => {
 				Effect.gen(function* () {
 					const s = yield* HtmlScene.make(ProxmoxPageNoDeps, props({}))
 					s.loaded("snapshot", snapshot({ nodes: [], guests: [], storage: [] }))
-					s.expect(Locator.text("No Proxmox metrics in the last hour")).toExist()
+					s.expect(Locator.text("No Proxmox metrics in the last 24 hours")).toExist()
 				}),
 			),
 		).resolves.toBeUndefined())

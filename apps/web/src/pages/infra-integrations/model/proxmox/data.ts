@@ -1,6 +1,6 @@
 import { RawSqlExecuteRequest } from "@maple/domain/http"
 import { formatWarehouseDateTime } from "@maple/query-client"
-import { Effect } from "effect"
+import { Array as Arr, Effect, Number as Num, Order } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleInternalApiClient } from "../../../../platform/api-clients"
 import type {
@@ -19,7 +19,30 @@ import type {
 const PVE = "ServiceName = 'proxmox-ve'"
 
 /** The last hour: the node sparklines span it; the latest-value reads take each series' last sample. */
-export const WINDOW_MS = 60 * 60 * 1000
+export const WINDOW_MS = 3_600_000
+
+/** A node silent this long is offline (PVE pushes every ~10 s); its guests' last values are stale. */
+export const SILENT_AFTER_MS = 120_000
+
+/**
+ * ponytail: a node stays on the page, offline, for a day after its last sample; one that left the cluster
+ * does too. Read PVE's own member list if either needs to be exact.
+ */
+const KNOWN_NODE_MS = 86_400_000
+
+/** When each node of the last day was last heard from, newest first. One series per node, so a day is cheap. */
+export const LAST_SEEN_SQL = `SELECT ResourceAttributes['proxmox.node'] AS name, toUnixTimestamp64Milli(max(TimeUnix)) AS lastSeenMs
+FROM metrics_gauge m
+WHERE $__orgFilter(m) AND $__timeFilter(TimeUnix) AND ${PVE} AND MetricName = 'proxmox_node_uptime'
+  AND ResourceAttributes['proxmox.node'] NOT IN ('', 'synthetic-probe')
+GROUP BY name ORDER BY lastSeenMs DESC`
+
+/** The node each guest of the last day was last seen on. Read only while a node is silent. */
+export const GUEST_OWNERS_SQL = `SELECT Attributes['vmid'] AS vmid, argMax(Attributes['node'], TimeUnix) AS node
+FROM metrics_gauge m
+WHERE $__orgFilter(m) AND $__timeFilter(TimeUnix) AND ${PVE} AND MetricName = 'proxmox_vm_uptime'
+  AND Attributes['vmid'] NOT IN ('', '99999')
+GROUP BY vmid`
 
 export const NODES_SQL = `SELECT ResourceAttributes['proxmox.node'] AS name,
   any(ResourceAttributes['proxmox.cluster']) AS cluster,
@@ -124,10 +147,16 @@ const num = (value: unknown): number => {
 	const n = typeof value === "number" ? value : Number(value)
 	return Number.isFinite(n) ? n : 0
 }
-const str = (value: unknown): string => (value === null || value === undefined ? "" : String(value))
+/** A cell as text. Every column read as text is a scalar, so a list or an object reads as empty. */
+const str = (value: unknown): string =>
+	typeof value === "string"
+		? value
+		: typeof value === "number" || typeof value === "boolean"
+			? String(value)
+			: ""
 const bool = (value: unknown): boolean => value === true || num(value) > 0
-const nums = (value: unknown): ReadonlyArray<number> => (Array.isArray(value) ? value.map(num) : [])
-const strs = (value: unknown): ReadonlyArray<string> => (Array.isArray(value) ? value.map(str) : [])
+const nums = (value: unknown): ReadonlyArray<number> => (Arr.isArray(value) ? Arr.map(value, num) : [])
+const strs = (value: unknown): ReadonlyArray<string> => (Arr.isArray(value) ? Arr.map(value, str) : [])
 
 /** The last 28 two-minute buckets: the card's sparkline width, as in the mockup. */
 const SPARK_POINTS = 28
@@ -162,17 +191,18 @@ export const toGuest = (row: Row): ProxmoxGuest => ({
 	maxmem: num(row.maxmem),
 	disk: num(row.disk),
 	maxdisk: num(row.maxdisk),
-	netIn: Math.max(num(row.netIn), 0),
-	netOut: Math.max(num(row.netOut), 0),
-	diskRead: Math.max(num(row.diskRead), 0),
-	diskWrite: Math.max(num(row.diskWrite), 0),
+	netIn: Num.ReducerMax.combine(num(row.netIn), 0),
+	netOut: Num.ReducerMax.combine(num(row.netOut), 0),
+	diskRead: Num.ReducerMax.combine(num(row.diskRead), 0),
+	diskWrite: Num.ReducerMax.combine(num(row.diskWrite), 0),
 })
 
 export const toStorage = (row: Row, meta: ReadonlyMap<string, Row>): ProxmoxStorage => {
 	const name = str(row.name)
 	const known = meta.get(name)
 	// Older rows (and the lab fixture) carry `nodes`; per-node rows carry `node`.
-	const nodes = row.node === undefined ? strs(row.nodes) : [str(row.node)].filter((node) => node !== "")
+	const nodes =
+		row.node === undefined ? strs(row.nodes) : Arr.filter([str(row.node)], (node) => node !== "")
 	return {
 		name,
 		type: known === undefined ? "" : str(known.type),
@@ -191,10 +221,10 @@ export const assembleStorage = (
 	rows: ReadonlyArray<Row>,
 	meta: ReadonlyMap<string, Row>,
 ): ReadonlyArray<ProxmoxStorage> => {
-	const stores = rows.map((row) => toStorage(row, meta))
+	const stores = Arr.map(rows, (row) => toStorage(row, meta))
 	const shared = new Map<string, ProxmoxStorage>()
 	const local: Array<ProxmoxStorage> = []
-	stores.forEach((store) => {
+	Arr.forEach(stores, (store) => {
 		if (!store.shared) {
 			local.push(store)
 			return
@@ -207,13 +237,13 @@ export const assembleStorage = (
 				: {
 						...seen,
 						nodes: [...new Set([...seen.nodes, ...store.nodes])].sort(),
-						used: Math.max(seen.used, store.used),
-						total: Math.max(seen.total, store.total),
+						used: Num.ReducerMax.combine(seen.used, store.used),
+						total: Num.ReducerMax.combine(seen.total, store.total),
 					},
 		)
 	})
-	const fill = (store: ProxmoxStorage) => (store.total > 0 ? store.used / store.total : 0)
-	return [...shared.values(), ...local].toSorted((a, b) => fill(b) - fill(a))
+	const fill = (store: ProxmoxStorage) => (store.total > 0 ? Num.divideUnsafe(store.used, store.total) : 0)
+	return Arr.sort([...shared.values(), ...local], Order.mapInput(Order.flip(Order.Number), fill))
 }
 
 /** Storage key: shared ones by name, node-local ones by node + name. */
@@ -223,7 +253,7 @@ export const storageKey = (store: ProxmoxStorage): string =>
 export const toBackup = (row: Row): ProxmoxBackup => ({
 	vmid: str(row.vmid),
 	storage: str(row.storage),
-	ctime: num(row.ctime) * 1000,
+	ctime: Num.multiply(num(row.ctime), 1000),
 	size: num(row.size),
 	sizeKnown: bool(row.sizeKnown),
 	format: str(row.format),
@@ -250,20 +280,81 @@ export type SnapshotRows = Readonly<{
 	jobs: ReadonlyArray<Row>
 }>
 
+type NodeRows = Pick<SnapshotRows, "nodes" | "guests" | "storage">
+
+/** What a silent node said last: the same three reads, as of its last sample. */
+export type LastReport = NodeRows & Readonly<{ name: string }>
+
+/**
+ * The live reads, with each silent node's part taken from its last report (newest first). The live windows are
+ * short so a deleted guest drops off; without this a silent node's guests would drop off with it and read as
+ * deleted. A guest whose last known node (`owners`) is another one moved away, so the old report does not bring
+ * it back, and a shared store a live node still reports stays live.
+ */
+export const withLastReports = (
+	live: NodeRows,
+	reports: ReadonlyArray<LastReport>,
+	owners: ReadonlyArray<Row>,
+): NodeRows => {
+	const ownerOf = new Map(Arr.map(owners, (row) => [str(row.vmid), str(row.node)] as const))
+	const silent = new Set(Arr.map(reports, (report) => report.name))
+	const storage = Arr.filter(live.storage, (row) => !silent.has(str(row.node)))
+	const sharedLive = new Set(
+		Arr.map(
+			Arr.filter(storage, (row) => bool(row.shared)),
+			(row) => str(row.name),
+		),
+	)
+	return {
+		nodes: Arr.sort(
+			[
+				...Arr.filter(live.nodes, (row) => !silent.has(str(row.name))),
+				...Arr.flatMap(reports, (report) =>
+					Arr.filter(report.nodes, (row) => str(row.name) === report.name),
+				),
+			],
+			Order.mapInput(Order.String, (row: Row) => str(row.name)),
+		),
+		guests: Arr.dedupeWith(
+			[
+				...Arr.filter(live.guests, (row) => !silent.has(str(row.node))),
+				...Arr.flatMap(reports, (report) =>
+					Arr.filter(
+						report.guests,
+						(row) =>
+							str(row.node) === report.name &&
+							(ownerOf.get(str(row.vmid)) ?? report.name) === report.name,
+					),
+				),
+			],
+			(a, b) => str(a.vmid) === str(b.vmid),
+		),
+		storage: [
+			...storage,
+			...Arr.flatMap(reports, (report) =>
+				Arr.filter(
+					report.storage,
+					(row) => str(row.node) === report.name && !sharedLive.has(str(row.name)),
+				),
+			),
+		],
+	}
+}
+
 /** Pure: the query answers as one snapshot (the shape the lab fixture has). */
 export const assembleSnapshot = (rows: SnapshotRows): ProxmoxSnapshot => {
-	const meta = new Map(rows.storageMeta.map((row) => [str(row.name), row] as const))
+	const meta = new Map(Arr.map(rows.storageMeta, (row) => [str(row.name), row] as const))
 	const first = rows.nodes[0]
 	const backupsAsOf = rows.backups[0] ?? rows.jobs[0]
 	return {
 		capturedAtMs: rows.nowMs,
 		cluster: first === undefined || str(first.cluster) === "" ? "Proxmox" : str(first.cluster),
 		pveVersion: first === undefined ? "" : str(first.version),
-		nodes: rows.nodes.map(toNode),
-		guests: rows.guests.map(toGuest),
+		nodes: Arr.map(rows.nodes, toNode),
+		guests: Arr.map(rows.guests, toGuest),
 		storage: assembleStorage(rows.storage, meta),
-		backups: rows.backups.map(toBackup),
-		backupJobs: rows.jobs.map(toJob),
+		backups: Arr.map(rows.backups, toBackup),
+		backupJobs: Arr.map(rows.jobs, toJob),
 		backupsAsOfMs: backupsAsOf === undefined ? null : num(backupsAsOf.snapshotMs),
 	}
 }
@@ -274,17 +365,34 @@ export const runSql = (sql: string, window: Readonly<{ startTime: string; endTim
 		const response = yield* client.queryEngine.executeRawSql({
 			payload: new RawSqlExecuteRequest({ sql, displayType: "table", ...window }),
 		})
-		return response.data as ReadonlyArray<Row>
+		return response.data
 	})
 
-export const windowEndingAt = (nowMs: number) => ({
-	startTime: formatWarehouseDateTime(nowMs - WINDOW_MS),
+export const windowEndingAt = (nowMs: number, lengthMs = WINDOW_MS) => ({
+	startTime: formatWarehouseDateTime(Num.subtract(nowMs, lengthMs)),
 	endTime: formatWarehouseDateTime(nowMs),
 })
 
+const nodeReadsAt = (atMs: number) => {
+	const window = windowEndingAt(atMs)
+	return {
+		nodes: runSql(NODES_SQL, window),
+		guests: runSql(GUESTS_SQL, window),
+		storage: runSql(STORAGE_SQL, window),
+	}
+}
+
+/** One silent node's last report. The window ends a second late: its bounds are whole seconds. */
+const lastReportOf = (node: Row) =>
+	Effect.map(
+		Effect.all(nodeReadsAt(Num.sum(num(node.lastSeenMs), 1000)), { concurrency: "unbounded" }),
+		(rows): LastReport => ({ ...rows, name: str(node.name) }),
+	)
+
 /**
- * The page's one read: the six queries in parallel. Nodes, guests and storage must answer; the
- * collector's tables are best-effort (an absent or failing collector shows as "no backup data").
+ * The page's one read: the queries in parallel, then each silent node's last report (none when all report).
+ * Nodes, guests and storage must answer; the collector's tables are best-effort (an absent or failing
+ * collector shows as "no backup data").
  */
 export const loadProxmoxSnapshot = (nowMs: number) => {
 	const window = windowEndingAt(nowMs)
@@ -292,16 +400,32 @@ export const loadProxmoxSnapshot = (nowMs: number) => {
 		runSql(sql, window).pipe(Effect.orElseSucceed((): ReadonlyArray<Row> => []))
 	return Effect.all(
 		{
-			nodes: runSql(NODES_SQL, window),
-			guests: runSql(GUESTS_SQL, window),
-			storage: runSql(STORAGE_SQL, window),
+			...nodeReadsAt(nowMs),
+			lastSeen: runSql(LAST_SEEN_SQL, windowEndingAt(nowMs, KNOWN_NODE_MS)),
 			storageMeta: optional(STORAGE_META_SQL),
 			backups: optional(BACKUPS_SQL),
 			jobs: optional(JOBS_SQL),
 		},
 		{ concurrency: "unbounded" },
 	).pipe(
-		Effect.map((rows) => assembleSnapshot({ ...rows, nowMs })),
+		Effect.flatMap(({ lastSeen, ...rows }) => {
+			const silent = Arr.filter(
+				lastSeen,
+				(node) => Num.subtract(nowMs, num(node.lastSeenMs)) > SILENT_AFTER_MS,
+			)
+			if (silent.length === 0) return Effect.succeed(assembleSnapshot({ ...rows, nowMs }))
+			return Effect.map(
+				Effect.all(
+					{
+						reports: Effect.forEach(silent, lastReportOf, { concurrency: "unbounded" }),
+						owners: runSql(GUEST_OWNERS_SQL, windowEndingAt(nowMs, KNOWN_NODE_MS)),
+					},
+					{ concurrency: "unbounded" },
+				),
+				({ reports, owners }) =>
+					assembleSnapshot({ ...rows, ...withLastReports(rows, reports, owners), nowMs }),
+			)
+		}),
 		Effect.mapError(toLoadFailure),
 	)
 }

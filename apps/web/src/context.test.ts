@@ -3,6 +3,7 @@
 // NevrLabs selfhost (PATCHES #5): a viewer's native context requires the session, so a native page's grants query
 // runs and reads the viewer as no grants instead of the every-permission default of a self-hosted operator.
 import { OrgId } from "@maple/domain"
+import { Base64Url } from "effect/encoding"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import type { PageContext } from "./page-context"
 import { sessionRequired, toNativeContext } from "./context"
@@ -11,10 +12,7 @@ const context: PageContext = { orgId: OrgId.make("org_acme"), pinnedNamespace: n
 
 /** A stored selfhost session token carrying `roles`: only its payload is read (`identityOfToken`). */
 const signInWithRoles = (roles: ReadonlyArray<string>) => {
-	const payload = btoa(JSON.stringify({ sub: "oidc:ada", roles }))
-		.replaceAll("+", "-")
-		.replaceAll("/", "_")
-		.replaceAll("=", "")
+	const payload = Base64Url.encode(JSON.stringify({ sub: "oidc:ada", roles }))
 	vi.stubGlobal("window", { sessionStorage: { getItem: () => `header.${payload}.signature` } })
 }
 

@@ -1,3 +1,4 @@
+import { Number as Num } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { formatNumber } from "@maple/domain/format"
@@ -38,7 +39,7 @@ describe("rate formatter reuse", () => {
 			abs >= 1000
 				? formatNumber(value)
 				: abs >= 100
-					? Math.round(value).toLocaleString()
+					? Num.round(value, 0).toLocaleString()
 					: abs >= 1
 						? value.toLocaleString(undefined, { maximumFractionDigits: 1 })
 						: value.toLocaleString(undefined, { maximumSignificantDigits: 2 })

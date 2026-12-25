@@ -1,5 +1,6 @@
 import { generateKeyPairSync, createSign } from "node:crypto"
 import { describe, expect, test } from "bun:test"
+import { DateTime } from "effect"
 import {
 	claimAt,
 	handleOidc,
@@ -76,6 +77,18 @@ describe("verifyIdToken", () => {
 	test("alg none / HS256 refused", async () => {
 		expect(await reason(sign(good(), { alg: "none" }))).toBe("401 unexpected alg none")
 		expect(await reason(sign(good(), { alg: "HS256" }))).toBe("401 unexpected alg HS256")
+	})
+	test("an inherited object name is not an alg", async () => {
+		for (const alg of ["constructor", "__proto__", "toString", ""])
+			expect(await reason(sign(good(), { alg }))).toBe(`401 unexpected alg ${alg}`)
+	})
+	test("a header or payload that is not a JSON object is refused", async () => {
+		const [h, p, s] = sign(good()).split(".")
+		for (const bad of ["null", "[]", '"RS256"', "42", "", "{"]) {
+			const part = Buffer.from(bad).toString("base64url")
+			expect(await reason(`${part}.${p}.${s}`)).toBe("401 malformed id_token")
+			expect(await reason(`${h}.${part}.${s}`)).toBe("401 malformed id_token")
+		}
 	})
 	test("tampered payload", async () => {
 		const [h, , s] = sign(good()).split(".")
@@ -204,22 +217,22 @@ describe("handleOidc", () => {
 	})
 	test("callback with a mismatched state signs nobody in", async () => {
 		let called = false
-		const cookie = `maple_oidc_flow=${sealFlow({ state: "right", nonce: "n", verifier: "v", redirectUri: "x", exp: Math.floor(Date.now() / 1000) + 600 }, "k")}`
+		const cookie = `maple_oidc_flow=${sealFlow({ state: "right", nonce: "n", verifier: "v", redirectUri: "x", exp: DateTime.toEpochSeconds(DateTime.nowUnsafe()) + 600 }, "k")}`
 		const res = (await handleOidc(req("/api/auth/oidc/callback?code=c&state=wrong", { cookie }), cfg, async () => ((called = true), "t"), fetcher))!
 		expect(decodeURIComponent(res.headers.get("location")!)).toContain("state mismatch")
 		expect(called).toBe(false)
 	})
 
 	const callback = async (idClaims: Record<string, unknown>, signIn: (i: Identity) => Promise<string>) => {
-		const flowState = { state: "st", nonce: NONCE, verifier: "ver", redirectUri: "https://monitoring.home/_api/api/auth/oidc/callback", exp: Math.floor(Date.now() / 1000) + 600 }
+		const flowState = { state: "st", nonce: NONCE, verifier: "ver", redirectUri: "https://monitoring.home/_api/api/auth/oidc/callback", exp: DateTime.toEpochSeconds(DateTime.nowUnsafe()) + 600 }
 		const cookie = `maple_oidc_flow=${sealFlow(flowState, "k")}`
-		const nowS = Math.floor(Date.now() / 1000)
+		const nowS = DateTime.toEpochSeconds(DateTime.nowUnsafe())
 		const idToken = sign(good({ iat: nowS - 5, exp: nowS + 300, ...idClaims }))
 		const tokenFetcher = async (url: string, init?: RequestInit) => {
 			if (url.endsWith("/oauth/v2/token")) {
-				const body = new URLSearchParams(String(init?.body))
+				const body = init?.body instanceof URLSearchParams ? init.body : new URLSearchParams()
 				expect(body.get("code_verifier")).toBe("ver")
-				expect(String((init?.headers as Record<string, string>).authorization)).toStartWith("Basic ")
+				expect(new Headers(init?.headers).get("authorization") ?? "").toStartWith("Basic ")
 				return Response.json({ id_token: idToken })
 			}
 			if (url.endsWith("/oauth/v2/keys")) return Response.json({ keys: [jwk] })

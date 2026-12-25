@@ -201,7 +201,7 @@ const instanceLine = <M>(h: Html.H<M>, buckets: ReadonlyArray<TimeseriesRow>) =>
 		parts.push(`${formatStorageBytes(latest.value.clusterRamBytes)} RAM`)
 	}
 	return [
-		Typography(h, { size: "2xs", tone: "faint", mono: true }).children(
+		Typography(h, { size: "2xs", tone: "subtle", mono: true }).children(
 			`Instance ${Arr.join(parts, " · ")}`,
 		),
 	]

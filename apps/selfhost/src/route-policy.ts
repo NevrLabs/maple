@@ -8,6 +8,7 @@
  * Endpoints that look read-ish but act on the outside world (destination/uptime tests send notifications,
  * scrape probes reach out) stay admin-only on purpose.
  */
+import { Number as Num } from "effect"
 import { ROUTES } from "./route-table.generated"
 
 /** Whole groups whose every non-GET endpoint is a read (POST because the query is a body). */
@@ -45,17 +46,17 @@ type Compiled = Readonly<{ method: string; re: RegExp; id: string; group: string
 const compile = (method: string, path: string, id: string): Compiled => {
 	const segments = path.split("/").filter(Boolean)
 	const re = new RegExp(`^/${segments.map((s) => (s.startsWith(":") ? "[^/]+" : s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("/")}/?$`)
-	return { method, re, id, group: id.split(".")[0]!, literal: segments.filter((s) => !s.startsWith(":")).length }
+	return { method, re, id, group: id.split(".")[0], literal: segments.filter((s) => !s.startsWith(":")).length }
 }
 
 // Most literal segments first: `/v2/dashboards/import/perses` must win over `/v2/dashboards/:id/...` shapes.
-const TABLE: readonly Compiled[] = ROUTES.map(([m, p, id]) => compile(m, p, id)).sort((a, b) => b.literal - a.literal)
+const TABLE: readonly Compiled[] = ROUTES.map(([m, p, id]) => compile(m, p, id)).sort((a, b) => Num.subtract(b.literal, a.literal))
 
 export const matchRoute = (method: string, path: string): Compiled | undefined =>
 	TABLE.find((route) => route.method === method && route.re.test(path))
 
 export const isViewerReadEndpoint = (id: string): boolean =>
-	VIEWER_READ_GROUPS.has(id.split(".")[0]!) || VIEWER_READ_ENDPOINTS.has(id)
+	VIEWER_READ_GROUPS.has(id.split(".")[0]) || VIEWER_READ_ENDPOINTS.has(id)
 
 export type ViewerDecision = Readonly<{ allowed: boolean; id: string | null }>
 

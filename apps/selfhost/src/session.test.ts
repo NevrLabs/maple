@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Effect, Exit, Option, Redacted } from "effect"
+import { DateTime, Effect, Exit, Option, Redacted } from "effect"
 import { makeResolveTenant } from "../../../packages/auth/src/index"
 import { mintSession, readSession, sessionKey } from "./session"
 
@@ -7,7 +7,7 @@ import { mintSession, readSession, sessionKey } from "./session"
 // verify under upstream's own resolver. Upstream #2828 moved the MAC key to an HKDF derivation.
 
 const ROOT = "selfhost-root-password-0123"
-const now = () => Math.floor(Date.now() / 1000)
+const now = () => DateTime.toEpochSeconds(DateTime.nowUnsafe())
 
 const resolve = (token: string, signingSecret?: string) =>
 	Effect.runPromiseExit(

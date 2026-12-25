@@ -1,6 +1,6 @@
 // NevrLabs selfhost: the cron matcher behind the Bun alerting scheduler (alerting.ts).
 
-import { Array as A, String as S } from "effect"
+import { Array as A, Number as Num, String as S } from "effect"
 
 /** Minimal 5-field cron matcher for the fixed schedules alerting declares (*, *\/n, a-b/n, n, a,b). */
 const fieldMatches = (field: string, value: number) =>
@@ -15,7 +15,7 @@ const fieldMatches = (field: string, value: number) =>
 					: [Number(range), stepRaw === undefined ? Number(range) : Number.POSITIVE_INFINITY]
 		const lo = bounds[0] ?? 0
 		const hi = bounds[1] ?? Number.POSITIVE_INFINITY
-		return value >= lo && value <= hi && (value - lo) % step === 0
+		return value >= lo && value <= hi && Num.remainder(Num.subtract(value, lo), step) === 0
 	})
 
 export const cronMatches = (cron: string, d: Date) => {
@@ -26,7 +26,7 @@ export const cronMatches = (cron: string, d: Date) => {
 		fieldMatches(min, d.getUTCMinutes()) &&
 		fieldMatches(hour, d.getUTCHours()) &&
 		fieldMatches(dom, d.getUTCDate()) &&
-		fieldMatches(mon, d.getUTCMonth() + 1) &&
+		fieldMatches(mon, Num.increment(d.getUTCMonth())) &&
 		fieldMatches(dow, d.getUTCDay())
 	)
 }

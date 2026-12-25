@@ -1121,7 +1121,7 @@ export const incidentComponentStatus = (incident: {
 export const INFORMATIONAL_GROUP_PREFIX = "Informational"
 
 export const isInformationalGroup = (group: string | null | undefined): boolean =>
-	group != null && group.startsWith(INFORMATIONAL_GROUP_PREFIX)
+	group != null && Str.startsWith(INFORMATIONAL_GROUP_PREFIX)(group)
 
 /**
  * A component's status: the worst of its monitor (down is a major outage, or degraded for an

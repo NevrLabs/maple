@@ -11,10 +11,11 @@ export const isClerkAuthEnabled = mapleAuthMode === "clerk"
  * NevrLabs selfhost: `VITE_MAPLE_OIDC=<provider label>` adds "Sign in with <label>" to the root-password page, for
  * any OIDC provider (`Zitadel`, `Authentik`, `Noovoleum SSO`). `zitadel` (the first release's value) reads `Zitadel`.
  */
-const oidcLabel = import.meta.env.VITE_MAPLE_OIDC?.trim() ?? ""
+const oidcEnv: unknown = import.meta.env.VITE_MAPLE_OIDC
+const oidcLabel = Str.isString(oidcEnv) ? Str.trim(oidcEnv) : ""
 export const oidcProvider: string | null =
-	isClerkAuthEnabled || oidcLabel === "" || oidcLabel.toLowerCase() === "off"
+	isClerkAuthEnabled || oidcLabel === "" || Str.toLowerCase(oidcLabel) === "off"
 		? null
-		: oidcLabel.toLowerCase() === "zitadel"
+		: Str.toLowerCase(oidcLabel) === "zitadel"
 			? "Zitadel"
 			: oidcLabel

@@ -14,6 +14,7 @@
  * string. MAPLE_OIDC_ADMIN_ROLE -> admin, MAPLE_OIDC_VIEWER_ROLE -> viewer, admin wins; neither -> refused.
  */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
+import { DateTime, Number as Num, Option, Predicate, Schema, String as Str } from "effect"
 import type { Identity, MapleRole } from "./session"
 
 export type OidcConfig = Readonly<{
@@ -76,7 +77,15 @@ const safeEqual = (a: string, b: string) => {
 
 // ── Flow cookie ───────────────────────────────────────────────────────────────
 
-type Flow = Readonly<{ state: string; nonce: string; verifier: string; redirectUri: string; exp: number }>
+const FlowCookie = Schema.Struct({
+	state: Schema.String,
+	nonce: Schema.String,
+	verifier: Schema.String,
+	redirectUri: Schema.String,
+	exp: Schema.Number,
+})
+type Flow = Readonly<typeof FlowCookie.Type>
+const decodeFlow = Schema.decodeOption(Schema.fromJsonString(FlowCookie))
 
 export const sealFlow = (flow: Flow, key: string): string => {
 	const body = b64url(Buffer.from(JSON.stringify(flow)))
@@ -87,12 +96,8 @@ export const openFlow = (cookie: string | undefined, key: string, nowSeconds: nu
 	if (!cookie) return null
 	const [body, mac] = cookie.split(".")
 	if (!body || !mac || !safeEqual(mac, sign(body, key))) return null
-	try {
-		const flow = JSON.parse(Buffer.from(body, "base64url").toString()) as Flow
-		return flow.exp > nowSeconds ? flow : null
-	} catch {
-		return null
-	}
+	const flow = Option.getOrUndefined(decodeFlow(Buffer.from(body, "base64url").toString()))
+	return flow !== undefined && flow.exp > nowSeconds ? flow : null
 }
 
 const readCookie = (header: string | null, name: string): string | undefined =>
@@ -100,7 +105,7 @@ const readCookie = (header: string | null, name: string): string | undefined =>
 		?.split(";")
 		.map((part) => part.trim())
 		.find((part) => part.startsWith(`${name}=`))
-		?.slice(name.length + 1)
+		?.slice(Num.increment(name.length))
 
 // ── Discovery + JWKS (cached per issuer / per key set) ────────────────────────
 
@@ -108,13 +113,14 @@ type Discovery = Readonly<{ authorization_endpoint: string; token_endpoint: stri
 type Jwk = JsonWebKey & { kid?: string; alg?: string; use?: string }
 
 const cache = new Map<string, { at: number; discovery?: Discovery; keys?: Jwk[] }>()
-const CACHE_MS = 60 * 60 * 1000
+/** One hour. */
+const CACHE_MS = 3_600_000
 
 export type Fetcher = (input: string, init?: RequestInit) => Promise<Response>
 
 const discovery = async (cfg: OidcConfig, fetcher: Fetcher, nowMs: number): Promise<Discovery> => {
 	const hit = cache.get(`d:${cfg.issuer}`)
-	if (hit?.discovery && nowMs - hit.at < CACHE_MS) return hit.discovery
+	if (hit?.discovery && Num.subtract(nowMs, hit.at) < CACHE_MS) return hit.discovery
 	const res = await fetcher(`${cfg.issuer}/.well-known/openid-configuration`)
 	if (!res.ok) throw new Error(`discovery ${res.status}`)
 	const value = (await res.json()) as Discovery
@@ -124,7 +130,7 @@ const discovery = async (cfg: OidcConfig, fetcher: Fetcher, nowMs: number): Prom
 
 const jwks = async (uri: string, fetcher: Fetcher, nowMs: number, force: boolean): Promise<Jwk[]> => {
 	const hit = cache.get(`k:${uri}`)
-	if (!force && hit?.keys && nowMs - hit.at < CACHE_MS) return hit.keys
+	if (!force && hit?.keys && Num.subtract(nowMs, hit.at) < CACHE_MS) return hit.keys
 	const res = await fetcher(uri)
 	if (!res.ok) throw new Error(`jwks ${res.status}`)
 	const keys = ((await res.json()) as { keys: Jwk[] }).keys
@@ -145,7 +151,10 @@ export class OidcRejection extends Error {
 	}
 }
 
-/** The value at a claim path: the whole name first (URN-style names contain dots), then `a.b.c`. */
+/**
+ * The value at a claim path: the whole name first (URN-style names contain dots), then `a.b.c`.
+ * BOUNDARY: a claim is whatever the provider put there; `roleNamesIn` narrows it.
+ */
 export const claimAt = (claims: Readonly<Record<string, unknown>>, path: string): unknown => {
 	if (path in claims) return claims[path]
 	return path
@@ -174,13 +183,21 @@ export const mapRole = (
 
 type AlgSpec = Readonly<{
 	kty: string
-	importAlg: RsaHashedImportParams | EcKeyImportParams
-	verifyAlg: AlgorithmIdentifier | EcdsaParams
+	importAlg: { name: string; hash: string } | { name: string; namedCurve: string }
+	verifyAlg: string | { name: string; hash: string }
 }>
-const ALGS: Readonly<Record<string, AlgSpec>> = {
-	RS256: { kty: "RSA", importAlg: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, verifyAlg: "RSASSA-PKCS1-v1_5" },
-	ES256: { kty: "EC", importAlg: { name: "ECDSA", namedCurve: "P-256" }, verifyAlg: { name: "ECDSA", hash: "SHA-256" } },
-}
+/** A Map, not an object: the key comes from the token, and `constructor` must not find anything. */
+const ALGS = new Map<string, AlgSpec>([
+	["RS256", { kty: "RSA", importAlg: { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, verifyAlg: "RSASSA-PKCS1-v1_5" }],
+	["ES256", { kty: "EC", importAlg: { name: "ECDSA", namedCurve: "P-256" }, verifyAlg: { name: "ECDSA", hash: "SHA-256" } }],
+])
+
+/** `kid` is only ever compared with the JWKS entry's own `kid`, so its type is left to that comparison. */
+const IdTokenHeader = Schema.Struct({ alg: Schema.optionalKey(Schema.String), kid: Schema.optionalKey(Schema.Unknown) })
+const decodeIdTokenHeader = Schema.decodeOption(Schema.fromJsonString(IdTokenHeader))
+/** Any JSON object; `verifyIdToken` checks each claim it relies on. */
+const IdTokenPayload = Schema.Record(Schema.String, Schema.Unknown)
+const decodeIdTokenPayload = Schema.decodeOption(Schema.fromJsonString(IdTokenPayload))
 
 /** Header + claims checks, signature included; `keys` is the provider's JWKS. RS256 and ES256. */
 export const verifyIdToken = async (
@@ -190,15 +207,10 @@ export const verifyIdToken = async (
 	const parts = token.split(".")
 	if (parts.length !== 3) throw new OidcRejection("malformed id_token")
 	const [h, p, sig] = parts as [string, string, string]
-	let header: { alg?: string; kid?: string }
-	let claims: Record<string, unknown>
-	try {
-		header = JSON.parse(Buffer.from(h, "base64url").toString())
-		claims = JSON.parse(Buffer.from(p, "base64url").toString())
-	} catch {
-		throw new OidcRejection("malformed id_token")
-	}
-	const alg = header.alg === undefined ? undefined : ALGS[header.alg]
+	const header = Option.getOrUndefined(decodeIdTokenHeader(Buffer.from(h, "base64url").toString()))
+	const claims = Option.getOrUndefined(decodeIdTokenPayload(Buffer.from(p, "base64url").toString()))
+	if (header === undefined || claims === undefined) throw new OidcRejection("malformed id_token")
+	const alg = ALGS.get(header.alg ?? "")
 	if (!alg) throw new OidcRejection(`unexpected alg ${String(header.alg)}`)
 	const candidates = opts.keys.filter((k) => k.kty === alg.kty && (header.kid === undefined || k.kid === header.kid))
 	if (candidates.length === 0) throw new OidcRejection("unknown signing key")
@@ -219,10 +231,10 @@ export const verifyIdToken = async (
 	const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud]
 	if (!aud.includes(opts.clientId)) throw new OidcRejection("wrong audience")
 	if (aud.length > 1 && claims.azp !== undefined && claims.azp !== opts.clientId) throw new OidcRejection("wrong azp")
-	if (typeof claims.exp !== "number" || claims.exp + CLOCK_SKEW_SECONDS <= opts.nowSeconds) throw new OidcRejection("expired")
-	if (typeof claims.iat === "number" && claims.iat - CLOCK_SKEW_SECONDS > opts.nowSeconds) throw new OidcRejection("issued in the future")
-	if (typeof claims.nonce !== "string" || !safeEqual(claims.nonce, opts.nonce)) throw new OidcRejection("nonce mismatch")
-	if (typeof claims.sub !== "string" || claims.sub === "") throw new OidcRejection("missing sub")
+	if (!Predicate.isNumber(claims.exp) || Num.sum(claims.exp, CLOCK_SKEW_SECONDS) <= opts.nowSeconds) throw new OidcRejection("expired")
+	if (Predicate.isNumber(claims.iat) && Num.subtract(claims.iat, CLOCK_SKEW_SECONDS) > opts.nowSeconds) throw new OidcRejection("issued in the future")
+	if (!Predicate.isString(claims.nonce) || !safeEqual(claims.nonce, opts.nonce)) throw new OidcRejection("nonce mismatch")
+	if (!Predicate.isString(claims.sub) || claims.sub === "") throw new OidcRejection("missing sub")
 	return claims as IdTokenClaims
 }
 
@@ -233,7 +245,7 @@ const publicOrigin = (req: Request): string => {
 	const url = new URL(req.url)
 	const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? url.host
 	const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "")
-	return `${proto.split(",")[0]!.trim()}://${host.split(",")[0]!.trim()}`
+	return `${Str.trim(Str.split(proto, ",")[0])}://${Str.trim(Str.split(host, ",")[0])}`
 }
 
 /** The web is served at the origin root; the API under /_api (Caddy strips it before the api sees the path). */
@@ -267,13 +279,13 @@ export const handleOidc = async (
 	const origin = publicOrigin(req)
 	if (!cfg.hosts.has(new URL(origin).host.toLowerCase())) return Response.json({ error: "unknown host" }, { status: 400 })
 	const redirectUri = `${origin}${API_PREFIX}/api/auth/oidc/callback`
-	const nowMs = Date.now()
-	const now = Math.floor(nowMs / 1000)
+	const nowMs = DateTime.nowUnsafe().epochMilliseconds
+	const now = Math.floor(Num.divideUnsafe(nowMs, 1000))
 
 	if (route === "start") {
 		const d = await discovery(cfg, fetcher, nowMs)
 		const verifier = b64url(randomBytes(32))
-		const flow: Flow = { state: b64url(randomBytes(16)), nonce: b64url(randomBytes(16)), verifier, redirectUri, exp: now + FLOW_TTL_SECONDS }
+		const flow: Flow = { state: b64url(randomBytes(16)), nonce: b64url(randomBytes(16)), verifier, redirectUri, exp: Num.sum(now, FLOW_TTL_SECONDS) }
 		const auth = new URL(d.authorization_endpoint)
 		auth.search = new URLSearchParams({
 			client_id: cfg.clientId,
@@ -292,11 +304,13 @@ export const handleOidc = async (
 	if (route === "callback") {
 		const flow = openFlow(readCookie(req.headers.get("cookie"), FLOW_COOKIE), cfg.cookieKey, now)
 		if (!flow) return failTo(origin, "Sign-in expired or was started in another browser. Try again.")
-		if (url.searchParams.get("error")) return failTo(origin, url.searchParams.get("error_description") ?? url.searchParams.get("error")!)
+		const errorCode = url.searchParams.get("error")
+		if (errorCode !== null && errorCode !== "")
+			return failTo(origin, url.searchParams.get("error_description") ?? errorCode)
 		const state = url.searchParams.get("state") ?? ""
 		const code = url.searchParams.get("code") ?? ""
 		if (!code || !safeEqual(state, flow.state)) return failTo(origin, "Sign-in state mismatch. Try again.")
-		try {
+		const signInWithCode = async (): Promise<Response> => {
 			const d = await discovery(cfg, fetcher, nowMs)
 			const res = await fetcher(d.token_endpoint, {
 				method: "POST",
@@ -308,9 +322,10 @@ export const handleOidc = async (
 			})
 			if (!res.ok) throw new OidcRejection(`token exchange ${res.status}`)
 			const tokens = (await res.json()) as { id_token?: string }
-			if (!tokens.id_token) throw new OidcRejection("no id_token")
+			const idToken = tokens.id_token
+			if (idToken === undefined) throw new OidcRejection("no id_token")
 			const verify = async (force: boolean) =>
-				verifyIdToken(tokens.id_token!, {
+				verifyIdToken(idToken, {
 					issuer: d.issuer,
 					clientId: cfg.clientId,
 					nonce: flow.nonce,
@@ -318,7 +333,7 @@ export const handleOidc = async (
 					keys: await jwks(d.jwks_uri, fetcher, nowMs, force),
 				})
 			// A rotated provider key: refetch the JWKS once before refusing.
-			const claims = await verify(false).catch((e) =>
+			const claims = await verify(false).catch((e: unknown) =>
 				e instanceof OidcRejection && e.reason === "unknown signing key" ? verify(true) : Promise.reject(e),
 			)
 			const role = mapRole(claims, cfg)
@@ -336,7 +351,9 @@ export const handleOidc = async (
 			const token = await signIn(identity)
 			log(`[oidc] sign-in ok sub=${claims.sub} email=${identity.email ?? "-"} role=${role} host=${new URL(origin).host}`)
 			return redirect(`${origin}/#maple_session=${encodeURIComponent(token)}`, { "set-cookie": clearCookie })
-		} catch (e) {
+		}
+		// Every failure above ends here: back to /sign-in, no session.
+		return signInWithCode().catch((e: unknown) => {
 			const reason = e instanceof OidcRejection ? e.reason : "provider error"
 			log(`[oidc] sign-in refused: ${reason}${e instanceof OidcRejection ? "" : ` (${String(e).slice(0, 160)})`}`)
 			const shown = reason.startsWith("missing role")
@@ -345,7 +362,7 @@ export const handleOidc = async (
 					? "Your Maple access has been disabled by an administrator."
 					: `${cfg.label} sign-in failed. Try again.`
 			return failTo(origin, shown)
-		}
+		})
 	}
 	return Response.json({ error: "not found" }, { status: 404 })
 }

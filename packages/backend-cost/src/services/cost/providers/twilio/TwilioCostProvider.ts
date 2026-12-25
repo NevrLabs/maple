@@ -2,7 +2,18 @@
  * Twilio as a cost provider: an account's daily charges by product category (SMS, voice, phone
  * numbers, Verify...), read from its usage records with the Account SID and auth token the org saved.
  */
-import { Clock, Context, Effect, Layer, Option, Redacted, Result, Array as Arr, String as Str } from "effect"
+import {
+	Clock,
+	Context,
+	Effect,
+	Layer,
+	Number as Num,
+	Option,
+	Redacted,
+	Result,
+	Array as Arr,
+	String as Str,
+} from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import {
 	type CostProviderAdapter,
@@ -109,18 +120,16 @@ export class TwilioCostProvider extends Context.Service<TwilioCostProvider, Cost
 					const openDay = addDays(utcToday(now), -OPEN_DAYS)
 					const held: Array<Twilio.UsageRecord> = []
 					let pages = 0
-					for (
-						let from = window.startDay;
-						from <= window.endDay;
-						from = addDays(from, MAX_QUERY_DAYS)
-					) {
-						const query: Twilio.UsageQuery = {
-							startDate: from,
-							endDate: minDay(addDays(from, MAX_QUERY_DAYS - 1), window.endDay),
-						}
-						// What the page cap is sized for: a month of every category.
-						const days = `${query.startDate} to ${query.endDate}`
-						for (let page = 0; ; page++, pages++) {
+					// One page per step: the next page of this query, else the first page of the next query.
+					const readFrom = (from: string, page: number): Effect.Effect<void, CostProviderError> =>
+						Effect.gen(function* () {
+							if (from > window.endDay) return
+							const query: Twilio.UsageQuery = {
+								startDate: from,
+								endDate: minDay(addDays(from, Num.decrement(MAX_QUERY_DAYS)), window.endDay),
+							}
+							// What the page cap is sized for: a month of every category.
+							const days = `${query.startDate} to ${query.endDate}`
 							if (page >= MAX_PULL_PAGES) {
 								return yield* failed(
 									"too_large",
@@ -130,11 +139,15 @@ export class TwilioCostProvider extends Context.Service<TwilioCostProvider, Cost
 							const answer = yield* mapTwilio(
 								Twilio.usagePage(httpClient, account, query, page),
 							)
+							pages = Num.increment(pages)
 							held.push(...answer.usage_records)
 							// The last page has no next one; a full one is followed by the next.
-							if (answer.next_page_uri === null || answer.next_page_uri === undefined) break
-						}
-					}
+							if (answer.next_page_uri === null || answer.next_page_uri === undefined) {
+								return yield* readFrom(addDays(from, MAX_QUERY_DAYS), 0)
+							}
+							return yield* readFrom(from, Num.increment(page))
+						})
+					yield* readFrom(window.startDay, 0)
 
 					const normalized = toCostRows(held, accountId, window, openDay)
 					if (Result.isFailure(normalized)) {

@@ -727,7 +727,7 @@ const anthropicModel = (
 			AnthropicLanguageModel.make({
 				model: name,
 				config: {
-					max_tokens: Math.min(limits.output, MODEL_CALL_OUTPUT_TOKENS),
+					max_tokens: Num.ReducerMin.combine(limits.output, MODEL_CALL_OUTPUT_TOKENS),
 					cache_control: { type: "ephemeral" },
 				},
 			}),
@@ -738,14 +738,13 @@ const anthropicModel = (
 			},
 		),
 		limits,
-		...(tags === undefined ? undefined : { tags }),
+		...Option.match(Option.fromUndefinedOr(tags), {
+			onNone: () => undefined,
+			onSome: (tags) => ({ tags }),
+		}),
 		content,
 	}
 }
-
-/** One branch per provider, so a resolver never builds the layers it will not use. */
-const byProvider = <A>(provider: LlmProvider, branches: Record<LlmProvider, () => A>): A =>
-	branches[provider]()
 
 /**
  * The model the triage/chat agents run on.
@@ -1299,18 +1298,22 @@ export const layerLlm = (
 		OpenAiClient.layer({
 			apiKey: openAi.apiKey,
 			apiUrl: openAi.apiUrl,
-			...(freshOpenAi === undefined
-				? undefined
-				: {
-						transformClient: (client: HttpClient.HttpClient) =>
-							withFreshCredential(client, freshOpenAi, openAi.apiUrl, "openai"),
-					}),
+			...Option.match(Option.fromUndefinedOr(freshOpenAi), {
+				onNone: () => undefined,
+				onSome: (freshOpenAi) => ({
+					transformClient: (client: HttpClient.HttpClient) =>
+						withFreshCredential(client, freshOpenAi, openAi.apiUrl, "openai"),
+				}),
+			}),
 		}).pipe(Layer.provide(http)),
 		// Native Messages API, for the `anthropic` provider and a custom endpoint of that shape.
 		AnthropicClient.layer({
 			apiKey: anthropicKey,
 			apiUrl: anthropicUrl,
-			...(anthropicTransform === undefined ? undefined : { transformClient: anthropicTransform }),
+			...Option.match(Option.fromUndefinedOr(anthropicTransform), {
+				onNone: () => undefined,
+				onSome: (transformClient) => ({ transformClient }),
+			}),
 		}).pipe(Layer.provide(http)),
 	)
 }

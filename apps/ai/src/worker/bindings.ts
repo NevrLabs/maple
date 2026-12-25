@@ -124,7 +124,11 @@ export const aiSessionPorts = (clients: AiBindingClients) =>
 		Layer.succeed(DataSourceProductionCallLimit, limiter(clients.dataSourceProductionCallLimit)),
 		Layer.succeed(DataSourceDevelopmentCallLimit, limiter(clients.dataSourceDevelopmentCallLimit)),
 		Layer.succeed(DataSourceSqlQueryLimit, limiter(clients.dataSourceSqlQueryLimit)),
-		Layer.succeed(AuditEventsQueueProducer, queueProducer(clients.auditEvents)),
+		// NevrLabs selfhost (PATCHES #43): no queue is bound there, and without the port AuditLogService writes directly.
+		Option.match(Option.fromUndefinedOr(clients.auditEvents), {
+			onNone: () => Layer.empty,
+			onSome: (auditEvents) => Layer.succeed(AuditEventsQueueProducer, queueProducer(auditEvents)),
+		}),
 	)
 
 export type AiSessionPortsLayer = ReturnType<typeof aiSessionPorts>

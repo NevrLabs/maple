@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { DateTime } from "effect"
 import { makeSnapshot } from "../../../packages/status-page/src/fixtures"
 import { addressOf, makeFakeStorage, postForm, publish } from "../../status/src/test-support"
 import type * as Status from "./status"
@@ -9,7 +10,7 @@ const { makeStatusFetch }: typeof Status = await import(process.env.MAPLE_STATUS
 test("the Bun status handler renders a real PNG link preview", async () => {
 	const fake = makeFakeStorage()
 	const snapshot = makeSnapshot()
-	publish(fake, snapshot, { heartbeatAt: Date.now() })
+	publish(fake, snapshot, { heartbeatAt: DateTime.nowUnsafe().epochMilliseconds })
 	const origin = "https://monitoring.example"
 	const fetch = makeStatusFetch(fake.storage, origin)
 	const path = `/s/${addressOf(snapshot)}/og.png`
@@ -26,7 +27,7 @@ test("the Bun status handler limits password attempts across clients without exp
 	const fake = makeFakeStorage()
 	const page = makeSnapshot().page
 	const snapshot = makeSnapshot({ page: { ...page, visibility: "password" } })
-	publish(fake, snapshot, { heartbeatAt: Date.now() })
+	publish(fake, snapshot, { heartbeatAt: DateTime.nowUnsafe().epochMilliseconds })
 	const origin = "https://monitoring.example"
 	const fetch = makeStatusFetch(fake.storage, origin)
 	const url = `${origin}/s/${addressOf(snapshot)}`

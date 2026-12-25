@@ -4,7 +4,7 @@
 // `sms-outbound`, each with the parent's price), and summary categories on top, so a subcategory is
 // dropped whenever its parent is reported too, and the summaries always: kept, they would count the
 // same money twice. A hyphenated name with no parent present is a product of its own and stays.
-import { Array as Arr, Option, Record as Rec, Result, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec, Result, String as Str } from "effect"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 import type { UsageRecord } from "./twilio-costs-api"
 
@@ -46,7 +46,7 @@ interface Charge {
 }
 
 const sum = <A>(items: ReadonlyArray<A>, of: (item: A) => number): number =>
-	Arr.reduce(items, 0, (total, item) => total + of(item))
+	Arr.reduce(items, 0, (total, item) => Num.sum(total, of(item)))
 
 /**
  * The window's charges. Twilio's usage records carry a charge as a positive price (its Message and Call
@@ -80,7 +80,7 @@ export const toCostRows = (
 				description: record.description ?? "",
 				// The API answers `price_unit` in lowercase (`usd`); a cost read matches `Currency` exactly.
 				currency: Str.toUpperCase(record.price_unit ?? "USD"),
-				micros: Math.round(price * 1_000_000),
+				micros: Num.round(Num.multiply(price, 1_000_000), 0),
 				quantity: count ?? numberOf(record.usage) ?? 0,
 				unit: record.count_unit ?? record.usage_unit ?? "",
 			},
@@ -98,7 +98,7 @@ export const toCostRows = (
 		Arr.map(Rec.values(groups), (group): CostPullRow => {
 			const first = Arr.headNonEmpty(group)
 			// Twilio prices a message in fractions of a cent, so a row sums micro-dollars, not cents.
-			const usd = sum(group, (charge) => charge.micros) / 1_000_000
+			const usd = Num.divideUnsafe(sum(group, (charge) => charge.micros), 1_000_000)
 			return {
 				day: first.day,
 				accountId,

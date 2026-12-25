@@ -7,6 +7,7 @@ import {
 	Context,
 	Effect,
 	Layer,
+	Number as Num,
 	Option,
 	Redacted,
 	Ref,
@@ -104,7 +105,7 @@ export class MongodbCostProvider extends Context.Service<MongodbCostProvider, Co
 					const token = yield* Atlas.serviceAccountToken(httpClient, account)
 					yield* Ref.modify(tokens, (held) => {
 						const next = new Map(held)
-						next.set(key, { token, expiresAtMs: now + TOKEN_LIFETIME_MS })
+						next.set(key, { token, expiresAtMs: Num.sum(now, TOKEN_LIFETIME_MS) })
 						return [undefined, next] as const
 					})
 					return token
@@ -114,7 +115,11 @@ export class MongodbCostProvider extends Context.Service<MongodbCostProvider, Co
 				Effect.gen(function* () {
 					const held = (yield* Ref.get(tokens)).get(key)
 					const now = yield* Clock.currentTimeMillis
-					if (!force && held !== undefined && held.expiresAtMs - now > TOKEN_REFRESH_MARGIN_MS) {
+					if (
+						!force &&
+						held !== undefined &&
+						Num.subtract(held.expiresAtMs, now) > TOKEN_REFRESH_MARGIN_MS
+					) {
 						return held.token
 					}
 					return yield* freshToken(key, account)
@@ -199,11 +204,16 @@ export class MongodbCostProvider extends Context.Service<MongodbCostProvider, Co
 
 					let pages = 0
 					const lineItemsOf = (invoiceId: string) =>
-						withToken(source.connectionRef, account, (token) =>
-							Effect.gen(function* () {
-								const held: Array<Atlas.UsageLineItem> = []
-								for (let page = 1; ; page++) {
-									pages += 1
+						withToken(source.connectionRef, account, (token) => {
+							const held: Array<Atlas.UsageLineItem> = []
+							const readFrom = (
+								page: number,
+							): Effect.Effect<
+								Array<Atlas.UsageLineItem>,
+								Atlas.MongodbCostsError | CostProviderError
+							> =>
+								Effect.gen(function* () {
+									pages = Num.increment(pages)
 									if (pages > MAX_PULL_PAGES) {
 										return yield* failed(
 											"too_large",
@@ -222,9 +232,10 @@ export class MongodbCostProvider extends Context.Service<MongodbCostProvider, Co
 									if (items.length < Atlas.MAX_LINE_ITEMS_PER_PAGE)
 										return [...held, ...items]
 									held.push(...items)
-								}
-							}),
-						).pipe(mapAtlas)
+									return yield* readFrom(Num.increment(page))
+								})
+							return readFrom(1)
+						}).pipe(mapAtlas)
 					const listed = yield* Effect.forEach(billing, (invoice) => lineItemsOf(invoice.id), {
 						concurrency: "unbounded",
 					})

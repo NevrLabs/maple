@@ -1,7 +1,8 @@
 /**
  * Self-hosted Twilio exporter (NevrLabs selfhost): polls Twilio's Messages and Calls logs and pushes
  * one OTLP log per record to Maple's ingest, so an undelivered SMS or a failed call is an error like
- * any other service's, alertable through error issues. Plain Bun, no Effect: one loop, one state file.
+ * any other service's, alertable through error issues. Plain Bun, no Effect runtime: one loop, one
+ * state file.
  *
  * Env: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, MAPLE_INGEST_URL (OTLP/HTTP base, e.g. http://ingest:3474),
  * MAPLE_TWILIO_TOKEN (a `twilio` source's token; falls back to MAPLE_INGEST_KEY), TWILIO_POLL_SECONDS (60),
@@ -11,7 +12,19 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
-import { Record as Rec, String as Str } from "effect"
+import {
+	Array as Arr,
+	BigInt as Big,
+	Console,
+	DateTime,
+	Effect,
+	Number as Num,
+	Option,
+	Record as Rec,
+	Schema,
+	String as Str,
+} from "effect"
+import * as EnvConfig from "effect/Config"
 interface TwilioRecord {
 	readonly sid: string
 	readonly status: string
@@ -45,13 +58,14 @@ interface State {
 }
 
 const SEEN_MAX = 5000
-/** Records created this long before the cursor are read again, so a late page is not skipped. */
-const OVERLAP_MS = 5 * 60_000
+/** Records created up to five minutes before the cursor are read again, so a late page is not skipped. */
+const OVERLAP_MS = 300_000
 const MAX_PAGES = 10
 const PAGE_SIZE = 1000
 const SEVERITY = { error: 17, warn: 13, info: 9 } as const
 
-const env = (name: string): string | undefined => Str.trim(process.env[name] ?? "") || undefined
+const env = (name: string): string | undefined =>
+	Str.trim(Effect.runSync(EnvConfig.String(name).pipe(EnvConfig.withDefault("")))) || undefined
 
 /** How a record's status reads in Maple: failures are errors, a call nobody took is a warning. */
 export const severityOf = (kind: "message" | "call", status: string): keyof typeof SEVERITY => {
@@ -66,7 +80,7 @@ export const severityOf = (kind: "message" | "call", status: string): keyof type
 export const maskNumber = (number: string): string => {
 	// "+62" and one more digit stay, the last four stay: the middle is the part that names a person.
 	if (number.length <= 8) return number
-	return `${Str.slice(0, 4)(number)}•••${Str.slice(number.length - 4)(number)}`
+	return `${Str.slice(0, 4)(number)}•••${Str.slice(Num.subtract(number.length, 4))(number)}`
 }
 
 const text = (value: string | number | null | undefined): string =>
@@ -84,7 +98,9 @@ export const toLogRecord = (kind: "message" | "call", record: TwilioRecord) => {
 	const sent = record.date_sent ?? record.start_time ?? null
 	const status = record.status
 	const isMessage = kind === "message"
-	const latencyMs = sent !== null && created !== "" ? Date.parse(sent) - Date.parse(created) : null
+	const createdMs = instant(created)
+	const sentMs = instant(sent)
+	const latencyMs = createdMs === null || sentMs === null ? null : Num.subtract(sentMs, createdMs)
 	const severity = severityOf(kind, status)
 	const error =
 		record.error_code !== null && record.error_code !== undefined && record.error_code !== ""
@@ -100,7 +116,8 @@ export const toLogRecord = (kind: "message" | "call", record: TwilioRecord) => {
 	const body = isMessage
 		? `SMS ${who} ${status}${error}`
 		: `Call ${who} ${status} (${text(record.duration ?? "0")}s)${error}`
-	const timeUnixNano = `${BigInt(Date.parse(record.date_updated ?? (created || `${Date.now()}`))) * 1_000_000n}`
+	const at = instant(record.date_updated) ?? createdMs ?? DateTime.nowUnsafe().epochMilliseconds
+	const timeUnixNano = `${Big.multiply(BigInt(at), 1_000_000n)}`
 	return {
 		timeUnixNano,
 		severityNumber: SEVERITY[severity],
@@ -144,19 +161,18 @@ export const toOtlpLogs = (records: ReadonlyArray<ReturnType<typeof toLogRecord>
 	],
 })
 
-const dayOf = (iso: string): string => Str.slice(0, 10)(iso)
-
 /** The records of one poll: new ones, and older ones whose status changed, newest first. */
 export const selectNew = (
 	records: ReadonlyArray<TwilioRecord>,
 	since: string | null,
 	seen: ReadonlySet<string>,
 ): ReadonlyArray<TwilioRecord> => {
-	const floor = since === null ? 0 : Date.parse(since) - OVERLAP_MS
+	const sinceMs = instant(since)
+	const floor = sinceMs === null ? 0 : Num.subtract(sinceMs, OVERLAP_MS)
 	const chosen: Array<TwilioRecord> = []
 	for (const record of records) {
-		const created = Date.parse(record.date_created ?? record.start_time ?? "")
-		if (!Number.isFinite(created) || created < floor) continue
+		const created = instant(record.date_created ?? record.start_time)
+		if (created === null || created < floor) continue
 		if (seen.has(`${record.sid}|${record.status}|${record.date_updated ?? ""}`)) continue
 		chosen.push(record)
 	}
@@ -165,20 +181,45 @@ export const selectNew = (
 
 const keyOf = (record: TwilioRecord) => `${record.sid}|${record.status}|${record.date_updated ?? ""}`
 
+/**
+ * Twilio timestamps are RFC 2822 with an explicit zone ("Fri, 27 Nov 2026 10:00:00 +0000"), so parsing is
+ * unambiguous. Blank and malformed values are the real hazard: Date.parse gives NaN, and a NaN that
+ * reaches BigInt() throws a RangeError mid-record. Returns null instead, and callers decide.
+ */
+const ZONED = /(?:Z|[+-]\d{2}:?\d{2})$/u
+
+const instant = (value: string | null | undefined): number | null => {
+	const trimmed = Str.trim(value ?? "")
+	// A timestamp with no zone is read in the host's local time, which is how a lookback window drifts.
+	if (trimmed === "" || !ZONED.test(trimmed)) return null
+	return Option.getOrNull(Option.map(DateTime.make(trimmed), DateTime.toEpochMillis))
+}
+
 const EMPTY_STATE: State = { messages: { since: null }, calls: { since: null }, seen: [] }
+
+/** The state file; every field optional or null so a partial or older file still yields its cursors. */
+const Cursor = Schema.optional(
+	Schema.NullOr(Schema.Struct({ since: Schema.optional(Schema.NullOr(Schema.String)) })),
+)
+const StateFile = Schema.Struct({
+	messages: Cursor,
+	calls: Cursor,
+	seen: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+})
+const decodeState = Schema.decodeOption(Schema.fromJsonString(StateFile))
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+/** `None` for a missing or unreadable file. */
+const readText = Option.liftThrowable((path: string) => readFileSync(path, "utf8"))
 
 /** The last tick's state, or an empty one: a missing or damaged file only costs a fresh lookback. */
 export const readState = (path: string | undefined): State => {
 	if (path === undefined) return EMPTY_STATE
-	try {
-		const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<State>
-		return {
-			messages: { since: parsed.messages?.since ?? null },
-			calls: { since: parsed.calls?.since ?? null },
-			seen: parsed.seen ?? [],
-		}
-	} catch {
-		return EMPTY_STATE
+	const parsed = Option.getOrUndefined(Option.flatMap(readText(path), decodeState))
+	if (parsed === undefined) return EMPTY_STATE
+	return {
+		messages: { since: parsed.messages?.since ?? null },
+		calls: { since: parsed.calls?.since ?? null },
+		seen: parsed.seen ?? [],
 	}
 }
 
@@ -186,7 +227,7 @@ export const readState = (path: string | undefined): State => {
 export const writeState = (path: string | undefined, state: State) => {
 	if (path === undefined) return
 	mkdirSync(dirname(path), { recursive: true })
-	writeFileSync(`${path}.tmp`, JSON.stringify(state))
+	writeFileSync(`${path}.tmp`, encodeJson(state))
 	renameSync(`${path}.tmp`, path)
 }
 
@@ -198,6 +239,7 @@ const twilioGet = async (
 ): Promise<{ status: number; body: { [key: string]: unknown } }> => {
 	const url = new URL(`https://api.twilio.com/2010-04-01/Accounts/${sid}${path}`)
 	for (const [key, value] of Rec.toEntries(query)) url.searchParams.set(key, value)
+	// oxlint-disable-next-line effecttsgo/global-fetch -- plain Bun exporter with no Effect runtime; `redirect: "manual"` keeps the credentials on Twilio.
 	const response = await fetch(url, {
 		headers: {
 			authorization: `Basic ${Buffer.from(`${sid}:${auth}`).toString("base64")}`,
@@ -227,7 +269,9 @@ const listPage = async (
 		[dayParam]: day,
 	})
 	if (answer.status >= 300) {
-		console.error(`twilio ${kind} list answered ${answer.status}: ${text(answer.body.message)}`)
+		Effect.runSync(
+			Console.error(`twilio ${kind} list answered ${answer.status}: ${text(answer.body.message)}`),
+		)
 		return null
 	}
 	const key = kind === "message" ? "messages" : "calls"
@@ -236,12 +280,8 @@ const listPage = async (
 	return { records, more: typeof next === "string" && next !== "" }
 }
 
-interface Poll {
-	readonly pushed: number
-	readonly state: State
-}
-
-const pollStream = async (
+/** One log read from its cursor. Exported for the test: Twilio dates its records in RFC 2822. */
+export const pollStream = async (
 	kind: "message" | "call",
 	state: State,
 	sid: string,
@@ -249,29 +289,32 @@ const pollStream = async (
 	lookbackMs: number,
 ): Promise<{ chosen: ReadonlyArray<TwilioRecord>; state: State } | null> => {
 	const stream = kind === "message" ? state.messages : state.calls
-	const since = stream.since ?? new Date(Date.now() - lookbackMs).toISOString()
+	const sinceMs = instant(stream.since) ?? Num.subtract(DateTime.nowUnsafe().epochMilliseconds, lookbackMs)
+	const since = DateTime.formatIso(DateTime.makeUnsafe(sinceMs))
+	const floorMs = Num.subtract(sinceMs, OVERLAP_MS)
+	// The filter takes a UTC day. Counted from the overlap, so a poll just after midnight still reads the day before.
+	const day = DateTime.formatIsoDateUtc(DateTime.makeUnsafe(floorMs))
 	const dayParam = kind === "message" ? "DateSent>=" : "StartTime>="
 	const collected: Array<TwilioRecord> = []
 	const seen = new Set(state.seen)
-	for (let page = 0; page < MAX_PAGES; page++) {
-		const answer = await listPage(sid, auth, kind, dayParam, dayOf(since), page)
+	for (let page = 0; page < MAX_PAGES; page = Num.increment(page)) {
+		const answer = await listPage(sid, auth, kind, dayParam, day, page)
 		if (answer === null) return null
 		collected.push(...answer.records)
 		// The list is newest first: a page that reaches before the cursor is the last one read.
-		const oldest = answer.records[answer.records.length - 1]
-		const reached =
-			oldest !== undefined &&
-			Date.parse(oldest.date_created ?? oldest.start_time ?? "") < Date.parse(since) - OVERLAP_MS
+		const oldest = answer.records[Num.subtract(answer.records.length, 1)]
+		const oldestMs = oldest === undefined ? null : instant(oldest.date_created ?? oldest.start_time)
+		const reached = oldestMs !== null && oldestMs < floorMs
 		if (!answer.more || reached) break
 	}
 	const chosen = selectNew(collected, since, seen)
-	const newest = chosen.reduce(
-		(best, record) =>
-			Date.parse(record.date_created ?? record.start_time ?? "") > Date.parse(best)
-				? (record.date_created ?? record.start_time ?? best)
-				: best,
-		since,
-	)
+	const newest = Arr.reduce(chosen, since, (best, record) => {
+		const at = instant(record.date_created ?? record.start_time)
+		const bestMs = instant(best)
+		return at !== null && (bestMs === null || at > bestMs)
+			? (record.date_created ?? record.start_time ?? best)
+			: best
+	})
 	for (const record of chosen) seen.add(keyOf(record))
 	const nextSeen = [...seen].slice(-SEEN_MAX)
 	return {
@@ -284,10 +327,11 @@ const pollStream = async (
 }
 
 const push = async (url: string, token: string, records: ReadonlyArray<ReturnType<typeof toLogRecord>>) => {
+	// oxlint-disable-next-line effecttsgo/global-fetch -- plain Bun exporter with no Effect runtime to carry an HttpClient.
 	const response = await fetch(`${Str.replace(/\/$/, "")(url)}/v1/logs`, {
 		method: "POST",
 		headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-		body: JSON.stringify(toOtlpLogs(records)),
+		body: encodeJson(toOtlpLogs(records)),
 	})
 	return response.status
 }
@@ -301,18 +345,22 @@ const tick = async (config: Config, state: State): Promise<State> => {
 		: { chosen: [], state: messages.state }
 	if (calls === null) return state
 	const records = [
-		...messages.chosen.map((record) => toLogRecord("message", record)),
-		...calls.chosen.map((record) => toLogRecord("call", record)),
+		...Arr.map(messages.chosen, (record) => toLogRecord("message", record)),
+		...Arr.map(calls.chosen, (record) => toLogRecord("call", record)),
 	]
 	if (records.length === 0) return calls.state
 	const status = await push(config.ingestUrl, config.token, records)
 	if (status >= 300) {
-		console.error(
-			`maple ingest answered ${status} for ${records.length} Twilio records; retrying next tick`,
+		Effect.runSync(
+			Console.error(
+				`maple ingest answered ${status} for ${records.length} Twilio records; retrying next tick`,
+			),
 		)
 		return state
 	}
-	console.log(`twilio: pushed ${messages.chosen.length} messages, ${calls.chosen.length} calls`)
+	Effect.runSync(
+		Console.log(`twilio: pushed ${messages.chosen.length} messages, ${calls.chosen.length} calls`),
+	)
 	return calls.state
 }
 
@@ -333,19 +381,23 @@ const main = async () => {
 	const ingestUrl = env("MAPLE_INGEST_URL")
 	const token = env("MAPLE_TWILIO_TOKEN") ?? env("MAPLE_INGEST_KEY")
 	if (!sid || !auth || !ingestUrl || !token) {
-		console.error(
-			"twilio exporter: set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, MAPLE_INGEST_URL and MAPLE_TWILIO_TOKEN (or MAPLE_INGEST_KEY)",
+		Effect.runSync(
+			Console.error(
+				"twilio exporter: set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, MAPLE_INGEST_URL and MAPLE_TWILIO_TOKEN (or MAPLE_INGEST_KEY)",
+			),
 		)
 		process.exit(1)
 	}
+	const pollSeconds = Number(env("TWILIO_POLL_SECONDS") ?? 60)
 	const config: Config = {
 		sid,
 		auth,
 		ingestUrl,
 		token,
-		pollMs: Number(env("TWILIO_POLL_SECONDS") ?? 60) * 1000,
+		// A malformed value is NaN, which sleeps for no time at all.
+		pollMs: Num.multiply(pollSeconds > 0 ? pollSeconds : 60, 1000),
 		statePath: env("TWILIO_STATE_PATH"),
-		lookbackMs: Number(env("TWILIO_LOOKBACK_HOURS") ?? 24) * 3_600_000,
+		lookbackMs: Num.multiply(Number(env("TWILIO_LOOKBACK_HOURS") ?? 24), 3_600_000),
 		calls: Str.toLowerCase(env("TWILIO_CALLS") ?? "on") !== "off",
 	}
 	Bun.serve({

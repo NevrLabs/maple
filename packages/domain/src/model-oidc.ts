@@ -1,4 +1,4 @@
-import { String as Str } from "effect"
+import { Number as Num, String as Str } from "effect"
 
 /**
  * The audience every model-endpoint token carries.
@@ -17,6 +17,6 @@ export const MODEL_OIDC_AUDIENCE = "maple-models"
 export const modelOidcIssuer = (apiBaseUrl: string) => {
 	// A scan, not a `/\/+$/` regex: that one backtracks on a long run of slashes.
 	let end = apiBaseUrl.length
-	while (end > 0 && apiBaseUrl[end - 1] === "/") end--
+	while (end > 0 && apiBaseUrl[Num.decrement(end)] === "/") end = Num.decrement(end)
 	return `${Str.slice(0, end)(apiBaseUrl)}/oidc/models`
 }

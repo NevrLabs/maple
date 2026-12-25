@@ -2,7 +2,7 @@
 // and line-item reads answered from a mutable world, with every API call recorded. Like the real API
 // it names one organization for a service account, lists the invoices whose period touches the
 // range asked, filters line items by usage date, and pages them by `pageNum`.
-import { Layer, Option, Schema, Array as Arr, String as Str } from "effect"
+import { Layer, Number as Num, Option, Schema, Array as Arr, String as Str } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Env } from "@maple/backend-platform/Env"
 import type { TestDb } from "@maple/backend-testing/test-pglite"
@@ -157,7 +157,10 @@ const fetchStub =
 			return Response.json({ error: 404, detail: "Not found", reason: "NotFound" }, { status: 404 })
 		}
 		const filters = (await parseBody(init)).filters ?? {}
-		const size = Math.min(world.pageSize, Number(url.searchParams.get("itemsPerPage") ?? "500"))
+		const size = Num.ReducerMin.combine(
+			world.pageSize,
+			Number(url.searchParams.get("itemsPerPage") ?? "500"),
+		)
 		const page = Number(url.searchParams.get("pageNum") ?? "1")
 		const held = Arr.filter(
 			world.lines,
@@ -166,7 +169,8 @@ const fetchStub =
 				line.day >= (filters.usageStartDate ?? "") &&
 				line.day <= (filters.usageEndDate ?? ""),
 		)
-		return Response.json({ results: Arr.map(Arr.take(Arr.drop(held, (page - 1) * size), size), wireOf) })
+		const slice = Arr.take(Arr.drop(held, Num.multiply(Num.decrement(page), size)), size)
+		return Response.json({ results: Arr.map(slice, wireOf) })
 	}
 
 /** Everything the MongoDB Atlas cost services need, over the fake and a test database. */

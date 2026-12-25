@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { DateTime } from "effect"
 import { chatSessionsWithoutClients } from "./ai/session-layer"
 import { mintSession, sessionKey } from "./session"
 import { makeMcpFetcher, servesAi } from "./mcp"
@@ -62,7 +63,7 @@ test("one fetcher serves history and MCP through the request scope", async () =>
 			{ sub: "test", role: "admin" },
 			"default",
 			sessionKey(env),
-			Math.floor(Date.now() / 1000),
+			DateTime.toEpochSeconds(DateTime.nowUnsafe()),
 		)
 		const headers = { authorization: `Bearer ${token}` }
 		const unauthorized = await fetcher.fetch(history)
