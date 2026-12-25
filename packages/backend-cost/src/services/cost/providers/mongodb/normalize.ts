@@ -2,7 +2,7 @@
 // view already bills a line item to one day, so nothing is spread; lines of the same day, resource and
 // description are summed. The resource is `<project>/<cluster>`: a cluster's name repeats across
 // projects, and a charge that names no cluster belongs to its project alone.
-import { Array as Arr, Option, Record as Rec, Result, String as Str } from "effect"
+import { Array as Arr, Number as Num, Option, Record as Rec, Result, String as Str } from "effect"
 import type { CostPullRow, CostPullWindow } from "../../CostProvider"
 import type { UsageLineItem } from "./mongodb-costs-api"
 
@@ -38,7 +38,7 @@ interface Charge {
 }
 
 const sum = <A>(items: ReadonlyArray<A>, of: (item: A) => number): number =>
-	Arr.reduce(items, 0, (total, item) => total + of(item))
+	Arr.reduce(items, 0, (total, item) => Num.sum(total, of(item)))
 
 /**
  * The window's charges. A line item without a price, or with one of zero, is not a charge. One with
@@ -81,7 +81,7 @@ export const toCostRows = (
 	return Result.succeed(
 		Arr.map(Rec.values(groups), (group): CostPullRow => {
 			const first = Arr.headNonEmpty(group)
-			const usd = sum(group, (charge) => charge.cents) / 100
+			const usd = Num.divideUnsafe(sum(group, (charge) => charge.cents), 100)
 			return {
 				day: first.day,
 				accountId,
@@ -100,8 +100,8 @@ export const toCostRows = (
 				// The list price where Atlas named one per unit, else what it billed.
 				listCost: sum(group, (charge) =>
 					charge.unitPriceDollars === null
-						? charge.cents / 100
-						: charge.unitPriceDollars * charge.quantity,
+						? Num.divideUnsafe(charge.cents, 100)
+						: Num.multiply(charge.unitPriceDollars, charge.quantity),
 				),
 				consumedQuantity: sum(group, (charge) => charge.quantity),
 				// The usage-dated view carries no unit, so quantities of one SKU add up unqualified.

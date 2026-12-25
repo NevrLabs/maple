@@ -1,5 +1,6 @@
 /** A token is only accepted while it is valid; Maple mints one right before each call. */
 import { Number as Num, Effect, Redacted, Schema } from "effect"
+import * as SecureRandom from "effect/crypto/SecureRandom"
 import { base64url, pemToPkcs8, RS256, signJwt } from "./jwt"
 
 /**
@@ -53,7 +54,7 @@ export const makeOidcSigner = Effect.fn("makeOidcSigner")(function* (
 	issuer: string,
 	audience: string,
 	privateKeyPem: Redacted.Redacted,
-	seconds = TOKEN_SECONDS,
+	seconds: number = TOKEN_SECONDS,
 ) {
 	const failed = (message: string) => (cause: unknown) => new AwsOidcKeyError({ message, cause })
 	const key = yield* Effect.tryPromise({
@@ -86,7 +87,7 @@ export const makeOidcSigner = Effect.fn("makeOidcSigner")(function* (
 			sub: subject,
 			aud: audience,
 			// A federation rule can enforce single-use tokens; `jti` is what it replay-checks.
-			jti: crypto.randomUUID(),
+			jti: SecureRandom.uuidV4Unsafe(),
 			iat,
 			// A minute of allowance for the verifier's clock running behind.
 			nbf: Num.subtract(iat, 60),

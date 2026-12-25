@@ -1,7 +1,7 @@
 // SAFETY-FILE: JSON here is emitted by the query under test before assertions.
 import { afterAll, assert, beforeAll, describe, it } from "@effect/vitest"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
-import { Effect } from "effect"
+import { Array as Arr, DateTime, Effect, Option, String as Str } from "effect"
 import { OrgId } from "@maple/primitives"
 import { auditNativeSpanProfileByServiceQuery, auditOrphanSpansSQL } from "@maple/query-engine-integrations"
 import {
@@ -13,15 +13,16 @@ import {
 
 const database = uniqueDatabase("maple_audit_e2e")
 const orgId = OrgId.make("org_audit")
-const start = Math.floor((Date.now() - 3 * 3_600_000) / 1000) * 1000
-const dt = (ms: number) => new Date(ms).toISOString().replace("T", " ").slice(0, 19)
+const start = Math.floor((DateTime.nowUnsafe().epochMilliseconds - 3 * 3_600_000) / 1000) * 1000
+const dt = (ms: number) =>
+	Str.slice(0, 19)(Str.replace("T", " ")(DateTime.formatIso(DateTime.makeUnsafe(ms))))
 const window = {
 	orgId,
 	childStart: dt(start),
 	childEnd: dt(start + 3_600_000),
 	parentStart: dt(start - 3_600_000),
 }
-const quote = (s: string) => `'${s.replace(/'/g, "\\'")}'`
+const quote = (s: string) => `'${Str.replace(/'/g, "\\'")(s)}'`
 const span = (
 	service: string,
 	trace: string,
@@ -31,7 +32,7 @@ const span = (
 	ms = start,
 	org = orgId,
 	state = "",
-) => [org, dt(ms), trace, id, parent, kind, service, state].map(quote).join(", ")
+) => Arr.join(Arr.map([org, dt(ms), trace, id, parent, kind, service, state], quote), ", ")
 const read = async (traceSampleModulus = 1) => {
 	const { sql } = Effect.runSync(auditOrphanSpansSQL({ ...window, traceSampleModulus }))
 	const body = await clickhouseExec(sql, database, { output_format_json_quote_64bit_integers: "0" })
@@ -78,7 +79,7 @@ describe.skipIf(!clickhouseE2eEnabled)("setup audit parent existence", () => {
 			rows.push(span("modulus", `mod-${i}`, "c", "p", "Server"))
 		}
 		await clickhouseExec(
-			`INSERT INTO traces (OrgId, Timestamp, TraceId, SpanId, ParentSpanId, SpanKind, ServiceName, TraceState) VALUES ${rows.map((r) => `(${r})`).join(",")}`,
+			`INSERT INTO traces (OrgId, Timestamp, TraceId, SpanId, ParentSpanId, SpanKind, ServiceName, TraceState) VALUES ${Arr.join(Arr.map(rows, (r) => `(${r})`), ",")}`,
 			database,
 		)
 	}, 180_000)
@@ -105,47 +106,47 @@ describe.skipIf(!clickhouseE2eEnabled)("setup audit parent existence", () => {
 			await clickhouseExec(sql, database, { output_format_json_quote_64bit_integers: "0" }),
 		) as { data: Array<Record<string, unknown>> }
 		assert.deepInclude(
-			result.data.find((r) => r.serviceName === "synthetic-only"),
+			Option.getOrUndefined(Arr.findFirst(result.data, (r) => r.serviceName === "synthetic-only")),
 			{ spanCount: 0, errorCount: 0, serverCount: 0, consumerCount: 0 },
 		)
 		assert.deepInclude(
-			result.data.find((r) => r.serviceName === "mixed"),
+			Option.getOrUndefined(Arr.findFirst(result.data, (r) => r.serviceName === "mixed")),
 			{ spanCount: 1, errorCount: 0, serverCount: 0, consumerCount: 0 },
 		)
 		assert.deepInclude(
-			result.data.find((r) => r.serviceName === "native-error"),
+			Option.getOrUndefined(Arr.findFirst(result.data, (r) => r.serviceName === "native-error")),
 			{ spanCount: 1, errorCount: 1, serverCount: 0, consumerCount: 1 },
 		)
-		assert.isFalse(result.data.some((r) => r.serviceName === "foreign"))
+		assert.isFalse(Arr.some(result.data, (r) => r.serviceName === "foreign"))
 	})
 
 	it("finds Internal parents without multiplying duplicate exports", async () => {
-		const row = (await read()).find((r) => r.serviceName === "internal")
+		const row = Option.getOrUndefined(Arr.findFirst(await read(), (r) => r.serviceName === "internal"))
 		assert.deepInclude(row, { childCount: 1, orphanCount: 0, sampledOrphanCount: 0 })
 	})
 	it("retains true orphans, sampling evidence and trace/tenant isolation", async () => {
 		const rows = await read()
 		for (const name of ["missing", "trace-isolated", "tenant-isolated", "old-parent"]) {
 			assert.deepInclude(
-				rows.find((r) => r.serviceName === name),
+				Option.getOrUndefined(Arr.findFirst(rows, (r) => r.serviceName === name)),
 				{ childCount: 1, orphanCount: 1, sampledOrphanCount: 0 },
 			)
 		}
 		assert.deepInclude(
-			rows.find((r) => r.serviceName === "sampled"),
+			Option.getOrUndefined(Arr.findFirst(rows, (r) => r.serviceName === "sampled")),
 			{ orphanCount: 1, sampledOrphanCount: 1 },
 		)
 	})
 	it("keeps the existing half-open window and extra parent lookback", async () => {
 		const rows = await read()
 		assert.deepInclude(
-			rows.find((r) => r.serviceName === "boundary"),
+			Option.getOrUndefined(Arr.findFirst(rows, (r) => r.serviceName === "boundary")),
 			{ childCount: 1, orphanCount: 0 },
 		)
-		assert.isFalse(rows.some((r) => r.serviceName === "outside-child"))
+		assert.isFalse(Arr.some(rows, (r) => r.serviceName === "outside-child"))
 	})
 	it("samples whole traces on both sides of the join", async () => {
-		const row = (await read(4)).find((r) => r.serviceName === "modulus")
+		const row = Option.getOrUndefined(Arr.findFirst(await read(4), (r) => r.serviceName === "modulus"))
 		assert.isAbove(row!.childCount, 0)
 		assert.isBelow(row!.childCount, 64)
 		assert.strictEqual(row!.orphanCount, 0)

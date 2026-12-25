@@ -10,7 +10,7 @@ describe("saving the model provider", () => {
 	it("a federated save reaches the wire: declared by the command's args and carried by the request", () => {
 		const federation: ModelFederation = { identityProviderId: "wip_1", serviceAccountId: "sa_1" }
 		// Decoded by the command's own argument schema, as the runtime does before the handler.
-		const args = Schema.decodeUnknownSync(ProviderSaveArgs)({
+		const args = Schema.decodeSync(ProviderSaveArgs)({
 			provider: "openai",
 			protocol: "openai",
 			credential: "workload_identity",
@@ -22,7 +22,7 @@ describe("saving the model provider", () => {
 
 	it("an API-key save carries no federation, and no endpoint or model nobody typed", () => {
 		// Decoded by the command's own argument schema, as the runtime does before the handler.
-		const args = Schema.decodeUnknownSync(ProviderSaveArgs)({
+		const args = Schema.decodeSync(ProviderSaveArgs)({
 			provider: "anthropic",
 			protocol: "anthropic",
 			credential: "api_key",

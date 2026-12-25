@@ -5,6 +5,7 @@
  * here only to label the UI and hide controls a viewer cannot use — the server gate is what enforces the role.
  * Root (break-glass) tokens carry no name: they read as "Root", admin.
  */
+import { Array as Arr, Option, Schema, String as Str } from "effect"
 import { readSessionTokenSync } from "./auth-api"
 
 export type SessionRole = "admin" | "viewer"
@@ -18,27 +19,27 @@ export type SelfhostIdentity = Readonly<{
 
 const ROOT: SelfhostIdentity = { sub: "root", name: "Root", email: null, role: "admin", isBreakGlass: true }
 
-const decode = (segment: string): Record<string, unknown> | null => {
-	try {
-		const padded = segment.replace(/-/g, "+").replace(/_/g, "/")
-		const json = decodeURIComponent(
-			Array.from(atob(padded), (c) => `%${c.charCodeAt(0).toString(16).padStart(2, "0")}`).join(""),
-		)
-		const value: unknown = JSON.parse(json)
-		return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null
-	} catch {
-		return null
-	}
-}
+const percentEncoded = (byte: string): string =>
+	`%${Str.padStart(Option.getOrElse(Str.charCodeAt(byte, 0), () => 0).toString(16), 2, "0")}`
+
+/** `atob` and `decodeURIComponent` throw on bad base64 and on bytes that are not UTF-8: no text, then. */
+const textOf = Option.liftThrowable((segment: string) => {
+	const base64 = Str.replaceAll(Str.replaceAll(segment, "-", "+"), "_", "/")
+	return decodeURIComponent(Arr.join(Array.from(atob(base64), percentEncoded), ""))
+})
+
+/** Each claim is checked where it is read, so a wrongly typed one costs only itself. */
+const claimsOf = Schema.decodeOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
 
 /** The identity in a session token; root for a token without one (or one that cannot be read). */
 export const identityOfToken = (token: string | null): SelfhostIdentity => {
-	const payload = token?.split(".")[1]
-	const claims = payload === undefined ? null : decode(payload)
+	const claims = Arr.get(Str.split(token ?? "", "."), 1).pipe(
+		Option.flatMap(textOf),
+		Option.flatMap(claimsOf),
+		Option.getOrNull,
+	)
 	if (claims === null || typeof claims.sub !== "string") return ROOT
-	const roles = Array.isArray(claims.roles)
-		? claims.roles.filter((r): r is string => typeof r === "string")
-		: []
+	const roles = Arr.isArray(claims.roles) ? Arr.filter(claims.roles, Str.isString) : []
 	const isAdmin = roles.length === 0 || roles.includes("root") || roles.includes("org:admin")
 	const email = typeof claims.email === "string" && claims.email !== "" ? claims.email : null
 	const name =
@@ -50,7 +51,7 @@ export const identityOfToken = (token: string | null): SelfhostIdentity => {
 		name,
 		email,
 		role: isAdmin ? "admin" : "viewer",
-		isBreakGlass: !claims.sub.startsWith("oidc:"),
+		isBreakGlass: !Str.startsWith("oidc:")(claims.sub),
 	}
 }
 

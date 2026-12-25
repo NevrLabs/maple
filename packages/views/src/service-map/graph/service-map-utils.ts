@@ -299,10 +299,11 @@ export const serviceKey = (serviceName: string, deploymentEnv?: string): string 
 }
 
 /** The bare service name behind a {@link serviceKey}. */
-export const serviceNameOf = (key: string): string => {
-	const at = key.lastIndexOf("@")
-	return at === -1 ? key : key.slice(0, at)
-}
+export const serviceNameOf = (key: string): string =>
+	Option.match(Str.lastIndexOf(key, "@"), {
+		onNone: () => key,
+		onSome: (at) => Str.slice(0, at)(key),
+	})
 
 /**
  * The identity resolver for one map: a service keeps its bare name unless the same
@@ -632,8 +633,11 @@ export function buildFlowElements({
 	const matchInstrumented = (script: string): string | undefined => {
 		const direct = keyByName.get(script)
 		if (direct !== undefined) return direct
-		const viaFaas = scriptToInstrumented.get(script)
-		return viaFaas === undefined ? undefined : keyByName.get(viaFaas)
+		return Option.getOrUndefined(
+			Option.map(Option.fromUndefinedOr(scriptToInstrumented.get(script)), (viaFaas) =>
+				keyByName.get(viaFaas),
+			),
+		)
 	}
 
 	for (const cf of cloudflareServices) {

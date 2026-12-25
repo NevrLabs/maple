@@ -48,7 +48,7 @@ import {
 } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { AiCredits, AiCreditsUnavailable, AiCreditsExhausted } from "@maple/backend-core/billing/AiCredits"
-import {auditWithAgents, toSandboxStepError, admissionRefusal} from "./workflow.run"
+import {auditWithAgents, toSandboxStepError} from "./workflow.run"
 
 const freshDb = useFreshTestDb()
 
@@ -313,9 +313,6 @@ describe("auditWithAgents", () => {
 			),
 		])
 		return { layers, charges }
-	}
-	const evictWhere = (recorded: Map<string, unknown>, gone: (name: string) => boolean) => {
-		for (const name of recorded.keys()) if (gone(name)) recorded.delete(name)
 	}
 	const evictFrom = (recorded: Map<string, unknown>, first: (name: string) => boolean, keep: boolean) => {
 		const at = Arr.findFirstIndex([...recorded.keys()], first)

@@ -71,13 +71,14 @@ export function formatBytes(bytes: number): string {
 /** Whole or fractional cores as PlanetScale publishes them ("2", "1/2", "1/8"); else trimmed decimal. */
 export function formatCpuCores(cores: number): string {
 	if (!Number.isFinite(cores) || cores <= 0) return "0"
-	const eighths = Math.round(cores * 8)
-	if (eighths > 0 && Math.abs(cores * 8 - eighths) < 1e-9 && eighths % 8 !== 0) {
-		const whole = Math.floor(eighths / 8)
-		const rest = eighths % 8
-		const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
+	const inEighths = Num.multiply(cores, 8)
+	const eighths = Num.round(inEighths, 0)
+	if (eighths > 0 && Math.abs(Num.subtract(inEighths, eighths)) < 1e-9 && Num.remainder(eighths, 8) !== 0) {
+		const whole = Math.floor(Num.divideUnsafe(eighths, 8))
+		const rest = Num.remainder(eighths, 8)
+		const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, Num.remainder(a, b)))
 		const d = gcd(rest, 8)
-		const frac = `${rest / d}/${8 / d}`
+		const frac = `${Num.divideUnsafe(rest, d)}/${Num.divideUnsafe(8, d)}`
 		return whole > 0 ? `${whole} ${frac}` : frac
 	}
 	return String(Number(cores.toFixed(2)))

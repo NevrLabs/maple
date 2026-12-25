@@ -5,7 +5,7 @@
  * Workers KV/R2/Cache. Caddy routes `/s/*` here, so a page is served same-origin at
  * `https://<maple host>/s/<org key>/<slug>` (behind whatever guards that host: CF Access on the public name).
  */
-import { Array as A, Clock, Effect, String as S } from "effect"
+import { Array as A, Clock, Effect, Number as Num, String as S } from "effect"
 import * as Config from "effect/Config"
 import * as Option from "effect/Option"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -34,12 +34,15 @@ const rateLimiter = (limit: number) => {
 			const now = yield* Clock.currentTimeMillis
 			if (now >= sweepAt) {
 				for (const [expiredKey, window] of windows) {
-					if (now - window.start >= 60_000) windows.delete(expiredKey)
+					if (Num.subtract(now, window.start) >= 60_000) windows.delete(expiredKey)
 				}
-				sweepAt = now + 60_000
+				sweepAt = Num.sum(now, 60_000)
 			}
 			const window = windows.get(key)
-			if (window && now - window.start < 60_000) return ++window.count <= limit
+			if (window && Num.subtract(now, window.start) < 60_000) {
+				window.count = Num.increment(window.count)
+				return window.count <= limit
+			}
 			if (!window && windows.size >= 10_000) return false
 			windows.set(key, { start: now, count: 1 })
 			return true

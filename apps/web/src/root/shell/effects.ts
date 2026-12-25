@@ -49,7 +49,7 @@ export const loadInfraSurfaces = (orgId: string) =>
 		})
 		// NevrLabs selfhost: Proxmox, Atlas and Postgres have no connect flow; one sample in the last hour
 		// (raw SQL) shows their nav row.
-		const present = (probe: Effect.Effect<boolean, unknown, MapleInternalApiClient>) =>
+		const present = <E>(probe: Effect.Effect<boolean, E, MapleInternalApiClient>) =>
 			Effect.orElseSucceed(probe, () => false)
 		const [proxmox, atlas, postgres] = yield* Effect.all(
 			[

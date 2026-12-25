@@ -12,19 +12,22 @@ import {
 	DATA_SOURCE_CALL_LIMITS,
 	DATA_SOURCE_SQL_QUERY_LIMIT,
 } from "@maple/backend-integrations/data-sources/DataSourceCallBudgetLive"
-import { Effect, Layer } from "effect"
+import { Clock, Effect, Layer, Number as Num } from "effect"
 
 /** One limiter, as a Cloudflare rate-limit client: `limit({ key })` answers a discharge. */
 const memoryClient = (limit: number, periodSeconds: number) => {
 	const windows = new Map<string, { start: number; count: number }>()
-	const periodMs = periodSeconds * 1000
+	const periodMs = Num.multiply(periodSeconds, 1000)
 	return {
 		limit: ({ key }: { readonly key: string }) =>
-			Effect.sync(() => {
-				const now = Date.now()
+			Effect.gen(function* () {
+				const now = yield* Clock.currentTimeMillis
 				const current = windows.get(key)
-				const window = current === undefined || now - current.start >= periodMs ? { start: now, count: 0 } : current
-				window.count += 1
+				const window =
+					current === undefined || Num.subtract(now, current.start) >= periodMs
+						? { start: now, count: 0 }
+						: current
+				window.count = Num.increment(window.count)
 				windows.set(key, window)
 				return { success: window.count <= limit }
 			}),
@@ -34,10 +37,15 @@ const memoryClient = (limit: number, periodSeconds: number) => {
 const noAuditQueue = {
 	// ponytail: nothing in the self-host stack consumes the audit queue, so the batch is dropped.
 	// Write it to Postgres if an audit reader ever lands here (the api's own audit path already runs).
-	sendBatch: (_messages: ReadonlyArray<unknown>) => Effect.succeed(undefined),
+	sendBatch: (_messages: ReadonlyArray<unknown>) => Effect.undefined,
 }
 
-/** The clients as a value: the AI worker's graph takes them where no tag is built. */
+/**
+ * The clients as a value: the AI worker's graph takes them where no tag is built.
+ *
+ * SAFETY: `aiPorts` and `aiSessionPorts` call only `limit` on the four limiters, which `memoryClient`
+ * answers. `auditEvents` is not covered: `queueProducer` reads `.raw`, which `noAuditQueue` lacks.
+ */
 export const selfhostAiClientValues = (): BoundAiClients["Service"] => ({
 		mcpToolsRateLimit: memoryClient(MCP_TOOLS_RATE_LIMIT_REQUESTS, MCP_TOOLS_RATE_LIMIT_PERIOD_SECONDS),
 		dataSourceProductionCallLimit: memoryClient(
@@ -52,5 +60,7 @@ export const selfhostAiClientValues = (): BoundAiClients["Service"] => ({
 	auditEvents: noAuditQueue,
 }) as unknown as BoundAiClients["Service"]
 
-export const selfhostAiClients = (): Layer.Layer<BoundAiClients> =>
-	Layer.succeed(BoundAiClients, selfhostAiClientValues())
+export const selfhostAiClients: Layer.Layer<BoundAiClients> = Layer.succeed(
+	BoundAiClients,
+	selfhostAiClientValues(),
+)

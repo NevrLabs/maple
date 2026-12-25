@@ -6,8 +6,7 @@
  * the target Worker inside the init, where only platform services are available. Narrowed here,
  * once, so services depend on a typed port instead of reading `WorkerEnvironment`.
  */
-import { Layer, Option } from "effect"
-import { AiWorkerFetcher, CodeLoader, SandboxFetcher, SecurityAuditWorkerFetcher } from "./bindings"
+import { Option } from "effect"
 
 /** The service-binding names the Workers declare in their props. */
 export const AI_WORKER_BINDING = "AI_WORKER"

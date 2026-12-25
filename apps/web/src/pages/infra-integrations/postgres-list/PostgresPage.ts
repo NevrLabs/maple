@@ -16,7 +16,7 @@ import { MiniBars } from "@maple/views/kit/MiniBars"
 import { Skeleton } from "@maple/views/kit/Skeleton"
 import { HStack, VStack } from "@maple/views/kit/Stack"
 import { Typography } from "@maple/views/kit/Typography"
-import { Array as Arr, Order, Result, Schema, String as Str } from "effect"
+import { Array as Arr, Number as Num, Order, Result, Schema, String as Str } from "effect"
 import { InfraPostgresSearch } from "../../../route/search"
 import { appRequestsLayer } from "../../../app-requests"
 import { reportSource } from "../../../chrome"
@@ -41,15 +41,16 @@ import {
 
 type H = Html.H<PushPlatformMessage>
 
-const lastSeen = (node: PgInstance) => Math.max(node.lastSeenMs, node.patroni?.lastSeenMs ?? 0)
+const lastSeen = (node: PgInstance) => Num.ReducerMax.combine(node.lastSeenMs, node.patroni?.lastSeenMs ?? 0)
 
 export const isDown = (node: PgInstance, nowMs: number) =>
-	nowMs - lastSeen(node) > SILENT_AFTER_MS || (node.patroni !== null && node.patroni.running < 1)
+	Num.subtract(nowMs, lastSeen(node)) > SILENT_AFTER_MS ||
+	(node.patroni !== null && node.patroni.running < 1)
 
 const silentFor = (node: PgInstance, now: number) =>
-	node.patroni !== null && node.patroni.running < 1 && now - lastSeen(node) <= SILENT_AFTER_MS
+	node.patroni !== null && node.patroni.running < 1 && Num.subtract(now, lastSeen(node)) <= SILENT_AFTER_MS
 		? "postgres stopped"
-		: `silent ${Math.max(1, Math.round((now - lastSeen(node)) / 60_000))}m`
+		: `silent ${Num.ReducerMax.combine(1, Num.round(Num.divideUnsafe(Num.subtract(now, lastSeen(node)), 60_000), 0))}m`
 
 export type Role = "leader" | "replica" | "standalone" | "unknown"
 export const roleOf = (node: PgInstance): Role =>
@@ -79,12 +80,12 @@ export const versionLabel = (v: number): string =>
 	v <= 0
 		? "—"
 		: v >= 100_000
-			? `${Math.floor(v / 10000)}.${v % 10000}`
-			: `${Math.floor(v / 10000)}.${Math.floor(v / 100) % 100}.${v % 100}`
+			? `${Math.floor(Num.divideUnsafe(v, 10000))}.${Num.remainder(v, 10000)}`
+			: `${Math.floor(Num.divideUnsafe(v, 10000))}.${Num.remainder(Math.floor(Num.divideUnsafe(v, 100)), 100)}.${Num.remainder(v, 100)}`
 
-const ratio = (used: number, total: number) => (total > 0 ? used / total : 0)
+const ratio = (used: number, total: number) => (total > 0 ? Num.divideUnsafe(used, total) : 0)
 const rate = (n: number) => (n >= 100 ? n.toFixed(0) : n.toFixed(1))
-const pct = (n: number) => `${(n * 100).toFixed(n >= 0.995 ? 2 : 1)}%`
+const pct = (n: number) => `${Num.multiply(n, 100).toFixed(n >= 0.995 ? 2 : 1)}%`
 
 const ROLE_RANK = { leader: 0, replica: 1, standalone: 2, unknown: 3 } as const
 
@@ -105,7 +106,7 @@ export const leadersByScope = (data: PostgresSnapshot): ReadonlyMap<string, numb
 	for (const node of data.instances) {
 		if (node.patroni === null) continue
 		const live = !isDown(node, now) && roleOf(node) === "leader"
-		scopes.set(node.patroni.scope, (scopes.get(node.patroni.scope) ?? 0) + (live ? 1 : 0))
+		scopes.set(node.patroni.scope, Num.sum(scopes.get(node.patroni.scope) ?? 0, live ? 1 : 0))
 	}
 	return scopes
 }
@@ -120,26 +121,25 @@ const RoleBadge = (h: H, role: Role, down: boolean) =>
 const ConnSpark = (h: H, node: PgInstance, className: string) => {
 	const values = node.connectionsSpark
 	if (values.length < 2) return Typography(h, { size: "2xs", tone: "faint", mono: true }).children("—")
-	const lo = Math.min(...values)
-	const hi = Math.max(...values)
-	if (Math.round(hi) === Math.round(lo))
-		return Typography(h, { size: "2xs", tone: "soft", mono: true, numeric: true }).children(
-			`steady ${Math.round(lo)}`,
+	const lo = Num.ReducerMin.combineAll(values)
+	const hi = Num.ReducerMax.combineAll(values)
+	if (Num.round(hi, 0) === Num.round(lo, 0))
+		return Typography(h, { size: "2xs", tone: "soft", numeric: true }).children(
+			`steady ${Num.round(lo, 0)}`,
 		)
 	return HStack(h, { gap: "2", className: "w-full min-w-0" }).children(
 		MiniBars(h, {
 			values: sparkBars(values, lo, hi),
 			color: "var(--chart-2)",
 			className,
-			label: `${node.host} connections, last 6 hours, ${Math.round(lo)} to ${Math.round(hi)}`,
+			label: `${node.host} connections, last 6 hours, ${Num.round(lo, 0)} to ${Num.round(hi, 0)}`,
 		}),
 		Typography(h, {
 			size: "2xs",
 			tone: "soft",
-			mono: true,
 			numeric: true,
 			className: "whitespace-nowrap",
-		}).children(`${Math.round(lo)}–${Math.round(hi)}`),
+		}).children(`${Num.round(lo, 0)}–${Num.round(hi, 0)}`),
 	)
 }
 
@@ -149,9 +149,7 @@ const connectionsText = (node: PgInstance) =>
 const ConnMeter = (h: H, node: PgInstance) => {
 	const used = ratio(node.connections, node.maxConnections)
 	return VStack(h, { gap: "1", className: "w-full" }).children(
-		Typography(h, { size: "xs", mono: true, numeric: true, className: "text-right" }).children(
-			connectionsText(node),
-		),
+		Typography(h, { size: "xs", numeric: true, className: "text-right" }).children(connectionsText(node)),
 		Meter(h, {
 			value: used,
 			className: "h-1 w-full",
@@ -197,7 +195,7 @@ const Rail = (h: H, data: PostgresSnapshot) => {
 		? Arr.max(live, Order.mapInput(Order.Number, used))
 		: undefined
 	const busiestRatio = busiest === undefined ? 0 : used(busiest)
-	const tps = Arr.reduce(live, 0, (sum, node) => sum + node.tps)
+	const tps = Arr.reduce(live, 0, (sum, node) => Num.sum(sum, node.tps))
 	const hits = Arr.filterMap(live, (node) =>
 		node.cacheHit === null ? Result.failVoid : Result.succeed(node.cacheHit),
 	)
@@ -227,7 +225,7 @@ const Rail = (h: H, data: PostgresSnapshot) => {
 		StatRailItem(h, {
 			eyebrow: "Replication lag",
 			value: worstLag === null ? "—" : formatBytes(worstLag),
-			tone: worstLag !== null && worstLag > 64 * 1024 * 1024 ? "warn" : "ok",
+			tone: worstLag !== null && worstLag > 67_108_864 ? "warn" : "ok", // 64 MiB
 			subline: worstLag === null ? "no streaming replicas" : "worst replica, bytes",
 		}),
 		StatRailItem(h, {
@@ -318,13 +316,11 @@ const Row = (h: H, node: PgInstance, now: number) => {
 			h.div.class(COLS.spark).children(ConnSpark(h, node, "h-5 w-14 shrink-0")),
 			Typography(h, {
 				size: "xs",
-				mono: true,
 				numeric: true,
 				className: cn("text-right", COLS.tps),
 			}).children(down ? "—" : rate(node.tps)),
 			Typography(h, {
 				size: "xs",
-				mono: true,
 				numeric: true,
 				className: cn("text-right", COLS.cache),
 			}).children(down || node.cacheHit === null ? "—" : pct(node.cacheHit)),
@@ -372,7 +368,7 @@ const Card = (h: H, node: PgInstance, now: number) => {
 					Fact(h, "Hit ratio", down || node.cacheHit === null ? "—" : pct(node.cacheHit)),
 					Fact(h, "Replication", replicationText(node)),
 					Fact(h, "Size", `${formatBytes(node.sizeBytes)} · ${node.databases} DBs`),
-					Fact(h, "Version", versionLabel(node.patroni?.version ?? 0)),
+					Fact(h, "Version", versionLabel(node.patroni?.version ?? 0), true),
 				),
 			ConnSpark(h, node, "h-6 min-w-0 flex-1"),
 		)

@@ -1,5 +1,15 @@
 import * as ClickHouseHttp from "@maple-dev/effect-clickhouse-http"
-import { Effect, Order, Redacted, Ref, Array as Arr, Record as Rec, String as Str, Option } from "effect"
+import {
+	Effect,
+	Order,
+	Redacted,
+	Ref,
+	Array as Arr,
+	Record as Rec,
+	Schema,
+	String as Str,
+	Option,
+} from "effect"
 import { Base64 } from "effect/encoding"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import {
@@ -16,6 +26,8 @@ const READONLY_1_PROFILE_MESSAGE =
 	"This ClickHouse account's profile is readonly=1; use readonly=2 (see docs)"
 
 const MIN_REDACTED_SECRET_LENGTH = 4
+
+const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
 
 const makeClickHouseSecretRedactor = (
 	config: ClickHouseProtocolBackendConfig,
@@ -278,7 +290,7 @@ const insertJsonEachRow = (
 		)
 		url.searchParams.set("date_time_input_format", "best_effort")
 		url.searchParams.set("input_format_skip_unknown_fields", "1")
-		const body = rows.map((row) => JSON.stringify(row)).join("\n")
+		const body = Arr.join(Arr.map(rows, (row) => encodeJson(row)), "\n")
 		const response = yield* http
 			.execute(
 				HttpClientRequest.post(url.toString()).pipe(
@@ -305,7 +317,7 @@ const insertJsonEachRow = (
 				reason: "server",
 				status: response.status,
 				message: redact(
-						`ClickHouse insert into ${datasource} failed (${response.status}): ${text.slice(0, 300)}`,
+						`ClickHouse insert into ${datasource} failed (${response.status}): ${Str.slice(0, 300)(text)}`,
 					),
 			})
 		}

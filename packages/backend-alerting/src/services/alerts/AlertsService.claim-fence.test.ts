@@ -95,7 +95,7 @@ describe("AlertsService state fence at the driver's timestamp precision", () => 
 			)
 			yield* alerts.runSchedulerTick()
 
-			assert.isNotNull(yield* lastEvaluatedAt(testDb, rule.id))
+			assert.strictEqual((yield* lastEvaluatedAt(testDb, rule.id))?.getTime(), DEFAULT_CLOCK_EPOCH_MS)
 		}).pipe(Effect.provide(makeLayer(testDb, stub, { fetch: okFetch })))
 	})
 
@@ -144,7 +144,7 @@ describe("AlertsService state fence at the driver's timestamp precision", () => 
 				yield* alerts.runSchedulerTick()
 
 				// The second tick's flush went in under the touched claim.
-				assert.isTrue((yield* lastEvaluatedAt(testDb, rule.id))! > first!)
+				assert.isTrue((yield* lastEvaluatedAt(testDb, rule.id))! > first)
 			}).pipe(Effect.provide(makeLayer(testDb, touched, { fetch: okFetch })))
 		},
 	)

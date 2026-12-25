@@ -4,7 +4,8 @@
  * apps/electric-sync/src/worker.ts, minus the Workers wrapper and worker telemetry.
  * Env: ELECTRIC_URL (the Electric HTTP API), MAPLE_AUTH_MODE/MAPLE_ROOT_PASSWORD/MAPLE_DEFAULT_ORG_ID, PORT.
  */
-import { Layer } from "effect"
+import { Effect, Layer, Option } from "effect"
+import * as Config from "effect/Config"
 import { FetchHttpClient, HttpRouter } from "effect/http"
 import { TenantResolver } from "../../electric-sync/src/auth/TenantResolver"
 import { SyncConfig } from "../../electric-sync/src/config"
@@ -15,7 +16,9 @@ import { gate } from "./gate"
 import { sessionKey } from "./session"
 import { makeUsersStore, pgSql } from "./users"
 
-const port = Number(process.env.PORT ?? 3476)
+// Boot-time env through Config: absent reads as null, a malformed PORT fails the boot.
+const envString = (name: string) => Option.getOrNull(Effect.runSync(Config.option(Config.String(name))))
+const port = Option.getOrElse(Effect.runSync(Config.option(Config.Int("PORT"))), () => 3476)
 
 const AppLive = ElectricSyncRouter.pipe(
 	Layer.provideMerge(HttpRouter.cors(ELECTRIC_SYNC_CORS_OPTIONS)),
@@ -28,7 +31,8 @@ const { handler } = HttpRouter.toWebHandler(AppLive, { disableLogger: true })
 
 // NevrLabs selfhost (PATCHES #5): a disabled / signed-out-everywhere OIDC user stops syncing at once too.
 // Shapes are reads, so only the revoke half of the gate applies (a viewer may sync).
-const users = process.env.MAPLE_PG_URL ? makeUsersStore(pgSql(process.env.MAPLE_PG_URL)) : null
+const pgUrl = envString("MAPLE_PG_URL")
+const users = pgUrl === null ? null : makeUsersStore(pgSql(pgUrl))
 const secret = sessionKey(process.env)
 
 const server = Bun.serve({
@@ -44,4 +48,4 @@ const server = Bun.serve({
 		return handler(request)
 	},
 })
-console.log(`maple-electric-sync (selfhost) listening on :${server.port}`)
+Effect.runSync(Effect.logInfo(`maple-electric-sync (selfhost) listening on :${server.port}`))

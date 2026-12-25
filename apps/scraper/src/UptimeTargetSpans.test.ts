@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { Array as Arr, Option } from "effect"
 import { mkUptimeTarget } from "./testing/uptime"
 import { succeeded } from "./UptimeProbe"
 
@@ -17,7 +18,10 @@ const check = (serviceName: string | null) => ({
 	outcome: succeeded(120, 200),
 })
 const resourceService = (rs: { resource: { attributes: ReadonlyArray<{ key: string; value: unknown }> } }) =>
-	rs.resource.attributes.find((kv) => kv.key === "service.name")?.value
+	Option.match(
+		Arr.findFirst(rs.resource.attributes, (kv) => kv.key === "service.name"),
+		{ onNone: () => undefined, onSome: (kv) => kv.value },
+	)
 
 describe("selfhost target spans", () => {
 	it("adds a SERVER child span under the monitor's service, check span unchanged", () => {
@@ -26,7 +30,10 @@ describe("selfhost target spans", () => {
 		const [checkRs, targetRs] = request.resourceSpans
 		assert.deepStrictEqual(resourceService(checkRs!), { stringValue: "maple-uptime" })
 		assert.deepStrictEqual(resourceService(targetRs!), { stringValue: "postgresql" })
-		const env = checkRs!.resource.attributes.find((kv) => kv.key === "deployment.environment.name")?.value
+		const env = Option.match(
+			Arr.findFirst(checkRs!.resource.attributes, (kv) => kv.key === "deployment.environment.name"),
+			{ onNone: () => undefined, onSome: (kv) => kv.value },
+		)
 		assert.deepStrictEqual(env, { stringValue: "homelab" })
 		const checkSpan = checkRs!.scopeSpans[0]!.spans[0]!
 		const target = targetRs!.scopeSpans[0]!.spans[0]!

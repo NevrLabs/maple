@@ -1,7 +1,7 @@
 import { BrowserKeyValueStore } from "@effect/platform-browser"
 import { MapleApi, SelfHostedLoginRequest, UnauthorizedError } from "@maple/domain/http"
 import { apiBaseUrl } from "./api-base-url"
-import { Context, Effect, Layer, Option, Predicate, Schema } from "effect"
+import { Context, Effect, Layer, Option, Predicate, Schema, String as Str } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { KeyValueStore } from "effect/persistence"
@@ -15,12 +15,10 @@ const withSessionStorage = Effect.provide(BrowserKeyValueStore.layerSessionStora
 
 /** NevrLabs selfhost: the stored session, read synchronously for display (labels, viewer-hidden controls). */
 export const readSessionTokenSync = (): string | null => {
-	try {
-		const token = window.sessionStorage.getItem(SELF_HOSTED_TOKEN_STORAGE_KEY)
-		return token === null || token.length === 0 ? null : token
-	} catch {
-		return null
-	}
+	const token = Option.getOrNull(
+		Option.liftThrowable(() => window.sessionStorage.getItem(SELF_HOSTED_TOKEN_STORAGE_KEY))(),
+	)
+	return token === null || token.length === 0 ? null : token
 }
 
 export const readSessionToken: Effect.Effect<Option.Option<string>> = Effect.gen(function* () {
@@ -48,10 +46,14 @@ export const clearSessionToken: Effect.Effect<void> = Effect.gen(function* () {
  */
 const OIDC_FRAGMENT = "maple_session="
 export const adoptOidcSessionFromUrl: Effect.Effect<void> = Effect.gen(function* () {
-	const hash = window.location.hash.replace(/^#/, "")
-	if (!hash.startsWith(OIDC_FRAGMENT)) return
-	const token = decodeURIComponent(hash.slice(OIDC_FRAGMENT.length))
-	window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search)
+	const hash = Str.replace(/^#/, "")(window.location.hash)
+	if (!Str.startsWith(OIDC_FRAGMENT)(hash)) return
+	const token = decodeURIComponent(Str.slice(OIDC_FRAGMENT.length)(hash))
+	window.history.replaceState(
+		window.history.state,
+		"",
+		`${window.location.pathname}${window.location.search}`,
+	)
 	if (/^[\w-]+\.[\w-]+\.[\w-]+$/.test(token)) yield* saveSessionToken(token)
 }).pipe(Effect.ignore)
 

@@ -44,7 +44,6 @@ import {
 import type { SourceHealthResult } from "@maple/domain/source-health"
 import { Database, type DatabaseError } from "@maple/backend-platform/DatabaseLive"
 import { makeDbExecute } from "@maple/backend-platform/db-execute"
-import { Env } from "@maple/backend-platform/Env"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { CredentialLookupKey } from "@maple/backend-platform/CredentialLookupKey"
 import { readSourceOwners } from "@maple/backend-core/org/integration-sources"
@@ -116,8 +115,8 @@ type PushInfraPlatform = keyof typeof PUSH_INFRA_SIGNAL
 const PUSH_INFRA_PLATFORMS: ReadonlySet<string> = new Set(Rec.keys(PUSH_INFRA_SIGNAL))
 const isPushInfra = (platform: SourcePlatform): platform is PushInfraPlatform =>
 	PUSH_INFRA_PLATFORMS.has(platform)
-/** The push platforms' stale window in `@maple/domain/source-health`. */
-const ARRIVAL_WINDOW_MS = 24 * 60 * 60 * 1000
+/** The push platforms' stale window in `@maple/domain/source-health`: 24 hours. */
+const ARRIVAL_WINDOW_MS = 86_400_000
 /** The attribution id of the presence reads that date an infrastructure push source's arrival. */
 const SOURCES_SYSTEM_USER_ID = UserId.make("system-sources")
 
@@ -282,7 +281,7 @@ export class SourcesService extends Context.Service<SourcesService>()(
 				const tenant = systemTenant(orgId, SOURCES_SYSTEM_USER_ID)
 				const window = {
 					orgId,
-					startTime: formatWarehouseDateTime(now - ARRIVAL_WINDOW_MS),
+					startTime: formatWarehouseDateTime(Num.subtract(now, ARRIVAL_WINDOW_MS)),
 					endTime: formatWarehouseDateTime(now),
 				}
 				const options = { profile: "list", context: "sourceArrival" } as const
@@ -312,7 +311,7 @@ export class SourcesService extends Context.Service<SourcesService>()(
 					// No sample in the window reads as the epoch start.
 					const sample = newest[platforms.indexOf(row.platform)]?.[0]?.lastSeen
 					const at = sample === undefined ? 0 : DateTime.toEpochMillis(sample)
-					if (at >= now - ARRIVAL_WINDOW_MS) arrivals.set(row.id, { deliveredAt: at })
+					if (at >= Num.subtract(now, ARRIVAL_WINDOW_MS)) arrivals.set(row.id, { deliveredAt: at })
 				}
 				return arrivals
 			})

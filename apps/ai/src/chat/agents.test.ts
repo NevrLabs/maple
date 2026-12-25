@@ -23,7 +23,7 @@ import { DASHBOARD_AUTHORING_TOOLS } from "./approval-permission"
 import { MUTATING_TOOL_NAMES } from "./permissions"
 import type { TenantContext } from "@maple/domain/http"
 import type { McpToolSurface } from "@maple/domain/mcp-manifest"
-import { AGENTS, agentForSession, investigationPassOf, isAutonomousTurn, sessionOf } from "./agents"
+import { AGENTS, agentForSession, investigationPassOf } from "./agents"
 import { profileForTenant, profileForTurn, toolSurfaceForApproval } from "./profiles"
 
 import { buildChatToolkit } from "./maple-toolkit"

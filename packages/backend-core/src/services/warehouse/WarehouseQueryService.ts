@@ -1,4 +1,4 @@
-import { Config, Context, Effect, Layer, Option, Redacted } from "effect"
+import { Config, Context, Effect, Layer, Option, Redacted, String as Str } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import type { TenantContext } from "@maple/domain/http"
 import {
@@ -51,14 +51,14 @@ export class WarehouseQueryService extends Context.Service<WarehouseQueryService
 				Effect.orElseSucceed(() => Option.none<string>()),
 			)
 			const writePassword = yield* Config.option(Config.Redacted("CLICKHOUSE_WRITE_PASSWORD")).pipe(
-				Effect.orElseSucceed(() => Option.none<Redacted.Redacted<string>>()),
+				Effect.orElseSucceed(() => Option.none<Redacted.Redacted>()),
 			)
 			const selfhostWrite =
 				env.CLICKHOUSE_PROVIDER === "clickhouse" &&
 				Option.isSome(env.CLICKHOUSE_URL) &&
 				Option.isSome(writeUser)
 					? {
-							url: env.CLICKHOUSE_URL.value.replace(/\/$/, ""),
+							url: Str.replace(/\/$/, "")(env.CLICKHOUSE_URL.value),
 							username: writeUser.value,
 							password: Option.match(writePassword, {
 								onNone: () => "",

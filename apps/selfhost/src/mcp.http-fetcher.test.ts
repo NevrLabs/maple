@@ -19,7 +19,7 @@ describe("the AI worker fetcher over HTTP", () => {
 			expect(await response.json()).toEqual({ ok: true })
 			expect(seen).toBe("POST /internal/chat/apply?trace=1 {}")
 		} finally {
-			server.stop(true)
+			void server.stop(true)
 		}
 	})
 })

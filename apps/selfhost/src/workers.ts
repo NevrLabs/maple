@@ -17,10 +17,15 @@ import {
 } from "./cluster-bridge"
 import type { selfhostEnv, selfhostStatusBindings } from "./ports"
 
+/** How a lane can fail: what building its layers can fail with, in either worker. */
+type LaneError = Effect.Error<
+	ReturnType<typeof AlertingModule.runScheduled> | ReturnType<typeof PollersModule.runScheduled>
+>
+
 /** What the scheduler fires for one worker: its schedule, and the effect of one lane of one cron. */
 export type Worker = Readonly<{
 	schedule: Schedule
-	run: (cron: string, lane: string) => Promise<Effect.Effect<unknown, unknown, never>>
+	run: (cron: string, lane: string) => Promise<Effect.Effect<unknown, LaneError>>
 }>
 
 /**
@@ -41,7 +46,9 @@ export const makeWorkers = (
 				lane,
 				env,
 				Option.none(),
-				undefined as any,
+				// No chat sessions here. `runScheduled` declares them required, but the layer it hands them to
+				// (`chatSessionsLayerIfBound`) takes `undefined` as "not bound".
+				undefined as never,
 				statusPages,
 				undefined,
 				undefined,
@@ -49,7 +56,7 @@ export const makeWorkers = (
 					{ env, email: Option.none(), statusPages, clusterWake: Option.none() },
 					alertingModule,
 				),
-			) as any,
+			),
 	},
 	pollers: {
 		schedule: pollersSchedule(),
@@ -61,6 +68,6 @@ export const makeWorkers = (
 				Option.none(),
 				undefined,
 				pollersSeed(env, pollersModule),
-			) as any,
+			),
 	},
 })

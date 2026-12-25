@@ -2,6 +2,7 @@ import * as Policy from "@maple/domain/policy"
 import { CurrentTenant } from "@maple/domain/http"
 import { Effect, Fiber, Ref, Schema } from "effect"
 import { it } from "@effect/vitest"
+import { Base64Url } from "effect/encoding"
 import { TestClock } from "effect/testing"
 import { HttpClientError, HttpClientRequest } from "effect/http"
 import { afterEach, describe, expect, test, vi } from "vitest"
@@ -84,10 +85,7 @@ describe("session grants", () => {
 	// turn a signed-in viewer back into "unknown". Only the stored token's payload is read (`identityOfToken`).
 	it.effect("a selfhost viewer holds no grants, known, and the session is never read for it", () =>
 		Effect.gen(function* () {
-			const payload = btoa(JSON.stringify({ sub: "oidc:ada", roles: ["org:member"] }))
-				.replaceAll("+", "-")
-				.replaceAll("/", "_")
-				.replaceAll("=", "")
+			const payload = Base64Url.encode(JSON.stringify({ sub: "oidc:ada", roles: ["org:member"] }))
 			vi.stubGlobal("window", { sessionStorage: { getItem: () => `header.${payload}.signature` } })
 			const { reads, read } = yield* flaky(10)
 			const fiber = yield* Effect.forkChild(sessionGrantsOf(read))

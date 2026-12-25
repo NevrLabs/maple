@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { ChatSessions } from "@maple/backend-platform/bindings"
-import { Context, Effect, Layer } from "effect"
+import { Context, DateTime, Effect, Layer } from "effect"
 import { chatSessionsWithoutClients } from "./session-layer"
 
 let dir = ""
@@ -63,7 +63,7 @@ describe("ChatSessions, answered in this process", () => {
 		expect(db.query("PRAGMA journal_mode = DELETE").get()).toEqual({ journal_mode: "delete" })
 		db.run(
 			"UPDATE session SET running = 1, running_since = ?, running_message_id = 'lost' WHERE id = 1",
-			Date.now(),
+			DateTime.nowUnsafe().epochMilliseconds,
 		)
 		db.close()
 		expect(await Effect.runPromise(session.running())).toBe(false)

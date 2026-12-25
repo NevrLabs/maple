@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { DateTime } from "effect"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -39,8 +40,8 @@ describe("durable object shim", () => {
 		const ctx = ctxFor(() => {
 			fired += 1
 		})
-		await ctx.storage.setAlarm(Date.now() + 20)
-		await ctx.storage.setAlarm(Date.now() + 20)
+		await ctx.storage.setAlarm(DateTime.nowUnsafe().epochMilliseconds + 20)
+		await ctx.storage.setAlarm(DateTime.nowUnsafe().epochMilliseconds + 20)
 		await Bun.sleep(80)
 		expect(fired).toBe(1)
 	})
@@ -50,7 +51,7 @@ describe("durable object shim", () => {
 		const ctx = ctxFor(() => {
 			fired += 1
 		})
-		await ctx.storage.setAlarm(Date.now() + 20)
+		await ctx.storage.setAlarm(DateTime.nowUnsafe().epochMilliseconds + 20)
 		await ctx.storage.deleteAlarm()
 		await Bun.sleep(60)
 		expect(fired).toBe(0)

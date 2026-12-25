@@ -139,7 +139,7 @@ describe("createClickHouseSqlClient.insert selfhost wire framing", () => {
 		const captured: Array<{ url: string; body: string; user: string | null }> = []
 		const requestFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 			captured.push({
-				url: String(input),
+				url: input instanceof Request ? input.url : input.toString(),
 				body: requestBodyText(init?.body),
 				user: new Headers(init?.headers).get("X-ClickHouse-User"),
 			})

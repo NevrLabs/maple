@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect, Number as Num, Order } from "effect"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { runSql, windowEndingAt } from "../proxmox/data"
 import { type PatroniState, type PgInstance, type PostgresSnapshot, SILENT_AFTER_MS } from "./model"
@@ -162,7 +162,7 @@ export const assembleSnapshot = (rows: SnapshotRows): PostgresSnapshot => {
 	/** The write position of each scope's live primary: a silent member's last `primary 1` is history. */
 	const primaryWal = new Map<string, number>()
 	for (const state of states.values()) {
-		if (state === null || rows.nowMs - state.lastSeenMs > SILENT_AFTER_MS) continue
+		if (state === null || Num.subtract(rows.nowMs, state.lastSeenMs) > SILENT_AFTER_MS) continue
 		if (state.primary === 1 && state.walPosition > 0) primaryWal.set(state.scope, state.walPosition)
 	}
 
@@ -183,13 +183,13 @@ export const assembleSnapshot = (rows: SnapshotRows): PostgresSnapshot => {
 			lastSeenMs: num(node.lastSeenMs),
 			tps: num(rate.tps),
 			rowWrites: num(rate.rowWrites),
-			cacheHit: hits + reads > 0 ? hits / (hits + reads) : null,
+			cacheHit: Num.sum(hits, reads) > 0 ? Num.divideUnsafe(hits, Num.sum(hits, reads)) : null,
 			deadlocks: num(rate.deadlocks),
 			connectionsSpark: Arr.isArray(spark) ? Arr.map(spark, num) : [],
 			patroni: state,
 			lagBytes:
 				state !== null && state.replica === 1 && wal !== undefined && state.replayPosition > 0
-					? Math.max(0, wal - state.replayPosition)
+					? Num.ReducerMax.combine(0, Num.subtract(wal, state.replayPosition))
 					: null,
 		}
 	}

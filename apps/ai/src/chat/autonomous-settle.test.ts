@@ -1,6 +1,6 @@
 import type { ChatAbortReason } from "@maple/domain/chat-session-stub"
 import type { PrReviewFailureReason } from "@maple/domain/http"
-import { Array as Arr, Deferred, Effect, Fiber, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { assert, describe, it } from "vitest"
 import { makeAutonomousOutcome } from "./autonomous-outcome"
 import {

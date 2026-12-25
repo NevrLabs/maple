@@ -10,13 +10,26 @@
  *
  * Fork-only file (PATCHES #6). Upstream files are not edited.
  */
-import { Effect, Layer } from "effect"
+import {
+	Array as Arr,
+	Clock,
+	Console,
+	DateTime,
+	Effect,
+	Layer,
+	Number as Num,
+	Schema,
+	String as Str,
+} from "effect"
 import { QueueSendError, type QueueProducer } from "@maple/backend-platform/bindings"
+import type { WorkerEnvironment } from "@maple/infra/worker-runtime"
+import type { selfhostPorts } from "./ports"
 
 export const LEASE_SECONDS = 300
 export const BATCH_SIZE = 10
+const TWELVE_HOURS_MS = 43_200_000
 /** Redelivery backoff when the consumer asks for a retry without a delay: 10 s, 40 s, 90 s, ... capped at 15 min. */
-export const backoffSeconds = (attempts: number) => Math.min(900, 10 * attempts * attempts)
+export const backoffSeconds = (attempts: number) => Num.min(900, Num.multiply(10, Num.multiply(attempts, attempts)))
 
 export type QueuedRow = Readonly<{ id: string; body: unknown; attempts: number }>
 
@@ -29,6 +42,11 @@ export type QueueStore = Readonly<{
 	retry: (id: string, delaySeconds: number) => Promise<void>
 	depth: () => Promise<{ due: number; total: number }>
 }>
+
+/** A body as jsonb text. Both directions throw, so a bad body fails its enqueue or claim. */
+const JsonText = Schema.fromJsonString(Schema.Unknown)
+const encodeBody = Schema.encodeSync(JsonText)
+const decodeBody = Schema.decodeSync(JsonText)
 
 export const pgQueueStore = (url: string): QueueStore => {
 	const db = new Bun.SQL(url, { max: 2, idleTimeout: 30 })
@@ -45,19 +63,20 @@ export const pgQueueStore = (url: string): QueueStore => {
 		},
 		enqueue: async (items) => {
 			for (const item of items) {
-				const delay = Math.max(0, Math.floor(item.delaySeconds ?? 0))
+				const delay = Num.ReducerMax.combine(0, Math.floor(item.delaySeconds ?? 0))
 				await db`INSERT INTO selfhost_vcs_queue (body, visible_at)
-					VALUES (${JSON.stringify(item.body)}::jsonb, now() + make_interval(secs => ${delay}))`
+					VALUES (${encodeBody(item.body)}::jsonb, now() + make_interval(secs => ${delay}))`
 			}
 		},
 		claim: async (limit) =>
-			(
+			Arr.map(
 				(await db`UPDATE selfhost_vcs_queue SET attempts = attempts + 1,
 						visible_at = now() + make_interval(secs => ${LEASE_SECONDS})
 					WHERE id IN (SELECT id FROM selfhost_vcs_queue WHERE visible_at <= now()
 						ORDER BY visible_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
-					RETURNING id::text AS id, body, attempts`) as Array<{ id: string; body: unknown; attempts: number }>
-			).map((r) => ({ id: r.id, body: typeof r.body === "string" ? JSON.parse(r.body) : r.body, attempts: r.attempts })),
+					RETURNING id::text AS id, body, attempts`) as Array<{ id: string; body: unknown; attempts: number }>,
+				(r) => ({ id: r.id, body: typeof r.body === "string" ? decodeBody(r.body) : r.body, attempts: r.attempts }),
+			),
 		ack: async (id) => {
 			await db`DELETE FROM selfhost_vcs_queue WHERE id = ${id}::uuid`
 		},
@@ -73,32 +92,34 @@ export const pgQueueStore = (url: string): QueueStore => {
 }
 
 /** In-memory store with the same semantics, for tests. `clock` is seconds. */
-export const memoryQueueStore = (clock: () => number = () => Date.now() / 1000) => {
+export const memoryQueueStore = (clock: () => number = () => Num.divideUnsafe(DateTime.nowUnsafe().epochMilliseconds, 1000)) => {
 	const rows = new Map<string, { body: unknown; attempts: number; visibleAt: number; seq: number }>()
 	let seq = 0
 	const store: QueueStore = {
 		ensureSchema: async () => {},
 		enqueue: async (items) => {
 			for (const item of items) {
-				seq += 1
-				rows.set(`m${seq}`, { body: item.body, attempts: 0, visibleAt: clock() + (item.delaySeconds ?? 0), seq })
+				seq = Num.increment(seq)
+				rows.set(`m${seq}`, { body: item.body, attempts: 0, visibleAt: Num.sum(clock(), item.delaySeconds ?? 0), seq })
 			}
 		},
 		claim: async (limit) => {
 			const now = clock()
-			const due = [...rows.entries()].filter(([, r]) => r.visibleAt <= now).sort((a, b) => a[1].visibleAt - b[1].visibleAt || a[1].seq - b[1].seq)
-			return due.slice(0, limit).map(([id, r]) => {
-				r.attempts += 1
-				r.visibleAt = now + LEASE_SECONDS
+			const due = Arr.filter([...rows.entries()], ([, r]) => r.visibleAt <= now).sort((a, b) =>
+				a[1].visibleAt === b[1].visibleAt ? Num.subtract(a[1].seq, b[1].seq) : Num.subtract(a[1].visibleAt, b[1].visibleAt),
+			)
+			return Arr.map(due.slice(0, limit), ([id, r]) => {
+				r.attempts = Num.increment(r.attempts)
+				r.visibleAt = Num.sum(now, LEASE_SECONDS)
 				return { id, body: r.body, attempts: r.attempts }
 			})
 		},
 		ack: async (id) => void rows.delete(id),
 		retry: async (id, delay) => {
 			const r = rows.get(id)
-			if (r) r.visibleAt = clock() + delay
+			if (r) r.visibleAt = Num.sum(clock(), delay)
 		},
-		depth: async () => ({ due: [...rows.values()].filter((r) => r.visibleAt <= clock()).length, total: rows.size }),
+		depth: async () => ({ due: Arr.filter([...rows.values()], (r) => r.visibleAt <= clock()).length, total: rows.size }),
 	}
 	return Object.assign(store, { rows })
 }
@@ -116,12 +137,13 @@ export const storeProducer = (store: QueueStore): QueueProducer => ({
 type Decision = { kind: "ack" } | { kind: "retry"; delaySeconds: number | undefined }
 export const asMessage = (row: QueuedRow, decisions: Map<string, Decision>) => ({
 	id: row.id,
-	timestamp: new Date(),
+	timestamp: DateTime.toDateUtc(DateTime.nowUnsafe()),
 	body: row.body,
 	attempts: row.attempts,
 	ack: () => void decisions.set(row.id, { kind: "ack" }),
-	retry: (options?: { delaySeconds?: number }) =>
-		void (decisions.get(row.id)?.kind === "ack" ? undefined : decisions.set(row.id, { kind: "retry", delaySeconds: options?.delaySeconds })),
+	retry: (options?: { delaySeconds?: number }) => {
+		if (decisions.get(row.id)?.kind !== "ack") decisions.set(row.id, { kind: "retry", delaySeconds: options?.delaySeconds })
+	},
 })
 
 /**
@@ -136,33 +158,32 @@ export const runOnce = async (
 	const rows = await store.claim(BATCH_SIZE)
 	if (rows.length === 0) return 0
 	const decisions = new Map<string, Decision>()
-	try {
-		await process(rows.map((row) => asMessage(row, decisions)))
-	} catch (error) {
-		log(`[vcs-queue] batch of ${rows.length} failed: ${String(error).slice(0, 300)}`)
-	}
+	// The async wrapper turns a synchronous throw from `process` into the same rejection.
+	await (async () => process(Arr.map(rows, (row) => asMessage(row, decisions))))().catch((error: unknown) => {
+		log(`[vcs-queue] batch of ${rows.length} failed: ${Str.slice(String(error), 0, 300)}`)
+	})
 	let acked = 0
 	for (const row of rows) {
 		const d = decisions.get(row.id)
 		if (d?.kind === "ack") {
 			await store.ack(row.id)
-			acked += 1
+			acked = Num.increment(acked)
 		} else await store.retry(row.id, d?.delaySeconds ?? backoffSeconds(row.attempts))
 	}
-	log(`[vcs-queue] batch ${rows.length}: acked=${acked} retried=${rows.length - acked}`)
+	log(`[vcs-queue] batch ${rows.length}: acked=${acked} retried=${Num.subtract(rows.length, acked)}`)
 	return rows.length
 }
 
 /** Starts the consumer loop (+ the 12 h scheduled sync). Single replica by design, like alerting. */
 export const startVcsQueue = (opts: {
 	store: QueueStore
-	ports: Layer.Layer<any, any, never>
+	ports: ReturnType<typeof selfhostPorts>
 	env: Record<string, unknown>
-	workerEnv: Layer.Layer<any, never, never>
+	workerEnv: Layer.Layer<WorkerEnvironment>
 	log?: (line: string) => void
 	pollMs?: number
 }) => {
-	const log = opts.log ?? ((line: string) => console.log(line))
+	const log = opts.log ?? ((line: string) => Effect.runSync(Console.log(line)))
 	const runtime = import("../../api/src/vcs-sync-runtime")
 	const caches = import("@maple/backend-vcs/vcs-sync-isolate-caches").then((m) =>
 		Effect.runPromise(m.makeVcsSyncIsolateCaches),
@@ -170,55 +191,54 @@ export const startVcsQueue = (opts: {
 	const events = import("../../api/src/worker/events")
 
 	const process = async (messages: ReadonlyArray<ReturnType<typeof asMessage>>) => {
-		const [{ processBatch, VcsSyncLive, vcsSyncTelemetry }, cacheLayer, { runEvent }] = await Promise.all([runtime, caches, events])
-		const layer = VcsSyncLive.pipe(
+		const [vcs, cacheLayer, { runEvent }] = await Promise.all([runtime, caches, events])
+		// oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- upstream's layer reads as any from this app: it is built on `@/runtime/config`, which only apps/api's tsconfig resolves.
+		const layer = vcs.VcsSyncLive.pipe(
 			Layer.provide(cacheLayer),
-			Layer.provideMerge(vcsSyncTelemetry),
+			Layer.provideMerge(vcs.vcsSyncTelemetry),
 			Layer.provideMerge(opts.ports),
 			Layer.provideMerge(opts.workerEnv),
 		)
-		await Effect.runPromise(runEvent(processBatch({ messages: messages as any }), layer as any) as Effect.Effect<void, unknown, never>)
+		// oxlint-disable-next-line typescript/no-explicit-any, typescript/no-unsafe-argument, effecttsgo/any-unknown-in-error-context -- the layer's channels are upstream's any, see above.
+		await Effect.runPromise(runEvent(vcs.processBatch({ messages }), layer as any))
 	}
 
 	let busy = false
 	const tick = async () => {
 		if (busy) return
 		busy = true
-		try {
-			// Drain: keep going while full batches come back.
+		// Drain: keep going while full batches come back.
+		const drain = async () => {
 			while ((await runOnce(opts.store, process, log)) === BATCH_SIZE) {}
-		} catch (error) {
-			log(`[vcs-queue] tick failed: ${String(error).slice(0, 300)}`)
-		} finally {
-			busy = false
 		}
+		await drain()
+			.catch((error: unknown) => log(`[vcs-queue] tick failed: ${Str.slice(String(error), 0, 300)}`))
+			.finally(() => {
+				busy = false
+			})
 	}
-	setInterval(() => void tick(), opts.pollMs ?? 2_000)
+	// Fires on the interval without waiting for the tick; `busy` drops the overlap.
+	Effect.runFork(Effect.sync(() => void tick()).pipe(Effect.delay(opts.pollMs ?? 2_000), Effect.forever))
 
-	const scheduled = async () => {
-		try {
-			const [{ runScheduledSync, VcsScheduledLive, vcsSyncTelemetry }, { runEvent }] = await Promise.all([runtime, events])
-			const layer = VcsScheduledLive.pipe(
-				Layer.provideMerge(vcsSyncTelemetry),
-				Layer.provideMerge(opts.ports),
-				Layer.provideMerge(opts.workerEnv),
-			)
-			await Effect.runPromise(runEvent(runScheduledSync, layer as any) as Effect.Effect<void, unknown, never>)
-			log("[vcs-queue] scheduled sync tick done")
-		} catch (error) {
-			log(`[vcs-queue] scheduled sync failed: ${String(error).slice(0, 300)}`)
-		}
+	const runScheduled = async () => {
+		const [vcs, { runEvent }] = await Promise.all([runtime, events])
+		// oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- upstream's layer reads as any from this app: it is built on `@/runtime/config`, which only apps/api's tsconfig resolves.
+		const layer = vcs.VcsScheduledLive.pipe(
+			Layer.provideMerge(vcs.vcsSyncTelemetry),
+			Layer.provideMerge(opts.ports),
+			Layer.provideMerge(opts.workerEnv),
+		)
+		// oxlint-disable-next-line typescript/no-explicit-any, typescript/no-unsafe-argument, effecttsgo/any-unknown-in-error-context -- the layer's channels are upstream's any, see above.
+		await Effect.runPromise(runEvent(vcs.runScheduledSync, layer as any))
+		log("[vcs-queue] scheduled sync tick done")
 	}
-	// Upstream cron `0 */12 * * *` (UTC).
-	const msToNext12h = () => {
-		const now = new Date()
-		const next = new Date(now)
-		next.setUTCMinutes(0, 0, 0)
-		next.setUTCHours(now.getUTCHours() < 12 ? 12 : 24)
-		return next.getTime() - now.getTime()
-	}
-	const arm = () => setTimeout(() => void scheduled().finally(arm), msToNext12h())
-	arm()
+	const scheduled = () =>
+		runScheduled().catch((error: unknown) => log(`[vcs-queue] scheduled sync failed: ${Str.slice(String(error), 0, 300)}`))
+	// Upstream cron `0 */12 * * *` (UTC): epoch time is a whole number of 12 h periods at each fire.
+	const untilNext12h = Effect.flatMap(Clock.currentTimeMillis, (now) =>
+		Effect.sleep(Num.subtract(TWELVE_HOURS_MS, Num.remainder(now, TWELVE_HOURS_MS))),
+	)
+	Effect.runFork(untilNext12h.pipe(Effect.andThen(Effect.promise(scheduled)), Effect.forever))
 	log(`[vcs-queue] consumer on (poll ${opts.pollMs ?? 2_000} ms, batch ${BATCH_SIZE}, lease ${LEASE_SECONDS}s, scheduled sync every 12 h UTC)`)
 	return { tick, scheduled }
 }

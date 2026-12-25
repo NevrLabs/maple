@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { dischargeRuntimeContext } from "@maple/infra/worker-runtime"
 import { Effect } from "effect"
 import { openSessionCtx } from "./do-shim"
 import { durableObjectState } from "./session-state"
@@ -21,8 +22,13 @@ describe("the session's Effect view over the shim", () => {
 		expect(state.id.name).toBe("org_1:tab_1")
 
 		// Through the adapter: alchemy's `sql.exec` is Effect-flavoured, so it is run, not called.
-		await Effect.runPromise(state.storage.sql.exec("CREATE TABLE session (body TEXT)"))
-		await Effect.runPromise(state.storage.sql.exec("INSERT INTO session (body) VALUES (?)", "hello"))
+		// The cursor each write answers is dropped: `asVoid` keeps it from floating.
+		const run = (query: string, ...params: ReadonlyArray<string>) =>
+			Effect.runPromise(
+				dischargeRuntimeContext(state.storage.sql.exec(query, ...params)).pipe(Effect.asVoid),
+			)
+		await run("CREATE TABLE session (body TEXT)")
+		await run("INSERT INTO session (body) VALUES (?)", "hello")
 
 		// Read back through the shim itself: one database, so alchemy is not keeping a second one.
 		expect(ctx.storage.sql.exec<{ body: string }>("SELECT body FROM session").toArray()).toEqual([

@@ -241,7 +241,7 @@ export const parseCpuCores = (cpu: string): number | null => {
 	const fraction = /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(cpu)
 	if (fraction !== null) {
 		const divisor = Number(fraction[2])
-		return divisor > 0 ? Number(fraction[1]) / divisor : null
+		return divisor > 0 ? Num.divideUnsafe(Number(fraction[1]), divisor) : null
 	}
 	const value = Number(cpu)
 	return Number.isFinite(value) && value > 0 ? value : null
@@ -262,7 +262,7 @@ export const clusterMetricRows = (
 	const ramBytes = sku.ramBytes
 	if (cpuCores === null && ramBytes === null) return []
 	const rows: Array<MetricGaugeRow> = []
-	for (let ts = window.fromSeconds; ts < window.untilSeconds; ts += 60) {
+	for (let ts = window.fromSeconds; ts < window.untilSeconds; ts = Num.sum(ts, 60)) {
 		if (cpuCores !== null) {
 			rows.push(
 				row(branch, "planetscale_cluster_cpu_cores", ts, cpuCores, {
