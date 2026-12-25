@@ -234,7 +234,7 @@ const sceneOf = (h: H, state: MapState) => {
 				Scene3dView(h, {
 					model: model.scene3d,
 					map,
-					grants: grantsOf(state.queries),
+					grants: grantsOf(state.queries, state.props.context.requiresSession),
 					toMessage: (message) => Msg.GotScene3dMessage({ message }),
 				})
 		case "tiles":

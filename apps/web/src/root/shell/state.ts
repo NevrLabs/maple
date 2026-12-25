@@ -257,13 +257,20 @@ export const canReadDeployments = (clerk: ShellClerk | null) =>
 		Option.exists(clerk.maybeOrganization, (organization) => organization.flags.deployments) &&
 		Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "deployments:read")))
 
-/** Maple AI Alerts is always on; reading its decisions requires `telemetry:read` (self-hosted holds every permission). */
+/**
+ * NevrLabs selfhost (PATCHES #41): Maple AI Alerts is OFF on the self-hosted deployment. No `apps/smart-alerts`
+ * worker runs there, so nothing ever reports: upstream's "self-hosted holds every permission" advertised a page
+ * and an inbox strip that never clear, and hid the anomaly rule that does run. The org keeps the anomaly alerts
+ * and threshold rules that run for it — upstream's own path for an org that is not scored. Under Clerk, reading
+ * the decisions still needs `telemetry:read`.
+ */
 export const canReadSmartAlerts = (
 	clerk: Pick<ShellClerk, "maybeGrants"> | null,
 	isClerk: boolean = isClerkAuthEnabled,
 ) =>
-	!isClerk ||
-	(clerk !== null && Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "telemetry:read")))
+	isClerk &&
+	clerk !== null &&
+	Option.exists(clerk.maybeGrants, (grants) => Policy.can(grants, "telemetry:read"))
 
 /**
  * Maple AI Alerts runs for the org and the viewer can read it. Only paying orgs are scored, so the

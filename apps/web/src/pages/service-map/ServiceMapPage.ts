@@ -7,7 +7,6 @@ import * as Policy from "@maple/domain/policy"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Option, Stream } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import { ServiceMapSearch } from "../../route/search"
 import { appRequestsLayer } from "../../app-requests"
 import { nativePageProps } from "../../context"
@@ -182,10 +181,11 @@ export const ServiceMapDef = Html.component({
 			},
 		},
 		presence: { query: ReadSignalPresence, args: ({ props }) => ({ orgId: props.context.orgId }) },
-		// Self-hosted mode has no session and holds every permission.
+		// NevrLabs selfhost (PATCHES #5, #41): a self-hosted viewer session holds the permissions too, so the read
+		// runs whenever a session is required, not only under Clerk.
 		grants: {
 			query: ReadSessionGrants,
-			args: ({ props }) => (isClerkAuthEnabled ? { orgId: props.context.orgId } : undefined),
+			args: ({ props }) => (props.context.requiresSession ? { orgId: props.context.orgId } : undefined),
 		},
 		chartRuntime: { query: LoadChartRuntime, args: () => ({}) },
 		themeColors: { query: ReadThemeColors, args: () => ({ tokens: DB_CHART_TOKENS }) },
@@ -194,9 +194,16 @@ export const ServiceMapDef = Html.component({
 
 export type ServiceMapQueries = Parameters<Parameters<typeof ServiceMapDef.view>[0]>[0]["queries"]
 
-/** The viewer's permissions: every one off Clerk, none until (or unless) the session answers. */
-export const grantsOf = (queries: Pick<ServiceMapQueries, "grants">): ReadonlyArray<Policy.Permission> =>
-	!isClerkAuthEnabled
+/**
+ * The viewer's permissions: every one without a session, none until (or unless) the session answers. The rule is
+ * the page's `requiresSession` (PATCHES #41): a self-hosted viewer session holds the permissions too, as on every
+ * other page (PATCHES #5).
+ */
+export const grantsOf = (
+	queries: Pick<ServiceMapQueries, "grants">,
+	requiresSession: boolean,
+): ReadonlyArray<Policy.Permission> =>
+	!requiresSession
 		? Policy.allPermissions
 		: Option.getOrElse(
 				Option.flatMapNullishOr(heldOf(queries.grants), (grants) => grants),
