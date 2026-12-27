@@ -105,6 +105,11 @@ jobs:
             - name: Suite — the security audit's grants (PATCHES #37, PGlite)
               run: bun run --cwd apps/security-audit test src/security-audit/workflow.run.test.ts src/routes/security-audit.http.test.ts
 
+            # Run 31: the spend reservation (PATCHES #37's re-charge of a waived fee) was re-expressed inside
+            # upstream #3683's admission; backend-security's security-audit suites sat under no gate step before.
+            - name: Suite — the security audit's spend reservations (PATCHES #37, PGlite)
+              run: bun run --cwd packages/backend-security test src/services/security-audit
+
             - name: Suite — scraper uptime spans (PATCHES #8)
               run: bun run --cwd apps/scraper test src/UptimeSpans.test.ts src/UptimeTargetSpans.test.ts
 

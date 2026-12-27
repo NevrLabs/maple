@@ -2,6 +2,43 @@
 
 Keep this list minimal; every entry is a merge conflict risk.
 
+## Upstream merge reconciliation — run 31 (2026-12-27): upstream #3784 removed anomaly detection, #3683 rebuilt the audit admission on funding plans, #3720 gave CI jobs their own queue
+
+Merge onto upstream `18437f6a99` (upstream side `6c89019d8c`). Per-patch outcomes:
+
+- #6: upstream #3720 moved finished CI runs and jobs (`workflow-run`, `workflow-job`) onto their own `VcsCiQueue`
+  (`VcsCiQueueProducer`, a `yield*` port of `VcsSyncQueue`). The selfhost ports provide it from the same
+  Postgres-backed producer, so CI jobs ride the durable consumer as the other two lanes do (`ports.test.ts` pins all
+  three to one producer); the consumer's `processBatch` is unchanged.
+- #37 (security audit): upstream #3683 rebuilt `reserveOrgInvocation` around funding plans (`creditsLeftUsd`, `role`,
+  `expectedUsd`, `keep`; `held` replaces `spend_limit_reached`; an advisory lock serialises admissions). The
+  waived-fee re-charge is re-expressed inside it: upstream's room computation is `admissionRoom`, taken under the
+  lock; a reservation whose fee was waived and is asked for again under a fee is charged within `room.available`
+  (`held` otherwise), priced as a Maple grant would have been (`estimatedUsd` plus the fee; the run's `reservedUsd`
+  less the fee, or the plan's price). The route skips `credits.available` for an org with a provider row
+  (`creditsLeft = Option.none()`), so `refuseUnaffordable` measures the org's own limit only. In `workflow.run.ts`
+  upstream's `held` rides the fork's `denial`, `admit(invocation, ownAccount)` carries upstream's `role`/`keep`,
+  and `settleDeadRun` takes upstream's `isPlatformRestart` and `interrupted` outcome.
+- #38: upstream #3784 removed anomaly detection with its triage projection. `settleAnomalyTriage`,
+  `restoreAnomalyTriage`, `PriorTriage` and the fork's six badge cases went with it; the pass fence stays
+  (`reservedPass` names the pass a restart reserves, `investigationPass` on every write, the refused-report cases,
+  the busy-restart refund). `InvestigationAlertHooksLive.test.ts` and `apps/web/src/pages/anomalies/fixtures.ts`
+  were deleted upstream and are gone here too.
+- #35 / #40: upstream moved `first_data` to `*/5`, split `security_overdue` onto the hourly lane and added
+  `warehouse_quarantine` (`*/15`); the `anomaly` lane is gone. The bridge's schedules spread upstream's tables, so
+  the lanes arrive without a port and `cluster-bridge.test.ts` checks every (cron, lane) against them.
+- #14: `ReadServicesLiveness` rides `list.scene.test.ts`'s `entered` beside upstream's pending list (the
+  `anomalies` read is gone); `list-fixtures.ts` drops `V2AnomalyServiceCount` with the page.
+- #4 / #5: `auth-api.ts` imports upstream's `withSessionStorage` from `./session-storage`; the fork's
+  `readSessionTokenSync` and `adoptOidcSessionFromUrl` stay.
+- #37 (model provider, chat): `turn-runner.ts` resolves its models through upstream's `resolveTurnModels` on the
+  fork's provider-aware `settings`; the named row's `layerLlm(settings, …)` client and `ownAccount` stay.
+- #33: `PrReviewConversationService.test.ts` keeps `env-ports-worker`.
+- Snapshots: upstream's `security_audit_reserved_funds` (three columns on the audit tables) pointed at upstream's
+  id of the merge snapshot the fork recomputed; relinked onto the fork's leaf `194a2ac041` with the 16 fork
+  entities appended, id `9022acab90` (the leaf).
+- `gates.yml`: a backend-security step runs `src/services/security-audit` (the re-charge cases sat under no suite).
+
 ## Upstream merge reconciliation — run 29 (2026-12-23): upstream #3574 split `packages/backend` into thirteen layered packages, #3600 split the large factories
 
 Merge onto upstream `09cf004f09` (upstream side `9c9deafc32`). Per-patch outcomes:
@@ -482,8 +519,9 @@ so every webhook delivery was acknowledged and then thrown away.
   Producer = INSERT; consumer = in-process loop in the api: `FOR UPDATE SKIP LOCKED`, 300 s lease, batch 10, feeds
   the UNMODIFIED upstream `processBatch` (`apps/api/src/vcs-sync-runtime.ts`). ack -> DELETE; retry/throw -> backoff
   10 s, 40 s, 90 s … capped 15 min (never dropped). Also fires upstream's 12 h scheduled sync.
-- `ports.ts` — `selfhostPorts(env, vcsSync?)`: the queue producer is injected; the dropping stub remains only as the
-  fallback when no PG URL is set.
+- `ports.ts` — `selfhostPorts(env, vcsSync?)`: the queue producer is injected for all three upstream VCS lanes
+  (`vcs-sync`, `vcs-backfill`, and `vcs-ci` since upstream #3720 gave finished CI runs and jobs their own queue);
+  the dropping stub remains only as the fallback when no PG URL is set.
 - `api.ts` — builds the store, `ensureSchema`, passes the producer to the ports, starts the consumer after listen
   (logs `[vcs-queue] on` / `[vcs-queue] off`).
 
@@ -1233,8 +1271,7 @@ hid its cause (`no_diagnosis…`) while the api log held it.
 **Change (PR #51/#52):** an autonomous pass's writes are fenced on the pass it was reserved for
 (`apply-diagnosis.ts`: the row and the pass it is fenced to; a late write is dropped, not applied);
 `InvestigationService.ts` — a swept pass's report is refused by name, the failed start's restoration reads
-`FOR UPDATE`, a row that was never started keeps `none`, the anomaly badge settlement locks the rows it
-settles; `turn-runner.ts` + `autonomous-settle.ts` write the reason's tag and an investigation-facing sentence
+`FOR UPDATE` (the anomaly badge half of this went with upstream #3784's removal of anomaly detection, run 31); `turn-runner.ts` + `autonomous-settle.ts` write the reason's tag and an investigation-facing sentence
 (`org_key_rejected`, `provider_unavailable`, `time_limit`, …), `no_diagnosis` staying for a pass that filed
 nothing. The upstream contribution was proposed 2026-12-14 and declined by the owner for now (SYNC-LOG,
 contributions table).
@@ -1288,7 +1325,9 @@ same goes for one whose attempts this entry recorded: each attempt's step record
 on (`AgentAnswered`), which the older reader would take for the answer itself, and a grant for the org's own
 credential carries a second recorded step ahead of the attempt (`org-budget:<agent>:maple`, its re-admission under
 Maple's), which the older reader neither reads nor needs. The security-audit image also binds
-`MAPLE_AWS_OIDC_SIGNING_KEY` from this entry on, as the api, ai and pollers images do.
+`MAPLE_AWS_OIDC_SIGNING_KEY` from this entry on, as the api, ai and pollers images do. Run 31: the waived-fee
+re-charge lives inside upstream #3683's admission (`admissionRoom` in `security-audit-spend.ts`); see the
+reconciliation section above.
 
 ## #40 — Cron bridge for the per-target jobs upstream #3542 moved onto Effect Cluster (selfhost scheduler)
 
