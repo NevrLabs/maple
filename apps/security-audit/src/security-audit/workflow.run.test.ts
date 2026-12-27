@@ -301,7 +301,7 @@ describe("auditWithAgents", () => {
 									reason: "no_credits",
 									resetsAt: null,
 								}),
-								),
+								)
 							: Effect.succeedNone
 					}),
 			),
