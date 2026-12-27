@@ -3114,3 +3114,74 @@ Rollback: `compose.override.pre-feature.yaml` in `run30-cc258ec0-20261225T035529
 of the 2026-12-24T18:15Z backup: 283 -> 287, 86 -> 88, gate PASS, retention assert OK. Accepted through Maple's own read tools:
 the six services on `cc258ec0`, no restart, no error-level line, no open incident, telemetry seconds fresh. The ledgers were not
 read directly there; the services start only after `migrate` succeeds. Rollback: revert #260.
+
+## Run 31 — 2026-12-27 — upstream 6c89019d8c → 18437f6a99 (anomaly detection removed, the audit admission on funding plans, CI jobs on their own queue)
+
+Status: **COMPLETE — merged, gated (Actions), pushed.** Staging branch `selfhost-up-20261227`; merge `dd99cf9f55`
+(parents `4884d7c41b` selfhost tip + `18437f6a99`); on top of it the regen commit, three gate fixes, the gate step
+with the PATCHES reconciliation and the lock — gated head `51f970093f` (run 52034838551, 28 of 28 steps). `selfhost`
+fast-forwarded `4884d7c41b` → that head; this entry rides on it as a docs commit. NOT deployed.
+
+- Frozen: selfhost tip `4884d7c41b27f7cd50ce5ce63479ee98c1786e5c` (runs 29 + 30, PRs #54–#57, deployed as `cc258ec0`),
+  upstream `18437f6a99f42b327984e694a8b3621f2c90ad5b`, base `6c89019d8c54722994713935212b2e1ca396f3fa`; 98 commits
+  (PRs #3664–#3784), 2031 files (+78.1k/−29.1k). Mirror `main` pushed `6c89019d8c` → `18437f6a99` (ff-only, read back).
+  The four PR heads merged since run 30 each carried a green gate (#54 `a84173ba66`, #56 `8b71415162`, #57 `0936d49a6c`).
+- Incoming range: #3784 removes anomaly detection (breaking: the alerting `*/5` `anomaly` lane, the `/v2/anomalies`
+  group, the anomalies page; `AlertRuleModel` keeps the kind as "no longer supported"); #3683 rebuilds the security
+  audit's admission on funding plans (`held`, `creditsLeftUsd`/`role`/`expectedUsd`/`keep`, an advisory lock, live
+  progress, `interrupted` runs); #3720 gives finished CI jobs their own `VcsCiQueue`; #3723 starts a review with a bug
+  hunt on a stronger model (`resolveTurnModels`, `makeHuntedTurn`); #3782 effect-orm 2.0.0 (an int8 past 2^53−1 is
+  refused on write and on read; null to a nullable JSON column stores SQL NULL; no schema change); #3716 / #3718 the
+  logs `DeploymentEnv` column and the GCP hourly rollup; #3684 / #3685 / #3687 drop esbuild, Paraglide, oxc-minify and
+  five small libraries; `CH.avgIf` renders as `avgIfOrNull` under `ifNull(ifNotFinite(…), 0)`. Schedules: the pollers'
+  `first_data` moves to `*/5`, `security_overdue` takes its own hourly lane, `warehouse_quarantine` is new (`*/15`);
+  the bridge's schedules spread upstream's tables, so the lanes arrive without a port and `cluster-bridge.test.ts`
+  checks every (cron, lane) against them.
+- Merge: 17 conflicted paths (15 content, 2 modify/delete — `apps/web/src/pages/anomalies/fixtures.ts` and
+  `InvestigationAlertHooksLive.test.ts` deleted upstream, taken). Per-patch outcomes in PATCHES, "Upstream merge
+  reconciliation — run 31": #6 gains the `vcs-ci` producer port (a `yield*` port upstream's `VcsSyncQueue` now
+  requires; without it the api graph and the durable consumer fail to build — `ports.test.ts` pins all three lanes to
+  one producer); #37's waived-fee re-charge re-expressed inside #3683's admission (`admissionRoom`, `held`); #38 keeps
+  the pass fence and drops the anomaly-triage settle with #3784 (six badge cases removed); #14's liveness line rides
+  upstream's `entered`; #4/#5 import upstream's `session-storage`; #33 keeps `env-ports-worker`. The anticipated-error
+  identifier list merged as the exact union of both sides (277, sorted, no duplicate).
+- Snapshot: upstream's `security_audit_reserved_funds` pointed at upstream's id of the merge snapshot the fork
+  recomputed; relinked onto the fork's leaf `194a2ac041` with the 16 fork entities appended — head `9022acab90`
+  (the leaf; 2 874 entities). Parity green (gate).
+- Route table 767 → 759 (the eight `anomalies.*` routes; `selfhost-regen.yml`'s push-triggered run 52029829076
+  committed `8bed505230`; its dispatched twin 52029844379 failed only at its own push, non-fast-forward behind it —
+  kept as evidence). No allowlisted id lost.
+- Survival sweep (`fork-survival-sweep.sh 6c89019d8c 4884d7c41b`): 89 overlap files; 123 MISSING lines, all in the
+  nine hand-resolved files — the anomaly-triage settle and its tests (#38, superseded by #3784), `held` replacing
+  `spend_limit_reached`, the re-charge moved into `admissionRoom`, the stubs on `aiCreditsFrom`, the import
+  rewrites — and nothing MISSING in an auto-merged file.
+- Gate: 52030403413 failed at the `apps/security-audit` typecheck (a stray comma in a credits stub), 52030959271 at
+  the same workspace (a duplicated provider import; `invocationOf`'s `admit` still typed by agent id), 52031718470
+  at the PlanetScale infra suite (two pins on `avgIfOrNull`, the same gated average); 52032428771 green at
+  `374d4acca5` but without the backend-security step (the first `gates.yml` edit had not landed); 52033612819 green
+  at `17dae380a0` with it; the lock committed from its artifact; 52034838551 green at the gated head `51f970093f`
+  (28 of 28 steps). Typechecks ×32. Suites: query-engine infra 41; views node 2; query-engine-integrations 89;
+  backend-core org + warehouse 330 passed / 1 skipped; backend-lifecycle 41; backend-integrations 45; backend-cost
+  209; domain status-page 28; status-page 29; backend-alerting uptime + fence + status pages + monitors 60;
+  backend-errors 12; apps/ai fork cases 42; apps/security-audit 48; backend-security security-audit 54 (new step);
+  scraper 7; selfhost `bun test` 114 pass / 0 fail, status bundle 2 pass; web 1616; alerting 12, pollers 9,
+  ai-platform 53; db parity 5.
+- `bun.lock`: the merge kept the fork's lock; the gate's plain `bun install` pruned the 57 entries upstream dropped,
+  added five rolldown wasm bindings and bumped effect-orm to 2.0.0 and rolldown to 1.6.0 under the manifests —
+  committed from the green run's artifact (sha256 `323d0ee4…`); the final run's artifact is byte-identical to it.
+- Deploy notes (both targets on `cc258ec0`, runs 29 + 30 + PRs #54–#57; nothing deployed): PostgreSQL 287 → 288 —
+  `security_audit_reserved_funds`: `security_audit_org_reservations.role` (text, nullable), `.estimated_usd` (double
+  precision, nullable), `security_audit_runs.reserved_usd` (double precision, `NOT NULL DEFAULT 0`); additive, 0
+  data-changing statements, no `GRANT` / `SET ROLE`. ClickHouse 88 → 90 — 0089 `logs.DeploymentEnv` (`ADD COLUMN`,
+  computed from the resource map, nothing rewritten); 0090 `gcp_metrics_hourly` (a new AggregatingMergeTree table
+  with two views and a chunked 90-day backfill of the `gcp.*` series from `metrics_sum` and `metrics_gauge`, TTL
+  90 d; empty where no GCP poller runs). Neither recreates a raw or rollup table, so `ch-retention` does not rerun.
+  What changes at the images: anomaly detection is gone (existing anomaly rules read "no longer supported"; the
+  `anomaly_*` tables stay in Postgres, unused); an audit is refused at start unless the org's limit can fund a whole
+  audit (`minimumRunUsd`), and an agent the remaining money cannot cover is held instead of ending the run;
+  effect-orm 2.0.0 refuses an int8 past 2^53−1. New env: `MAPLE_REVIEW_HUNT_MODEL_OPENROUTER` (optional; the hunt
+  sits behind the `reviewBugHunt` flag). Images for this head are not built (`selfhost-images.yml` last ran at
+  `cc258ec0`), and the fork-side delta since that pin (this merge and its follow-ups) has had no independent review
+  yet. No unanswered hold: CT130's ceilings stand as recorded for run 28.
+- Leftovers named, not deleted: `selfhost-up-20261203` on origin, and the `wt/sync29` worktree on
+  `selfhost-up-20261223` (runs 21 and 29, both complete).
