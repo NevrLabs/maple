@@ -27,11 +27,8 @@ import { AuditLogService, makeMemoryAuditLog } from "@maple/backend-core/audit/A
 import { WorkerPlatformLive } from "@maple/infra/worker-http"
 import { useFreshTestDb, executeSql, queryFirstRow } from "@maple/backend-testing/test-pglite"
 import { OrganizationFeatureFlagsService } from "@maple/backend-core/org/OrganizationFeatureFlagsService"
-import { AiCredits, AiCreditsExhausted } from "@maple/backend-core/billing/AiCredits"
-	import {
-		OrgModelProviderService,
-		type ResolvedModelProvider,
-	} from "@maple/backend-core/org/OrgModelProviderService"
+import { AiCredits, aiCreditsFrom, AiCreditsExhausted } from "@maple/backend-core/billing/AiCredits"
+import { expectedAgentUsd } from "@maple/backend-security/security-audit/audit-budget"
 import {
 	OrgModelProviderService,
 	type ResolvedModelProvider,

@@ -412,7 +412,7 @@ const invocationOf = <E>(
 	agentsOf: Effect.Effect<AuditAgentsApi, E>,
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	admit: (
-		agentId: string,
+		invocation: AgentInvocation,
 		ownAccount: boolean,
 	) => Effect.Effect<AdmissionDecision, AuditStoreError | AiCreditsUnavailable>,
 	charge: (agentId: string, costUsd: number, ownAccount: boolean) => Effect.Effect<void, AuditStoreError>,
