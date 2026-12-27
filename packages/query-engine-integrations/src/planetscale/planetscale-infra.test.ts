@@ -60,13 +60,14 @@ describe("planetscaleInfraTimeseriesSQL", () => {
 			database: "main-db",
 		})
 		// A timestamp with queries but no latency must not average latency as 0 ms:
-		// each metric averages only over timestamps whose own count is positive.
-		expect(sql).toContain("avgIf(points.queriesAt, points.queriesN > 0)")
+		// each metric averages only over timestamps whose own count is positive. (Upstream renders
+		// `avgIf` as `avgIfOrNull` since an empty set reads NULL, and `finiteOrZero` answers 0.)
+		expect(sql).toContain("avgIfOrNull(points.queriesAt, points.queriesN > 0)")
 		// The latency family gates at the web layer via latencySamples (L2's max is unguarded),
 		// so an absent series reads as a gap, never as 0 ms.
 		expect(sql).toContain("sum(branchBuckets.latencyPts) AS latencySamples")
 		expect(sql).toContain("max(branchBuckets.latencyP99)")
-		expect(sql).toContain("avgIf(points.iopsAt, points.iopsN > 0)")
+		expect(sql).toContain("avgIfOrNull(points.iopsAt, points.iopsN > 0)")
 		// An outer alias equal to an inner column makes ClickHouse nest aggregates (code 184).
 		expect(sql).toContain("sum(branchBuckets.walPts) AS walSamples")
 		expect(sql).toContain("planetscale_api_latency_p99_ms")
