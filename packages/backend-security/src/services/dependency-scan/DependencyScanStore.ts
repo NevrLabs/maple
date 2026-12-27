@@ -132,6 +132,15 @@ export interface DependencyScanStoreApi {
 		readonly repositoryId: VcsRepositoryId
 		readonly startedBefore: number
 	}) => Effect.Effect<number, DependencyScanPersistenceError>
+	/**
+	 * Deletes up to `limit` scans of every org started before `startedBefore`, with their matches,
+	 * once a newer branch scan of the repository completed. Both go together: a commit still in
+	 * production then reads as never scanned and is scanned again, not as free of vulnerabilities.
+	 */
+	readonly deleteReplacedScans: (input: {
+		readonly startedBefore: number
+		readonly limit: number
+	}) => Effect.Effect<{ readonly scans: number; readonly matches: number }, DependencyScanPersistenceError>
 	readonly failScan: (input: {
 		readonly orgId: OrgId
 		readonly scanId: DependencyScanId
@@ -140,13 +149,15 @@ export interface DependencyScanStoreApi {
 		DependencyScanRow,
 		DependencyScanPersistenceError | DependencyScanNotFoundError | DependencyScanNotRunningError
 	>
-	/** Most severe first, then most recently updated. */
+	/** Open ones first, then most severe, then most recently updated. */
 	readonly listFindings: (input: {
 		readonly orgId: OrgId
 		readonly repositoryId?: VcsRepositoryId | undefined
 		/** Only these repositories, so the limit is spent on them; an empty list reads nothing. */
 		readonly repositoryIds?: ReadonlyArray<VcsRepositoryId> | undefined
 		readonly status?: DependencyFindingStatus | undefined
+		/** Only findings of this advisory, by its id or an alias (CVE-…, GHSA-…), in any case. */
+		readonly advisoryId?: string | undefined
 		readonly limit: number
 	}) => Effect.Effect<ReadonlyArray<DependencyFindingRow>, DependencyScanPersistenceError>
 	readonly getFinding: (input: {
@@ -212,6 +223,15 @@ const SEVERITY_RANK = {
 	low: 3,
 	unknown: 4,
 } satisfies Record<AdvisorySeverity, number>
+
+/** The advisory's own id or one of its aliases, in any case. */
+const hasAdvisory = ($: PG.ColumnAccessor<typeof DependencyFindings.columns>, advisoryId: string) => {
+	const wanted = Str.toLowerCase(advisoryId)
+	const aliased = PG.sql(
+		PG.bool,
+	)`exists (select 1 from jsonb_array_elements_text(${$.aliases}) as alias where lower(alias) = ${wanted})`
+	return PG.or(PG.lower($.advisoryId).eq(wanted), aliased.eq(true))
+}
 
 const RELATION_RANK = {
 	direct: 0,
@@ -643,6 +663,52 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 				return failed.length
 			})
 
+			const deleteReplacedScans: DependencyScanStoreApi["deleteReplacedScans"] = Effect.fn(
+				"DependencyScanStore.deleteReplacedScans",
+			)(function* (input) {
+				return yield* dbExecute((db) =>
+					db.transaction(
+						Effect.gen(function* () {
+							const replaced = yield* db.run(
+								PG.from(DependencyScans, "s")
+									.select("id")
+									.where(($) => [
+										$.startedAt.lt(input.startedBefore),
+										PG.exists(
+											PG.from(DependencyScans, "n")
+												.select(() => ({ one: PG.lit(1) }))
+												.where((n) => [
+													n.repositoryId.eq($.repositoryId),
+													n.orgId.eq($.orgId),
+													n.defaultBranchHead.eq(true),
+													n.status.eq("completed"),
+													n.startedAt.gt($.startedAt),
+												]),
+										),
+									])
+									.orderBy(($) => [[$.startedAt, "asc"]])
+									.limit(input.limit)
+									.crossTenant(),
+							)
+							if (replaced.length === 0) return { scans: 0, matches: 0 }
+							const ids = Arr.map(replaced, (row) => row.id)
+							const matches = yield* db.run(
+								PG.deleteFrom(DependencyScanMatches)
+									.where(($) => [PG.inList($.scanId, ids)])
+									.crossTenant()
+									.returning("scanId"),
+							)
+							yield* db.run(
+								PG.deleteFrom(DependencyScans)
+									.where(($) => [PG.inList($.id, ids)])
+									.crossTenant(),
+							)
+							return { scans: ids.length, matches: matches.length }
+						}),
+					),
+				)
+			})
+
 			const failScan: DependencyScanStoreApi["failScan"] = Effect.fn("DependencyScanStore.failScan")(
 				function* (input) {
 					const now = yield* Clock.currentTimeMillis
@@ -689,8 +755,14 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 										$.status.eq(status),
 									),
 								),
+								Option.getOrUndefined(
+									Option.map(Option.fromUndefinedOr(input.advisoryId), (advisoryId) =>
+										hasAdvisory($, advisoryId),
+									),
+								),
 							])
 							.orderBy(($) => [
+								[PG.caseWhen([[$.status.eq("open"), PG.lit(0)]], PG.lit(1)), "asc"],
 								[
 									PG.caseWhen(
 										[
@@ -891,6 +963,7 @@ export class DependencyScanStore extends Context.Service<DependencyScanStore, De
 				startScan,
 				completeScan,
 				failAbandonedScans,
+				deleteReplacedScans,
 				failScan,
 				listFindings,
 				getFinding,

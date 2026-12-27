@@ -32,7 +32,7 @@
  * deliberately no "choose X when" verdict block: the table's edge column
  * already says it row by row, and the user didn't want it said twice.
  */
-import * as m from "../../paraglide/messages.js";
+import * as m from "../../i18n/messages.js";
 import { alternativesBySlug, alternativesPath } from "../../lib/alternatives";
 import { comparePath, competitorBySlug, competitors, MAPLE_SURFACES } from "../../lib/competitors";
 import { featurePath } from "../../lib/page-registry";
@@ -66,7 +66,7 @@ if (!competitor) throw new Error(`ComparePage: unknown competitor slug "${slug}"
 const locale = Astro.currentLocale ?? "en";
 
 // Messages are called HERE, during render: never at module scope and never
-// in getStaticPaths. Paraglide resolves the locale per call.
+// in getStaticPaths. A message resolves the locale per call.
 const title = competitor.seoTitle();
 const description = competitor.seoDescription();
 
@@ -185,7 +185,7 @@ const dateModified = competitor.sources.map((source) => source.checked).sort().a
 	<CrossLinks eyebrow={m.cmp_related_eyebrow()} title={m.cmp_related_title()} links={crossLinks} />
 
 	<CostGuideLinks slug={slug} />
-	<PageCta title={m.cmp_cta_title()} lede={m.cmp_cta_lede()} artwork="/art/maple-compare-panorama.webp" artworkAlt="Engraving of a long Roman aqueduct crossing a valley" />
+	<PageCta title={m.cmp_cta_title()} lede={m.cmp_cta_lede()} artwork="maple-compare-panorama" artworkAlt="Engraving of a long Roman aqueduct crossing a valley" />
 
 	<Footer />
 </Layout>

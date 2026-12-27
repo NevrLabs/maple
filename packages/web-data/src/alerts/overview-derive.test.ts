@@ -3,7 +3,7 @@ import { DateTime, Schema, Array as Arr } from "effect"
 import { describe, expect, it } from "vitest"
 
 import { formatSignalValue } from "./form-utils"
-import { blindSpots, fireLanes, incidentValues, ruleConditionSummary, ruleHeadroom } from "./overview-derive"
+import { blindSpots, fireLanes, incidentTitle, incidentValues, ruleHeadroom } from "./overview-derive"
 import { parseEpochMs } from "../lib/parse-epoch-ms"
 
 import type { DerivedRuleStatus } from "./rule-status"
@@ -113,6 +113,14 @@ it("labels AI alerts by severity regardless of notification delivery", () => {
 	expect(formatSignalValue("smart_alert", 2)).toBe("Critical")
 })
 
+it("says a monitor is back up only when a check saw it", () => {
+	const outage = { signalType: "uptime", ruleName: "checkout-api", status: "resolved" } as const
+	expect(incidentTitle(makeIncident({ ...outage, lastObservedValue: 0 }))).toBe("checkout-api is back up")
+	expect(incidentTitle(makeIncident({ ...outage, lastObservedValue: 1 }))).toBe(
+		"checkout-api: incident resolved",
+	)
+})
+
 describe("fireLanes", () => {
 	it("clips bars to the window and skips incidents outside it", () => {
 		const lanes = fireLanes(
@@ -189,23 +197,5 @@ describe("blindSpots", () => {
 			[slowed.id, "slowed"],
 		])
 		expect(spots[2]?.detail).toBe("Checked every 5 min because its query kept hitting its limit")
-	})
-})
-
-describe("anomaly rules in the rules list", () => {
-	it("reads an anomaly rule's scope instead of a threshold, all of it when unscoped", () => {
-		expect(ruleConditionSummary(makeRule({ signalType: "anomaly" }))).toBe(
-			"Anomaly · all services · all environments · all signals",
-		)
-		expect(
-			ruleConditionSummary(
-				makeRule({
-					signalType: "anomaly",
-					serviceNames: ["checkout"],
-					environments: ["production"],
-					anomalySignals: ["error_rate", "latency_p95"],
-				}),
-			),
-		).toBe("Anomaly · checkout · production · Error rate, p95 latency")
 	})
 })

@@ -75,7 +75,6 @@
 		"./http/alert-flows": "./src/http/alert-flows.ts",
 		"./http/probes": "./src/http/probes.ts",
 		"./http/alerts": "./src/http/alerts.ts",
-		"./http/anomalies": "./src/http/anomalies.ts",
 		"./http/api-keys": "./src/http/api-keys.ts",
 		"./http/auth": "./src/http/auth.ts",
 		"./http/dashboards": "./src/http/dashboards.ts",
@@ -117,6 +116,7 @@
 		"./cost-budget": "./src/cost-budget.ts",
 		"./attribute-redaction": "./src/attribute-redaction.ts",
 		"./url-redaction": "./src/url-redaction.ts",
+		"./log-severity": "./src/log-severity.ts",
 		"./mcp-clients": "./src/mcp-clients.ts",
 		"./mcp-manifest": "./src/mcp-manifest.ts",
 		"./mobile-app": "./src/mobile-app.ts",
@@ -183,10 +183,10 @@
 		"gen:anticipated-errors": "bun scripts/gen-anticipated-errors.ts",
 		"gen:anticipated-errors:check": "bun scripts/gen-anticipated-errors.ts --check",
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit"
 	},
 	"dependencies": {
-		"@maple-dev/effect-orm": "1.3.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/primitives": "workspace:*",
 		"@maple/query-model": "workspace:*",
 		"@maple/security-audit": "workspace:*",

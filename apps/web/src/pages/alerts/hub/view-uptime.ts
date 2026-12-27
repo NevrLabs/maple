@@ -38,6 +38,7 @@ export const KIND_FILTERS: ReadonlyArray<{ value: UptimeKindFilter; label: strin
 	{ value: "http", label: "HTTP" },
 	{ value: "tcp", label: "TCP" },
 	{ value: "dns", label: "DNS" },
+	{ value: "multistep", label: "Multi-step" },
 	{ value: "heartbeat", label: "Heartbeat" },
 ]
 
@@ -118,6 +119,7 @@ export const toolbar = (h: H, model: Model, monitors: ReadonlyArray<UptimeMonito
 		trailing: [
 			SearchInput(h, {
 				id: "uptime-filter",
+				shortcutFocus: "search",
 				value: model.model.uptimeQuery,
 				placeholder: "Filter monitors…",
 				ariaLabel: "Filter monitors by name or target",

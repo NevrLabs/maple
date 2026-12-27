@@ -17,6 +17,8 @@ struct IncidentDetail {
 	/// The busiest actionable issue in the window, when none is linked.
 	var topIssue: ErrorIssue?
 	var failingOperations: [BreakdownItem]
+	/// A read behind the likely cause failed, so finding none proves nothing.
+	var isCausePartial: Bool
 	var deliveries: [AlertDelivery]
 	/// Acknowledgements, pages and on-call gaps, oldest first.
 	var events: [AlertIncidentEvent]
@@ -79,7 +81,7 @@ final class IncidentDetailModel {
 		let end = min(closed.addingTimeInterval(10 * 60), Date())
 		let start = max(opened.addingTimeInterval(-30 * 60), end.addingTimeInterval(-3 * 3600))
 		let window = ResolvedTimeWindow(start: snapMinute(start), end: snapMinute(end))
-		let serviceName = Self.serviceName(for: incident, rule: rule)
+		let serviceName = rule?.service(forGroup: incident.groupKey)
 
 		async let signalTask = ruleSignal(incident: incident, rule: rule, window: window)
 		async let deliveriesTask = api.alertDeliveries(incidentId: incident.id, limit: 50)
@@ -90,8 +92,8 @@ final class IncidentDetailModel {
 		}()
 
 		var overview: ServiceOverview?
-		var topIssue: ErrorIssue?
-		var failing: [BreakdownItem] = []
+		var failing: [BreakdownItem]? = []
+		var issues: [ErrorIssue]? = []
 		if let serviceName {
 			async let overviewTask = api.serviceOverview(ServiceOverviewRequest(serviceName: serviceName, window: window))
 			async let breakdownTask = api.traceBreakdown(
@@ -101,18 +103,19 @@ final class IncidentDetailModel {
 				)
 			)
 			// A linked issue already names the cause; only look for one without it.
-			async let issuesTask: [ErrorIssue] = {
+			async let issuesTask: [ErrorIssue]? = {
 				guard incident.errorIssueId == nil else { return [] }
 				let query = IssueQuery(serviceName: serviceName, actionableOnly: true, sort: .lastSeen)
-				return (try? await api.issues(query: query, window: window, limit: 1, cursor: nil).items) ?? []
+				return try? await api.issues(query: query, window: window, limit: 1, cursor: nil).items
 			}()
 			overview = try? await overviewTask
-			failing = (try? await breakdownTask.data) ?? []
-			topIssue = await issuesTask.first
+			failing = try? await breakdownTask.data
+			issues = await issuesTask
 		}
 
 		let deliveries = try? await deliveriesTask
 		let events = try? await eventsTask
+		let linkedIssue = await linkedIssueTask
 
 		return IncidentDetail(
 			incident: incident,
@@ -122,9 +125,11 @@ final class IncidentDetailModel {
 			serviceName: serviceName,
 			environment: rule?.environments.first ?? overview?.service.deploymentEnvironments.first,
 			overview: overview,
-			linkedIssue: await linkedIssueTask,
-			topIssue: topIssue,
-			failingOperations: failing,
+			linkedIssue: linkedIssue,
+			topIssue: issues?.first,
+			failingOperations: failing ?? [],
+			isCausePartial: rule == nil || issues == nil || failing == nil
+				|| (incident.errorIssueId != nil && linkedIssue == nil),
 			deliveries: deliveries ?? [],
 			events: events ?? [],
 			isTimelinePartial: deliveries == nil || events == nil
@@ -154,18 +159,6 @@ final class IncidentDetailModel {
 			return RuleSignal.Point(date: date, value: value, breached: check.status == .breached)
 		}
 		return signal
-	}
-
-	/// A grouped-by-service rule puts the service in the group key; a rule
-	/// scoped to one service names it. Anything broader has no single service.
-	private static func serviceName(for incident: AlertIncident, rule: AlertRule?) -> String? {
-		if let rule, rule.serviceNames.count == 1 { return rule.serviceNames[0] }
-		if let group = incident.groupKey, group != "__total__", let rule,
-			rule.groupBy != nil, rule.serviceNames.isEmpty || rule.serviceNames.contains(group)
-		{
-			return group
-		}
-		return nil
 	}
 
 	private func snapMinute(_ date: Date) -> Date {

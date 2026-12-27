@@ -27,6 +27,7 @@ import type {
 import type { WarehouseQueryServiceApi } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import { chartImageUrl, chartWindow, loadChartSeries } from "./alert-chart-series"
 import { queuedDeliveryEventRow } from "@maple/backend-notifications/alert-delivery-rows"
+import { noteQueuedDestinations } from "./alert-delivery-wakes"
 import { loadEscalationChain } from "./alert-escalation-runs"
 import { signalCarriesDetail } from "@maple/backend-notifications/alert-formatting"
 import { makePersistenceError } from "@maple/backend-notifications/alert-persistence"
@@ -240,11 +241,7 @@ export const makeAlertIncidentNotifications = (options: {
 					value: evaluation.value,
 					detail: signalCarriesDetail(rule.signalType) ? evaluation.reason : null,
 					groupKey: incident.groupKey,
-					groupLabel:
-						incident.groupLabel ??
-						evaluation.anomaly?.groupLabel ??
-						evaluation.groupLabel ??
-						null,
+					groupLabel: incident.groupLabel ?? evaluation.groupLabel ?? null,
 					serviceNames: rule.serviceNames,
 					windowMinutes: rule.windowMinutes,
 					dedupeKey: incident.dedupeKey,
@@ -473,8 +470,7 @@ export const makeAlertIncidentNotifications = (options: {
 				ruleId: rule.id,
 				ruleName: rule.name,
 				groupKey: incident.groupKey,
-				groupLabel:
-					incident.groupLabel ?? evaluation.anomaly?.groupLabel ?? evaluation.groupLabel ?? null,
+				groupLabel: incident.groupLabel ?? evaluation.groupLabel ?? null,
 				signalType: rule.signalType,
 				severity: rule.severity,
 				// Snapshotted with the event: a retry or a late delivery
@@ -687,6 +683,15 @@ export const makeAlertIncidentNotifications = (options: {
 						.onConflictDoNothing(),
 				),
 			{ discard: true },
+		).pipe(
+			Effect.andThen(
+				noteQueuedDestinations(
+					Arr.map(
+						Arr.filter(deliveries, (delivery) => delivery.silenceId === null),
+						(delivery) => delivery.destinationId,
+					),
+				),
+			),
 		)
 
 	/** Queue an incident event's deliveries, then push it to phones. */

@@ -7,7 +7,6 @@ import {
 	GetGithubStatus,
 	GetIssueGrouping,
 	ListIssueAffectedUsers,
-	ListIssueAnomalies,
 	ListIssueEscalations,
 	ListIssueEvents,
 	ListIssueInvestigations,
@@ -30,6 +29,7 @@ import {
 	RefreshIssueGrouping,
 	RetryIssueEvents,
 	RetryIssueGrouping,
+	RetryIssuePullRequests,
 	RetrySimilarIssues,
 	RunIssueWrite,
 	SplitOutFingerprint,
@@ -50,7 +50,6 @@ export const errorIssueQueryLayers = [
 	ListIssuePullRequests.layer,
 	ListIssueVerifications.layer,
 	ListIssueEscalations.layer,
-	ListIssueAnomalies.layer,
 	GetGithubStatus.layer,
 	ListVcsPullRequests.layer,
 	GetIssueGrouping.layer,
@@ -75,6 +74,7 @@ export const errorIssueCommandLayers = [
 	RefreshIssueGrouping.layer,
 	RetryIssueEvents.layer,
 	RetryIssueGrouping.layer,
+	RetryIssuePullRequests.layer,
 	RetrySimilarIssues.layer,
 ] as const
 

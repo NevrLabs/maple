@@ -16,6 +16,7 @@ import { withTenantExecutor } from "../lib/query-warehouse"
 import { CurrentMcpTenant } from "../tenant"
 import { truncate, untrustedText } from "../lib/format"
 import * as P from "../lib/params"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc } from "../lib/tool-doc"
 
 type TranscriptEvent = (typeof GetSessionTranscriptOutput.Type.events)[number]
@@ -58,7 +59,7 @@ const describeFilters = (filters: TranscriptFilters): string => {
 const formatLine = (ev: TranscriptEvent): string => {
 	// `HH:mm:ss.SSS` out of the ISO timestamp.
 	const time = Str.slice(11, 23)(ev.timestamp) || ev.timestamp
-	const trace = ev.traceId ? ` ⟶ ${Str.slice(0, 12)(ev.traceId)}…` : ""
+	const trace = ev.traceId ? ` ⟶ ${ev.traceId}` : ""
 	const detail = (() => {
 		switch (ev.type) {
 			case "navigation":
@@ -182,6 +183,7 @@ export function registerGetSessionTranscriptTool(server: McpToolRegistrar) {
 			}
 			return {
 				title: `Session ${output.sessionId}`,
+				page: dashboardPage(["replays", output.sessionId]),
 				scope: [
 					[
 						"Events",

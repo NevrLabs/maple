@@ -34,7 +34,6 @@ import {
 	Effect,
 	Layer,
 	ManagedRuntime,
-	Match,
 	Option,
 	Redacted,
 	Result,
@@ -61,6 +60,7 @@ import {
 	fileAbandonedReview,
 	type ReviewCheckpoint,
 } from "./review/checkpoint"
+import { makeHuntedTurn, resolveTurnModels } from "./review/hunted-turn"
 import { reviewFailureError } from "./review/failure"
 import { collectProbeEvidence, makeProbeCleanup, stopApprovedProbe, suggestProbe } from "./probe-follow-up"
 import type { ProbeFollowUp } from "./apply-proposal"
@@ -290,8 +290,6 @@ export const runChatSessionTurn = (
 				layerLlm,
 				layerOpenRouterClient,
 				loadLlmSettings,
-				resolveReviewModel,
-				resolveTriageModel,
 				withOrgModelProvider,
 				withOrgOpenRouterKey,
 			},
@@ -318,6 +316,7 @@ export const runChatSessionTurn = (
 			{ OrgOpenRouterKeyService },
 			{ OrgModelProviderService },
 			{ BillingCustomerResolver },
+			{ OrganizationFeatureFlagsService },
 		] = yield* loadModules(() =>
 			Promise.all([
 				import("@maple/backend-errors/InvestigationService"),
@@ -326,6 +325,7 @@ export const runChatSessionTurn = (
 				import("@maple/backend-core/org/OrgOpenRouterKeyService"),
 				import("@maple/backend-core/org/OrgModelProviderService"),
 				import("@maple/backend-core/billing/BillingCustomerResolver"),
+				import("@maple/backend-core/org/OrganizationFeatureFlagsService"),
 			]),
 		)
 
@@ -825,31 +825,25 @@ export const runChatSessionTurn = (
 									sessionId: input.sessionId,
 									turnId: input.messageId,
 								})
-						const model = yield* Match.value(agent.model).pipe(
-							Match.when("triage", () =>
-								Effect.succeed(resolveTriageModel(settings, tags, autonomous)),
-							),
-							Match.when("review", () =>
-								reviews
-									.reviewModel(tenant.orgId)
-									.pipe(
-										Effect.map((chosen) =>
-											resolveReviewModel(
-												settings,
-												tags,
-												chosen,
-												autonomous && agent.autonomousReasoning === true,
-											),
-										),
-									),
-							),
-							Match.exhaustive,
-						)
-						return { runTenant, target, pullRequest, dataSourcesSection, model }
+						const flags = yield* OrganizationFeatureFlagsService
+						const models = yield* resolveTurnModels({
+							agent,
+							autonomous,
+							settings,
+							tags,
+							picked: reviews.reviewModel(tenant.orgId),
+							hunts:
+								prReviewId !== undefined &&
+								autonomous &&
+								Option.isSome(target) &&
+								(yield* flags.flags(tenant.orgId)).reviewBugHunt,
+						})
+						return { runTenant, target, pullRequest, dataSourcesSection, models }
 					}),
 				)
 				if (preflight === undefined) return
-				const { runTenant, target, pullRequest, dataSourcesSection, model } = preflight
+				const { runTenant, target, pullRequest, dataSourcesSection, models } = preflight
+				const hunting = makeHuntedTurn(models)
 
 				// Clone the commit while the model reads the diff, rather than when its first source tool
 				// asks and waits on it. Forked OUTSIDE the preflight connection scope so the background
@@ -946,7 +940,7 @@ export const runChatSessionTurn = (
 					prReviewId !== undefined && autonomous
 						? checkpointedReviewState({
 								kickoff: text,
-								model: model.name,
+								model: () => hunting.model().name,
 								prior: yield* readCheckpoint,
 								save: saveCheckpoint,
 							})
@@ -1060,7 +1054,7 @@ export const runChatSessionTurn = (
 						tenant: runTenant,
 						origin,
 						toolExecutor,
-						model,
+						...hunting.runOptions(),
 						...Option.match(Option.fromUndefinedOr(dataSourcesSection), {
 							onNone: () => undefined,
 							onSome: (dataSourcesSection) => ({ orgContext: dataSourcesSection }),
@@ -1167,21 +1161,41 @@ export const runChatSessionTurn = (
 					return
 				}
 
-				const autonomousTurn = runAutonomousPhases({
-					agent,
-					completion: rowCompletion,
-					text,
-					prior,
-					outcome,
-					holdsTurn,
-					transcript: () => input.session.history(),
-					run,
-					ownKey: ownAccount,
-					onCompactions: (compactions) => {
-						observability.compactions = Num.sum(observability.compactions ?? 0, compactions)
-					},
-					logAnnotations: { sessionId: input.sessionId, messageId: input.messageId },
-				}).pipe(Effect.andThen(closeFeeds))
+				const hunt = Option.flatMap(target, (pullRequest) =>
+					Option.map(Option.fromUndefinedOr(review), (review) => ({
+						executor: toolExecutor,
+						tenant: runTenant,
+						pullRequest,
+						headSha: pullRequest.headSha,
+						review,
+						usage,
+					})),
+				)
+				// Inside the phases, so a turn stopped while it hunts still settles its review.
+				const autonomousTurn = hunting.start(agent, text, hunt).pipe(
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide -- the turn's OpenRouter client is built per turn from its settings
+					Effect.provide(openRouterClient),
+					Effect.flatMap((start) =>
+						runAutonomousPhases({
+							...start,
+							completion: rowCompletion,
+							prior,
+							outcome,
+							holdsTurn,
+							transcript: () => input.session.history(),
+							run,
+							ownKey: ownAccount,
+							onCompactions: (compactions) => {
+								observability.compactions = Num.sum(
+									observability.compactions ?? 0,
+									compactions,
+								)
+							},
+							logAnnotations: { sessionId: input.sessionId, messageId: input.messageId },
+						}),
+					),
+					Effect.andThen(closeFeeds),
+				)
 
 				// A turn that still holds its slot after the phases settles here, once (`runAutonomousTurn`).
 				const settleTurn = withDbBurst(
@@ -1190,7 +1204,7 @@ export const runChatSessionTurn = (
 							yield* fileSavedFindings({
 								outcome,
 								review,
-								modelName: model.name,
+								modelName: hunting.model().name,
 								usage,
 								submit: (request) =>
 									reviews

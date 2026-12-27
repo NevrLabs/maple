@@ -1,6 +1,6 @@
 // The error issue page's behaviour, as the Foldkit page's scene tests held it: its reads, its
 // window and tabs, the chart's zoom, and the rail's writes with their toasts and re-reads.
-import { Component } from "effect/ui"
+import { Component, Query } from "effect/ui"
 import * as Chart from "@maple/views/charts/chart"
 import { Story } from "effect/ui/testing"
 
@@ -10,6 +10,7 @@ import { AppRoute, hrefOf } from "../../route"
 import { describe, expect, it } from "vitest"
 import type { ErrorIssueSearch } from "../../route/search"
 import { Navigate, ShowToast } from "../../app-requests"
+import { ListIssueInvestigations } from "../../queries/error-issue"
 import {
 	CommentOnIssue,
 	EvaluateEscalation,
@@ -38,6 +39,7 @@ import {
 import { issueFixtureProps } from "./fixtures"
 
 import { ErrorIssuePageNoDeps } from "./issue-impl"
+import { transitionOf } from "./issue-writes"
 import { IssueMessage } from "./messages"
 
 type Search = typeof ErrorIssueSearch.Type
@@ -60,7 +62,6 @@ const entered = (search: Search = {}, detail: Readonly<Record<string, unknown>> 
 			.loaded("themeColors", {})
 			.loaded("affectedUsers", AFFECTED_USERS)
 			.loaded("detail", issueDetail(detail))
-			.loaded("anomalies", [])
 		return s
 	})
 
@@ -144,6 +145,25 @@ it("error issue writes", async () => {
 			expect(toasted(s)).toMatchObject({ title: "Moved to In review" })
 			s.resolve(RefreshErrorIssue, Component.noop)
 			expect(s.model.isAttachOpen).toBe(true)
+		}),
+	)
+
+	// a snooze is a "Won't fix" with an end, offered wherever that state is
+	await run(
+		Effect.gen(function* () {
+			const s = yield* entered({}, IN_PROGRESS)
+			s.send(IssueMessage.PickedState({ value: "snooze:7" }))
+			const write = {
+				_tag: "Transition",
+				fromState: "in_progress",
+				toState: "wontfix",
+				snoozeDays: 7,
+			} as const
+			expect(commandArgs(s, RunIssueWrite.key)).toMatchObject({ write })
+			s.resolve(RunIssueWrite, IssueMessage.SucceededIssueWrite({ write, severity: null }))
+			expect(toasted(s)).toMatchObject({ title: "Snoozed for 7 days" })
+			s.resolve(RefreshErrorIssue, Component.noop)
+			expect(transitionOf("wontfix", "snooze:7")).toMatchObject({ toState: "wontfix", snoozeDays: 7 })
 		}),
 	)
 
@@ -284,4 +304,9 @@ it("attach and comment", async () => {
 			expect(argsOf(s, "markdown")).toEqual([])
 		}),
 	)
+})
+
+it("Reload reads the investigations again, not only the issue", () => {
+	const args = { orgId: "org_view", issueId: issueDetail().id }
+	expect(Query.invalidatesEntry(RefreshErrorIssue.make({}), ListIssueInvestigations, args)).toBe(true)
 })

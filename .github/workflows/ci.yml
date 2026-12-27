@@ -31,6 +31,7 @@ jobs:
             ts: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.ts == 'true' }}
             tests: ${{ steps.tests.outputs.matrix }}
             has-tests: ${{ steps.tests.outputs.has-tests }}
+            kit-index: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.kit-index == 'true' }}
             cli: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.cli == 'true' || steps.tests.outputs.cli-affected == 'true' }}
             promql: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.promql == 'true' }}
             archive: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.archive == 'true' }}
@@ -44,7 +45,17 @@ jobs:
             browser-sdk: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.browser-sdk == 'true' }}
             mcp-app: ${{ steps.baseline.outputs.full == 'true' || steps.filter.outputs.mcp-app == 'true' }}
         steps:
+            # A checkout takes under 20s, but about 1 in 3,000 hangs in `git fetch` for 3 to 8 minutes and
+            # can use up the job. So it gets one minute, then one more attempt. Tests are never repeated.
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              id: checkout
+              timeout-minutes: 1
+              continue-on-error: true
+              with:
+                  fetch-depth: ${{ github.event_name == 'push' && 101 || 1 }}
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 3
               with:
                   fetch-depth: ${{ github.event_name == 'push' && 101 || 1 }}
 
@@ -113,6 +124,11 @@ jobs:
                         # Typechecked by `tsrs -p tsconfig.alchemy.json`; ingest's is the one the extglob drops.
                         - 'apps/*/alchemy.run.ts'
                         - 'apps/ingest/package.json'
+                      # Everything gen-ui-kit-index.ts reads. A stale index on main must not fail a PR
+                      # that cannot have caused it. The wildcard covers a new KIT_ROOTS entry too.
+                      kit-index:
+                        - '{apps,packages}/*/src/kit/**'
+                        - 'scripts/gen-ui-kit-index.ts'
                       # Non-workspace files that affect the native local bundle; the workspace
                       # closure of `@maple/cli` + `@maple/local-ui` is computed by `plan-tests.ts`
                       # so backend/db/web edits no longer trigger the 14-minute native job.
@@ -318,7 +334,15 @@ jobs:
             matrix:
                 shard: [quality, effect-lint, typecheck]
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - &checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              id: checkout
+              timeout-minutes: 1
+              continue-on-error: true
+            - &checkout-again
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 3
 
             - uses: ./.github/actions/setup
 
@@ -365,7 +389,7 @@ jobs:
 
                   # packages/views/src/kit/INDEX.md is how agents find a kit component before building one.
                   - name: Validate the dashboard kit index
-                    if: ${{ matrix.shard == 'quality' }}
+                    if: ${{ matrix.shard == 'quality' && needs.changes.outputs.kit-index == 'true' }}
                     run: bun run ui:index:check
 
                   # Class strings copied across 3+ page files belong in the kit; the count only shrinks.
@@ -429,10 +453,6 @@ jobs:
               if: ${{ matrix.shard == 'quality' }}
               run: bun test scripts/effect-audit.test.ts
 
-            - name: Enforce Effect architecture scores and write attribution
-              if: ${{ matrix.shard == 'quality' }}
-              run: bun run audit:effect --score --check
-
             # Type-aware lint resolves the dist/ exports of these three; without their
             # declarations Effect channels silently degrade to `any`.
             - name: Build workspace libraries for type-aware Effect lint
@@ -445,6 +465,11 @@ jobs:
             - name: Lint TypeScript and Effect code
               if: ${{ matrix.shard == 'effect-lint' }}
               run: bun run lint
+
+            # Reads sources only. Here because this shard finishes about two minutes before quality.
+            - name: Enforce Effect architecture scores and write attribution
+              if: ${{ matrix.shard == 'effect-lint' }}
+              run: bun run audit:effect --score --check
 
             - name: Typecheck apps, packages, libraries and examples
               if: ${{ matrix.shard == 'typecheck' }}
@@ -463,7 +488,8 @@ jobs:
             fail-fast: false
             matrix: ${{ fromJSON(needs.changes.outputs.tests) }}
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
@@ -542,7 +568,8 @@ jobs:
                     --health-timeout 5s
                     --health-retries 20
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
@@ -565,7 +592,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
 
@@ -609,7 +637,8 @@ jobs:
                     --health-timeout 5s
                     --health-retries 20
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
@@ -687,7 +716,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
@@ -721,7 +751,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:
@@ -744,17 +775,23 @@ jobs:
                   src/runtime/query-metamorphic.effect-oracle.chdb.e2e.test.ts
 
     local-checkpoint-native:
-        name: Local checkpoint native
+        name: Local checkpoint native (${{ matrix.leg }})
         needs: changes
         if: ${{ needs.changes.outputs.cli == 'true' }}
         runs-on: ubuntu-latest
         timeout-minutes: 20
+        # Each leg fills the 4 vCPUs by itself. The bundle rebuild costs a leg about 8s.
+        strategy:
+            fail-fast: false
+            matrix:
+                leg: ${{ fromJSON(needs.changes.outputs.promql == 'true' && '["probes","chdb","promql"]' || '["probes","chdb"]') }}
         steps:
             # Probes bind fixed ports in 452xx-454xx, inside the default ephemeral range.
             - name: Keep ephemeral ports off the probe ports
               run: sudo sysctl -w net.ipv4.ip_local_port_range="50000 65000"
 
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
 
@@ -767,6 +804,7 @@ jobs:
             # process per file (chDB is process-global), run 4-wide across the 4-vCPU runner;
             # every file creates its own `mkdtempSync` data directory and binds no fixed ports.
             - name: Run chDB-backed CLI tests
+              if: ${{ matrix.leg == 'chdb' }}
               timeout-minutes: 8
               working-directory: apps/cli
               env:
@@ -774,35 +812,18 @@ jobs:
                   MAPLE_REQUIRE_LIBCHDB: "1"
                   MAPLE_TELEMETRY: off
               run: |
-                  files=(
-                    tenant-isolation scoped-delete ai-evaluations local-service-map-rollup
-                    checkpoint-merge-freeze local-store-traces-rekey local-query-guard
-                    local-query-guard.fuzz raw-sql-gate-reference funnel-scenarios retention-scenarios list-services-namespace
-                    person-properties users-identity user-analytics histogram-metrics
-                    exponential-histogram-metrics metric-distribution-exemplars metric-declared-units stale-metric-points
-                    release-verification profile-sample-types audit-trail-action-family
-                    profile-hotspots service-usage-profiles search-traces-filters trace-filters search-traces-any-span
-                    cloud-resources traces-numeric-aggregation search-console-reads
-                    ingest-rule-preview service-identity cost-service-links alert-preset-population
-                    span-metrics-rate-rollup local-log-explorer trace-facets-rollup-retention
-                    local-store-trace-index-retention self-managed-retention-sorting-key
-                    infra-metrics-hourly logs-attribute-group-by span-detail-fields span-log-fidelity
-                    trace-span-signals cookieless-visits trace-index-reads probe-delivery
-                    metric-catalog-unit metric-catalog-rollups
-                    errors-spanless-readers
-                    dependency-edges
-                    local-store-dependency-edges
-                    service-dependencies
-                  )
+                  # Built from the files, so a new suite cannot be left out. The promql leg runs the two excluded.
+                  files=$(grep -l describeWithChdb test/*.test.ts \
+                    --exclude=promql-engine.test.ts --exclude=promql-source.test.ts)
                   log_dir="$RUNNER_TEMP/chdb-cli-logs"
                   mkdir -p "$log_dir"
-                  printf '%s\n' "${files[@]}" | xargs -P 4 -I {} bash -c '
+                  printf '%s\n' "$files" | xargs -P 4 -I {} bash -c '
                     file="$1"
-                    log="$2/$file.log"
-                    if bun test --timeout 30000 "test/$file.test.ts" >"$log" 2>&1; then
-                      echo "PASS test/$file.test.ts"
+                    log="$2/$(basename "$file" .test.ts).log"
+                    if bun test --timeout 30000 "$file" >"$log" 2>&1; then
+                      echo "PASS $file"
                     else
-                      echo "::error::FAIL test/$file.test.ts"
+                      echo "::error::FAIL $file"
                       cat "$log"
                       exit 1
                     fi
@@ -810,9 +831,9 @@ jobs:
 
             # The PromQL reference suite runs every corpus query on chDB in five grids, with and without
             # pushdown (~6 minutes single-process). Shard `promql-engine` 4-wide alongside `promql-source`
-            # on the 4-vCPU runner, and skip when no PromQL/query-engine/local-server path changed.
+            # on the 4-vCPU runner. The leg exists only when a PromQL/query-engine/local-server path changed.
             - name: Run PromQL chDB suites
-              if: ${{ needs.changes.outputs.promql == 'true' }}
+              if: ${{ matrix.leg == 'promql' }}
               timeout-minutes: 8
               working-directory: apps/cli
               env:
@@ -850,6 +871,7 @@ jobs:
             # induce failures on purpose; MAPLE_TELEMETRY keeps them out of prod errors.
             - parallel:
                   - name: Run repeated checkpoint restore and fresh-process reopen smoke
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 4
                     env:
                         KEEP_ROOT: "1"
@@ -861,6 +883,7 @@ jobs:
 
                   # A fresh store that accumulates telemetry and then dies to SIGKILL.
                   - name: Run native checkpoint refresh and crash-recovery probe
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 5
                     env:
                         KEEP_ROOT: "1"
@@ -871,6 +894,7 @@ jobs:
                         apps/cli/test/native-checkpoint-refresh-probe.sh "$GITHUB_WORKSPACE/dist"
 
                   - name: Run native external projector module probe
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 4
                     env:
                         KEEP_ROOT: "1"
@@ -882,6 +906,7 @@ jobs:
 
                   # The migration itself can take 300s. Allow time for setup, reopen and verification.
                   - name: Run native local-store migration and reopen probe
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 7
                     env:
                         KEEP_ROOT: "1"
@@ -893,6 +918,7 @@ jobs:
 
                   # Ingest key, access token, sign-in and the CLI against a server off loopback.
                   - name: Run native remote auth smoke
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 3
                     env:
                         KEEP_ROOT: "1"
@@ -904,6 +930,7 @@ jobs:
 
                   # The self-hosted image around this bundle: secrets, a root-owned volume, restart.
                   - name: Build and smoke the self-hosted image
+                    if: ${{ matrix.leg == 'probes' }}
                     timeout-minutes: 5
                     run: |
                         mkdir -p "$RUNNER_TEMP/image-bundles/linux-amd64"
@@ -916,7 +943,7 @@ jobs:
               if: ${{ failure() || cancelled() }}
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
-                  name: native-checkpoint-failure-${{ github.run_id }}
+                  name: native-checkpoint-failure-${{ matrix.leg }}-${{ github.run_id }}
                   path: |
                       ${{ runner.temp }}/maple-native-checkpoint
                       ${{ runner.temp }}/maple-native-cp-refresh
@@ -953,7 +980,8 @@ jobs:
             - name: Keep ephemeral ports off the probe ports
               run: sudo sysctl -w net.ipv4.ip_local_port_range="50000 65000"
 
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
 
@@ -1019,6 +1047,14 @@ jobs:
                 working-directory: apps/ingest
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              id: checkout
+              timeout-minutes: 1
+              continue-on-error: true
+              with:
+                  persist-credentials: false
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 3
               with:
                   persist-credentials: false
 
@@ -1058,6 +1094,14 @@ jobs:
                 working-directory: packages/otel-collector-maple-exporter
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              id: checkout
+              timeout-minutes: 1
+              continue-on-error: true
+              with:
+                  persist-credentials: false
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+              if: steps.checkout.outcome == 'failure'
+              timeout-minutes: 3
               with:
                   persist-credentials: false
 
@@ -1091,7 +1135,8 @@ jobs:
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+            - *checkout
+            - *checkout-again
 
             - uses: ./.github/actions/setup
               with:

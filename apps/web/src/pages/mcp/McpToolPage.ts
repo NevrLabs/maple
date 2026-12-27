@@ -1,4 +1,5 @@
 /** `/mcp-servers/$service/tools/$tool`: one MCP tool. One instance across tools; route changes arrive as props. */
+import { formatWarehouseDateTime } from "@maple/query-client"
 import { Component, UiSchema, type View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import * as Chart from "@maple/views/charts/chart"
@@ -60,8 +61,6 @@ export const McpToolMessage = UiSchema.TaggedEnum({
 	ClickedCalls: { value: Schema.String, index: Schema.Number },
 	ArrowedCalls: { index: Schema.Number },
 	CompletedFocusToggle: {},
-	ClickedOpenErrorGroup: { errorType: Schema.String },
-	ClickedOpenTrace: { traceId: Schema.String },
 	GotChartMessage: { chartId: Schema.String, message: Chart.Message },
 })
 export type McpToolMessage = typeof McpToolMessage.Type
@@ -178,20 +177,6 @@ export const McpToolPageNoDeps = McpToolDef.make({
 				focusToggleGroupItem("Calls", index, McpToolMessage.CompletedFocusToggle()),
 			),
 		CompletedFocusToggle: ($) => $.model,
-		ClickedOpenErrorGroup: ($, { errorType }) =>
-			$.run(
-				Navigate.make({
-					url: tracesHref({
-						service: $.props.service,
-						tool: $.props.tool,
-						errorType,
-						search: $.props.search,
-					}),
-					isReplace: false,
-				}),
-			),
-		ClickedOpenTrace: ($, { traceId }) =>
-			$.run(Navigate.make({ url: hrefOf(AppRoute.Trace({ traceId, search: {} })), isReplace: false })),
 		GotChartMessage: ($, { chartId, message }) =>
 			$.evolve({
 				charts: Record.set(
@@ -271,9 +256,13 @@ export const McpToolPageNoDeps = McpToolDef.make({
 									onClick: (value, index) => McpToolMessage.ClickedCalls({ value, index }),
 									onArrow: (index) => McpToolMessage.ArrowedCalls({ index }),
 								}),
-								onOpenGroup: (errorType) =>
-									McpToolMessage.ClickedOpenErrorGroup({ errorType }),
-								onOpenTrace: (traceId) => McpToolMessage.ClickedOpenTrace({ traceId }),
+								traceHref: (traceId, timeMs) =>
+									hrefOf(
+										AppRoute.Trace({
+											traceId,
+											search: { t: formatWarehouseDateTime(timeMs) },
+										}),
+									),
 								tracesHref: (target) => tracesHref({ service, tool, search, ...target }),
 								nowMs,
 							}),

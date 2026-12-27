@@ -69,7 +69,7 @@ export const DiagnoseServiceOutput = Schema.Struct({
 					namespace: Schema.String,
 					cluster: Schema.optionalKey(Schema.String),
 					podCount: Schema.Number,
-					/** Average CPU / memory against the pods' limits, 0..1. Absent when no limit is set. */
+					/** Average CPU / memory against the pods' limits, 0..1. Absent when no limit is set or no pod was seen. */
 					cpu: Schema.optionalKey(Schema.Number),
 					memory: Schema.optionalKey(Schema.Number),
 				}),
@@ -94,6 +94,8 @@ export const GetServiceTopOperationsOutput = Schema.Struct({
 	environment: Schema.optionalKey(Schema.String),
 	metric: Schema.String,
 	total: Schema.Number,
+	/** The service has more operations than `limit` returned. */
+	hasMore: Schema.optionalKey(Schema.Boolean),
 	operations: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.Number })),
 })
 

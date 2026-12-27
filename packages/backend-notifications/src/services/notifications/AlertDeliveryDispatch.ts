@@ -10,6 +10,7 @@
 import { DateTime, Number as Num, Option, pipe, Array as Arr, String as Str } from "effect"
 import { replaceWith } from "@maple/strings"
 import type { AlertDestinationType, AlertEventType } from "@maple/domain/http"
+import type { AlertCard } from "./delivery/alert-card"
 import type { DispatchContext } from "./delivery/context"
 import { isResolutionNote } from "./delivery/resolution-notes"
 import {
@@ -134,7 +135,49 @@ const discordFooterText = (context: Pick<DispatchContext, "sparkline">, productN
 		? `${alertsSignatureOf(productName)}  ·  ${context.sparkline}`
 		: alertsSignatureOf(productName)
 
-export const buildDiscordEmbeds = (context: DispatchContext, linkUrl: string, productName = "Maple") => [
+/** The links that fit in `max` characters: cutting one short would break it. */
+const linksWithin = (max: number, links: AlertCard["links"]): string =>
+	Arr.reduce(links, "", (text, link) => {
+		const next = `${text === "" ? "" : `${text} · `}[${link.label}](${link.url})`
+		return next.length > max ? text : next
+	})
+
+/** A sender-worded card in a webhook's embed: no buttons there, so its links are text. */
+const buildDiscordCardEmbeds = (
+	card: AlertCard,
+	context: DispatchContext,
+	linkUrl: string,
+	productName: string,
+) => [
+	{
+		title: truncate(card.title, 256),
+		url: linkUrl,
+		color: discordEmbedColor(context.eventType, context.severity),
+		description: truncate(card.summary, 4096),
+		fields: [
+			...Arr.map(card.fields, (field) => ({
+				name: field.label,
+				value: truncate(field.value, 1024),
+				inline: field.wide !== true,
+			})),
+			{
+				name: "Links",
+				value: linksWithin(1024, [{ label: `Open in ${productName}`, url: linkUrl }, ...card.links]),
+				inline: false,
+			},
+		],
+		...discordImage({ chartUrl: card.imageUrl }),
+		footer: { text: discordFooterText(context, productName) },
+		timestamp: DateTime.formatIso(DateTime.makeUnsafe(card.atMs)),
+	},
+]
+
+export const buildDiscordEmbeds = (context: DispatchContext, linkUrl: string, productName = "Maple") =>
+	context.card == null
+		? buildDiscordFactEmbeds(context, linkUrl, productName)
+		: buildDiscordCardEmbeds(context.card, context, linkUrl, productName)
+
+const buildDiscordFactEmbeds = (context: DispatchContext, linkUrl: string, productName: string) => [
 	{
 		title: `${eventTypeEmoji(context.eventType)} ${formatAlertHeadline(context)}`,
 		url: linkUrl,
@@ -181,19 +224,6 @@ const TELEGRAM_ENTITY_RE = /^&(?:#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]*);/
 
 const isHighSurrogate = Num.between({ minimum: 0xd800, maximum: 0xdbff })
 const isLowSurrogate = Num.between({ minimum: 0xdc00, maximum: 0xdfff })
-
-/** Plain-text truncation that never splits a UTF-16 surrogate pair. */
-const truncatePlainForTelegram = (value: string, maxLength: number): string => {
-	if (value.length <= maxLength) return value
-	if (maxLength <= 0) return ""
-	if (maxLength === 1) return "…"
-	let cut = Num.decrement(maxLength)
-	const prevCode = Str.charCodeAt(Num.decrement(cut))(value)
-	if (cut > 0 && Option.isSome(prevCode) && isHighSurrogate(prevCode.value)) {
-		cut = Num.decrement(cut)
-	}
-	return `${Str.slice(0, cut)(value)}…`
-}
 
 /**
  * HTML-aware safety cap for Telegram's `parse_mode: "HTML"`.
@@ -308,14 +338,14 @@ const fitRawToTelegramHtmlBudget = (
 	let hi = raw.length
 	while (lo < hi) {
 		const mid = Math.ceil(Num.divideUnsafe(Num.sum(lo, hi), 2))
-		const candidate = render(truncatePlainForTelegram(raw, mid))
+		const candidate = render(truncate(raw, mid))
 		if (candidate.length <= budget) {
 			lo = mid
 		} else {
 			hi = Num.decrement(mid)
 		}
 	}
-	const fitted = render(truncatePlainForTelegram(raw, lo))
+	const fitted = render(truncate(raw, lo))
 	return fitted.length <= budget ? fitted : truncateTelegramHtml(fitted, budget)
 }
 

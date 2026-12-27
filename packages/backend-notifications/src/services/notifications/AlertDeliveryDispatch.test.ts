@@ -32,6 +32,8 @@ import {
 	formatAlertHeadline,
 	formatObservedSummary,
 	formatRuleWindow,
+	formatSignalMetric,
+	truncate,
 	type TemplateRenderContext,
 } from "./alert-formatting"
 import { resolveSignalDisplay } from "./alert-signal-display"
@@ -257,6 +259,22 @@ describe("buildSummaryLine", () => {
 			// Email and Discord have no summary line: their "Observed" row says it.
 			assert.deepStrictEqual(Arr.map(resolves, formatObservedSummary), notes)
 		}
+		{
+			// a recovered value is not claimed to breach, and a small rate keeps its digits
+			const rate = {
+				signalType: "error_rate",
+				comparator: "gt",
+				thresholdUpper: null,
+				detail: null,
+			} as const
+			const observed = (eventType: "trigger" | "resolve", value: number, threshold: number) =>
+				formatObservedSummary({ ...rate, eventType, value, threshold })
+			assert.strictEqual(observed("trigger", 0.052, 0.05), "5.2% > 5%")
+			assert.strictEqual(observed("resolve", 0.012, 0.05), "1.2% (threshold > 5%)")
+			assert.strictEqual(observed("trigger", 0.0004, 0.0002), "0.04% > 0.02%")
+			assert.strictEqual(observed("trigger", 0.00004, 0.00002), "0.0040% > 0.0020%")
+			assert.strictEqual(observed("trigger", 2e-9, 1e-9), "0.00000020% > 0.00000010%")
+		}
 	})
 })
 
@@ -284,6 +302,11 @@ describe("uptime certificate notifications", () => {
 		assert.strictEqual(
 			formatAlertHeadline({ ...certificateContext, eventType: "resolve", value: 0 }),
 			"Checkout health: certificate renewed",
+		)
+		// Resolved by hand or by a config change: nothing measured, so nothing was renewed.
+		assert.strictEqual(
+			formatAlertHeadline({ ...certificateContext, eventType: "resolve", value: null }),
+			"Checkout health: Resolved",
 		)
 		// The monitor's own group still reads as an outage.
 		assert.strictEqual(
@@ -1023,6 +1046,18 @@ describe("dispatchDelivery", () => {
 		assertValidTelegramHtml(templated)
 		assert.include(templated, "Incident <code>inc_telegram_tpl_1</code>")
 		assert.include(templated, "<code>▁▂▃▄▅▆▇█</code>")
+	})
+
+	it("a throughput rule reads as requests in its window, never as a rate", () => {
+		const display = resolveSignalDisplay({ signalType: "throughput" })
+		assert.strictEqual(formatSignalMetric(1200, display), "1,200")
+	})
+
+	it("truncate: never leaves half an emoji at the cut", () => {
+		assert.strictEqual(truncate("ab🔥cd", 4), "ab…")
+		assert.strictEqual(truncate("ab🔥cd", 5), "ab🔥…")
+		assert.strictEqual(truncate("ab🔥", 4), "ab🔥")
+		assert.strictEqual(truncate("abc", 0), "")
 	})
 
 	it("truncateTelegramHtml: keeps tags balanced and entities intact across adversarial cut boundaries", () => {

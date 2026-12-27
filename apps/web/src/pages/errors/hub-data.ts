@@ -86,7 +86,11 @@ export const VOLUME_RANK_LIMIT = 500
 export const RANK_LOOKUP_LIMIT = 100
 export const INVESTIGATIONS_LIMIT = 100
 
-export const viewOf = (search: Search): HubView => hubViewOf(search.view)
+/** Regressed issues are open ones, so a link that asks for them on the Closed list reads as Open. */
+export const viewOf = (search: Search): HubView => {
+	const view = hubViewOf(search.view)
+	return view === "closed" && search.regressed === true ? "open" : view
+}
 export const sortOf = (search: Search): HubSort => search.sort ?? DEFAULT_HUB_SORT
 export const severityOf = (search: Search): SeverityFilter => search.severity ?? DEFAULT_SEVERITY_FILTER
 
@@ -143,18 +147,19 @@ export const busiestArgsOf = (orgId: string, search: Search, window: TimeWindow)
 })
 
 /**
- * Looks ranked fingerprints up busiest first until a page of issues matches. The warehouse cannot
+ * Looks ranked fingerprints up busiest first until `wanted` issues match, a page by default. The warehouse cannot
  * apply the list's severity, state or search, so the busiest may all be filtered out.
  */
 export const busiestMatches = <E, R>(
 	ranking: ReadonlyArray<RankedFingerprint>,
 	lookUp: (hashes: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<V2ErrorIssue>, E, R>,
+	wanted = PAGE_LIMIT,
 ): Effect.Effect<ReadonlyArray<V2ErrorIssue>, E, R> =>
 	Effect.reduce(
 		Arr.chunksOf(ranking, RANK_LOOKUP_LIMIT),
 		(): ReadonlyArray<V2ErrorIssue> => [],
 		(found, chunk) =>
-			found.length >= PAGE_LIMIT
+			found.length >= wanted
 				? Effect.succeed(found)
 				: Effect.map(lookUp(Arr.map(chunk, (row) => row.fingerprintHash)), (issues) =>
 						Arr.dedupeWith([...found, ...issues], (a, b) => a.id === b.id),

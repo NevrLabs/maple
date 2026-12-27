@@ -26,6 +26,7 @@ import { countryFlag, countryName } from "../../analytics/model/labels"
 import { AppRoute, hrefOf } from "../../../route"
 import { browserIconFor, deviceIconFor } from "../../../kit/SessionMarks"
 import { recordedMarker, visitorHistory } from "../recording/replay-window"
+import { durationOf } from "./derive"
 import type { ReplayDetailMessage as Message } from "./messages"
 import type { ReplayDetail } from "./model"
 
@@ -99,7 +100,7 @@ const legend = (h: H, swatch: string, label: string, text: string) =>
 	)
 
 const summary = (h: H, session: ReplayDetail) => {
-	const total = session.durationMs
+	const total = durationOf(session)
 	const active = session.activeTimeMs
 	const idle = session.idleTimeMs
 	const share =
@@ -398,7 +399,7 @@ const context = (h: H, model: SessionView, session: ReplayDetail) => {
 						HStack(h, { gap: "1.5", align: "center", as: "span", className: "text-xs" }).children(
 							StatusDot(h, { tone: recorded ? "ok" : "neutral" }),
 							Typography(h, { tone: recorded ? "foreground" : "muted" }).children(
-								recorded ? "Complete" : "Not recorded",
+								recorded ? "Recorded" : "Not recorded",
 							),
 						),
 					]),

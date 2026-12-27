@@ -8,7 +8,7 @@
 	},
 	"scripts": {
 		"test": "vitest run",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit"
 	},
 	"dependencies": {
 		"@lezer/common": "1.5.7",
@@ -20,7 +20,6 @@
 	"devDependencies": {
 		"@maple/oracle": "workspace:*",
 		"@types/node": "catalog:tooling",
-		"esbuild": "^0.28.0",
 		"typescript": "catalog:tooling",
 		"vite": "catalog:",
 		"vitest": "catalog:"

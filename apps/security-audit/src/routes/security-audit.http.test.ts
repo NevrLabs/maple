@@ -14,7 +14,7 @@ import {
 } from "@maple/domain/organization-feature-flags"
 import { aiCreditsUsd } from "@maple/domain/billing"
 import { OrgId, RoleName, UserId } from "@maple/primitives"
-import type { SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
+import { DEFAULT_AUDIT_MODELS, type SecurityAuditWorkflowPayload } from "@maple/domain/security-audit"
 import type { EstimatedSeverity, Finding } from "@maple/security-audit"
 import { ApiErrorBoundaryLive } from "@maple/backend-platform/http/error-boundary"
 import {
@@ -32,6 +32,10 @@ import { AiCredits, AiCreditsExhausted } from "@maple/backend-core/billing/AiCre
 		OrgModelProviderService,
 		type ResolvedModelProvider,
 	} from "@maple/backend-core/org/OrgModelProviderService"
+import {
+	OrgModelProviderService,
+	type ResolvedModelProvider,
+} from "@maple/backend-core/org/OrgModelProviderService"
 import { SecurityAuditRepositorySize } from "@maple/backend-security/security-audit/SecurityAuditRepositorySize"
 import { SecurityAuditStore } from "@maple/backend-security/security-audit/SecurityAuditStore"
 import { SecurityAuditAccess } from "@maple/backend-security/security-audit/SecurityAuditAccess"
@@ -117,6 +121,7 @@ const makeHarness = (
 	const db = freshDb()
 	const started: Array<SecurityAuditWorkflowPayload> = []
 	const cancelled: Array<string> = []
+	const ended = new Set<string>()
 	const starter = Layer.succeed(SecurityAuditWorkflowStarter, {
 		create: (payload) =>
 			options.startFails === true
@@ -130,6 +135,7 @@ const makeHarness = (
 				: Effect.sync(() => {
 						cancelled.push(runId)
 					}),
+		hasEnded: (runId) => Effect.sync(() => ended.has(runId)),
 	})
 	const auditLog = makeMemoryAuditLog()
 	const storeLayer = SecurityAuditStore.layer.pipe(Layer.provide(db.layer))
@@ -156,22 +162,19 @@ const makeHarness = (
 				starter,
 				Layer.succeed(AuditLogService, auditLog),
 				options.noCredits !== undefined
-					? Layer.succeed(AiCredits, {
-							// As the credits do: an org with its own model credential is not asked.
-							ensure: (_orgId, own) =>
-								own?.ownKey === true
-									? Effect.void
-									: Effect.fail(
-											new AiCreditsExhausted({
-												message: NO_CREDITS,
-												reason:
-													options.noCredits?.resetsAt == null
-														? "no_credits"
-														: "used_up",
-												resetsAt: options.noCredits?.resetsAt ?? null,
-											}),
-										),
-						})
+					? Layer.succeed(
+							AiCredits,
+							aiCreditsFrom(() =>
+								Effect.fail(
+									new AiCreditsExhausted({
+										message: NO_CREDITS,
+										reason:
+											options.noCredits?.resetsAt == null ? "no_credits" : "used_up",
+										resetsAt: options.noCredits?.resetsAt ?? null,
+									}),
+								),
+							),
+						)
 					: AiCredits.unmetered,
 				// The route reads this clock, so spend windows in the tests follow it.
 				Layer.succeed(Clock.Clock, fixedClock(NOW)),
@@ -240,7 +243,7 @@ const makeHarness = (
 
 	const sql = (statement: string, params: Array<unknown> = []) => executeSql(db, statement, params)
 
-	return { call, dispose, started, cancelled, withStore, count, sql, auditLog }
+	return { call, dispose, started, cancelled, ended, withStore, count, sql, auditLog }
 }
 
 const confirmed = (fingerprint: string): Finding => ({
@@ -447,7 +450,7 @@ it("/api/security-audit targets", async () => {
 		try {
 			// The org's default verifier is Claude Sonnet, so hunting on it too is refused.
 			const same = await harness.call("POST", "/targets", {
-				body: { ...TARGET, discoveryModel: "anthropic/claude-sonnet-5.5" },
+				body: { ...TARGET, discoveryModel: "anthropic/claude-sonnet-5.6" },
 			})
 			const own = await harness.call("POST", "/targets", {
 				body: { ...TARGET, discoveryModel: "anthropic/claude-haiku-5.5" },
@@ -456,7 +459,7 @@ it("/api/security-audit targets", async () => {
 			expect([same.status, same.body._tag, same.body.model]).toEqual([
 				400,
 				tag("SecurityAuditSameModelsError"),
-				"anthropic/claude-sonnet-5.5",
+				"anthropic/claude-sonnet-5.6",
 			])
 			expect([own.status, own.body.discoveryModel, own.body.validationModel]).toEqual([
 				200,
@@ -619,7 +622,7 @@ describe("/api/security-audit runs", () => {
 			])
 			const defaults = {
 				discovery: "deepseek/deepseek-v4.1-flash-1214:nitro",
-				validation: "anthropic/claude-sonnet-5.5",
+				validation: "anthropic/claude-sonnet-5.6",
 			}
 			expect(
 				Arr.map(harness.started, (p) => [
@@ -717,7 +720,7 @@ describe("/api/security-audit runs", () => {
 						body: {
 							monthlySpendLimitUsd,
 							discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
-							validationModel: "anthropic/claude-sonnet-5.5",
+							validationModel: "anthropic/claude-sonnet-5.6",
 						},
 					})
 				await limitOf(10)
@@ -1147,6 +1150,109 @@ describe("/api/security-audit run units", () => {
 	})
 })
 
+describe("/api/security-audit runs that could not finish", () => {
+	it("refuses to start an audit the money left cannot finish, counting what a running one keeps", async () => {
+		const harness = makeHarness()
+		try {
+			const target = await harness.call("POST", "/targets", { body: TARGET })
+			const other = await harness.call("POST", "/targets", { body: { ...TARGET, branch: "release" } })
+			const limitOf = (monthlySpendLimitUsd: number) =>
+				harness.call("PUT", "/settings", {
+					body: {
+						monthlySpendLimitUsd,
+						discoveryModel: DEFAULT_AUDIT_MODELS.us.discovery,
+						validationModel: DEFAULT_AUDIT_MODELS.us.validation,
+					},
+				})
+			const start = (id: string) => harness.call("POST", `/targets/${id}/runs`, { body: {} })
+			await limitOf(3)
+			const tooLittle = await start(target.body.id)
+			await limitOf(12)
+			const enough = await start(target.body.id)
+			// The running audit keeps $8 of the $12 for its own checks.
+			await harness.sql(`UPDATE security_audit_runs SET reserved_usd = 8`)
+			const besideIt = await start(other.body.id)
+			expect([tooLittle.status, enough.status, besideIt.status]).toEqual([402, 200, 402])
+			expect(tooLittle.body._tag).toBe(tag("SecurityAuditSpendLimitReachedError"))
+			expect(tooLittle.body.message).toContain("$3.00 of the $3 monthly limit is left")
+			expect(besideIt.body.message).toContain("after what the audits already running still need")
+			// A refused start leaves no run behind.
+			expect([await harness.count("security_audit_runs"), harness.started.length]).toEqual([1, 1])
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("settles a run whose workflow died, so the next one starts and carries it on", async () => {
+		const harness = makeHarness()
+		try {
+			const target = await harness.call("POST", "/targets", { body: TARGET })
+			const start = () => harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
+			const dead = await start()
+			harness.ended.add(dead.body.id)
+			// Its row is written before its instance exists: a fresh one is starting, not dead.
+			const tooSoon = await start()
+			await harness.sql(`UPDATE security_audit_runs SET started_at = started_at - interval '1 hour'`)
+			const next = await start()
+			const settled = await harness.call("GET", `/runs/${dead.body.id}`)
+			expect([tooSoon.status, next.status, settled.body.status]).toEqual([409, 200, "failed"])
+			expect(settled.body.error).toContain("stopped before it finished")
+			// One that died on another repository is settled too, so it keeps no money from this org.
+			const other = await harness.call("POST", "/targets", { body: { ...TARGET, branch: "release" } })
+			harness.ended.add(next.body.id)
+			await harness.sql(
+				`UPDATE security_audit_runs SET reserved_usd = 1000, started_at = started_at - interval '1 hour'`,
+			)
+			const beside = await harness.call("POST", `/targets/${other.body.id}/runs`, { body: {} })
+			const elsewhere = await harness.call("GET", `/runs/${next.body.id}`)
+			expect([beside.status, elsewhere.body.status]).toEqual([200, "failed"])
+		} finally {
+			await harness.dispose()
+		}
+	})
+
+	it("shows a running audit's spend, agents at work and kept money before it settles", async () => {
+		const harness = makeHarness()
+		try {
+			const target = await harness.call("POST", "/targets", { body: TARGET })
+			const run = await harness.call("POST", `/targets/${target.body.id}/runs`, { body: {} })
+			const spend = {
+				since: 0,
+				limitUsd: 1_000,
+				creditsLeftUsd: null,
+				sandboxFeeUsd: 0,
+				role: "hunter" as const,
+				keep: { "candidate-verifier": 2 },
+				expectedUsd: expectedAgentUsd(DEFAULT_AUDIT_MODELS.us),
+			}
+			await harness.withStore((store) =>
+				Effect.gen(function* () {
+					const org = store.forOrg(ORG_A)
+					yield* org.reserveOrgInvocation(run.body.id, "hunter-w1-1", spend)
+					yield* org.recordAgentCost(run.body.id, "hunter-w1-1", 0.5)
+					yield* org.reserveOrgInvocation(run.body.id, "hunter-w1-2", spend)
+				}),
+			)
+			const [detail, list] = await Promise.all([
+				harness.call("GET", `/runs/${run.body.id}`),
+				harness.call("GET", "/runs"),
+			])
+			expect(detail.body).toMatchObject({
+				invocationsSpent: 2,
+				costUsd: aiCreditsUsd(0.5),
+				activity: { activeAgents: [{ agentId: "hunter-w1-2", role: "hunter" }] },
+			})
+			expect(detail.body.activity.reservedUsd).toBeGreaterThan(1)
+			expect(list.body.runs[0].activity).toEqual(detail.body.activity)
+			await harness.call("POST", `/runs/${run.body.id}/cancel`)
+			const after = await harness.call("GET", `/runs/${run.body.id}`)
+			expect(after.body.activity).toBeUndefined()
+		} finally {
+			await harness.dispose()
+		}
+	})
+})
+
 describe("/api/security-audit cancellation of an unsettled run", () => {
 	it("cancels a run the engine already marked complete before settle, and reports its spend", async () => {
 		const harness = makeHarness()
@@ -1159,7 +1265,10 @@ describe("/api/security-audit cancellation of an unsettled run", () => {
 					.reserveOrgInvocation(run.body.id, "hunter-1", {
 						since: 0,
 						limitUsd: 1_000,
+						creditsLeftUsd: null,
 						sandboxFeeUsd: 0,
+						role: "hunter",
+						expectedUsd: expectedAgentUsd(DEFAULT_AUDIT_MODELS.us),
 					})
 					.pipe(
 						Effect.andThen(
@@ -1267,7 +1376,7 @@ describe("/api/security-audit settings", () => {
 				since: Date.UTC(2026, 9, 1),
 				resetsAt: Date.UTC(2026, 10, 1),
 				discoveryModel: "deepseek/deepseek-v4.1-flash-1214:nitro",
-				validationModel: "anthropic/claude-sonnet-5.5",
+				validationModel: "anthropic/claude-sonnet-5.6",
 			})
 			expect([asMember.status, sameModels.status, sameModels.body._tag, tooHigh.status]).toEqual([
 				403,

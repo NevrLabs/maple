@@ -24,6 +24,7 @@ import { typographyClass } from "@maple/views/kit/typography.helpers"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
+import { shownTimeSearch } from "../../kit/view-tabs"
 import type { SessionListItem } from "./session-row"
 import { AppRoute, hrefOf } from "../../route"
 import { ListToolbar, ToolbarStat } from "../../kit/ListToolbar"
@@ -44,15 +45,16 @@ import {
 	stalledPages,
 } from "./list-derive"
 import { ReplaysListMessage as Msg } from "./list-messages"
-import { hasActiveFilters, type Search, selectedTags } from "./list-search"
+import { DEFAULT_PRESET, hasActiveFilters, type Search, selectedTags } from "./list-search"
 import { WatchListEnd, SessionsList, SessionsListSkeleton } from "./SessionsList"
 import type { VirtualWindow } from "./virtualize"
 
 type H = Html.H<Msg>
 
-export const HeaderStats = (h: H, queries: ReplaysListQueries) => {
+export const HeaderStats = (h: H, search: Search, queries: ReplaysListQueries) => {
 	const facets = facetsOf(queries)
-	return facets === undefined
+	// The counts do not know active time, so under that filter they would not describe this list.
+	return facets === undefined || search.activeMin !== undefined || search.activeMax !== undefined
 		? null
 		: h.div.class("hidden items-center gap-3 sm:flex").children(
 				ToolbarStat(h, { value: formatNumber(facets.totalSessions), label: "sessions" }),
@@ -72,15 +74,7 @@ export const AnalyticsLink = (h: H, search: Search) =>
 		{
 			variant: "outline",
 			size: "sm",
-			href: hrefOf(
-				AppRoute.Analytics({
-					search: {
-						startTime: search.startTime,
-						endTime: search.endTime,
-						timePreset: search.timePreset,
-					},
-				}),
-			),
+			href: hrefOf(AppRoute.Analytics({ search: shownTimeSearch(search, DEFAULT_PRESET) })),
 		},
 		[Icon(h, "ChartBarHorizontalIcon"), h.span.class("hidden sm:inline").children("Analytics")],
 	).attr("aria-label", "View web analytics")
@@ -280,8 +274,13 @@ export const ListBody = (h: H, state: ListBodyState, queries: ReplaysListQueries
 					nowMs,
 					timeZone: state.timeZone,
 					durationP95: facetsOf(queries)?.durationP95,
-					onOpen: (session) =>
-						Msg.ClickedSession({ sessionId: session.sessionId, startTime: session.startTime }),
+					sessionHref: (session) =>
+						hrefOf(
+							AppRoute.Replay({
+								sessionId: session.sessionId,
+								search: { t: session.startTime },
+							}),
+						),
 					onToggleRun: (key) => Msg.ToggledRun({ key }),
 					onFilterTag: (tag) => Msg.ClickedRowTag({ tag }),
 					onFilterGroup: (group) => Msg.ClickedRowGroup({ group }),

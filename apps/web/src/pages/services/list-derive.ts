@@ -1,4 +1,3 @@
-import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import {
 	baselineKey,
 	buildBaselineMap,
@@ -35,19 +34,17 @@ export type HealthSummary = Readonly<{
 	counts: Readonly<Record<ServiceHealth, number>>
 }>
 
-/** Alert incidents by service name, open anomalies by service and environment. */
+/** Each row's health from the alert incidents on its service. */
 export const healthSummary = (
 	overview: ReadonlyArray<ServiceRow>,
 	incidents: ReadonlyArray<HealthIncident>,
-	anomalies: ReadonlyArray<V2AnomalyServiceCount>,
-	nowMs: number,
 ): HealthSummary => {
-	const causesOf = serviceHealthCauses(incidents, anomalies, nowMs, { dropEmptyGroupKey: true })
+	const causesOf = serviceHealthCauses(incidents, { dropEmptyGroupKey: true })
 	const byRow = new Map<string, ServiceHealth>()
 	const counts = { healthy: 0, degraded: 0, unhealthy: 0 }
 	Arr.forEach(overview, (service) => {
 		const key = serviceHealthRowKey(service.serviceName, service.environment)
-		const health = deriveServiceHealthFromCauses(causesOf(service.serviceName, service.environment))
+		const health = deriveServiceHealthFromCauses(causesOf(service.serviceName))
 		byRow.set(key, health)
 		counts[health] = Num.increment(counts[health])
 	})
@@ -231,7 +228,7 @@ export type DeployInfo = Readonly<{
 	errorsSince: boolean
 }>
 
-/** The newest commit, a mid-rollout split, and errors up since the deploy. */
+/** The newest commit, its share mid-rollout, and errors up since the deploy. */
 export const deployInfo = (commits: ReadonlyArray<Commit>): DeployInfo | undefined => {
 	const real = Arr.filter(
 		commits,
@@ -243,7 +240,6 @@ export const deployInfo = (commits: ReadonlyArray<Commit>): DeployInfo | undefin
 	const pool = dated.length > 0 ? dated : real
 	// Seeded with `first`: it is `pool`'s head, or undated and so beaten by every dated commit.
 	const latest = Arr.reduce(pool, first, (best, c) => (c.firstSeen > best.firstSeen ? c : best))
-	const dominant = Arr.reduce(real, first, (best, c) => (c.spanCount > best.spanCount ? c : best))
 	const previous = Arr.reduce<Commit, Commit | undefined>(
 		Arr.filter(pool, (c) => c.firstSeen < latest.firstSeen),
 		undefined,
@@ -262,9 +258,9 @@ export const deployInfo = (commits: ReadonlyArray<Commit>): DeployInfo | undefin
 	const rollout =
 		meaningful.length > 1
 			? {
-					percentage: dominant.percentage,
+					percentage: latest.percentage,
 					others: Arr.sort(
-						Arr.filter(real, (c) => c !== dominant),
+						Arr.filter(real, (c) => c !== latest),
 						Order.flip(Order.mapInput(Order.Number, (c: Commit) => c.percentage)),
 					),
 				}

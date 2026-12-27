@@ -1,6 +1,13 @@
 /** The CI tab's workflows and jobs tables (Effect UI). */
+import { CI_JOBS_LISTED } from "@maple/domain/http"
 import { TextLink } from "@maple/views/kit/TextLink"
-import type { CodeReviewCiJob, CodeReviewCiPipeline, CodeReviewCiRedStreak } from "@maple/domain/http"
+import type {
+	CodeReviewCiJob,
+	CodeReviewCiPipeline,
+	CodeReviewCiRedStreak,
+	GithubRepoSummary,
+	VcsRepositoryId,
+} from "@maple/domain/http"
 import { EMPTY_VALUE, formatDuration, formatNumber, formatPercent } from "@maple/ui/lib/format"
 import { TONE_TEXT } from "@maple/ui/lib/tone"
 import { cn } from "@maple/ui/lib/utils"
@@ -22,7 +29,7 @@ import {
 import { TruncatedId } from "@maple/views/kit/TruncatedId"
 import { Typography } from "@maple/views/kit/Typography"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, DateTime, Array as Arr } from "effect"
+import { Number as Num, DateTime, Array as Arr, Option } from "effect"
 import { failRate } from "../model/kit/ci-format"
 import { formatSpan } from "../model/kit/code-review-format"
 import { AppRoute, hrefOf } from "../../../route"
@@ -104,10 +111,16 @@ const RedStreakLine = (h: H, red: CodeReviewCiRedStreak, time: TimeContext) => {
 	)
 }
 
-const WorkflowRow = (h: H, row: CodeReviewCiPipeline, selected: string | undefined, time: TimeContext) => {
+const WorkflowRow = (
+	h: H,
+	row: CodeReviewCiPipeline,
+	selected: string | undefined,
+	repo: VcsRepositoryId | undefined,
+	time: TimeContext,
+) => {
 	const isActive = selected === row.pipeline
-	const rate = failRate(row.failed, row.runs)
-	const select = Msg.ClickedWorkflow({ pipeline: row.pipeline })
+	const rate = failRate(row)
+	const select = Msg.ClickedWorkflow({ pipeline: row.pipeline, repo })
 	return TableRow(h, clickableRowClass(isActive))
 		.key(`${row.owner}/${row.repository}/${row.pipeline}`)
 		.on("click", select)
@@ -154,10 +167,22 @@ const WorkflowRow = (h: H, row: CodeReviewCiPipeline, selected: string | undefin
 		)
 }
 
+/** The row's repository when a second one has a workflow of that name, so a click picks this one. */
+export const repoToPick = (
+	row: CodeReviewCiPipeline,
+	pipelines: ReadonlyArray<CodeReviewCiPipeline>,
+	repositories: ReadonlyArray<GithubRepoSummary>,
+): VcsRepositoryId | undefined =>
+	Arr.filter(pipelines, (other) => other.pipeline === row.pipeline).length > 1
+		? Option.getOrUndefined(Arr.findFirst(repositories, (repo) => repo.fullName === repositoryLabel(row)))
+				?.id
+		: undefined
+
 export const WorkflowsTable = (
 	h: H,
 	pipelines: ReadonlyArray<CodeReviewCiPipeline>,
 	selected: string | undefined,
+	repositories: ReadonlyArray<GithubRepoSummary>,
 	time: TimeContext,
 ) =>
 	Panel(h).children(
@@ -174,14 +199,18 @@ export const WorkflowsTable = (
 						["CI time", cn(FIGURE_HEAD, WORKFLOW_LANE.ciTime)],
 						["Last run", cn("w-44 px-4 font-normal", WORKFLOW_LANE.lastRun)],
 					]),
-					TableBody(h).children(Arr.map(pipelines, (row) => WorkflowRow(h, row, selected, time))),
+					TableBody(h).children(
+						Arr.map(pipelines, (row) =>
+							WorkflowRow(h, row, selected, repoToPick(row, pipelines, repositories), time),
+						),
+					),
 				),
 	)
 
 const WAIT_TITLE = "How long the job waited for a runner"
 
 const JobRow = (h: H, row: CodeReviewCiJob) => {
-	const rate = failRate(row.failed, row.runs)
+	const rate = failRate(row)
 	return TableRow(h)
 		.key(`${row.owner}/${row.repository}/${row.pipeline}/${row.job}`)
 		.children(
@@ -213,7 +242,13 @@ const JobRow = (h: H, row: CodeReviewCiJob) => {
 
 export const JobsTable = (h: H, jobs: ReadonlyArray<CodeReviewCiJob>) =>
 	Panel(h).children(
-		PanelHeader(h, { title: "Jobs by CI time" }),
+		PanelHeader(h, {
+			title: "Jobs by CI time",
+			description:
+				jobs.length < CI_JOBS_LISTED
+					? undefined
+					: `Only the top ${CI_JOBS_LISTED} are listed. Pick a workflow to list its own jobs.`,
+		}),
 		jobs.length === 0
 			? EmptyMessage(h, { className: "px-4 py-6" }).children("No jobs ran in this window")
 			: Table(h, { size: "sm", className: "table-fixed" }).children(

@@ -55,6 +55,21 @@ describe("investigation detail", () => {
 		),
 	)
 
+	scenario("a run started again counts from its own start, not from the first one", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* synced(
+					rowInvestigation({
+						created_at: "2026-09-30T10:15:00.000Z",
+						started_at: "2026-10-01T10:15:00.000Z",
+						diagnosed_at: "2026-10-01T10:22:00.000Z",
+					}),
+				)
+				s.expect(Locator.text("7m")).toExist()
+			}),
+		),
+	)
+
 	it("a lost shape (nothing synced within 30 s) becomes Failed, a synced one is mirrored", async () => {
 		const timedOut = await Effect.runPromise(
 			Stream.runCollect(withLoadWatchdog(Stream.never, "failed", "5 millis")),
@@ -76,6 +91,24 @@ describe("investigation detail", () => {
 					HtmlLocator.role("application", { name: "Investigation provenance graph" }),
 				).toExist()
 				s.expect(HtmlLocator.role("button", { name: "Resolve" })).toExist()
+			}),
+		),
+	)
+
+	scenario("the signals card opens its service's logs and traces over the incident's window", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* synced(rowInvestigation())
+				s.loaded("logs", [{ bucket: "2026-10-01 10:10:00", series: { INFO: 4 } }])
+				s.loaded("traces", [
+					{ serviceName: "checkout-api", spanCount: 457, p95LatencyMs: 12, errorRate: 0 },
+				])
+				const window = "startTime=2026-10-01+10%3A10%3A00&endTime=2026-10-01+10%3A22%3A00"
+				const services = "services=%5B%22checkout-api%22%5D"
+				const link = (name: string) => s.expect(HtmlLocator.role("link", { name }))
+				link("View logs →").toHaveAttribute("href", `/logs?${services}&${window}`)
+				link("View traces →").toHaveAttribute("href", `/traces?${services}&${window}`)
+				link("Open service →").toHaveAttribute("href", `/services/checkout-api?${window}`)
 			}),
 		),
 	)

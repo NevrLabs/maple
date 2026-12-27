@@ -15,16 +15,22 @@ import * as Datasources from "@maple/domain/tinybird/datasources"
 import { likeContains } from "../like"
 import { asDateTime64, exactDateTime64, orgIdParam, utcSecondsParam } from "../tables"
 import { parseUtc } from "../../datetime"
+import { newestRowsFloor } from "./newest-first"
 import { finalizeTimeseries } from "./series-cap"
 import type { AttributeFilter, AttributeFilterLeaf } from "@maple/domain/query-engine"
+import { severitySpellings } from "@maple/domain/log-severity"
 import { deploymentEnvExpr } from "@maple/domain/tinybird/semconv-renames"
 import { buildAttrFilterCondition, valueCondition } from "../../traces-shared"
-import type { AttributeIndexMode, LogBodySearchMode, LogEventNameSource } from "../../capabilities"
+import type {
+	AttributeIndexMode,
+	EnvironmentSource,
+	LogBodySearchMode,
+	LogEventNameSource,
+} from "../../capabilities"
 import { edgeCondition, utcInteriorConditions } from "./rollup-splice"
 import {
 	inclusionCondition,
 	inclusionValues,
-	severitySpellings,
 	soleValue,
 	timeseriesBucket,
 	wholeRangeEnd,
@@ -66,6 +72,8 @@ interface LogsQueryOpts {
 	 * attribute the column is computed from, which every warehouse can answer.
 	 */
 	eventNameSource?: LogEventNameSource
+	/** Unset reads the attributes, which every store has. */
+	environmentSource?: EnvironmentSource | undefined
 }
 
 const hasEventNames = (opts: LogsQueryOpts): boolean =>
@@ -198,12 +206,19 @@ const logRecordIdentity = ($: ColumnAccessor<typeof Datasources.logs.columns>): 
 	return CH.hex(compileFnCall<unknown>("MD5", CH.toJSONString(record)))
 }
 
+/** A record's deployment environment, from its own column where the warehouse has one. */
+const logEnvironment = (
+	$: ColumnAccessor<typeof Datasources.logs.columns>,
+	opts: Pick<LogsQueryOpts, "environmentSource">,
+): CH.Expr<string> =>
+	opts.environmentSource === "column" ? $.DeploymentEnv : deploymentEnvExpr($.ResourceAttributes)
+
 function environmentCondition(
 	$: ColumnAccessor<typeof Datasources.logs.columns>,
 	opts: LogsQueryOpts,
 ): CH.Condition | undefined {
 	if (opts.environments === undefined || opts.environments.length === 0) return undefined
-	const envAttr = deploymentEnvExpr($.ResourceAttributes)
+	const envAttr = logEnvironment($, opts)
 	const needle = opts.matchModes?.deploymentEnv === "contains" ? soleValue(opts.environments) : undefined
 	if (needle !== undefined) return CH.positionCaseInsensitive(envAttr, CH.lit(needle)).gt(0)
 	return CH.inList(envAttr, opts.environments)
@@ -264,7 +279,7 @@ function rawEnvNamespaceConditions(
 		environmentCondition($, opts),
 		namespaceCondition($, opts),
 		opts.excludedEnvironments !== undefined && opts.excludedEnvironments.length > 0
-			? CH.notInList(deploymentEnvExpr($.ResourceAttributes), opts.excludedEnvironments)
+			? CH.notInList(logEnvironment($, opts), opts.excludedEnvironments)
 			: undefined,
 		opts.excludedNamespaces !== undefined && opts.excludedNamespaces.length > 0
 			? CH.notInList($.ResourceAttributes.get("service.namespace"), opts.excludedNamespaces)
@@ -382,7 +397,7 @@ export function canUseLogsAggregatesHourly(
 	if (bucketSeconds === undefined || bucketSeconds < 3600 || Num.remainder(bucketSeconds, 3600) !== 0) {
 		return false
 	}
-	// The MV path drops partial hours, which a sliding alert window almost always has.
+	// Alert evaluation opts in through `hourlyInterior`.
 	if (opts.wholeRange) return false
 	return canRollUpLogsSeries(opts)
 }
@@ -412,36 +427,11 @@ export function logsTimeseriesQuery(opts: LogsTimeseriesOpts): CHQuery<ColumnDef
 	const groupByService = opts.groupBy?.includes("service")
 	const groupBySeverity = opts.groupBy?.includes("severity")
 
-	if (canUseLogsAggregatesHourly(opts, opts.bucketSeconds)) {
-		// MV path: read pre-aggregated hourly buckets. The upper bound is
-		// `Hour < toStartOfHour(endTime)` so a partial trailing hour (whose full
-		// hour-bucket on the MV would otherwise overcount vs. raw's
-		// `Timestamp <= endTime`) is excluded. The leading partial hour is
-		// already trimmed downstream by `firstFullBucketIso` /
-		// `trimSparseLeadingBuckets`, keeping behavior symmetric across edges.
-		const mv = from(Datasources.logsAggregatesHourly)
-			.select(($) => ({
-				// The raw path still returns string buckets and owns the output type.
-				bucket: CH.toStartOfInterval($.Hour, param.int("bucketSeconds")),
-				groupName: buildLogsGroupNameExpr($, groupByService, groupBySeverity),
-				count: CH.sum($.Count),
-			}))
-			.where(($) => [
-				$.OrgId.eq(orgIdParam),
-				$.Hour.gte(utcSecondsParam("startTime")),
-				// `param.dateTime("endTime")` substitutes as a quoted string literal;
-				// `toStartOfHour` only accepts Date/DateTime, so wrap with `toDateTime`.
-				$.Hour.lt(CH.toStartOfHour(CH.toDateTime(utcSecondsParam("endTime")))),
-				...mvFacetConditions($, opts),
-			])
-			.groupBy("bucket", "groupName")
-			.orderBy(["bucket", "asc"], ["groupName", "asc"])
-		return finalizeTimeseries(mv, LOGS_TS_COLUMNS, "count", opts)
-	}
-
 	// Only additive counts are merged. Late inserts update the hourly view,
-	// and each tick still reads both partial hours from the raw table.
-	const splice = opts.wholeRange && opts.hourlyInterior && canRollUpLogsSeries(opts)
+	// and each read still takes both partial hours from the raw table.
+	const splice =
+		canUseLogsAggregatesHourly(opts, opts.bucketSeconds) ||
+		(opts.wholeRange && opts.hourlyInterior && canRollUpLogsSeries(opts))
 	const raw = from(Datasources.logs)
 		.select(($) => ({
 			bucket: timeseriesBucket($.Timestamp, opts.wholeRange),
@@ -481,7 +471,7 @@ export function logsTimeseriesQuery(opts: LogsTimeseriesOpts): CHQuery<ColumnDef
 
 	const interior = from(Datasources.logsAggregatesHourly)
 		.select(($) => ({
-			bucket: timeseriesBucket($.Hour, true),
+			bucket: timeseriesBucket($.Hour, opts.wholeRange),
 			groupName: buildLogsGroupNameExpr($, groupByService, groupBySeverity),
 			count: CH.sum($.Count),
 		}))
@@ -854,9 +844,29 @@ export function logsListQuery(
 	// compiled here, so the inner compile runs inside the outer one: its params
 	// resolve with the outer bag, and a bad cursor value fails the outer
 	// `CH.compile()` instead of throwing out of this builder.
+	const newestReadable = Option.getOrUndefined(
+		Option.flatMapNullishOr(
+			Option.fromUndefinedOr(opts.cursorIdentity?.timestamp ?? opts.cursor),
+			cursorCutoffFallback,
+		),
+	)
 	const cutoffInner = from(Datasources.logs)
 		.select(($) => ({ ts: $.Timestamp }))
-		.where(stage1Where)
+		.where(($) => [
+			...stage1Where($),
+			CH.whenTrue(order === "desc" && opts.traceId === undefined, () =>
+				$.Timestamp.gte(
+					newestRowsFloor({
+						rows: Num.sum(limit, offset),
+						end: newestReadable,
+						probe: (since) =>
+							from(Datasources.logs)
+								.select(() => ({ hit: CH.lit(1) }))
+								.where((p) => [...stage1Where(p), p.Timestamp.gte(since)]),
+					}),
+				),
+			),
+		])
 		.orderBy(["ts", order])
 		.limit(Num.sum(limit, offset))
 	// Ascending reads the Nth-oldest instead, so the cutoff is the max and the gate flips.
@@ -1140,7 +1150,7 @@ function logsFacetsQuerySpliced(
 
 	const envQuery = splicedLogsFacetValues(
 		opts,
-		($) => deploymentEnvExpr($.ResourceAttributes),
+		($) => logEnvironment($, opts),
 		($) => $.DeploymentEnv,
 		true,
 	)
@@ -1237,12 +1247,12 @@ function logsFacetsQueryFromRaw(
 		.select(($) => ({
 			severityText: CH.lit(""),
 			serviceName: CH.lit(""),
-			deploymentEnv: deploymentEnvExpr($.ResourceAttributes),
+			deploymentEnv: logEnvironment($, opts),
 			namespace: CH.lit(""),
 			count: CH.count(),
 			facetType: CH.lit("deploymentEnv"),
 		}))
-		.where(($) => [...baseWhere($), deploymentEnvExpr($.ResourceAttributes).neq("")])
+		.where(($) => [...baseWhere($), logEnvironment($, opts).neq("")])
 		.groupBy("deploymentEnv")
 		.orderBy(["count", "desc"], ["deploymentEnv", "asc"])
 		.limit(100)

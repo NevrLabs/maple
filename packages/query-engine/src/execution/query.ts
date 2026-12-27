@@ -31,6 +31,7 @@ const CAPABILITY_AWARE_PIPES: ReadonlySet<string> = new Set([
 	"list_logs",
 	"list_log_pattern_samples",
 	"logs_count",
+	"logs_facets",
 	"list_traces",
 	"traces_facets",
 	"custom_traces_timeseries",
@@ -71,7 +72,7 @@ const withDefaultProfile = (options?: SqlQueryOptions): SqlQueryOptions => ({
 })
 
 // Scope comes from the builder's top-level predicate check. SQL text alone cannot establish it.
-const validateTenantScope = Effect.fn("WarehouseQueryService.validateTenantScope")(function* (
+const validateTenantScope = Effect.fnUntraced(function* (
 	tenant: ExecutionTenant,
 	tenantScope: TenantScope,
 	context: string,
@@ -93,7 +94,8 @@ const validateTenantScope = Effect.fn("WarehouseQueryService.validateTenantScope
 })
 
 export const makeQueries = (executeSql: ExecuteSql, resolveCapabilities: ResolveCapabilities) => {
-	const executeScopedSql = Effect.fn("WarehouseQueryService.executeScopedSql")(function* (
+	// Untraced: `executeSql` below records the statement and every caller has its own span.
+	const executeScopedSql = Effect.fnUntraced(function* (
 		tenant: ExecutionTenant,
 		compiled: ScopedStatement,
 		pipe: string,
@@ -192,7 +194,7 @@ export const makeQueries = (executeSql: ExecuteSql, resolveCapabilities: Resolve
 		})
 	})
 
-	const rawSqlQuery = Effect.fn("WarehouseQueryService.rawSqlQuery")(function* (
+	const rawSqlQuery = Effect.fnUntraced(function* (
 		tenant: ExecutionTenant,
 		sql: PreparedRawSqlSql,
 		options?: Pick<SqlQueryOptions, "profile" | "context" | "settings">,

@@ -712,11 +712,10 @@ export const postCheckpointBackup = (
 			),
 		)
 	})
-	// Deliberately NO client-side timeout. The server runs BACKUP through a
-	// synchronous db.exec that cannot observe cancellation, so a timeout here
-	// unwound checkpoint creation and released the maintenance lock while chDB
-	// was still writing the snapshot — a retry would then quarantine/rename the
-	// directory a live BACKUP was writing into. A large store legitimately backs
+	// Deliberately NO client-side timeout. The server only notices a client that
+	// left at its next progress check, so a timeout here would release the
+	// maintenance lock while chDB was still writing the snapshot, and a retry would
+	// then rename the directory it writes into. A large store legitimately backs
 	// up for minutes; a dead server surfaces as a connection error instead.
 }
 
@@ -985,6 +984,9 @@ const exactCountsMatch = (left: CheckpointValidation, right: CheckpointValidatio
 	left.metricsExponentialHistogram === right.metricsExponentialHistogram &&
 	left.materializedViews === right.materializedViews
 
+/** Bounds only a hung probe: reopening and counting a large store takes minutes on a slow disk. */
+const REOPEN_PROBE_TIMEOUT = Duration.minutes(30)
+
 /** Re-exec Maple and prove a wholly fresh process can load the restored
  * representation. A successful query in the restoring connection is not
  * sufficient: chDB's persisted metadata is loaded again only on process start.
@@ -994,24 +996,32 @@ const validateRestoredDatabaseInFreshProcess = (
 	expected: CheckpointValidation,
 ): Effect.Effect<CheckpointValidation, CheckpointFailure> =>
 	Effect.gen(function* () {
+		// Messages are scrubbed from telemetry, so the span names what the probe ran into.
+		const refuse = (outcome: "timed-out" | "failed" | "mismatch", message: string) =>
+			Effect.andThen(
+				Effect.annotateCurrentSpan("maple.checkpoint.reopen_probe", outcome),
+				stateError(message),
+			)
 		const entry = process.argv[1]
 		const childArgs = entry && !Str.startsWith("/$bunfs")(entry) ? [entry] : []
 		const child = yield* syncCall(() =>
 			spawnSync(process.execPath, childArgs, {
 				env: { ...process.env, [CHECKPOINT_REOPEN_PROBE_ENV]: resolve(dataDir) },
 				encoding: "utf8",
-				timeout: 30_000,
+				timeout: Duration.toMillis(REOPEN_PROBE_TIMEOUT),
 				maxBuffer: Num.multiply(1024, 1024),
 				stdio: ["ignore", "pipe", "pipe"],
 			}),
 		)
 		const stderr = Str.trim(child.stderr)
 		if (child.error)
-			return yield* stateError(
+			return yield* refuse(
+				errnoCode(child.error) === "ETIMEDOUT" ? "timed-out" : "failed",
 				`fresh-process checkpoint reopen probe failed to run: ${child.error.message}`,
 			)
 		if (child.status !== 0)
-			return yield* stateError(
+			return yield* refuse(
+				"failed",
 				`fresh-process checkpoint reopen probe failed${child.signal ? ` (${child.signal})` : ""}` +
 					(stderr ? `: ${Str.slice(-4096)(stderr)}` : ""),
 			)
@@ -1027,7 +1037,8 @@ const validateRestoredDatabaseInFreshProcess = (
 			),
 		)
 		if (!validationCountsMatch(expected, parsed))
-			return yield* stateError(
+			return yield* refuse(
+				"mismatch",
 				"fresh-process checkpoint reopen validation does not match the restoring process",
 			)
 		return parsed
@@ -1340,6 +1351,29 @@ export const resolveCheckpoint = (
 ): Promise<ResolvedCheckpoint> =>
 	Effect.runPromise(resolveCheckpointEffect(dataDir, selector, knownState, compatibility))
 
+/** Open an empty store at `targetDataDir` and restore a backup into it. `configFile` comes from
+ *  {@link writeBackupConfig} with the data directory that holds the backup. */
+export const openRestoredBackup = (
+	configFile: string,
+	backupSqlPath: string,
+	targetDataDir: string,
+): Effect.Effect<Chdb, CheckpointFailure> =>
+	syncCall(() => Chdb.open({ dataDir: targetDataDir, schemaSql, configFile, bootstrapSchema: false })).pipe(
+		Effect.tap((db) =>
+			syncCall(() => {
+				db.exec("CREATE DATABASE IF NOT EXISTS default")
+				// Before RESTORE in case the stop covers tables created later, and again
+				// after it for the tables RESTORE attached.
+				freezeBackgroundMerges(db)
+				db.exec(
+					`RESTORE DATABASE default FROM Disk('src', '${backupSqlPath}') ` +
+						"SETTINGS allow_different_database_def=1",
+				)
+				freezeBackgroundMerges(db)
+			}).pipe(Effect.onError(() => Effect.ignore(syncCall(() => db.close())))),
+		),
+	)
+
 const restoreResolvedInto = (
 	resolvedCheckpoint: ResolvedCheckpoint,
 	targetDataDir: string,
@@ -1348,26 +1382,8 @@ const restoreResolvedInto = (
 	const scratchConfig = join(scratchParent, `checkpoint-${randomUUID()}.xml`)
 	return Effect.gen(function* () {
 		yield* syncCall(() => writeBackupConfig(scratchConfig, resolvedCheckpoint.dataDir))
-		const db = yield* syncCall(() =>
-			Chdb.open({
-				dataDir: targetDataDir,
-				schemaSql,
-				configFile: scratchConfig,
-				bootstrapSchema: false,
-			}),
-		)
+		const db = yield* openRestoredBackup(scratchConfig, resolvedCheckpoint.backupSqlPath, targetDataDir)
 		const validation = yield* Effect.gen(function* () {
-			yield* syncCall(() => {
-				db.exec("CREATE DATABASE IF NOT EXISTS default")
-				// Before RESTORE in case the stop covers tables created later, and again
-				// after it for the tables RESTORE attached.
-				freezeBackgroundMerges(db)
-				db.exec(
-					`RESTORE DATABASE default FROM Disk('src', '${resolvedCheckpoint.backupSqlPath}') ` +
-						"SETTINGS allow_different_database_def=1",
-				)
-				freezeBackgroundMerges(db)
-			})
 			if (resolvedCheckpoint.manifest.formatVersion === MANIFEST_FORMAT_VERSION) {
 				// Uninterruptible: its write is a Promise that would outlive an interrupt and race the scratch release.
 				yield* restoreControlSnapshot(
@@ -1590,7 +1606,7 @@ type LockHolder = typeof LockHolderSchema.Type
 const decodeLockHolder = Schema.decodeUnknownOption(Schema.fromJsonString(LockHolderSchema))
 
 /** Is a checkpoint/restore/archive operation holding this store's maintenance lock? Read
- *  from disk, since the server itself may be too busy in `BACKUP` to answer. */
+ *  from disk, so it also answers when the server does not. */
 export const maintenanceInProgress = (dataDir: string): boolean =>
 	Effect.runSync(
 		Effect.try({
@@ -1665,6 +1681,47 @@ interface MaintenanceLock {
 	readonly release: Effect.Effect<void, CheckpointFailure>
 }
 
+/** Gone only when nothing is at the path: a dangling symlink is still there and blocks `mkdir`. */
+const lockIsGone = (lockPath: string): Effect.Effect<boolean> =>
+	fsCall(() => lstat(lockPath)).pipe(
+		Effect.as(false),
+		Effect.catch((error) => Effect.succeed(isMissing(error))),
+	)
+
+const uncertainOwnership = (lockPath: string) =>
+	stateError(`maintenance lock is present but ownership is uncertain: ${lockPath}`)
+
+const LOCK_CLAIM_RETRIES = 3
+
+/** Create the lock dir. One that went away while being judged is claimed again, a few times at most. */
+const claimLockDir = (
+	lockPath: string,
+	retriesLeft: number = LOCK_CLAIM_RETRIES,
+): Effect.Effect<void, CheckpointFailure> =>
+	fsCall(() => mkdir(lockPath, { mode: 0o700 })).pipe(
+		Effect.catchIf(
+			(error) => errnoCode(error.cause) === "EEXIST",
+			() => takeOverStaleLock(lockPath, retriesLeft),
+		),
+		Effect.asVoid,
+	)
+
+const OWNER_RECORD_POLLS = 40
+
+/** A holder writes its record just after creating the lock dir and removes it just before the dir,
+ *  so a fresh lock without one gets 2 s to show its record or go away. */
+const settledMaintenanceOwner = (
+	lockPath: string,
+	pollsLeft: number = OWNER_RECORD_POLLS,
+): Effect.Effect<LockHolder | "absent" | "uncertain"> =>
+	Effect.gen(function* () {
+		const owner = yield* readMaintenanceOwner(lockPath)
+		if (owner !== "absent" || pollsLeft === 0 || (yield* lockIsGone(lockPath))) return owner
+		if (yield* lockIsOlderThan(lockPath, ORPHANED_LOCK_GRACE_MS)) return owner
+		yield* Effect.sleep("50 millis")
+		return yield* settledMaintenanceOwner(lockPath, Num.decrement(pollsLeft))
+	})
+
 /** Take the sibling maintenance lock. */
 const acquireMaintenance = (
 	dataDir: string,
@@ -1678,12 +1735,7 @@ const acquireMaintenance = (
 		// exist yet — on a fresh CI runner it never does, and the bare mkdir below
 		// failed with ENOENT before the lock could be taken.
 		yield* fsCall(() => mkdir(dirname(lockPath), { recursive: true }))
-		yield* fsCall(() => mkdir(lockPath, { mode: 0o700 })).pipe(
-			Effect.catchIf(
-				(error) => errnoCode(error.cause) === "EEXIST",
-				() => takeOverStaleLock(lockPath),
-			),
-		)
+		yield* claimLockDir(lockPath)
 		const now = yield* DateTime.now
 		const owner: MaintenanceOwner = {
 			formatVersion: 1,
@@ -1709,17 +1761,18 @@ const acquireMaintenance = (
 	})
 
 /** The lock dir already exists: refuse a live or unprovable owner, else quarantine it and retake. */
-const takeOverStaleLock = (lockPath: string): Effect.Effect<void, CheckpointFailure> =>
+const takeOverStaleLock = (lockPath: string, retriesLeft: number): Effect.Effect<void, CheckpointFailure> =>
 	Effect.gen(function* () {
-		const owner = yield* readMaintenanceOwner(lockPath)
+		const owner = yield* settledMaintenanceOwner(lockPath)
+		if (owner === "absent" && (yield* lockIsGone(lockPath)))
+			return yield* retriesLeft > 0
+				? claimLockDir(lockPath, Num.decrement(retriesLeft))
+				: Effect.fail(uncertainOwnership(lockPath))
 		if (owner === "absent" || owner === "uncertain") {
 			// The owner record is written right after the lock dir, so an old lock
 			// with no record at all is a crash leftover, never a live holder.
 			const old = owner === "absent" && (yield* lockIsOlderThan(lockPath, ORPHANED_LOCK_GRACE_MS))
-			if (!old)
-				return yield* stateError(
-					`maintenance lock is present but ownership is uncertain: ${lockPath}`,
-				)
+			if (!old) return yield* uncertainOwnership(lockPath)
 		} else if (yield* maintenanceOwnerIsLive(owner, lockPath)) {
 			return yield* new MaintenanceLockBusyError({
 				lockPath,

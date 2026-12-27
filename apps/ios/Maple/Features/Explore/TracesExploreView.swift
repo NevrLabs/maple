@@ -10,16 +10,18 @@ final class TracesExploreModel {
 	var slowOnly = false
 	var spanName = ""
 	let services = ServiceOptions()
-	private(set) var loader: ScreenLoader<[TraceSummary]>!
+	/// The whole page, so a superseded search cannot leave its `hasMore` beside another's rows.
+	private(set) var loader: ScreenLoader<Page<TraceSummary>>!
 	let api: any MapleAPI
 
 	/// The "Slow" chip's floor. One second is where the web's latency tone turns warn.
 	static let slowThresholdMs = 1000.0
+	static let limit = 50
 
 	init(api: any MapleAPI, session: SessionController) {
 		self.api = api
-		loader = ScreenLoader(session: session, screen: Screen.traces, isEmpty: { $0.isEmpty }) { [unowned self] in
-			try await self.api.searchTraces(self.search, limit: 50, cursor: nil).items
+		loader = ScreenLoader(session: session, screen: Screen.traces, isEmpty: { $0.items.isEmpty }) { [unowned self] in
+			try await self.api.searchTraces(self.search, limit: Self.limit, cursor: nil)
 		}
 	}
 
@@ -39,60 +41,54 @@ final class TracesExploreModel {
 }
 
 struct TracesExploreView: View {
-	@Environment(SessionController.self) private var session
-	@Environment(EnvironmentController.self) private var environments
-	@State private var model: TracesExploreModel?
+	/// Owned by the hub, so its filters outlive a switch to another segment.
+	@Bindable var model: TracesExploreModel
 
 	var body: some View {
 		VStack(spacing: 0) {
-			if let model {
-				@Bindable var model = model
-				ExploreFilterBar(prompt: "Search span name", text: $model.spanName, count: countLabel(model)) {
-					Task { await model.loader.load(.replace) }
-				} chips: {
-					ExploreWindowChip(window: $model.window)
-					ExploreServiceChip(service: $model.service, services: model.services.names)
-					ExploreToggleChip(label: "errors only", isOn: $model.errorsOnly)
-					ExploreToggleChip(label: "duration > 1s", isOn: $model.slowOnly)
-				}
-				.padding(.top, 12)
-				Hairline()
-					.padding(.top, 16)
-				LoadableView(
-					loader: model.loader,
-					emptyTitle: "No traces",
-					emptyMessage: "Nothing matches these filters in \(model.window.phrase).",
-					skeletonRowHeight: 60
-				) { traces in
-					LazyVStack(spacing: 0) {
-						ForEach(traces) { trace in
-							NavigationLink(value: Route.trace(id: trace.id)) {
-								TracesListRow(trace: trace)
-							}
-							.buttonStyle(RowButtonStyle())
-							Hairline()
+			ExploreFilterBar(prompt: "Search span name", text: $model.spanName, count: countLabel(model)) {
+				Task { await model.loader.load(.replace) }
+			} chips: {
+				ExploreWindowChip(window: $model.window)
+				ExploreServiceChip(service: $model.service, services: model.services.names)
+				ExploreToggleChip(label: "errors only", isOn: $model.errorsOnly)
+				ExploreToggleChip(label: "duration > 1s", isOn: $model.slowOnly)
+			}
+			.padding(.top, 12)
+			Hairline()
+				.padding(.top, 16)
+			LoadableView(
+				loader: model.loader,
+				emptyTitle: "No traces",
+				emptyMessage: "Nothing matches these filters in \(model.window.phrase).",
+				skeletonRowHeight: 60
+			) { page in
+				LazyVStack(spacing: 0) {
+					ForEach(page.items) { trace in
+						NavigationLink(value: Route.trace(id: trace.id)) {
+							TracesListRow(trace: trace)
 						}
+						.buttonStyle(RowButtonStyle())
+						Hairline()
 					}
 				}
-				.task(id: model.queryKey) {
-					await model.loader.load(model.loader.state.hasContent ? .replace : .initial)
-				}
-				.task(id: model.window) { await model.services.load(api: model.api, window: model.window) }
 			}
+			.task(id: model.queryKey) {
+				await model.loader.load(model.loader.state.hasContent ? .replace : .initial)
+			}
+			.task(id: model.window) { await model.services.load(api: model.api, window: model.window) }
 		}
 		.mapleScreen(Screen.traces)
-		.task {
-			if model == nil {
-				model = TracesExploreModel(api: session.api.scoped(toEnvironment: environments.selected), session: session)
-			}
-		}
 	}
 
-	/// `50 traces`, the page on screen; nil until something has loaded.
+	/// `12 traces`, or `50+ traces` when the server holds more; nil until something has loaded.
 	private func countLabel(_ model: TracesExploreModel) -> String? {
 		guard model.loader.state.hasContent else { return nil }
-		let count = model.loader.state.value?.count ?? 0
-		return "\(count) traces"
+		let page = model.loader.state.value
+		let count = page?.items.count ?? 0
+		let hasMore = page?.hasMore ?? false
+		if count == 1, !hasMore { return "1 trace" }
+		return "\(count)\(hasMore ? "+" : "") traces"
 	}
 }
 

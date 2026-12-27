@@ -21,6 +21,7 @@ import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import { NO_RAILS } from "../../../outbox"
 import {
 	GetSecurityRun,
+	GetSecuritySettings,
 	ListSecurityRunEvents,
 	ListSecurityRunFindings,
 	ListSecurityRunUnits,
@@ -44,6 +45,7 @@ import {
 	StartAnotherRun,
 } from "./messages"
 import { CancelDialog, RunDetails } from "./view"
+import { LiveProgress } from "./view-live"
 import { FindingSheet, FindingsSection, ReportSheet } from "./view-findings"
 import { RunActions, RunTitle, StopBanner } from "./view-header"
 
@@ -67,6 +69,7 @@ const RunDef = Html.component({
 		units: { query: ListSecurityRunUnits, args: ({ props }) => orgRun(props) },
 		targets: { query: ListSecurityTargets, args: ({ props }) => ({ orgId: props.context.orgId }) },
 		findings: { query: ListSecurityRunFindings, args: ({ props }) => orgRun(props) },
+		settings: { query: GetSecuritySettings, args: ({ props }) => ({ orgId: props.context.orgId }) },
 	},
 })
 
@@ -74,8 +77,18 @@ type Queries = Parameters<Parameters<typeof RunDef.view>[0]>[0]["queries"]
 type Impl = Parameters<typeof RunDef.make>[0]
 type Step = Parameters<Extract<Impl["update"], { readonly ClickedLoadOlder: unknown }>["ClickedLoadOlder"]>[0]
 
+const NOT_FOUND = "security_audit_run_not_found"
+
+/** The run as last read: a failed poll keeps it, unless the run is gone or its read is refused. */
 const runOf = (queries: Pick<Queries, "run">): SecurityAuditRunDetail | null =>
-	AsyncResult.isSuccess(queries.run) ? queries.run.value : null
+	AsyncResult.matchWithError(queries.run, {
+		onInitial: () => false,
+		onSuccess: () => false,
+		onError: (failure) => failure.code === NOT_FOUND || gateOf(failure) !== null,
+		onDefect: () => false,
+	})
+		? null
+		: Option.getOrNull(AsyncResult.value(queries.run))
 
 const targetOf = (
 	queries: Pick<Queries, "targets">,
@@ -130,8 +143,6 @@ const startQueuedGap = ($: Step, model: RunModel) => {
 
 /** A live run, its events and its ledger are read again every 5 s; it stops once the run finishes. */
 const POLL = Duration.seconds(5)
-
-const NOT_FOUND = "security_audit_run_not_found"
 
 /** The page entered with `seed` over a fresh model, for tests and labs. */
 export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) =>
@@ -366,7 +377,11 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 								}),
 				])
 			}
-			return AsyncResult.matchWithError(queries.run, {
+			// A failed poll keeps the run on screen, and the next one still runs.
+			const held = runOf(queries)
+			const read =
+				held === null ? queries.run : AsyncResult.success<SecurityAuditRunDetail, LoadFailure>(held)
+			return AsyncResult.matchWithError(read, {
 				onInitial: () =>
 					DashboardPage(h, { titleContent: DetailTitleSkeleton(h) }, [
 						Placeholder(h, "h-24 w-full"),
@@ -383,6 +398,11 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 					}
 					const timeZone = props.context.timeZone
 					const reads = { events: queries.events, units: queries.units, findings: queries.findings }
+					const units = Option.getOrElse(
+						Option.map(AsyncResult.value(queries.units), (read) => read.units),
+						() => (AsyncResult.isFailure(queries.units) ? [] : null),
+					)
+					const settings = Option.getOrNull(AsyncResult.value(queries.settings))
 					const open = AsyncResult.isSuccess(queries.findings)
 						? Option.getOrNull(
 								Arr.findFirst(
@@ -400,7 +420,9 @@ export const makeRunPage = (seed: Partial<RunModel> = {}, isClockFixed = false) 
 						},
 						[
 							SecurityStack(h).children(
-								...StopBanner(h, viewer, run),
+								...(isLive(run)
+									? LiveProgress(h, run, units ?? [], settings, model.nowMs)
+									: StopBanner(h, viewer, run, units)),
 								...FindingsSection(h, model, run, queries.findings),
 								RunDetails(h, model, run, reads, timeZone),
 							),
@@ -421,6 +443,7 @@ export const RunPage = RunPageNoDeps.pipe(
 	Component.provide([
 		ReadSessionGrants.layer,
 		GetSecurityRun.layer,
+		GetSecuritySettings.layer,
 		ListSecurityRunEvents.layer,
 		ListSecurityRunUnits.layer,
 		ListSecurityTargets.layer,

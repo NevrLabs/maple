@@ -79,6 +79,19 @@ export const pathsInDiffAnswer = (answer: string): ReadonlyArray<string> =>
 		return path === undefined ? [] : [path]
 	})
 
+/** A `pr_file_diff` answer split by file, each with its heading. */
+export const diffSections = (
+	answer: string,
+): ReadonlyArray<{ readonly path: string; readonly text: string }> => {
+	const sections: Array<{ path: string; lines: Array<string> }> = []
+	for (const line of Str.split("\n")(answer)) {
+		const path = DIFF_HEADER.exec(line)?.[1]
+		if (path !== undefined) sections.push({ path, lines: [line] })
+		else sections.at(-1)?.lines.push(line)
+	}
+	return Arr.map(sections, ({ path, lines }) => ({ path, text: Str.trimEnd(Arr.join(lines, "\n")) }))
+}
+
 export const changedFilesOutput = (
 	repository: string,
 	number: number,
@@ -350,6 +363,15 @@ export const contextDoc = (output: ContextOutput): ToolDoc => ({
 			"A failing check says CI already reports it; do not repeat a compile or lint error as a finding.",
 		),
 	],
+	...(output.comments.length < output.totalComments
+		? {
+				truncation: {
+					shown: output.comments.length,
+					total: output.totalComments,
+					noun: "comments",
+				},
+			}
+		: undefined),
 })
 
 /** What `pr_context` answers. Shared with the local runner. */

@@ -84,13 +84,24 @@ export const groupFieldOf = (
 	context: Parameters<typeof displayGroup>[0] & { readonly groupInTitle?: boolean },
 ): string | null => (context.groupInTitle === true ? null : displayGroup(context))
 
-/** Clamp to a provider's field limit, marking the cut with an ellipsis. */
-export const truncate = (value: string, max: number): string =>
-	value.length > max ? `${Str.slice(0, Num.decrement(max))(value)}…` : value
+const isHighSurrogate = Num.between({ minimum: 0xd800, maximum: 0xdbff })
 
-/** Thousands separators — an unpunctuated `1041923` is unreadable at a glance. */
+/** Clamp to a provider's field limit, marking the cut with an ellipsis and never halving an emoji. */
+export const truncate = (value: string, max: number): string => {
+	if (value.length <= max) return value
+	if (max <= 0) return ""
+	const cut = Num.decrement(max)
+	const isPairSplit = Option.exists(Str.charCodeAt(Num.decrement(cut))(value), isHighSurrogate)
+	return `${Str.slice(0, isPairSplit ? Num.decrement(cut) : cut)(value)}…`
+}
+
+// Thousands separators: an unpunctuated `1041923` is unreadable at a glance. A small value keeps
+// its first digits, so 0.004 seconds against 0.002 does not read "0 > 0".
 const grouped = (value: number): string =>
-	new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value)
+	new Intl.NumberFormat(
+		"en-US",
+		Math.abs(value) < 0.1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: 2 },
+	).format(value)
 
 /** The fields every signal-aware formatter needs. */
 type SignalContext = Pick<TemplateRenderContext, "signalType" | "signalDisplay">
@@ -144,6 +155,20 @@ export const formatEventTypeLabel = (type: string) => {
 	return map[type] ?? type
 }
 
+/** Unlike `toPrecision`, never in exponent form. */
+const TWO_DIGITS = new Intl.NumberFormat("en-US", {
+	minimumSignificantDigits: 2,
+	maximumSignificantDigits: 2,
+})
+
+/** Digits grow as a rate shrinks, so 0.04% against a 0.02% threshold does not read "0% > 0%". */
+const formatRatio = (ratio: number): string => {
+	const percent = Num.multiply(ratio, 100)
+	const size = Math.abs(percent)
+	if (size > 0 && size < 0.01) return `${TWO_DIGITS.format(percent)}%`
+	return `${round(percent, size < 1 ? 2 : 1)}%`
+}
+
 /**
  * Formats by the signal's UNIT, not by its query kind — a `builder_query` over
  * `p95(duration)` is milliseconds just as much as the `p95_latency` preset is.
@@ -153,7 +178,7 @@ export const formatSignalMetric = (value: number | null, display: SignalDisplay)
 		onNone: () => "n/a",
 		onSome: (metric) =>
 			Match.value(display.unit).pipe(
-				Match.when("ratio", () => `${round(Num.multiply(metric, 100), 1)}%`),
+				Match.when("ratio", () => formatRatio(metric)),
 				Match.when("ms", () => `${grouped(metric)}ms`),
 				Match.when("apdex", () => round(metric, 3)),
 				Match.when("rpm", () => `${grouped(metric)} rpm`),
@@ -214,7 +239,7 @@ export const discordEmbedColor = (eventType: string, severity: string): number =
 
 type ObservedContext = SignalContext &
 	Pick<TemplateRenderContext, "value" | "comparator" | "threshold" | "thresholdUpper" | "detail"> &
-	Partial<Pick<TemplateRenderContext, "windowMinutes">>
+	Partial<Pick<TemplateRenderContext, "windowMinutes" | "eventType">>
 type ThresholdContext = Omit<ObservedContext, "value">
 
 export const formatThresholdSummary = (context: ThresholdContext): string => {
@@ -276,7 +301,10 @@ export const formatObservedSummary = (context: ObservedContext): string =>
 				? context.detail
 				: context.value === null
 					? `No data (threshold ${formatThresholdSummary(context)})`
-					: `${formatSignalMetric(context.value, signalDisplayOf(context))} ${formatThresholdSummary(context)}`
+					: // Back within the threshold, so "1.2% > 5%" would state something false.
+						context.eventType === "resolve"
+						? `${formatSignalMetric(context.value, signalDisplayOf(context))} (threshold ${formatThresholdSummary(context)})`
+						: `${formatSignalMetric(context.value, signalDisplayOf(context))} ${formatThresholdSummary(context)}`
 
 /**
  * A notification's subject line without its emoji: `checkout-api is down` for an uptime rule,
@@ -298,15 +326,20 @@ export const formatAlertHeadline = (
 	if (context.signalType === "uptime" && context.groupKey === UPTIME_CERTIFICATE_GROUP_KEY) {
 		if (context.eventType === "trigger") return `${context.ruleName}: certificate expires soon`
 		if (context.eventType === "renotify") return `${context.ruleName}: certificate still expiring`
-		if (context.eventType === "resolve") return `${context.ruleName}: certificate renewed`
+		if (context.eventType === "resolve" && context.value === 0)
+			return `${context.ruleName}: certificate renewed`
 	}
 	// An SLO's budget group is a standing warning of its own, never a burn.
 	if (context.signalType === "slo_burn_rate" && context.groupKey === SLO_BUDGET_GROUP_KEY) {
 		const slo = sloNameFromRuleName(context.ruleName) ?? context.ruleName
 		if (context.eventType === "trigger") return `SLO ${slo}: error budget spent`
 		if (context.eventType === "renotify") return `SLO ${slo}: error budget still spent`
-		if (context.eventType === "resolve") return `SLO ${slo}: error budget is back`
+		if (context.eventType === "resolve")
+			return `SLO ${slo}: ${context.value === null ? formatEventTypeLabel("resolve") : "error budget is back"}`
 	}
+	// Every Maple AI Alerts incident shares one rule, so its all-clear names the service instead.
+	if (context.signalType === "smart_alert" && context.eventType === "resolve" && context.groupKey != null)
+		return `${context.groupKey}: ${formatEventTypeLabel(context.eventType)}`
 	if (context.signalType === "uptime") {
 		if (context.eventType === "trigger") return `${context.ruleName} is down`
 		if (context.eventType === "renotify") return `${context.ruleName} is still down`

@@ -32,7 +32,7 @@ export interface QueueProducer {
 	) => Effect.Effect<void, QueueSendError>
 }
 
-/** Vendor-agnostic VCS webhook deltas: pushes, pull request and CI events. */
+/** Vendor-agnostic VCS webhook deltas: pushes, pull request events and comments. */
 export class VcsSyncQueueProducer extends Context.Service<VcsSyncQueueProducer, QueueProducer>()(
 	"@maple/backend/platform/VcsSyncQueueProducer",
 ) {}
@@ -40,6 +40,11 @@ export class VcsSyncQueueProducer extends Context.Service<VcsSyncQueueProducer, 
 /** Bulk VCS refreshes (branch and commit backfills, dependency scans), kept off the webhook queue. */
 export class VcsBackfillQueueProducer extends Context.Service<VcsBackfillQueueProducer, QueueProducer>()(
 	"@maple/backend/platform/VcsBackfillQueueProducer",
+) {}
+
+/** Finished CI runs and jobs, whose log copies are slow, kept off the webhook queue. */
+export class VcsCiQueueProducer extends Context.Service<VcsCiQueueProducer, QueueProducer>()(
+	"@maple/backend/platform/VcsCiQueueProducer",
 ) {}
 
 /** Repository secret and misconfiguration scans: minutes each, so one per consumer invocation. */
@@ -121,6 +126,8 @@ export class ObjectStoreError extends Schema.TaggedError<ObjectStoreError>()(
 	{
 		message: Schema.String,
 		cause: Schema.Defect(),
+		/** The store refused for a passing reason, so the same call may succeed a moment later. */
+		transient: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	},
 ) {}
 
@@ -265,6 +272,8 @@ export class WorkflowCancelError extends Schema.TaggedError<WorkflowCancelError>
 export interface SecurityAuditWorkflowControl extends WorkflowStarter<SecurityAuditWorkflowPayload> {
 	/** Terminates the run's instance; one that is already gone or finished is not an error. */
 	readonly cancel: (runId: string) => Effect.Effect<void, WorkflowCancelError>
+	/** Whether the run's instance is over or gone, so nothing will settle its row; false when unknown. */
+	readonly hasEnded: (runId: string) => Effect.Effect<boolean>
 }
 
 /** One security-audit run, hosted by the ai Worker because the agents run there. Keyed by run id. */

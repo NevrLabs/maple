@@ -1,5 +1,4 @@
 /** The Overview's derivations: defaults from the facets and the stored hint, the window, service health. */
-import type { V2AnomalyServiceCount } from "@maple/domain/http/v2"
 import { formatWarehouseDateTime, parseWarehouseDateTime, snapRangeForCache } from "@maple/query-client"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import type { SelectEntry } from "@maple/views/kit/Select"
@@ -98,6 +97,16 @@ export const canFetch = (state: FacetsState): boolean => {
 	)
 }
 
+/** What most orgs' facets turn out to say. */
+const LIKELY_HINT: FacetsHint = { environment: "production", preset: "24h", seen: true }
+
+/**
+ * The state a first visit warms its reads on while the facets are out. The page never shows these:
+ * its own reads start once the facets answer, and join the warmed ones only when the args match.
+ */
+export const likelyState = (state: FacetsState): FacetsState | undefined =>
+	canFetch(state) ? undefined : { ...state, hint: LIKELY_HINT }
+
 export const ALL_ENVIRONMENTS = "__all__"
 
 export const selectedEnvironment = (state: FacetsState): string =>
@@ -188,16 +197,14 @@ export interface EnrichedService {
 	readonly causes: ReadonlyArray<ServiceHealthCause>
 }
 
-/** Alert and anomaly causes per row, worst health first, then error rate. */
+/** Alert causes per row, worst health first, then error rate. */
 export const enrichServices = (
 	services: ReadonlyArray<HealthSnapshot>,
 	incidents: ReadonlyArray<HealthIncident>,
-	anomalies: ReadonlyArray<V2AnomalyServiceCount>,
-	nowMs: number,
 ): ReadonlyArray<EnrichedService> => {
-	const causesOf = serviceHealthCauses(incidents, anomalies, nowMs, { dropEmptyGroupKey: false })
+	const causesOf = serviceHealthCauses(incidents, { dropEmptyGroupKey: false })
 	const enriched = Arr.map(services, (service): EnrichedService => {
-		const causes = Arr.sort(causesOf(service.serviceName, service.environment), CRITICAL_FIRST)
+		const causes = Arr.sort(causesOf(service.serviceName), CRITICAL_FIRST)
 		return { service, causes, health: deriveServiceHealthFromCauses(causes) }
 	})
 	return Arr.sort(enriched, WORST_FIRST)

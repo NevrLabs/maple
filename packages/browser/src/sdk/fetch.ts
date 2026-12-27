@@ -80,10 +80,10 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 	const patched = function (this: unknown, ...args: Parameters<typeof fetch>): Promise<Response> {
 		const [input, init] = args
 		if (!enabled) return original.apply(this, args)
-		const url = parseUrl(input instanceof Request ? input.url : String(input)).href
-		if (isUrlIgnored(url, config.ignoreUrls)) return original.apply(this, args)
-		let options: Request | RequestInit =
-			input instanceof Request ? (init != null ? new Request(input, init) : input) : (init ?? {})
+		const read = readRequest(input, init, config.ignoreUrls)
+		if (read === undefined) return original.apply(this, args)
+		const { url } = read
+		let options = read.options
 		const method = methodAttributes(options.method || "GET")
 		const span = config.tracer.startSpan(method["http.request.method"] ?? "GET", {
 			kind: SpanKind.CLIENT,
@@ -103,8 +103,9 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 			const ok = response.status >= 200 && response.status < 400
 			const settleResponse = (): void =>
 				settle(response, ok ? response : { status: response.status, url })
-			// An event stream may never end: its span ends at the headers, and no clone holds its data.
-			if (isEventStream(response)) {
+			// A stream may never end: its span ends at the headers. A clone would also keep downloading
+			// after the app cancels its own copy, and leave that cancel pending until the stream ends.
+			if (isStream(response)) {
 				settleResponse()
 				return response
 			}
@@ -164,10 +165,43 @@ export function instrumentFetch(config: FetchInstrumentationConfig): FetchInstru
 
 const INACTIVE: FetchInstrumentation = { stop: () => {}, endUnfinishedBodies: () => {} }
 
-/** `text/event-stream` by media type, whatever its case, spacing or parameters. */
-function isEventStream(response: Response): boolean {
-	const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase()
-	return type === "text/event-stream"
+/**
+ * The request's URL and options, or undefined for one `fetch` gets untouched: an ignored URL, a
+ * Request made in another frame (it would read as the URL "[object Request]"), and input `fetch`
+ * itself refuses, so the caller sees that rejection and not a throw from here.
+ */
+function readRequest(
+	input: RequestInfo | URL,
+	init: RequestInit | undefined,
+	ignoreUrls: FetchInstrumentationConfig["ignoreUrls"],
+): { readonly url: string; readonly options: Request | RequestInit } | undefined {
+	const isRequest = input instanceof Request
+	try {
+		if (!isRequest && Object.prototype.toString.call(input) === "[object Request]") return undefined
+		const url = parseUrl(isRequest ? input.url : String(input)).href
+		if (isUrlIgnored(url, ignoreUrls)) return undefined
+		if (isRequest) return { url, options: init != null ? new Request(input, init) : input }
+		// A Request passed as the options names another URL: `fetch` sends it to the first argument.
+		return { url, options: init instanceof Request ? new Request(url, init) : (init ?? {}) }
+	} catch {
+		return undefined
+	}
+}
+
+const STREAM_TYPES: ReadonlySet<string | undefined> = new Set([
+	"text/event-stream",
+	"application/x-ndjson",
+	"application/ndjson",
+	"application/jsonl",
+	"application/x-jsonlines",
+	"application/json-seq",
+	"application/stream+json",
+	"multipart/x-mixed-replace",
+])
+
+/** A streaming media type, whatever its case, spacing or parameters. */
+function isStream(response: Response): boolean {
+	return STREAM_TYPES.has(response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase())
 }
 
 /** Onto the Request itself, or a wrapper over `init` carrying them without mutating or flattening `init`. */

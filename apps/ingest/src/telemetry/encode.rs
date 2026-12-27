@@ -641,6 +641,7 @@ pub(super) fn encode_traces(
     let stats = AcceptStats {
         rows: out.rows,
         dropped,
+        non_finite: 0,
     };
     let frames = out
         .into_frame(
@@ -829,7 +830,7 @@ pub(super) fn encode_logs(
 
     let stats = AcceptStats {
         rows: out.rows,
-        dropped: 0,
+        ..AcceptStats::default()
     };
     let frames = out
         .into_frame(
@@ -1125,6 +1126,20 @@ fn quantile_row<'a>(
     row
 }
 
+/// Writes a metric row unless its value or sum is NaN or infinite, which `non_finite` counts. The row
+/// is JSON, where such a number is `null`: Tinybird quarantines the row, ClickHouse stores a real 0.
+fn push_metric(
+    buffer: &mut RowBuffer,
+    row: &MetricRow,
+    non_finite: &mut usize,
+) -> Result<(), PipelineError> {
+    if [row.value, row.sum].into_iter().flatten().any(|number| !number.is_finite()) {
+        *non_finite += 1;
+        return Ok(());
+    }
+    buffer.push(row)
+}
+
 #[hotpath::measure]
 #[expect(
     clippy::too_many_lines,
@@ -1145,6 +1160,7 @@ pub(super) fn encode_metrics(
     let mut histograms = buffer(RowKind::Histogram);
     let mut exponential_histograms = buffer(RowKind::ExponentialHistogram);
     let mut range = PieceRange::new(piece);
+    let mut non_finite = 0;
 
     for resource_metrics in &request.resource_metrics {
         let items = resource_metrics.scope_metrics.iter().map(scope_points);
@@ -1178,16 +1194,17 @@ pub(super) fn encode_metrics(
                 match metric.data.as_ref() {
                     Some(metric::Data::Gauge(gauge)) => {
                         for point in range.take(&gauge.data_points).unwrap_or_default() {
-                            gauges.push(&number_row(point, metric, &context))?;
+                            push_metric(&mut gauges, &number_row(point, metric, &context), &mut non_finite)?;
                         }
                     }
                     Some(metric::Data::Sum(sum)) => {
                         for point in range.take(&sum.data_points).unwrap_or_default() {
-                            sums.push(&MetricRow {
+                            let row = MetricRow {
                                 aggregation_temporality: Some(sum.aggregation_temporality),
                                 is_monotonic: Some(sum.is_monotonic),
                                 ..number_row(point, metric, &context)
-                            })?;
+                            };
+                            push_metric(&mut sums, &row, &mut non_finite)?;
                         }
                     }
                     Some(metric::Data::Histogram(histogram_data)) => {
@@ -1204,11 +1221,9 @@ pub(super) fn encode_metrics(
                                     exemplars: &point.exemplars,
                                 },
                             );
-                            histograms.push(&histogram_row(
-                                point,
-                                histogram_data.aggregation_temporality,
-                                row,
-                            ))?;
+                            let row =
+                                histogram_row(point, histogram_data.aggregation_temporality, row);
+                            push_metric(&mut histograms, &row, &mut non_finite)?;
                         }
                     }
                     Some(metric::Data::ExponentialHistogram(exp)) => {
@@ -1224,11 +1239,9 @@ pub(super) fn encode_metrics(
                                     exemplars: &point.exemplars,
                                 },
                             );
-                            exponential_histograms.push(&exponential_histogram_row(
-                                point,
-                                exp.aggregation_temporality,
-                                row,
-                            ))?;
+                            let row =
+                                exponential_histogram_row(point, exp.aggregation_temporality, row);
+                            push_metric(&mut exponential_histograms, &row, &mut non_finite)?;
                         }
                     }
                     Some(metric::Data::Summary(summary)) => {
@@ -1244,7 +1257,7 @@ pub(super) fn encode_metrics(
                                     }
                                     _ => (&mut gauges, quantile_row(row - 2, point, metric, &context)),
                                 };
-                                buffer.push(&row)?;
+                                push_metric(buffer, &row, &mut non_finite)?;
                             }
                         }
                     }
@@ -1283,6 +1296,7 @@ pub(super) fn encode_metrics(
         AcceptStats {
             rows: row_count,
             dropped: 0,
+            non_finite,
         },
     ))
 }

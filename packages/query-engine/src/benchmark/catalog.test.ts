@@ -27,7 +27,6 @@ import * as ciRunsQueries from "../ch/queries/ci-runs"
 import * as auditLogQueries from "../ch/queries/audit-log"
 import * as auditTrailQueries from "../ch/queries/audit-trail"
 import * as cancellationEvidenceQueries from "../ch/queries/cancellation-evidence"
-import * as anomalyQueries from "../ch/queries/anomaly"
 import * as attributeKeyQueries from "../ch/queries/attribute-keys"
 import * as awsIngestQueries from "../ch/queries/aws-ingest"
 import * as containerQueries from "../ch/queries/containers"
@@ -57,6 +56,7 @@ import * as serviceQueries from "../ch/queries/services"
 import * as sloQueries from "../ch/queries/slos"
 import * as deploymentTrafficQueries from "../ch/queries/deployment-traffic"
 import * as releaseQueries from "../ch/queries/releases"
+import * as smartAlertContextQueries from "../ch/queries/smart-alert-context"
 import * as costQueries from "../ch/queries/cost"
 import * as searchConsoleQueries from "../ch/queries/search-console"
 import * as sessionEventQueries from "../ch/queries/session-events"
@@ -83,7 +83,6 @@ import * as uptimeQueries from "../ch/queries/uptime"
 const CROSS_ORG_BUILDERS: ReadonlySet<string> = new Set([
 	"activeOrgsByErrorEventsQuery",
 	"activeOrgsByTracesQuery",
-	"activeOrgsByLogsQuery",
 ])
 
 // These run on every PR with no ClickHouse. They guarantee the catalog the
@@ -272,7 +271,6 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	"audit-trail": auditTrailQueries,
 	"cancellation-evidence": cancellationEvidenceQueries,
 	"ci-runs": ciRunsQueries,
-	anomaly: anomalyQueries,
 	"attribute-keys": attributeKeyQueries,
 	containers: containerQueries,
 	errors: errorQueries,
@@ -300,6 +298,7 @@ const QUERY_MODULES: Record<string, Record<string, unknown>> = {
 	"aws-ingest": awsIngestQueries,
 	"deployment-traffic": deploymentTrafficQueries,
 	releases: releaseQueries,
+	"smart-alert-context": smartAlertContextQueries,
 	cost: costQueries,
 	"search-console": searchConsoleQueries,
 	"session-events": sessionEventQueries,

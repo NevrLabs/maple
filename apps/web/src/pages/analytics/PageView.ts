@@ -13,9 +13,10 @@ import { StatusDot } from "@maple/views/kit/StatusDot"
 import { TextLinkButton } from "@maple/views/kit/TextLink"
 import { Number as Num, Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
-import { activeFilterChips } from "./model/filters"
+import { activeFilterChips, replayFiltersOf } from "./model/filters"
 import { PRESET_VALUES, type PresetValue } from "../../kit/time-controls"
 import { UnderlineTabLink } from "../../kit/LinkTabStrip"
+import { shownTimeSearch } from "../../kit/view-tabs"
 import { AppRoute, hrefOf } from "../../route"
 import { DashboardPage, type RailSheets } from "../../kit/DashboardPage"
 import { SignalEmptyState } from "../../kit/SignalEmptyState"
@@ -68,9 +69,8 @@ const ReplaysLink = (h: H, model: Model) => {
 			href: hrefOf(
 				AppRoute.Replays({
 					search: {
-						startTime: search.startTime,
-						endTime: search.endTime,
-						timePreset: search.timePreset,
+						...shownTimeSearch(search, DEFAULT_PRESET),
+						...replayFiltersOf(filtersOf(search)),
 					},
 				}),
 			),
@@ -135,7 +135,12 @@ const ChipsRow = (h: H, model: Model) => {
 				.children(chip.label, " ✕"),
 		),
 		TextLinkButton(h, { tone: "muted", size: "3xs", weight: "medium", className: "px-1" })
-			.on("click", Message.ClickedClearFilters())
+			.on(
+				"click",
+				tabOf(model.search) === "search"
+					? Message.ChangedFilter({ key: "eventName", value: undefined })
+					: Message.ClickedClearFilters(),
+			)
 			.children("Clear all"),
 	)
 }

@@ -81,6 +81,69 @@ describe("instrumentFetch", () => {
 		expect(sent).toEqual([traceparentOf(span)])
 	})
 
+	it("hands fetch a Request made in another frame untouched", async () => {
+		const seen: unknown[] = []
+		vi.stubGlobal("fetch", (input: unknown) => {
+			seen.push(input)
+			return Promise.resolve(new Response("ok"))
+		})
+		setup()
+		const frame = document.createElement("iframe")
+		document.body.append(frame)
+		const view = frame.contentDocument?.defaultView
+		if (!view) throw new Error("no frame window")
+		const request = new view.Request(`${location.origin}/api/things`)
+		await fetch(request)
+		frame.remove()
+
+		expect(request instanceof Request).toBe(false)
+		expect(seen).toEqual([request])
+	})
+
+	it("sends a URL with a Request as its options to that URL", async () => {
+		const seen: Array<string> = []
+		vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+			const request = new Request(input, init)
+			seen.push(`${request.method} ${request.url} ${request.headers.get("x-app")}`)
+			return Promise.resolve(new Response("ok"))
+		})
+		setup()
+		const old = new Request(`${location.origin}/old`, { method: "PUT", headers: { "x-app": "1" } })
+		await fetch(`${location.origin}/new`, old)
+
+		expect(seen).toEqual([`PUT ${location.origin}/new 1`])
+		expect(await finished(1)).toHaveLength(1)
+	})
+
+	it("hands fetch a URL whose tag cannot be read", async () => {
+		const seen: unknown[] = []
+		vi.stubGlobal("fetch", (input: unknown) => {
+			seen.push(input)
+			return Promise.resolve(new Response("ok"))
+		})
+		setup()
+		const url = new URL("/api/things", location.origin)
+		Object.defineProperty(url, Symbol.toStringTag, {
+			get: () => {
+				throw new Error("unreadable tag")
+			},
+		})
+		await fetch(url)
+
+		expect(seen).toHaveLength(1)
+		expect(seen[0] === url).toBe(true)
+	})
+
+	it("leaves a request fetch refuses to fetch, as a rejection", async () => {
+		vi.unstubAllGlobals()
+		setup()
+		const calls = [() => fetch("http://"), () => fetch(new Request("/a"), { mode: "navigate" })]
+		for (const call of calls) {
+			const pending = call()
+			await expect(pending).rejects.toBeInstanceOf(TypeError)
+		}
+	})
+
 	it("sends traceparent cross-origin only to the URLs listed for it", async () => {
 		setup({ propagateTo: [/^https:\/\/api\.test\//] })
 		await fetch("https://api.test/things")
@@ -195,6 +258,26 @@ describe("instrumentFetch", () => {
 		const [span] = exporter.getFinishedSpans()
 		expect(span?.attributes["maple.response_body_unfinished"]).toBe(true)
 		expect(span?.attributes["http.response.status_code"]).toBe(206)
+	})
+
+	it("lets the app cancel a stream of JSON lines", async () => {
+		const cancelled = vi.fn()
+		vi.stubGlobal("fetch", () => {
+			const stream = new ReadableStream<Uint8Array>({
+				start: (controller) => controller.enqueue(new TextEncoder().encode("{}\n")),
+				cancel: cancelled,
+			})
+			return Promise.resolve(
+				new Response(stream, { headers: { "content-type": "application/x-ndjson" } }),
+			)
+		})
+		setup()
+		const reader = (await fetch(`${location.origin}/api/lines`)).body?.getReader()
+		await reader?.read()
+		await reader?.cancel()
+
+		expect(cancelled).toHaveBeenCalledOnce()
+		expect(await finished(1)).toHaveLength(1)
 	})
 
 	it("still ends any other streamed response's span only once its body is read", async () => {

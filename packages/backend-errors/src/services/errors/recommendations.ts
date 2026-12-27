@@ -201,15 +201,19 @@ export interface ReconcilePlan {
 /**
  * Diff freshly-detected recommendations against stored issues:
  *  - newly detected            → insert as `open` with the next per-org number
- *  - detected + already stored  → refresh usage; a `resolved` row that's back → reopen
+ *  - detected + already stored  → refresh usage; a `resolved` row that's back, or an `applied` one
+ *                                  whose mapping was removed → reopen
  *  - stored + no longer detected → an `open` row becomes `applied` (a mapping now covers the key)
  *                                  or `resolved` (fixed at the SDK); other statuses are left as-is
  *                                  (a user's dismissal sticks).
+ *  - naming, still on `spanKeys` → stays open, usage refreshed: only the advisory limit left it out.
  */
 export function planReconcileIssues(
 	detected: ReadonlyArray<AttributeRecommendation>,
 	existing: ReadonlyArray<ExistingIssueLike>,
 	mappingSourceKeys: ReadonlyArray<string>,
+	/** Usage by key, for every key still sent. */
+	spanKeys: ReadonlyMap<string, number>,
 ): ReconcilePlan {
 	const detectedByKey = new Map(Arr.map(detected, (rec) => [rec.id, rec] as const))
 	const existingByKey = new Map(Arr.map(existing, (row) => [row.recommendationKey, row] as const))
@@ -240,13 +244,24 @@ export function planReconcileIssues(
 		updates.push({
 			id: row.id,
 			usageCount: rec.usageCount,
-			...(row.status === "resolved" ? { nextStatus: "open" as const } : undefined),
+			...(row.status === "resolved" || row.status === "applied"
+				? { nextStatus: "open" as const }
+				: undefined),
 		})
 	}
 
 	for (const row of existing) {
 		if (detectedByKey.has(row.recommendationKey)) continue
 		if (row.status !== "open") continue
+		const usageCount = spanKeys.get(row.sourceKey)
+		if (
+			row.recommendationKey === `naming:${row.sourceKey}` &&
+			usageCount !== undefined &&
+			!mappingSet.has(row.sourceKey)
+		) {
+			updates.push({ id: row.id, usageCount })
+			continue
+		}
 		updates.push({
 			id: row.id,
 			nextStatus: mappingSet.has(row.sourceKey) ? "applied" : "resolved",

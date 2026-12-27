@@ -158,20 +158,22 @@ export function deriveWebAnalyticsHeadline(props: WebAnalyticsDigestProps): WebA
 		visitors.value === 0
 			? "Quiet week: no human visitors recorded."
 			: visitors.delta.kind === "new"
-				? `${count} this week, your first week with visitor data.`
-				: trend === null
-					? `${count} this week, about the same as last week.`
-					: `${count} this week, ${trend} on last week.`
+				? `${count} this week, up from none last week.`
+				: visitors.delta.kind === "none"
+					? `${count} this week.`
+					: trend === null
+						? `${count} this week, about the same as last week.`
+						: `${count} this week, ${trend} on last week.`
 
 	const topProduct = props.ai.referrals.byProduct[0]
 	const topPage = props.topPages[0]
 	const standout =
 		topProduct !== undefined && topProduct.value > 0
 			? `${topProduct.label} sent ${fmtNum(topProduct.value)} visit${topProduct.value === 1 ? "" : "s"}${
-					topProduct.delta?.kind === "new" ? " for the first time" : ""
+					topProduct.delta?.kind === "new" ? ", after none last week" : ""
 				}.`
 			: topPage !== undefined
-				? `Top page: ${topPage.label} (${fmtNum(topPage.value)} views).`
+				? `Top page: ${topPage.label} (${fmtNum(topPage.value)} view${topPage.value === 1 ? "" : "s"}).`
 				: null
 
 	const subjectTrend =

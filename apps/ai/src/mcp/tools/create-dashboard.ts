@@ -47,6 +47,7 @@ import {
 	toMcpDashboardError,
 } from "../lib/dashboard-mutations"
 import * as P from "../lib/params"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc } from "../lib/tool-doc"
 
 const TOOL = "create_dashboard"
@@ -464,7 +465,15 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 					"dashboard_json",
 				)
 			}
-			portable = params.dashboard_json
+			const name = Str.trim(params.name)
+			portable = new PortableDashboardDocument({
+				...params.dashboard_json,
+				...(name === "" ? undefined : { name }),
+				...(params.description ? { description: params.description } : undefined),
+				...(params.time_range
+					? { timeRange: { type: "relative" as const, value: params.time_range } }
+					: undefined),
+			})
 			source = "dashboard_json"
 		} else if (!templateName && params.widgets) {
 			if (params.widgets.length === 0) {
@@ -702,6 +711,7 @@ export function registerCreateDashboardTool(server: McpToolRegistrar) {
 					: validationDoc(output.validation, { single: false, dashboardId: output.dashboard.id })
 			return {
 				title: "Dashboard Created",
+				page: dashboardPage(["dashboards", output.dashboard.id]),
 				blocks: [
 					doc.fields([
 						["ID", output.dashboard.id],

@@ -5,6 +5,7 @@ import {
 	ErrorIssueEventsResponse,
 	ErrorIssueFingerprintGrouping,
 	ErrorIssueSampleTrace,
+	ErrorIssueVerificationsResponse,
 } from "@maple/domain/http"
 import { EMPTY_VALUE } from "@maple/ui/lib/format"
 import { componentHtml, effectUiHtml } from "@maple/views/testing/render"
@@ -12,6 +13,7 @@ import { Array as Arr, Effect, Option, Schema, String as Str } from "effect"
 import { beforeAll, describe, expect, it } from "vitest"
 import { errorIssueDetailFromV2 } from "../../data/error-issues"
 import type { Platform } from "../../root/shell/shortcuts"
+import { renderPayload } from "./activity-format"
 import { githubOf, typedPullRequestUrl } from "./AttachDialog"
 import {
 	AFFECTED_USERS,
@@ -23,10 +25,13 @@ import {
 	NO_ESCALATIONS,
 	NO_PULL_REQUESTS,
 	NO_VERIFICATIONS,
+	VERIFICATIONS,
 } from "./fixture-wire"
 import { issueFixtureLayer, issueFixtureProps, seededIssuePage } from "./fixtures"
+import { windowSearchOf } from "./issue-data"
 import { ISSUE_STATES, type IssueState } from "./issue-states"
 
+import { affectedUserHref } from "./view-affected-users"
 import { ruleLabel } from "./view-grouping"
 import { IssueStats, type StatInputs } from "./view-overview"
 import { occurrenceColumnsOf, OccurrencesTable } from "./view-tables"
@@ -140,13 +145,107 @@ const activityHtmlWith = (
 				pullRequests: Effect.succeed(NO_PULL_REQUESTS),
 				verifications: Effect.succeed(NO_VERIFICATIONS),
 				investigations: Effect.succeed([]),
-				anomalies: Effect.succeed([]),
 				githubStatus: Effect.succeed(GITHUB_CONNECTED),
 			},
 			seed: { isRightRailMounted: true },
 		},
 		options,
 	)
+
+it("pull requests that failed to load are not read as none", async () => {
+	const [none, failed] = await Promise.all([
+		htmlOf(stateOf("awaiting-fix")),
+		htmlOf(stateOf("pull-requests-failed")),
+	])
+	expect(none).toContain("Attach the pull request that fixes this")
+	expect(failed).toContain("load the pull requests")
+	expect(failed).not.toContain("Attach the pull request that fixes this")
+	expect(failed).not.toContain("No pull request is attached")
+})
+
+it("says an earlier investigation may exist when the list failed to load", async () => {
+	const [none, failed] = await Promise.all([
+		htmlOf(stateOf("loaded")),
+		htmlOf(stateOf("investigations-failed")),
+	])
+	expect(none).toContain("writes up a diagnosis")
+	expect(failed).toContain("check for an earlier investigation")
+	// The note asks for a reload first, so the button cannot start a second one meanwhile.
+	const startButton = /<button[^>]*>(?:(?!<\/button>).)*Start investigation/s
+	expect(startButton.exec(none)?.[0]).not.toMatch(/^<button[^>]*\sdisabled(?!:)/)
+	expect(startButton.exec(failed)?.[0]).toMatch(/^<button[^>]*\sdisabled(?!:)/)
+})
+
+it("says a human closes a verified fix only when its verdict left the issue open", async () => {
+	const verified = (severity: string, workflow_state: string, autoClosed?: boolean) =>
+		htmlOf({
+			...stateOf("verification"),
+			answers: {
+				...stateOf("verification").answers,
+				detail: Effect.succeed(issueDetail({ severity, workflow_state })),
+				verifications: Effect.succeed(
+					new ErrorIssueVerificationsResponse({
+						verifications: Arr.map(VERIFICATIONS.verifications, (verification) => ({
+							...verification,
+							status: "verified" as const,
+						})),
+					}),
+				),
+				...Option.match(Option.fromUndefinedOr(autoClosed), {
+					onNone: () => undefined,
+					onSome: (autoClosed) => ({
+						events: Effect.succeed(
+							activityEvents(
+								Arr.map(VERIFICATIONS.verifications, ({ id }) => ({
+									type: "verification_verdict" as const,
+									payload: { verificationId: id, verdict: "verified", autoClosed },
+								})),
+							),
+						),
+					}),
+				}),
+			},
+		})
+	const [high, medium, dropped, lowered, raised, unread] = await Promise.all([
+		verified("high", "in_progress", false),
+		verified("medium", "in_progress", true),
+		verified("high", "wontfix", false),
+		// The severity changed after the verdict, which still decides.
+		verified("medium", "in_progress", false),
+		verified("high", "triage", true),
+		// Its event is not among the loaded ones, so nothing says who closes it.
+		verified("high", "in_progress"),
+	])
+	expect(high).toContain("This one stays open until you do")
+	expect(medium).not.toContain("This one stays open until you do")
+	expect(dropped).not.toContain("This one stays open until you do")
+	expect(lowered).toContain("This one stays open until you do")
+	expect(raised).not.toContain("This one stays open until you do")
+	expect(unread).not.toContain("This one stays open until you do")
+})
+
+it("lists the issue's incidents as its history, not as the window's", async () => {
+	const html = await htmlOf({
+		...stateOf("loaded"),
+		answers: { ...stateOf("loaded").answers, detail: Effect.succeed(issueDetail({ incidents: [] })) },
+	})
+	expect(html).toContain("None yet. An incident opens when")
+})
+
+it("another issue opens over the window this page shows, on its own first tab", () => {
+	expect(windowSearchOf({ timePreset: "7d", tab: "grouping" })).toEqual({ timePreset: "7d" })
+})
+
+it("an affected user's link carries the window the issue shows, its default too", () => {
+	expect(affectedUserHref("ada", {})).toContain("timePreset=12h")
+	expect(affectedUserHref("ada", { timePreset: "24h" })).toContain("timePreset=24h")
+	const picked = affectedUserHref("ada", {
+		startTime: "2026-10-01 10:00:00",
+		endTime: "2026-10-01 11:00:00",
+	})
+	expect(picked).toContain("startTime=")
+	expect(picked).not.toContain("timePreset")
+})
 
 describe("error issue activity markdown", () => {
 	it("renders bold, italic, inline code, fenced code blocks, lists, safe links, and line breaks", async () => {
@@ -263,6 +362,26 @@ describe("error issue activity markdown", () => {
 			expect(nonMac).not.toContain(">⌘</kbd>")
 		}
 	})
+})
+
+it("the known builds say what they are, on the value as well as the row", async () => {
+	const html = await htmlOf({
+		answers: { detail: Effect.succeed(issueDetail({ resolved_versions: ["1.4.0", "1.4.1"] })) },
+	})
+	expect(textOf(html)).toContain("Known builds")
+	const title = "so errors from them do not reopen it: 1.4.0, 1.4.1"
+	expect(Str.split(title)(html)).toHaveLength(3)
+	expect(html).not.toContain('title="1.4.0, 1.4.1"')
+})
+
+it("the activity says until when an issue was snoozed", () => {
+	const [snoozed, unsnoozed] = activityEvents([
+		{ type: "snooze", payload: { snoozeUntil: Date.UTC(2027, 0, 1), note: "after the freeze" } },
+		{ type: "unsnooze", payload: {} },
+	]).events
+	if (snoozed === undefined || unsnoozed === undefined) throw new Error("two events")
+	expect(renderPayload(snoozed)).toBe("until 2027-01-01T00:00:00.000Z: after the freeze")
+	expect(renderPayload(unsnoozed)).toBe("suppressed with no end date")
 })
 
 describe("issue stack trace", () => {

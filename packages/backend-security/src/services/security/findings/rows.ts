@@ -7,11 +7,12 @@ import { Number as Num, DateTime, Option, Order, Array as Arr, String as Str } f
 import type { SecurityAuditFindingRow, SecurityAuditRunRow, SecurityAuditTargetRow } from "@maple/db/tables"
 import type {
 	DependencyFindingView,
+	DependencyRunningService,
 	DependencyScanRepository,
 	SecurityFindingLink,
 	SecurityFindingStatus,
 } from "@maple/domain/http"
-import type { DependencyFindingId } from "@maple/domain/dependency-scan"
+import type { DependencyFindingId, DependencyFindingStatus } from "@maple/domain/dependency-scan"
 import type {
 	SecurityArea,
 	SecurityFindingRow,
@@ -192,6 +193,8 @@ export type DependencyRead =
 			readonly findings: ReadonlyArray<DependencyFindingView>
 			/** False when production telemetry could not be read, so `services` are unknown. */
 			readonly productionKnown: boolean
+			/** Services whose running commit has no completed scan: they may carry any finding. */
+			readonly unscannedServices: ReadonlyArray<DependencyRunningService>
 			/** True when the reader's cap cut the findings: only the most urgent were read. */
 			readonly capped: boolean
 	  }
@@ -202,6 +205,10 @@ export interface DependencyReadOptions {
 	readonly repository?: string | undefined
 	/** Read this one finding by id instead of the ranked list, past its cap. */
 	readonly findingId?: DependencyFindingId | undefined
+	/** Spend the reader's cap on this advisory (id or alias) only. */
+	readonly advisoryId?: string | undefined
+	/** The triage state asked for: a settled one the cap could have cut is read on its own. */
+	readonly status?: DependencyFindingStatus | "all" | undefined
 }
 
 const servicesOf = (

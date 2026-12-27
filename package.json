@@ -20,7 +20,7 @@
 		"seed:demo": "bun run ./scripts/seed-demo.ts",
 		"seed:demo:env": "bun run ./scripts/seed-demo/make-env.ts",
 		"seed:demo:code-review": "bun run ./scripts/seed-demo/code-review.ts",
-		"prepare": "effect-tsgo unpatch --no-typescript --oxlint --tsrs && effect-tsgo patch --no-typescript --oxlint --tsrs",
+		"prepare": "bun ./scripts/patch-tools.ts",
 		"db:up": "docker compose up -d postgres electric",
 		"ch:up": "docker compose -f docker-compose.development.yml up -d clickhouse",
 		"ch:down": "docker compose -f docker-compose.development.yml stop clickhouse",
@@ -54,6 +54,7 @@
 		"clickhouse:schema:check": "bun run ./scripts/generate-clickhouse-schema.ts --check && bun run ./scripts/generate-clickhouse-schema-sql.ts --check && bun run ./scripts/generate-clickhouse-insert-mappings.ts --check && bun run ./scripts/lint-clickhouse-schema.ts && bun run ./scripts/check-local-schema-manifest.ts",
 		"local-schema:bump": "bun run ./scripts/bump-local-schema.ts",
 		"clickhouse:schema:lint": "bun run ./scripts/lint-clickhouse-schema.ts",
+		"eval:agents": "bun run ./scripts/agent-evals/run.ts",
 		"check:changed": "bun run ./scripts/check-changed.ts",
 		"check:tokens": "bun run ./scripts/check-token-drift.ts",
 		"secrets:drift": "bun run ./scripts/secret-drift.ts",
@@ -70,7 +71,7 @@
 		"ios:openapi:check": "bun run ./scripts/generate-ios-openapi.ts --check",
 		"knip": "bun run --cwd apps/landing sync:i18n && knip",
 		"knip:fix": "bun run --cwd apps/landing sync:i18n && knip --fix --allow-remove-files",
-		"typecheck": "turbo typecheck && tsrs -p tsconfig.alchemy.json"
+		"typecheck": "turbo typecheck && tsrs --checkers 1 --incremental -p tsconfig.alchemy.json"
 	},
 	"dependencies": {
 		"pg": "^8.23.1"
@@ -89,7 +90,7 @@
 		"@effect/tsgo": "0.78.0",
 		"@effect/vitest": "catalog:effect",
 		"@maple-dev/changesets": "0.1.2",
-		"@maple-dev/effect-orm": "1.3.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/alchemy-portless": "workspace:*",
 		"@maple/db": "workspace:*",
 		"@maple/domain": "workspace:*",
@@ -119,14 +120,7 @@
 		"@effect/sql-d1": "4.2.1",
 		"@effect/sql-sqlite-do": "4.2.1",
 		"@puppeteer/browsers": "3.3.3",
-		"basic-ftp": "6.2.6",
-		"decode-uri-component": "0.5.1",
 		"fast-uri": "3.1.9",
-		"fast-xml-parser": "5.12.1",
-		"follow-redirects": "1.16.3",
-		"launch-editor": "2.14.2",
-		"markdown-it": "14.3.3",
-		"shell-quote": "1.12.0",
 		"source-map-js": "1.3.0",
 		"workerd": "1.20261217.1",
 		"ws": "8.23.1"
@@ -152,7 +146,9 @@
 		},
 		"charts": {
 			"@tanstack/charts": "1.5.1",
-			"@tanstack/charts-scales": "1.5.1"
+			"@tanstack/charts-scales": "1.5.1",
+			"d3-scale": "4.0.2",
+			"d3-shape": "3.2.0"
 		},
 		"effect": {
 			"@effect/ai-anthropic": "4.2.1",
@@ -173,8 +169,7 @@
 		"tailwind": {
 			"@tailwindcss/vite": "^4.3.5",
 			"tailwind-merge": "3.7.1",
-			"tailwindcss": "^4.3.5",
-			"tw-animate-css": "^1.5.0"
+			"tailwindcss": "^4.3.5"
 		},
 		"tooling": {
 			"@types/node": "^24.19.5",

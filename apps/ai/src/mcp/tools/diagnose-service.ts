@@ -3,6 +3,7 @@ import { CurrentMcpTenant } from "../tenant"
 import { formatDurationFromMs, formatPercent, formatNumber, toSecondTimestamp, truncate } from "../lib/format"
 import { warehouseErrorText, warehouseToMcpHandlers } from "../lib/map-warehouse-error"
 import * as P from "../lib/params"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc, type DocBlock, windowArgs } from "../lib/tool-doc"
 import { Effect, Result, Schema, Array as Arr, String as Str, Option } from "effect"
 import { diagnoseService } from "@maple/query-engine/observability"
@@ -34,6 +35,10 @@ const platformEntity = (kind: string) => {
 			return { kind: "railway_service", trend: "CPU and memory against its limits over the window" }
 	}
 }
+
+/** A workload's use of its limit. Without pod metrics nothing is known, a missing limit included. */
+const ofLimit = (podCount: number, value: number | undefined): string =>
+	value === undefined ? (podCount > 0 ? "no limit" : "no data") : formatPercent(value)
 
 export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 	server.define({
@@ -207,8 +212,8 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 							`${w.kind}/${w.name}`,
 							w.namespace,
 							formatNumber(w.podCount),
-							w.cpu === undefined ? "no limit" : formatPercent(w.cpu),
-							w.memory === undefined ? "no limit" : formatPercent(w.memory),
+							ofLimit(w.podCount, w.cpu),
+							ofLimit(w.podCount, w.memory),
 						]),
 					),
 				)
@@ -259,6 +264,15 @@ export function registerDiagnoseServiceTool(server: McpToolRegistrar) {
 			const scope = { service: output.serviceName, ...windowArgs(output) }
 			return {
 				title: `Diagnosis: ${output.serviceName}`,
+				page: dashboardPage(["services", output.serviceName], {
+					startTime: output.timeRange.start,
+					endTime: output.timeRange.end,
+					environments: Option.getOrUndefined(
+						Option.map(Option.fromUndefinedOr(output.environment), (environment) =>
+							JSON.stringify([environment]),
+						),
+					),
+				}),
 				scope: [
 					["Time range", `${output.timeRange.start} to ${output.timeRange.end}`],
 					["Environment", output.environment],

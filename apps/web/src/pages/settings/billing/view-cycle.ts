@@ -50,9 +50,14 @@ const SPEND_CHART_HEIGHT = 190
 
 const BASE_COLOR = "var(--billing-base)"
 const BANDS = ["base", ...SPEND_FEATURES] as const
-/** The base band carries every fixed fee, so it names the add-ons when there are any. */
+/** The base band carries every fixed fee, so it names what joins the plan in it. */
+const baseLabel = (spend: SpendModel): string => {
+	const hasMonitors = Arr.some(spend.charges, (charge) => charge.kind === "monitors")
+	const extras = [...(spend.addOns.length > 0 ? ["add-ons"] : []), ...(hasMonitors ? ["monitors"] : [])]
+	return extras.length === 0 ? "Base plan" : `Plan + ${Arr.join(extras, " + ")}`
+}
 const bandLabel = (band: (typeof BANDS)[number], spend: SpendModel) =>
-	band === "base" ? (spend.addOns.length > 0 ? "Plan + add-ons" : "Base plan") : FEATURE_LABELS[band]
+	band === "base" ? baseLabel(spend) : FEATURE_LABELS[band]
 const bandColor = (band: (typeof BANDS)[number]) => (band === "base" ? BASE_COLOR : FEATURE_COLORS[band])
 
 /** The custom properties the plot reads: the projection's primary and the chrome. */
@@ -181,12 +186,18 @@ const SpendChart = (h: H, ctx: BillingCtx, spend: SpendModel, daily: DailySpendR
 
 const ChartSlot = (h: H, ctx: BillingCtx, spend: SpendModel) => {
 	const daily = ctx.queries.daily
-	const failure = failureOf(daily)
+	// Without the credits' days the line would end short of a bill that charges for them.
+	const isBilledForAi = Arr.some(
+		spend.features,
+		(feature) => feature.featureId === "ai_credits" && feature.overageCents > 0,
+	)
+	const dailyFailure = failureOf(daily)
+	const failure = dailyFailure ?? (isBilledForAi ? failureOf(ctx.queries.aiUsage) : null)
 	if (failure !== null)
 		// A section of the cycle panel: the compact row, so the breakdown stays above the fold.
 		return ErrorState(h, {
 			failure,
-			title: "Couldn't load daily spend",
+			title: dailyFailure === null ? "Couldn't load AI credits" : "Couldn't load daily spend",
 			variant: "row",
 			onRetry: Msg.ClickedRetryDaily(),
 			className: "rounded-none border-0 px-4 py-3",
@@ -266,7 +277,7 @@ const maximumNote = (
 	inputs: CyclePanelInputs,
 ): ReadonlyArray<View.Content<Msg> | string> =>
 	inputs.maximumInvoiceCents !== null
-		? ["Base plan plus every overage cap"]
+		? [`${baseLabel(inputs.spend)} plus every overage cap`]
 		: inputs.uncappedCount === 0
 			? [
 					inputs.billsStorage
@@ -304,7 +315,18 @@ export const CyclePanel = (h: H, ctx: BillingCtx, inputs: CyclePanelInputs) => {
 				Typography(h, { size: "sm", weight: "medium" }).children(
 					spend.planName === null ? "No plan" : sentenceCasePlanName(spend.planName),
 				),
-				trial.planStatus !== null &&
+				spend.endsAtMs !== null &&
+					Badge(h, { size: "sm", variant: "warn" }).children(
+						`Ends ${formatDateInTimezone(
+							DateTime.toDateUtc(DateTime.makeUnsafe(spend.endsAtMs)),
+							{
+								timeZone,
+								withYear: false,
+							},
+						)}`,
+					),
+				spend.endsAtMs === null &&
+					trial.planStatus !== null &&
 					Badge(h, { size: "sm", variant: isTrialing ? "warn" : "ok" }).children(
 						isTrialing ? `Trial, ${trial.daysRemaining}d left` : "Active",
 					),

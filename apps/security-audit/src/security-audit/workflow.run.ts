@@ -22,12 +22,13 @@ import {
 	securityAuditSpendWindow,
 	type SecurityAuditWorkflowPayload,
 } from "@maple/domain/security-audit"
-import { durableStep } from "@maple/backend-platform/durable-step"
+import { durableStep, isInstanceLost } from "@maple/backend-platform/durable-step"
 import { trackSecurityAuditCharge } from "@maple/backend-core/billing/autumn-tracker"
 import { OrgOpenRouterKeyService } from "@maple/backend-core/org/OrgOpenRouterKeyService"
 import { OrgModelProviderService } from "@maple/backend-core/org/OrgModelProviderService"
 import { ExecutorService } from "@maple/backend-security/sandbox/ExecutorService"
 import { RepoSandboxService } from "@maple/backend-security/sandbox/RepoSandboxService"
+import { expectedAgentUsd } from "@maple/backend-security/security-audit/audit-budget"
 import { securityAuditLimits } from "@maple/backend-security/security-audit/limits"
 import { AiCredits, type AiCreditsUnavailable } from "@maple/backend-core/billing/AiCredits"
 import {
@@ -42,6 +43,7 @@ import {
 	AuditAgentError,
 	type AuditAgentsApi,
 	AuditBudgetExhaustedError,
+	AuditFundsHeldError,
 	AuditStore,
 	type AuditStoreApi,
 	type AuditStoreError,
@@ -51,6 +53,7 @@ import {
 	EVERYTHING_CHANGED,
 	type PriorRun,
 	runAudit,
+	withOpenFindings,
 } from "@maple/security-audit"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
@@ -63,8 +66,10 @@ import {
 	Layer,
 	Option,
 	Predicate,
+	Ref,
 	Schedule,
 	Schema,
+	Semaphore,
 	Array as Arr,
 	String as Str,
 } from "effect"
@@ -75,6 +80,7 @@ import {
 	type LlmSettings,
 	loadLlmSettings,
 	resolveSecurityAuditDiscoveryFallback,
+	resolveSecurityAuditValidationFallback,
 	resolveSecurityAuditModel,
 	withOrgModelProvider,
 	withOrgOpenRouterKey,
@@ -208,12 +214,86 @@ const messageOf = (error: unknown): string =>
 /** The account an invocation is admitted under: the org's own model credential, which Maple bills nothing for, or Maple's. */
 type AuditAccount = "own" | "maple"
 
+/** Open findings taken over from runs before the prior one; a step's result must stay small. */
+const MAX_OPEN_FINDINGS = 50
+
+/** The claims a ledger unit answers for. */
+const fingerprintsOf = (unit: {
+	readonly result_fingerprints: ReadonlyArray<string>
+	readonly carried_fingerprint?: string
+}): ReadonlyArray<string> =>
+	unit.carried_fingerprint === undefined
+		? unit.result_fingerprints
+		: [...unit.result_fingerprints, unit.carried_fingerprint]
+
+/**
+ * What the platform throws into a run whose instance it is moving or restarting. The instance
+ * replays afterwards, so the run is not over and its row must stay open for the replay to settle.
+ */
+const PLATFORM_RESTART =
+	/durable object (instance )?is no longer active|durable object reset|caused object to be reset|its code was updated/iu
+
+/**
+ * Whether a run's body stopped because the platform moved it, not because the run is over. Only a
+ * defect counts: a typed failure with that wording is another Durable Object's (the sandbox's), and
+ * nothing replays a run that ended on one.
+ */
+export const isPlatformRestart = (cause: Cause.Cause<unknown>): boolean =>
+	Cause.hasInterruptsOnly(cause) ||
+	Arr.some(
+		cause.reasons,
+		(reason) =>
+			Cause.isDieReason(reason) &&
+			(isInstanceLost(reason.defect) || PLATFORM_RESTART.test(messageOf(reason.defect))),
+	)
+
+/**
+ * The store for a body that may be replaying. Its saves are not durable steps, so a replay would write
+ * the ledger and findings of its first minutes over the finished ones. Until an agent answers that had
+ * not before (`answered`), the latest of each waits; `catchUp` writes them, and ends the replay.
+ */
+const replaySafe = (store: AuditStoreApi, answered: ReadonlySet<string>) =>
+	Effect.gen(function* () {
+		const isReplaying = yield* Ref.make(answered.size > 0)
+		const waiting = yield* Ref.make(new Map<string, Effect.Effect<void, AuditStoreError>>())
+		const permit = yield* Semaphore.make(1)
+		const save = (what: "ledger" | "findings", write: Effect.Effect<void, AuditStoreError>) =>
+			permit.withPermits(1)(
+				Effect.flatMap(Ref.get(isReplaying), (replaying) =>
+					replaying ? Ref.update(waiting, (saves) => new Map(saves).set(what, write)) : write,
+				),
+			)
+		const catchUp = permit.withPermits(1)(
+			Effect.gen(function* () {
+				if (!(yield* Ref.getAndSet(isReplaying, false))) return
+				yield* Effect.forEach((yield* Ref.get(waiting)).values(), (write) => write, { discard: true })
+			}),
+		)
+		const safe: AuditStoreApi = {
+			...store,
+			saveLedger: (runId, ledger) => save("ledger", store.saveLedger(runId, ledger)),
+			saveFindings: (runId, findings, estimates) =>
+				save("findings", store.saveFindings(runId, findings, estimates)),
+			recordEvent: (runId, event) =>
+				Effect.andThen(
+					store.recordEvent(runId, event),
+					event._tag === "Agent" && !answered.has(event.agentId) ? catchUp : Effect.void,
+				),
+		}
+		return { store: safe, catchUp }
+	})
+
 /**
  * Whether an agent may launch: the store's reservation, or the org's AI credits ran out. A grant names
  * the account it was granted under (`granted:own`, `granted:maple`); a bare `granted` was recorded by
- * an older deploy, which did not say.
+ * an older deploy, which did not say. `spend_limit_reached` is only ever replayed, from a step an
+ * older deploy recorded.
  */
-type Admission = Exclude<OrgReservation, "granted"> | "no_credits" | `granted:${AuditAccount}`
+type Admission =
+	| Exclude<OrgReservation, "granted">
+	| "no_credits"
+	| "spend_limit_reached"
+	| `granted:${AuditAccount}`
 
 /** What one ask of the store and the credits answers, before it is recorded as a grant for an account. */
 type AdmissionDecision = OrgReservation | "no_credits"
@@ -289,7 +369,7 @@ const durableAgents = <E>(
 	agentsOf: Effect.Effect<AuditAgentsApi, E>,
 	step: Context.Context<Cloudflare.WorkflowStep>,
 	admit: (
-		agentId: string,
+		invocation: AgentInvocation,
 		ownAccount: boolean,
 	) => Effect.Effect<AdmissionDecision, AuditStoreError | AiCreditsUnavailable>,
 	charge: (agentId: string, costUsd: number, ownAccount: boolean) => Effect.Effect<void, AuditStoreError>,
@@ -343,8 +423,14 @@ const invocationOf = <E>(
 		const refused = (message: string, reason: string) =>
 			new AuditBudgetExhaustedError({ message, agentId: invocation.agentId, reason })
 		// What a refusal says, wherever it is raised: the admission step, or the account check below it.
-		const denial = (admission: Admission): AuditBudgetExhaustedError => {
+		// Money the run keeps for its later work holds the agent back (upstream's `held`); the rest ends it.
+		const denial = (admission: Admission): AuditBudgetExhaustedError | AuditFundsHeldError => {
 			switch (admission) {
+				case "held":
+					return new AuditFundsHeldError({
+						message: "the money left is kept for work the run already owes",
+						agentId: invocation.agentId,
+					})
 				case "spend_limit_reached":
 					return refused(
 						"the organization's monthly spend limit is reached",
@@ -391,7 +477,7 @@ const invocationOf = <E>(
 			`org-budget:${invocation.agentId}`,
 			Effect.flatMap(takeAgents(agentsOf, invocation), (agents) => {
 				const account = accountOf(agents, ownKey)
-				return Effect.map(admit(invocation.agentId, account === "own"), (decision): Admission =>
+				return Effect.map(admit(invocation, account === "own"), (decision): Admission =>
 					decision === "granted" ? `granted:${account}` : decision,
 				)
 			}),
@@ -436,13 +522,13 @@ const invocationOf = <E>(
 			// grant, so a replay after the fee was charged asks the credits for nothing; and it is
 			// recorded ahead of the attempt, so on a run this deploy recorded, a replay of a recorded
 			// attempt never reaches its effect, and never trades for the credential.
-			const reAdmission: Effect.Effect<boolean, AuditBudgetExhaustedError> =
+			const reAdmission: Effect.Effect<boolean, AuditBudgetExhaustedError | AuditFundsHeldError> =
 				granted === "own"
 					? admissionStep(
 							`org-budget:${invocation.agentId}:maple`,
 							Effect.flatMap(takeAgents(agentsOf, invocation), (agents) =>
 								accountOf(agents, ownKey) === "maple"
-									? admit(invocation.agentId, false)
+									? admit(invocation, false)
 									: Effect.succeed<ReAdmission>("own"),
 							),
 						).pipe(
@@ -652,19 +738,25 @@ const runAgentStep = <E>(
 	})
 
 /**
- * Marks a run that died `failed`, unless the cause is only an interrupt (an eviction: the replay
- * finishes it). For the run's steps and for what runs before them alike: the API has created the
- * run by the time the workflow starts, so a provider refusing the workload identity exchange
- * must settle it too, or the row blocks the next audit of the target until the inactivity reaper.
+ * Marks a run that died `interrupted`, with what it audited kept, unless the platform moved it (the
+ * replay continues the run). For the run's steps and for what runs before them alike: the API has
+ * created the run by the time the workflow starts, so a provider refusing the workload identity
+ * exchange must settle it too, or the row blocks the next audit of the target until the inactivity
+ * reaper.
  */
 const settleDeadRun = (payload: SecurityAuditWorkflowPayload) => (cause: Cause.Cause<unknown>) =>
-	Cause.hasInterruptsOnly(cause)
-		? Effect.void
+	isPlatformRestart(cause)
+		? Effect.logWarning("Security audit run moved by the platform; its replay continues it").pipe(
+				Effect.annotateLogs({
+					runId: payload.runId,
+					cause: Str.slice(0, 500)(Cause.pretty(cause)),
+				}),
+			)
 		: Effect.gen(function* () {
 				const orgId = yield* Schema.decodeEffect(OrgId)(payload.orgId)
 				const store = (yield* SecurityAuditStore).forOrg(orgId)
 				yield* store.finishRun(payload.runId, {
-					status: "failed",
+					status: "interrupted",
 					error: Str.slice(0, 2_000)(Cause.pretty(cause)),
 				})
 				// A run that died leaves no executor running until its inactivity timeout.
@@ -885,12 +977,10 @@ export const auditWithAgents = <E>(
 			payload.priorRunId === null ? Option.none() : yield* store.getRun(payload.priorRunId),
 			(row) =>
 				(row.status === "complete" || row.status === "incomplete") &&
-				// A cancelled run's ledger and findings are partial, so it says nothing about what is fixed.
-				row.incompleteReason !== "cancelled" &&
 				row.metadata !== null &&
 				row.metadata.repo === payload.repository,
 		)
-		const prior: PriorRun | null = Option.isNone(priorRow)
+		const priorRun: PriorRun | null = Option.isNone(priorRow)
 			? null
 			: {
 					runId: priorRow.value.id,
@@ -901,6 +991,33 @@ export const auditWithAgents = <E>(
 					findings: yield* store.listRunFindings(priorRow.value.id),
 					estimates: yield* store.listRunFindingEstimates(priorRow.value.id),
 				}
+		// A step, unlike the finished run: this run changes the target's findings as it goes.
+		const openFindings =
+			priorRun === null || Option.isNone(self)
+				? []
+				: yield* durableStep(
+						"open-findings",
+						Effect.map(store.listFindings(self.value.targetId), (rows) =>
+							Arr.map(
+								Arr.take(
+									Arr.filter(
+										rows,
+										(row) =>
+											row.status === "open" &&
+											row.verdict !== "rejected" &&
+											!Arr.some(
+												priorRun.findings,
+												(f) => f.fingerprint === row.fingerprint,
+											),
+									),
+									MAX_OPEN_FINDINGS,
+								),
+								(row) => ({ record: row.record, estimate: row.estimatedSeverity }),
+							),
+						),
+						STEP_RETRY,
+					)
+		const prior = priorRun === null ? null : withOpenFindings(priorRun, openFindings)
 		const changed =
 			prior === null
 				? []
@@ -972,21 +1089,27 @@ export const auditWithAgents = <E>(
 			agentsFor(sandboxSource(sandbox, orgId, pinned), auditExecution, onFailureSpend),
 		)
 		/**
-		 * One invocation, while the org has AI credits, its sandbox fee billed once it is granted. Known
+		 * One invocation, while the org's money covers it and what the run keeps for later, its sandbox
+		 * fee billed once it is granted. A limit or balance too small for both holds the agent back. Known
 		 * gap: the Autumn track is fire-and-forget, so a charge is lost while Autumn is down; reconcile
 		 * it later from `security_audit_org_reservations`, which stays the ledger of record.
 		 */
-		const admit = (agentId: string, ownAccount: boolean) =>
+		const expectedUsd = expectedAgentUsd(payload.models)
+		const admit = ({ agentId, role, keep }: AgentInvocation, ownAccount: boolean) =>
 			Effect.gen(function* () {
-				const hasCredits =
-					ownAccount ||
-					(yield* credits.ensure(orgId).pipe(
-						Effect.as(true),
-						Effect.catchTag("@maple/backend/billing/AiCreditsExhausted", () =>
-							Effect.succeed(false),
-						),
-					))
-				if (!hasCredits) return "no_credits" as const
+				const creditsLeft = ownAccount
+					? Option.none<number>()
+					: yield* (
+							credits
+								// Read fresh: a balance from minutes ago still holds what this run spent since.
+								.available(orgId, { fresh: true })
+								.pipe(
+									Effect.catchTag("@maple/backend/billing/AiCreditsExhausted", () =>
+										Effect.succeed("no_credits" as const),
+									),
+								)
+						)
+				if (creditsLeft === "no_credits") return creditsLeft
 				// Read live, so a limit an admin raises or lowers applies to the agents still to come.
 				const limits = yield* securityAuditLimits
 				const settings = yield* store.getSettings
@@ -999,9 +1122,16 @@ export const auditWithAgents = <E>(
 				const reservation = yield* store.reserveOrgInvocation(payload.runId, agentId, {
 					since,
 					limitUsd,
+					creditsLeftUsd: Option.getOrNull(creditsLeft),
 					// Waived on the org's own credential, as Maple meters nothing for it. A reservation
 					// granted under the other account takes this fee when it is asked for again.
 					sandboxFeeUsd: ownAccount ? 0 : limits.sandboxFeeUsd,
+					role,
+					expectedUsd,
+					...Option.match(Option.fromUndefinedOr(keep), {
+						onNone: () => undefined,
+						onSome: (keep) => ({ keep }),
+					}),
 				})
 				if (reservation === "granted" && !ownAccount)
 					yield* bill(agentId, "sandbox", limits.sandboxFeeUsd)
@@ -1019,6 +1149,8 @@ export const auditWithAgents = <E>(
 			)
 
 		const workflowStep = yield* Effect.context<Cloudflare.WorkflowStep>()
+		const answeredBefore = yield* store.answeredAgents(payload.runId)
+		const auditStore = yield* replaySafe(retried(store), answeredBefore)
 		const result = yield* runAudit({
 			runId: payload.runId,
 			repo: payload.repository,
@@ -1042,9 +1174,10 @@ export const auditWithAgents = <E>(
 					AuditAgents,
 					durableAgents(agents, workflowStep, admit, charge, failedSpend, ownKey),
 				),
-				Layer.succeed(AuditStore, retried(store)),
+				Layer.succeed(AuditStore, auditStore.store),
 			]),
 		)
+		yield* auditStore.catchUp
 		// One durable, retried step: a replay neither double-counts usage nor re-settles the run.
 		const settle = Effect.gen(function* () {
 			const failedCostUsd = yield* store.failedAttemptSpendUsd(payload.runId)
@@ -1068,12 +1201,18 @@ export const auditWithAgents = <E>(
 				result.ledger,
 				(u) => u.status !== "covered" && u.status !== "candidate" && u.status !== "not_applicable",
 			)
-			const unaudited = new Set(
-				Arr.flatMap(unauditedUnits, (u) => [
-					...u.result_fingerprints,
-					...(u.carried_fingerprint === undefined ? [] : [u.carried_fingerprint]),
-				]),
-			)
+			// A unit nobody finished holds no results of its own, so what the prior run linked to it counts.
+			const unauditedIds = new Set(Arr.map(unauditedUnits, (u) => u.coverage_id))
+			const unaudited = new Set([
+				...Arr.flatMap(unauditedUnits, fingerprintsOf),
+				...Arr.flatMap(
+					Arr.filter(prior?.ledger ?? [], (u) => unauditedIds.has(u.coverage_id)),
+					fingerprintsOf,
+				),
+			])
+			// Only what the prior run itself reported: the diff is against its commit, so for an older or
+			// newer finding it says nothing about a fix.
+			const known = new Set(Arr.map(priorRun?.findings ?? [], (f) => f.fingerprint))
 			if (
 				result.status === "complete" &&
 				result.gaps.length === 0 &&
@@ -1088,11 +1227,12 @@ export const auditWithAgents = <E>(
 			) {
 				const reported = new Set(Arr.map(result.findings, (f) => f.fingerprint))
 				const findings = yield* store.listFindings(row.value.targetId)
-				const gone = Arr.filter(
+				const missing = Arr.filter(
 					findings,
 					(f) =>
 						f.status === "open" &&
 						f.verdict !== "rejected" &&
+						known.has(f.fingerprint) &&
 						!reported.has(f.fingerprint) &&
 						!unaudited.has(f.fingerprint) &&
 						changedSincePrior([
@@ -1100,10 +1240,10 @@ export const auditWithAgents = <E>(
 							...Arr.map(f.record.evidence, (e) => e.file),
 						]),
 				)
-				if (gone.length > 0)
+				if (missing.length > 0)
 					yield* store.markFixed(
 						row.value.targetId,
-						Arr.map(gone, (f) => f.fingerprint),
+						Arr.map(missing, (f) => f.fingerprint),
 						payload.runId,
 					)
 			}
@@ -1120,7 +1260,7 @@ export const auditWithAgents = <E>(
 		return { status: result.status, invocations: result.invocations, records: result.findings.length }
 	}).pipe(
 		// A run that dies (no sandbox on this stage, a step past its retries) still leaves its row
-		// settled, never `in_progress` forever. An interrupt is an eviction: the replay finishes it.
+		// settled, with what it audited kept. A run the platform moved is not over: its replay settles it.
 		Effect.tapCause(settleDeadRun(payload)),
 	)
 
@@ -1207,12 +1347,17 @@ const agentsOn = (
 			sessionId: `audit-${payload.runId}`,
 		}
 		const discoveryFallback = resolveSecurityAuditDiscoveryFallback(settings, payload.models, tags)
+		const validationFallback = resolveSecurityAuditValidationFallback(settings, payload.models, tags)
 		const models = {
 			discovery: resolveSecurityAuditModel(settings, "discovery", tags, payload.models.discovery),
 			validation: resolveSecurityAuditModel(settings, "validation", tags, payload.models.validation),
 			...Option.match(Option.fromUndefinedOr(discoveryFallback), {
 				onNone: () => undefined,
 				onSome: (discoveryFallback) => ({ discoveryFallback }),
+			}),
+			...Option.match(Option.fromUndefinedOr(validationFallback), {
+				onNone: () => undefined,
+				onSome: (validationFallback) => ({ validationFallback }),
 			}),
 		}
 		return yield* makeAuditAgents(models, source, execution, {

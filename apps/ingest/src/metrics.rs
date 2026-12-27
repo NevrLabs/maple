@@ -301,6 +301,13 @@ static INGEST_RULES_DROPPED_BYTES_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(
         .build()
 });
 
+static NON_FINITE_POINTS_DROPPED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
+    ORG_METER
+        .u64_counter("ingest_non_finite_points_dropped_total")
+        .with_description("Metric points not stored because their value or sum is NaN or infinite")
+        .build()
+});
+
 static INGEST_RULE_STATS_DROPPED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
     METER
         .u64_counter("ingest_rule_stats_dropped_total")
@@ -472,6 +479,13 @@ static AUTUMN_ENTITLEMENT_DECISIONS_TOTAL: LazyLock<Counter<u64>> = LazyLock::ne
     METER
         .u64_counter("autumn_entitlement_decisions_total")
         .with_description("Autumn entitlement decisions, by cache outcome")
+        .build()
+});
+
+static SELF_TRACE_SPANS_DROPPED_TOTAL: LazyLock<Counter<u64>> = LazyLock::new(|| {
+    METER
+        .u64_counter("ingest_self_trace_spans_dropped_total")
+        .with_description("Gateway spans not exported because memory answered, by span name")
         .build()
 });
 
@@ -869,6 +883,11 @@ pub fn ingest_rules_dropped_bytes(org_id: &str, signal: &str, bytes: u64) {
             KeyValue::new("signal", signal.to_owned()),
         ],
     );
+}
+
+/// Metric points of `org_id` left out because JSON cannot carry their number.
+pub fn non_finite_points_dropped(org_id: &str, count: u64) {
+    NON_FINITE_POINTS_DROPPED_TOTAL.add(count, &[KeyValue::new("org_id", org_id.to_owned())]);
 }
 
 /// Rule stat rows given up on after repeated failed flushes.
@@ -1372,6 +1391,12 @@ pub fn autumn_flush(status: &'static str, duration_secs: f64) {
 /// rate is what says whether the decision cache is doing its job.
 pub fn autumn_entitlement_decision(source: &'static str) {
     AUTUMN_ENTITLEMENT_DECISIONS_TOTAL.add(1, &[KeyValue::new("source", source)]);
+}
+
+/// One of the gateway's own spans was left out of the export (`span` is its name).
+/// A jump against the request count means the drop rule matches too much.
+pub fn self_trace_span_dropped(span: String) {
+    SELF_TRACE_SPANS_DROPPED_TOTAL.add(1, &[KeyValue::new("span", span)]);
 }
 
 /// Storage ledger rows dropped unwritten: the store failed long enough to pass the pending cap.

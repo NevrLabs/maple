@@ -231,11 +231,11 @@ describe("overview reads", () => {
 						Component.noop,
 					)
 					page.resolve(ExpireUndo, OverviewMessage.ExpiredUndo({ version: 1 }))
-					page.expect(HtmlLocator.role("button", { name: "Reorder Services" })).toExist()
+					page.expect(HtmlLocator.role("button", { name: "Services options" })).toExist()
 					page.expect(preview).toBeAbsent()
 					// The restored card takes the focus, and its reads start again.
 					page.expectMount(TakeFocus({}))
-					page.keepPending("anomalies").keepPending("series")
+					page.keepPending("series")
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -307,6 +307,7 @@ describe("overview reads", () => {
 					page.expectMount(ResolveThemeColors({ tokens: THEME_TOKENS }))
 					page.expectMount(RememberHeights({ storageKey: key }))
 					const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
+					// Two cards share the side column. Each can move past the other.
 					page.expect(button("Reorder Code reviews")).toExist()
 					page.expect(button("Web analytics options")).toExist()
 					page.expect(button("Overview options")).toExist()
@@ -317,7 +318,9 @@ describe("overview reads", () => {
 					page.expect(button("Add Code reviews")).toBeAbsent()
 					page.resolve(TrackOverview, Component.noop)
 					page.click(button("Add Deployments")).keepPending("deployments")
-					page.expect(button("Reorder Deployments")).toExist()
+					page.expect(button("Deployments options")).toExist()
+					// Alone in the wide column, it has nowhere to go and takes the focus on its title.
+					page.expect(button("Reorder Deployments")).toBeAbsent()
 					page.expect(button("Add Deployments")).toBeAbsent()
 					page.expectMount(TakeFocus({}))
 					page.resolve(SaveLayout, OverviewMessage.StoredLayout({ ok: true })).resolve(
@@ -515,6 +518,101 @@ describe("overview reads", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
+	})
+
+	describe("a first visit, with no stored hint", () => {
+		const shown = ["snapshot", "series", "logs"]
+		const warmed = ["warmSnapshot", "warmSeries", "warmLogs"]
+		const allArgs = (s: S, names: ReadonlyArray<string>) => Arr.map(names, (name) => argsOf(s, name))
+		const none = [undefined, undefined, undefined]
+		/** Entered, with every likely read answered before the facets. */
+		const warmedFirst = (search: Search = {}) =>
+			Effect.map(entered(search), (s) =>
+				s.loaded("warmSnapshot", SNAPSHOT).loaded("warmSeries", []).loaded("warmLogs", []),
+			)
+		const facetsLand = (s: S, answer: ReturnType<typeof facetsAnswer>) =>
+			s
+				.loaded("facets", answer)
+				.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
+				.pipe(waiting)
+
+		it("reads production beside the facets, and shows none of it until they answer", () =>
+			story(
+				Effect.gen(function* () {
+					const s = yield* warmedFirst()
+					for (const name of warmed)
+						expect(argsOf(s, name)).toMatchObject({ environments: ["production"] })
+					expect(allArgs(s, shown)).toEqual(none)
+					for (const name of shown) assert.isTrue(AsyncResult.isInitial(resultOf(s, name)))
+				}),
+			))
+
+		it("an org with production asks for exactly the reads already started", () =>
+			story(
+				Effect.gen(function* () {
+					const s = yield* warmedFirst()
+					const started = allArgs(s, warmed)
+					facetsLand(s, facetsAnswer(["staging", "production"]))
+					expect(allArgs(s, shown)).toEqual(started)
+					expect(allArgs(s, warmed)).toEqual(none)
+				}),
+			))
+
+		it("an org without production never shows the guess and reads every environment", () =>
+			story(
+				Effect.gen(function* () {
+					const s = yield* warmedFirst()
+					facetsLand(s, facetsAnswer(["staging"]))
+					for (const name of shown) {
+						assert.isTrue(isReading(s, name))
+						expect(argsOf(s, name)?.["environments"]).toBeUndefined()
+						assert.isTrue(AsyncResult.isInitial(resultOf(s, name)))
+					}
+					expect(allArgs(s, warmed)).toEqual(none)
+				}),
+			))
+
+		it("an org of demo services moves to its six hour window", () =>
+			story(
+				Effect.gen(function* () {
+					const s = yield* warmedFirst()
+					const guess = argsOf(s, "warmSeries")
+					facetsLand(s, facetsAnswer(["production"], ["demo-api"]))
+					expect(argsOf(s, "series")?.["endTime"]).toBe(guess?.["endTime"])
+					expect(argsOf(s, "series")?.["startTime"]).not.toBe(guess?.["startTime"])
+					assert.isTrue(AsyncResult.isInitial(resultOf(s, "series")))
+				}),
+			))
+
+		it("a failed environment list reads every environment, as before", () =>
+			story(
+				Effect.gen(function* () {
+					const s = yield* warmedFirst()
+					s.loadFailed("facets", failure)
+						.resolve(SaveFacetsHint, OverviewMessage.CompletedSaveFacetsHint())
+						.pipe(waiting)
+					for (const name of shown) expect(argsOf(s, name)?.["environments"]).toBeUndefined()
+					for (const name of shown) assert.isTrue(isReading(s, name))
+				}),
+			))
+
+		it("keeps the environment the link names", () =>
+			story(
+				Effect.gen(function* () {
+					const s = yield* warmedFirst({ environment: "staging" })
+					for (const name of warmed)
+						expect(argsOf(s, name)).toMatchObject({ environments: ["staging"] })
+				}),
+			))
+
+		it("a stored hint needs no guess", () =>
+			story(
+				Effect.gen(function* () {
+					const s = yield* entered({}, { environment: null, preset: "24h", seen: true })
+					expect(allArgs(s, warmed)).toEqual(none)
+					for (const name of shown) assert.isTrue(isReading(s, name))
+				}),
+			))
 	})
 
 	it("opens on the cards the last visit settled on, before any probe answers", () =>

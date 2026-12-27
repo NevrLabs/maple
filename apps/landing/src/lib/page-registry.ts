@@ -3,7 +3,7 @@
  *
  * Two rules govern everything in this file and its two consumers:
  *
- * 1. **Messages are stored as thunks, never as called values.** Paraglide
+ * 1. **Messages are stored as thunks, never as called values.** A message
  *    resolves the active locale per call, through an AsyncLocalStorage the
  *    astro integration sets up around each page render. A module-scope
  *    `title: m.x()` would evaluate once at module-eval time and freeze
@@ -15,8 +15,8 @@
  *    it runs outside that storage and always resolves to the source locale.
  *
  * 2. **No `.astro` and no `astro:i18n` imports here.** `NavBar.ts` is a
- *    `client:load` island that reads these registries, so anything imported
- *    here ships to the browser. Component references live in
+ *    `client:load` island that reads the paths below, so anything imported
+ *    here ships to the browser, and it must never import a registry. Component references live in
  *    `components/page/slots.ts`, which only the templates import; paths are
  *    built by the pure helpers below rather than by `getRelativeLocaleUrl`.
  */
@@ -26,7 +26,7 @@ import type { FeaturePlan } from "./feature-plan"
 
 type Locale = "en" | "ja" | "ko"
 
-/** A Paraglide message, uncalled. See rule 1 above. */
+/** A message, uncalled. See rule 1 above. */
 type Msg = () => string
 
 /**
@@ -45,7 +45,6 @@ export type ArtifactId =
 	| "funnel"
 	| "pr-review"
 	| "uptime"
-	| "anomaly"
 	| "status-page"
 
 export type SectionId =

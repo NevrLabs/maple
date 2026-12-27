@@ -15,6 +15,7 @@ import {
 	toAlertRuleRow,
 } from "../lib/alert-rules"
 import * as P from "../lib/params"
+import { dashboardPage } from "../lib/dashboard-page"
 import { doc, type DocBlock } from "../lib/tool-doc"
 
 /** How the rule treats an empty window, in words. */
@@ -140,12 +141,6 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 				doc.fields([
 					["ID", rule.id],
 					["Status", rule.enabled ? "Enabled" : "Disabled"],
-					[
-						"Default rule",
-						rule.isDefault === true
-							? "yes: Maple keeps it enabled and unscoped; scope anomaly alerts with a new rule from create_alert_rule"
-							: undefined,
-					],
 					["Severity", rule.severity],
 					["Signal", rule.signalType],
 					...ruleConditionFields(rule),
@@ -171,38 +166,27 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 							: (rule.lastEvaluationErrorKind ?? undefined),
 					],
 				]),
-				// An anomaly rule's scope is already its Scope row above.
-				...(rule.signalType === "anomaly"
-					? []
-					: [
-							doc.heading("Scope"),
-							doc.fields([
-								[
-									"Service Names",
-									rule.serviceNames.length > 0
-										? Arr.join(rule.serviceNames, ", ")
-										: "All services",
-								],
-								[
-									"Exclude",
-									rule.excludeServiceNames.length > 0
-										? Arr.join(rule.excludeServiceNames, ", ")
-										: undefined,
-								],
-								[
-									"Environments",
-									rule.environments.length > 0
-										? Arr.join(rule.environments, ", ")
-										: "All environments",
-								],
-								[
-									"Group By",
-									rule.groupBy && rule.groupBy.length > 0
-										? Arr.join(rule.groupBy, ", ")
-										: undefined,
-								],
-							]),
-						]),
+				doc.heading("Scope"),
+				doc.fields([
+					[
+						"Service Names",
+						rule.serviceNames.length > 0 ? Arr.join(rule.serviceNames, ", ") : "All services",
+					],
+					[
+						"Exclude",
+						rule.excludeServiceNames.length > 0
+							? Arr.join(rule.excludeServiceNames, ", ")
+							: undefined,
+					],
+					[
+						"Environments",
+						rule.environments.length > 0 ? Arr.join(rule.environments, ", ") : "All environments",
+					],
+					[
+						"Group By",
+						rule.groupBy && rule.groupBy.length > 0 ? Arr.join(rule.groupBy, ", ") : undefined,
+					],
+				]),
 				doc.heading("Evaluation"),
 				doc.fields([
 					["Minimum Sample Count", rule.minimumSampleCount],
@@ -280,6 +264,7 @@ export function registerGetAlertRuleTool(server: McpToolRegistrar) {
 			const warnings = [...ruleConfigWarnings(rule), ...slowedNotice(rule)]
 			return {
 				title: `Alert Rule: ${rule.name}`,
+				page: dashboardPage(["alerts", "rules", rule.id]),
 				...(warnings.length > 0 ? { notices: warnings } : undefined),
 				blocks,
 				next: [

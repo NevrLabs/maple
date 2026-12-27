@@ -38,7 +38,7 @@ export const AuditSteps = (h: H) =>
 		PanelHeader(h, {
 			title: "What one audit run does",
 			action: Typography(h, { size: "xs", tone: "muted" }).children(
-				"Runs stop at the organization's monthly spend limit and report tokens and cost",
+				"Runs finish inside the organization's monthly spend limit and report their cost",
 			),
 		}),
 		HStack(h, { align: "stretch", wrap: true, as: "ul", className: "gap-px bg-border" }).children(
@@ -78,7 +78,7 @@ export const EmptyOnRamp = (h: H, view: TabsView) => {
 						]),
 			),
 			Typography(h, { size: "xs", tone: "muted", as: "p" }).children(
-				"Read-only access to the repositories you pick. Target code is never executed.",
+				"Read-only access to the repositories you pick. Checks may run Node.js code, only in an isolated sandbox with no network.",
 			),
 		),
 	)

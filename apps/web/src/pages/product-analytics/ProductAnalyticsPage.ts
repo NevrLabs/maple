@@ -17,7 +17,8 @@ import { Typography } from "@maple/views/kit/Typography"
 import { Number as Num, Array as Arr, Option, Schema, Stream, Struct } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
-import { toggleFilterValue } from "../analytics/model/filters"
+import { shownTimeSearch } from "../../kit/view-tabs"
+import { replayFiltersOf, toggleFilterValue } from "../analytics/model/filters"
 import { draftFromFunnelStep } from "../dashboards/widget/funnel-filters"
 import { PRESET_VALUES, type PresetValue } from "../../kit/time-controls"
 import { AppRoute, hrefOf } from "../../route"
@@ -368,9 +369,8 @@ const ReplaysLink = (h: H, search: Search) =>
 			href: hrefOf(
 				AppRoute.Replays({
 					search: {
-						startTime: search.startTime,
-						endTime: search.endTime,
-						timePreset: search.timePreset,
+						...shownTimeSearch(search, DEFAULT_PRESET),
+						...replayFiltersOf(populationOf(search)),
 					},
 				}),
 			),

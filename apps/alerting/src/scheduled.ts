@@ -7,9 +7,7 @@ import { CostBudgetSourceLive } from "@maple/backend-cost/CostBudgetSource"
 import { InvestigationAlertHooksLive } from "@maple/backend-alerting/InvestigationAlertHooksLive"
 import { AlertDeliveryService } from "@maple/backend-alerting/AlertDeliveryService"
 import { AlertsService, type AlertSchedulerLane } from "@maple/backend-alerting/AlertsService"
-import { AnomalyDetectionService } from "@maple/backend-alerting/AnomalyDetectionService"
 import { AlertMaintenanceWindowsService } from "@maple/backend-alerting/AlertMaintenanceWindowsService"
-import { AnomalyAlertSource } from "@maple/backend-alerting/anomaly/AnomalyAlertSource"
 import { AlertMemberNotifier } from "@maple/backend-alerting/AlertMemberNotifier"
 import { SmartAlertsNotifier } from "@maple/backend-alerting/SmartAlertsNotifier"
 import { SmartAlertsShadowService } from "@maple/backend-alerting/SmartAlertsShadowService"
@@ -69,6 +67,7 @@ import { envPorts } from "@maple/backend-platform/env-ports-worker"
 import type {
 	AlertDestinationId,
 	AlertFlowRunId,
+	AlertRuleId,
 	ErrorIssueVerificationId,
 	IssueEscalationId,
 	OrgId,
@@ -193,12 +192,6 @@ const laneLayerFactories = (
 				Layer.provideMerge(wakeLayer),
 				Layer.provideMerge(dbConnection),
 			),
-		anomaly: () =>
-			Layer.mergeAll(
-				AnomalyDetectionService.layer,
-				AnomalyAlertSource.layer,
-				IncidentClassifier.layer,
-			).pipe(Layer.provideMerge(base), Layer.provideMerge(wakeLayer), Layer.provideMerge(dbConnection)),
 		service_map_rollup: () =>
 			ServiceMapRollupService.layer.pipe(Layer.provideMerge(base), Layer.provideMerge(dbConnection)),
 		maintenance_windows: () =>
@@ -317,29 +310,6 @@ const serviceMapRollupTick = makeTick(
 	}),
 )
 
-const anomalyDetectionTick = makeTick(
-	AnomalyDetectionService.use((anomalies) => anomalies.runTick),
-	"anomaly",
-	(result) => ({
-		orgsProcessed: result.orgsProcessed,
-		seriesEvaluated: result.seriesEvaluated,
-		incidentsOpened: result.incidentsOpened,
-		incidentsAttached: result.incidentsAttached,
-		incidentsReopened: result.incidentsReopened,
-		incidentsContinued: result.incidentsContinued,
-		incidentsResolved: result.incidentsResolved,
-		orgFailures: result.orgFailures,
-	}),
-)
-
-const anomalyDefaultRulesTick = makeTick(
-	AnomalyAlertSource.use((source) => source.backfillDefaultRules),
-	"anomaly_default_rules",
-	(created) => (created > 0 ? { defaultAnomalyRulesCreated: created } : undefined),
-)
-
-const anomalyTick = Effect.andThen(anomalyDetectionTick, anomalyDefaultRulesTick)
-
 const maintenanceWindowsTick = makeTick(
 	Effect.gen(function* () {
 		const nowMs = yield* Clock.currentTimeMillis
@@ -416,7 +386,6 @@ export const scheduledTicks = {
 	aiOutboxWake: aiOutboxWakeTick,
 	alert: schedulerTick("standard", "scheduler"),
 	alertLongQuery: schedulerTick("long_query", "scheduler_long_query"),
-	anomaly: anomalyTick,
 	error: errorTick,
 	maintenanceWindows: maintenanceWindowsTick,
 	serviceMapRollup: serviceMapRollupTick,
@@ -443,7 +412,6 @@ const LANE_TICKS = {
 	alert_long_query: ["alertLongQuery"],
 	error: ["error"],
 	status_pages: ["statusPages"],
-	anomaly: ["anomaly"],
 	service_map_rollup: ["serviceMapRollup"],
 	maintenance_windows: ["maintenanceWindows"],
 	cluster_reconcile: ["clusterReconcile", "smartAlertsUnscored"],
@@ -586,11 +554,12 @@ export const runAlertDeliveryWake = (
 	deps: AlertingClusterEnvDeps,
 	orgId: OrgId,
 	destinationId: AlertDestinationId,
+	ruleId?: AlertRuleId,
 ) =>
 	runWake(
 		deps,
 		layerAlertDeliveryWake,
-		AlertDeliveryService.use((delivery) => delivery.drainDestination(orgId, destinationId)),
+		AlertDeliveryService.use((delivery) => delivery.drainDestination(orgId, destinationId, ruleId)),
 	)
 
 export const runAlertMemberDeliveryWake = (deps: AlertingClusterEnvDeps, orgId: OrgId) =>
@@ -617,19 +586,21 @@ export const runSmartAlertsWake = (deps: AlertingClusterEnvDeps, orgId: OrgId) =
 		SmartAlertsNotifier.layer.pipe(
 			Layer.provide(Layer.mergeAll(SmartAlertsShadowService.layer, LinearOAuthClientSecret.layer)),
 		),
-		SmartAlertsNotifier.use((notifier) =>
-			Effect.gen(function* () {
-				const result = yield* notifier.notifyPending(orgId)
-				if (result.failed > 0) {
-					const now = yield* Clock.currentTimeMillis
-					return { nextAtMs: Num.sum(now, 60_000) }
-				}
-				if (yield* notifier.hasPending(orgId)) {
-					const now = yield* Clock.currentTimeMillis
-					return { nextAtMs: Num.sum(now, 15_000) }
-				}
-				return { nextAtMs: null }
-			}),
+		withManagedReadCircuit(
+			SmartAlertsNotifier.use((notifier) =>
+				Effect.gen(function* () {
+					const result = yield* notifier.notifyPending(orgId)
+					if (result.failed > 0) {
+						const now = yield* Clock.currentTimeMillis
+						return { nextAtMs: Num.sum(now, 60_000) }
+					}
+					if (yield* notifier.hasPending(orgId)) {
+						const now = yield* Clock.currentTimeMillis
+						return { nextAtMs: Num.sum(now, 15_000) }
+					}
+					return { nextAtMs: null }
+				}),
+			),
 		),
 	)
 
@@ -671,8 +642,6 @@ const runLane = (
 			return runWith(lane, layers.error(), scheduledTicks)
 		case "status_pages":
 			return runWith(lane, layers.status_pages(), scheduledTicks)
-		case "anomaly":
-			return runWith(lane, layers.anomaly(), scheduledTicks)
 		case "service_map_rollup":
 			return runWith(lane, layers.service_map_rollup(), scheduledTicks)
 		case "maintenance_windows":

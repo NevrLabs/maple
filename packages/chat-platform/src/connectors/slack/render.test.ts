@@ -2,7 +2,7 @@
  * Blocks → a Slack body. The limits are the interesting part: Slack rejects a whole message over
  * one oversized field, so a turn that overruns one must still be a turn.
  */
-import { Option, Array as Arr } from "effect"
+import { Option, Array as Arr, String as Str } from "effect"
 import { describe, expect, it } from "vitest"
 import { type ChatActionToken } from "../../action-token"
 import type { ChatAlertBlock, ChatBlock } from "../../render/blocks"
@@ -28,6 +28,20 @@ const alert = (overrides: Partial<ChatAlertBlock> = {}): ChatAlertBlock => ({
 	footer: ["\u{1F341} Maple Alerts", "`▁▁▇`", "Incident `inc_1`"],
 	sentAtMs: 1_700_000_000_000,
 	...overrides,
+})
+
+describe("prose", () => {
+	it("keeps every line of an answer that grows past one section when it is converted", () => {
+		const lines = Arr.makeBy(100, (n) => `- item ${n}: reads && writes <db>`)
+		const payload = renderSlackMessage([{ kind: "prose", markdown: Arr.join(lines, "\n") }])
+		const texts = Arr.map(payload.blocks ?? [], (block) =>
+			block.type === "section" ? block.text.text : "",
+		)
+		expect(texts.length).toBeGreaterThan(1)
+		expect(Arr.every(texts, (text) => text.length <= 3000)).toBe(true)
+		const kept = Str.matchAll(/item \d+: reads &amp;&amp; writes &lt;db&gt;/gu)(Arr.join(texts, "\n"))
+		expect(Arr.fromIterable(kept)).toHaveLength(100)
+	})
 })
 
 describe("charts", () => {
@@ -216,4 +230,24 @@ it("the rest of the vocabulary", () => {
 			.soft(context?.type === "context" && context.elements[0]?.text)
 			.toContain("<!date^1700000000^{date_short_pretty} at {time}|2023-11-14T22:13:20.000Z>")
 	}
+})
+
+it("gives a wide field its own section after the fields that share a row", () => {
+	const blocks =
+		renderSlackMessage([
+			alert({
+				fields: [
+					{ label: "Slowest queries", value: "• `SELECT orders` **1,240ms**", wide: true },
+					{ label: "Severity", value: "x" },
+				],
+			}),
+		]).attachments?.[0]?.blocks ?? []
+	const sections = Arr.filter(blocks, (block) => block.type === "section")
+	expect(sections).toHaveLength(2)
+	expect(sections[0]?.type === "section" && sections[0].fields).toEqual([
+		{ type: "mrkdwn", text: "*Severity*\nx" },
+	])
+	expect(sections[1]?.type === "section" && sections[1].text.text).toBe(
+		"*Slowest queries*\n• `SELECT orders` *1,240ms*",
+	)
 })

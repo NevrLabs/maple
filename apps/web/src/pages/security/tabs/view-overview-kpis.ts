@@ -26,6 +26,7 @@ import {
 	targetParts,
 } from "../kit/format"
 import { leadsLine, stopSummaryOf } from "../kit/outcome"
+import { liveLineOf } from "../kit/progress"
 import { AppRoute, hrefOf } from "../../../route"
 import { GatedControl } from "../../../kit/GatedControl"
 import { SeverityDot } from "../../../kit/IssueTriage"
@@ -169,13 +170,15 @@ export const Kpis = (h: H, view: TabsView) => {
 	const findings = state._tag === "Ready" ? state.findings : []
 	const confirmed = openConfirmed(findings).length
 	const toValidate = openNeedsValidation(findings).length
-	// Gated reads as words; still loading is the same still block as every other placeholder.
+	// Gated and failed read as words; still loading is the same still block as every other placeholder.
 	const unknown =
 		state._tag === "Ready"
 			? null
 			: state._tag === "Gated"
 				? "Needs a role that opens Security"
-				: Placeholder(h, "h-7 w-10")
+				: state._tag === "Failed"
+					? "Couldn't load"
+					: Placeholder(h, "h-7 w-10")
 	const coverage = coverageAcross(view.data)
 	// Until its reads land, an empty sum is unknown, not "not mapped".
 	const coverageUnknown = coverage === null && !coverageSettled(view.data)
@@ -290,7 +293,7 @@ export const SeverityLegend = (h: H) =>
 const LastRunCell = (h: H, view: TabsView, run: SecurityAuditRun | undefined) => {
 	if (run === undefined) return Typography(h, { size: "xs", tone: "muted" }).children("No run yet")
 	const detail = isLive(run)
-		? `running for ${formatElapsed(Num.subtract(view.model.nowMs, run.startedAt))}`
+		? liveLineOf(run, latestDetailOf(view.data, run.id), view.model.nowMs)
 		: run.status === "failed"
 			? (run.error ?? "the audit could not start")
 			: run.status === "incomplete"

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import {
 	alertQueryLimits,
 	alertRuleIntervalMinutes,
@@ -39,7 +40,6 @@ import {
 	type AlertSeverity,
 	type AlertSignalType,
 	type AlertThresholds,
-	type AnomalySignalType,
 	type QueryBuilderQueryDraftPayload,
 	type OrgId,
 	isManagedSignalType,
@@ -49,10 +49,20 @@ import { AuditDetectionFilters } from "@maple/domain/audit-trail"
 import { StoredCostBudget } from "@maple/domain/cost-budget"
 import * as PG from "@maple-dev/effect-orm/postgres"
 import { AlertRules, type AlertRuleRow } from "@maple/db/tables"
-import { DateTime, Array as Arr, Effect, Match, Option, Order, Result, Schema, String as Str } from "effect"
+import {
+	DateTime,
+	Array as Arr,
+	Effect,
+	Match,
+	Number as Num,
+	Option,
+	Order,
+	Result,
+	Schema,
+	String as Str,
+} from "effect"
 import type { AlertRuntimeApi } from "@maple/backend-notifications/AlertRuntime"
-import { anyTierRouted, validateBreachWindow, validateThresholds } from "./alert-thresholds"
-import { ANOMALY_RULE_DEFAULTS, anomalySeverityCode, isDefaultAnomalyScope } from "./anomaly/anomaly-rule"
+import { validateBreachWindow, validateThresholds } from "./alert-thresholds"
 
 const StringArraySchema = Schema.Array(Schema.String)
 
@@ -116,8 +126,6 @@ export interface NormalizedRule {
 	readonly serviceNames: ReadonlyArray<string>
 	readonly excludeServiceNames: ReadonlyArray<string>
 	readonly environments: ReadonlyArray<string>
-	/** Anomaly rules only: detector signals in scope; empty is every signal. */
-	readonly anomalySignals: ReadonlyArray<AnomalySignalType>
 	/** Audit detections only: which events the rule counts; empty is every event. */
 	readonly auditFilters: AuditDetectionFilters
 	/** Audit detections only: events that arrived before this do not count; null counts the whole window. */
@@ -179,7 +187,6 @@ export const normalizedRuleToDocument = (
 		serviceNames: [...rule.serviceNames],
 		excludeServiceNames: [...rule.excludeServiceNames],
 		environments: [...rule.environments],
-		...(rule.signalType === "anomaly" ? { anomalySignals: [...rule.anomalySignals] } : undefined),
 		tags: [...rule.tags],
 		groupBy: rule.groupBy,
 		signalType: rule.signalType,
@@ -250,7 +257,7 @@ const planGroupingTokens = (plan: CompiledAlertQueryPlan): ReadonlyArray<string>
 	return groupBy
 }
 
-/** Why the generic rule APIs refuse a rule another resource owns. */
+/** Why the generic rule APIs refuse a managed or retired rule. */
 export const managedRuleMessage = (signalType: ManagedSignalType): string =>
 	Match.value(signalType).pipe(
 		Match.when(
@@ -276,12 +283,16 @@ export const managedRuleMessage = (signalType: ManagedSignalType): string =>
 			() =>
 				"smart_alert rules belong to Maple AI Alerts; manage its destinations in Maple AI Alerts settings instead",
 		),
+		Match.when(
+			"anomaly",
+			() => "anomaly rules are no longer supported; use Maple AI Alerts or a threshold rule instead",
+		),
 		Match.exhaustive,
 	)
 
 /**
- * The stored plan of every queryless rule (`uptime`, `slo_burn_rate`, `audit`, `cost_budget`,
- * `anomaly`): the evaluator reads the owning resource or the anomaly detector's incidents instead.
+ * The stored plan of every queryless rule (`uptime`, `slo_burn_rate`, `audit`, `cost_budget`):
+ * the evaluator reads the owning resource instead.
  */
 export const MANAGED_RULE_PLAN = new CompiledAlertQueryPlan({
 	kind: "spec",
@@ -386,7 +397,22 @@ export const tracksAbsentGroups = (plan: CompiledAlertQueryPlan): boolean =>
  * downstream of them is already in storage vocabulary.
  */
 export const toStorageGroupKey = (plan: CompiledAlertQueryPlan, engineGroupKey: string): string =>
-	isGroupedPlan(plan) ? engineGroupKey : UNGROUPED_GROUP_KEY
+	isGroupedPlan(plan) ? storableGroupKey(engineGroupKey) : UNGROUPED_GROUP_KEY
+
+/** At four bytes a character this still fits a Postgres index row (2,704 bytes) beside the org and rule ids. */
+const MAX_GROUP_KEY_LENGTH = 512
+
+/**
+ * Group values are telemetry, so one can be a whole error message. A key over the limit fails every
+ * state write of its rule: keep its start, and a digest that tells it from others that begin alike.
+ */
+const storableGroupKey = (groupKey: string): string => {
+	if (groupKey.length <= MAX_GROUP_KEY_LENGTH) return groupKey
+	const suffix = `… ${Str.slice(0, 16)(createHash("sha256").update(groupKey).digest("hex"))}`
+	const start = Str.slice(0, Num.subtract(MAX_GROUP_KEY_LENGTH, suffix.length))(groupKey)
+	// The cut can land inside a character; Postgres refuses the half that is left.
+	return `${Str.replace(/[\uD800-\uDBFF]$/, "")(start)}${suffix}`
+}
 
 /** The scheduler lane a rule runs in: `long_query` for raw SQL allowed more than the 1-minute time limit. */
 export type AlertSchedulerLane = "standard" | "long_query"
@@ -586,8 +612,6 @@ export const compileRulePlan = Effect.fn("AlertRuleModel.compileRulePlan")(funct
 			sampleCountStrategy: null,
 			noDataBehavior,
 		})
-	} else if (rule.signalType === "anomaly") {
-		return MANAGED_RULE_PLAN
 	} else if (isManagedSignalType(rule.signalType)) {
 		return yield* makeAlertValidationError(managedRuleMessage(rule.signalType))
 	} else {
@@ -619,8 +643,7 @@ export const alertQueryPhaseKey = (
 	// A late chunk can claim in the minute after its evaluated window. Keep
 	// the original phase when there is no overlap to absorb that transition.
 	if (intervalMinutes <= 1 || intervalMinutes >= row.windowMinutes) return undefined
-	if (row.signalType === "raw_query" || row.signalType === "anomaly" || isManagedSignalType(row.signalType))
-		return undefined
+	if (row.signalType === "raw_query" || isManagedSignalType(row.signalType)) return undefined
 	const query = decodePhaseQuery(row.querySpecJson)
 	if (Option.isNone(query) || query.value.kind !== "timeseries") return undefined
 	// Multi-service rules expand the stored unscoped spec once per service.
@@ -656,7 +679,7 @@ const parseCompiledPlan = (
 			cause,
 		})
 	// A managed rule reads its owner (a monitor's state, an SLO's burn), never a stored query.
-	if (isManagedSignalType(row.signalType) || row.signalType === "anomaly") {
+	if (isManagedSignalType(row.signalType)) {
 		return Effect.succeed(MANAGED_RULE_PLAN)
 	}
 	if (row.signalType === "raw_query") {
@@ -819,9 +842,6 @@ export const rowToRuleDocument = (
 					serviceNames: [...stored.serviceNames],
 					excludeServiceNames: [...stored.excludeServiceNames],
 					environments: [...stored.environments],
-					...(row.signalType === "anomaly"
-						? { anomalySignals: [...(row.anomalySignalsJson ?? [])] }
-						: undefined),
 					tags: [...stored.tags],
 					groupBy: stored.groupBy,
 					signalType: decodeAlertSignalTypeSync(row.signalType),
@@ -872,7 +892,7 @@ export const rowToRuleDocument = (
 	})
 
 export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
-	const normalizeRuleRow = Effect.fn("AlertRuleModel.normalizeRuleRow")(function* (
+	const normalizeRuleRow = Effect.fnUntraced(function* (
 		row: StoredAlertRuleRow,
 	): Effect.fn.Return<NormalizedRule, AlertRuleStoredConfigInvalidError> {
 		const metadata = yield* decodeStoredAlertRuleMetadata(row)
@@ -922,7 +942,6 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 			serviceNames: stored.serviceNames,
 			excludeServiceNames: stored.excludeServiceNames,
 			environments: stored.environments,
-			anomalySignals: row.anomalySignalsJson ?? [],
 			auditFilters,
 			auditCountFrom: row.auditCountFrom,
 			costBudget,
@@ -961,8 +980,6 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 			return yield* invalidRuleError([managedRuleMessage(request.signalType)])
 		}
 		const name = Str.trim(request.name)
-		// An anomaly rule pages on the detector's open incidents, so most fields are pinned.
-		const anomaly = request.signalType === "anomaly"
 		// A builder query's draft carries its own scope and never reads the
 		// service fields, so keeping them would only fan out identical queries.
 		const draftOwnsScope = request.signalType === "builder_query"
@@ -975,7 +992,7 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 				: []
 		const serviceName = serviceNames.length === 1 ? (serviceNames[0] ?? null) : null
 		const excludeServiceNames =
-			request.excludeServiceNames && !draftOwnsScope && !anomaly
+			request.excludeServiceNames && !draftOwnsScope
 				? Arr.filter(
 						Arr.map(request.excludeServiceNames, (service) => Str.trim(service)),
 						(service) => service.length > 0,
@@ -991,23 +1008,11 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 						}),
 					)
 				: []
-		const anomalySignals = anomaly ? Arr.dedupe(request.anomalySignals ?? []) : []
 		const tags = normalizeTags(request.tags)
-		const groupBy = anomaly ? null : (request.groupBy ?? null)
-		const comparator = anomaly ? ANOMALY_RULE_DEFAULTS.comparator : request.comparator
+		const groupBy = request.groupBy ?? null
+		const comparator = request.comparator
 		const details: string[] = []
 		if (name.length === 0 && !options?.forPreview) details.push("name is required")
-		if (
-			anomaly &&
-			Arr.some(request.excludeServiceNames ?? [], (service) => Str.trim(service).length > 0)
-		) {
-			details.push(
-				"excludeServiceNames is not supported for anomaly alerts; scope by serviceNames instead",
-			)
-		}
-		if (!anomaly && request.anomalySignals !== undefined && request.anomalySignals.length > 0) {
-			details.push("anomalySignals is only supported for anomaly alerts")
-		}
 		// `thresholds` wins; the single-threshold shape is still one tier.
 		const tiered = request.thresholds !== undefined
 		const singleTier = (threshold: number) =>
@@ -1019,28 +1024,16 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 					destinationIds: request.destinationIds ?? [],
 				}),
 			)
-		const authoredThresholds: AlertThresholds | null =
+		const requestedThresholds: AlertThresholds | null =
 			request.thresholds !== undefined
 				? request.thresholds
 				: request.threshold !== undefined
 					? singleTier(request.threshold)
-					: anomaly
-						? singleTier(0)
-						: null
-		// An anomaly tier's value is its severity code, the value the rule observes.
-		const requestedThresholds: AlertThresholds | null =
-			anomaly && authoredThresholds !== null
-				? Arr.map(authoredThresholds, (tier) => ({
-						...tier,
-						value: anomalySeverityCode(tier.severity),
-						upper: null,
-						recoveryValue: null,
-					}))
-				: authoredThresholds
+					: null
 		if (requestedThresholds === null) {
 			details.push("threshold must be a finite number")
 		} else {
-			if (!tiered && request.severity === undefined && !anomaly) details.push("severity is required")
+			if (!tiered && request.severity === undefined) details.push("severity is required")
 			details.push(
 				...validateThresholds(comparator, requestedThresholds, {
 					label: (index, field) =>
@@ -1051,35 +1044,15 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 								: field === "upper"
 									? "thresholdUpper"
 									: "recoveryValue",
-					// An unrouted anomaly rule still shows its incidents in the app.
-					requireDestinations: !options?.forPreview && !anomaly,
+					requireDestinations: !options?.forPreview,
 				}),
 			)
-			// Only the unscoped default may stay unrouted; a scoped rule exists to page someone,
-			// through a destination or an escalation chain.
-			const scoped = !isDefaultAnomalyScope({ serviceNames, environments, anomalySignals })
-			if (
-				anomaly &&
-				scoped &&
-				(request.enabled ?? true) &&
-				!options?.forPreview &&
-				!anyTierRouted(requestedThresholds)
-			) {
-				details.push(
-					"A scoped anomaly rule needs a destination or escalation chain on at least one tier",
-				)
-			}
 		}
-		const consecutiveBreachesRequired = anomaly
-			? ANOMALY_RULE_DEFAULTS.consecutiveBreachesRequired
-			: (request.consecutiveBreachesRequired ?? 2)
-		const breachesOutOf = anomaly ? ANOMALY_RULE_DEFAULTS.breachesOutOf : (request.breachesOutOf ?? null)
+		const consecutiveBreachesRequired = request.consecutiveBreachesRequired ?? 2
+		const breachesOutOf = request.breachesOutOf ?? null
 		details.push(...validateBreachWindow(consecutiveBreachesRequired, breachesOutOf))
-		// An anomaly rule reads open incidents, not a window, so both are pinned.
-		const windowMinutes = anomaly ? ANOMALY_RULE_DEFAULTS.windowMinutes : request.windowMinutes
-		const evaluationIntervalMinutes = anomaly
-			? ANOMALY_RULE_DEFAULTS.evaluationIntervalMinutes
-			: (request.evaluationIntervalMinutes ?? null)
+		const windowMinutes = request.windowMinutes
+		const evaluationIntervalMinutes = request.evaluationIntervalMinutes ?? null
 		// A check reads only its window, so a longer gap between checks would leave data unread.
 		if (evaluationIntervalMinutes !== null && evaluationIntervalMinutes > windowMinutes) {
 			details.push(
@@ -1150,7 +1123,6 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 			serviceNames,
 			excludeServiceNames,
 			environments,
-			anomalySignals,
 			auditFilters: {},
 			auditCountFrom: null,
 			costBudget: null,
@@ -1164,23 +1136,17 @@ export const makeAlertRuleNormalizer = (runtime: AlertRuntimeApi) => {
 			evaluationIntervalMinutes,
 			// An edit gives a slowed rule a fresh start at the interval it asks for.
 			slowedIntervalMinutes: null,
-			minimumSampleCount: anomaly
-				? ANOMALY_RULE_DEFAULTS.minimumSampleCount
-				: (request.minimumSampleCount ?? 0),
+			minimumSampleCount: request.minimumSampleCount ?? 0,
 			consecutiveBreachesRequired,
 			breachesOutOf,
-			consecutiveHealthyRequired: anomaly
-				? ANOMALY_RULE_DEFAULTS.consecutiveHealthyRequired
-				: (request.consecutiveHealthyRequired ?? 2),
+			consecutiveHealthyRequired: request.consecutiveHealthyRequired ?? 2,
 			renotifyIntervalMinutes: request.renotifyIntervalMinutes ?? 30,
-			apdexThresholdMs: anomaly
-				? null
-				: (request.apdexThresholdMs ?? (request.signalType === "apdex" ? 500 : null)),
-			queryBuilderDraft: anomaly ? null : (request.queryBuilderDraft ?? null),
+			apdexThresholdMs: request.apdexThresholdMs ?? (request.signalType === "apdex" ? 500 : null),
+			queryBuilderDraft: request.queryBuilderDraft ?? null,
 			rawQuerySql:
 				request.signalType === "raw_query" ? normalizeOptionalString(request.rawQuerySql) : null,
 			rawQueryReducer: request.signalType === "raw_query" ? (request.rawQueryReducer ?? null) : null,
-			alertOnNoData: anomaly ? false : (request.alertOnNoData ?? false),
+			alertOnNoData: request.alertOnNoData ?? false,
 			destinationIds: legacy.destinationIds,
 			createdAt: nowMs,
 			updatedAt: nowMs,

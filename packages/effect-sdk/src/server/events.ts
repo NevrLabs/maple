@@ -37,6 +37,8 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
+	Fiber,
 	Layer,
 	ManagedRuntime,
 	Number as Num,
@@ -48,7 +50,7 @@ import {
 	Semaphore,
 	String as Str,
 } from "effect"
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http"
 import { SDK_VERSION } from "../version.js"
 import { resolveResource } from "./resource.js"
 
@@ -60,10 +62,15 @@ const DEFAULT_FLUSH_INTERVAL = Duration.seconds(5)
 const DEFAULT_MAX_BATCH_SIZE = 100
 /** Hard cap on buffered events; oldest are dropped past it. */
 const MAX_BUFFERED_EVENTS = 1_000
+/** A POST still unanswered after this is dropped, so it cannot hold up later flushes or shutdown. */
+const POST_TIMEOUT = Duration.seconds(15)
 /** How often a failing endpoint may warn. */
 const WARN_INTERVAL_MS = 30_000
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))
+
+/** The gateway's 200: how many of the posted events it stored. It drops the rest without an error. */
+const AcceptedBody = Schema.Struct({ accepted: Schema.Number })
 
 export interface MapleEventsConfig {
 	/**
@@ -172,7 +179,10 @@ export interface MapleEventsApi {
 		properties: TrackProps,
 		options?: GroupIdentifyOptions,
 	) => Effect.Effect<void>
-	/** Post everything buffered now. Never fails; a failed POST drops the batch and warns. */
+	/**
+	 * Post everything buffered now. Never fails; a failed POST drops the batch and warns.
+	 * Interrupting it stops the wait, not the POST.
+	 */
 	readonly flush: Effect.Effect<void>
 }
 
@@ -244,6 +254,7 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 	let warnedAboutTimestamp = false
 	let warnedAboutClosed = false
 	let warnedAboutKey = false
+	let warnedAboutRefused = false
 	let lastPostWarnAt: number | undefined
 
 	const warnPost = (error: ProductEventsPostError): void => {
@@ -251,6 +262,13 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		if (lastPostWarnAt !== undefined && Num.subtract(now, lastPostWarnAt) < WARN_INTERVAL_MS) return
 		lastPostWarnAt = now
 		console.warn(`[MapleEvents] ${error.message} (dropping batch)`, error.cause ?? "")
+	}
+	const warnRefused = (sent: number, accepted: number): void => {
+		if (accepted >= sent || warnedAboutRefused) return
+		warnedAboutRefused = true
+		console.warn(
+			`[MapleEvents] Maple stored ${accepted} of ${sent} events. It drops names longer than 128 bytes, names that start with "$" other than $identify, $groupidentify and $screen, and timestamps more than 30 days old or 1 day ahead. A paused ingest key stores nothing.`,
+		)
 	}
 	// Host-app-facing developer warnings, same posture as `warnIfDoomed` in
 	// layer.ts: these go to the console, not to the Effect logger, because the
@@ -292,7 +310,6 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 				"application/x-ndjson",
 			),
 			client.execute,
-			Effect.asVoid,
 			Effect.mapError((error) =>
 				error.response !== undefined
 					? new ProductEventsPostError({
@@ -303,6 +320,28 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 							message: `POST ${url} failed: ${error.message}`,
 							cause: error,
 						}),
+			),
+			Effect.timeoutOrElse({
+				duration: POST_TIMEOUT,
+				orElse: () =>
+					Effect.fail(
+						new ProductEventsPostError({
+							message: `POST ${url} got no answer in ${Duration.format(POST_TIMEOUT)}`,
+						}),
+					),
+			}),
+			// The events are in by now, so a body that does not read, or never ends, says nothing about them.
+			Effect.flatMap((response) =>
+				HttpClientResponse.schemaBodyJson(AcceptedBody)(response).pipe(
+					Effect.timeout(POST_TIMEOUT),
+					Effect.option,
+				),
+			),
+			Effect.map(
+				Option.match({
+					onNone: () => undefined,
+					onSome: ({ accepted }) => warnRefused(lines.length, accepted),
+				}),
 			),
 		)
 
@@ -332,12 +371,46 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 		)
 	}
 
-	const flush: Effect.Effect<void> = flushing.withPermits(1)(Effect.suspend(() => send(take("Open"))))
 	// Waits for a flush in flight, then takes the rest and closes the buffer in one step.
 	const finalFlush: Effect.Effect<void> = flushing.withPermits(1)(
 		Effect.suspend(() => send(take("Closed"))),
 	)
 	const scope = yield* Effect.scope
+	/** The flush waiting for the POST in flight. It takes whatever is buffered by then, so callers share it. */
+	let queued: Fiber.Fiber<void> | undefined
+	// Runs in the client's scope, uninterruptible: neither a caller that gives up nor closing the
+	// scope drops the batch it took, and closing waits for its POST.
+	const startFlush = Effect.suspend(() => {
+		if (queued !== undefined) return Effect.succeed(queued)
+		let started = false
+		return Effect.forkIn(
+			flushing.withPermits(1)(
+				Effect.suspend(() => {
+					started = true
+					queued = undefined
+					return send(take("Open"))
+				}),
+			),
+			scope,
+			{ uninterruptible: true },
+		).pipe(
+			Effect.tap((fiber) =>
+				Effect.sync(() => {
+					if (!started) queued = fiber
+				}),
+			),
+		)
+	})
+	// A closing scope takes no new fibers and interrupts the fork unstarted. The flush then runs
+	// outside it, so `flush` still returns only once what was buffered has been posted.
+	const flushWhileClosing = Effect.forkDetach(
+		flushing.withPermits(1)(Effect.suspend(() => send(take("Open")))),
+		{ uninterruptible: true },
+	).pipe(Effect.flatMap(Fiber.await), Effect.asVoid)
+	const flush: Effect.Effect<void> = startFlush.pipe(
+		Effect.flatMap(Fiber.await),
+		Effect.flatMap((exit) => (Exit.isSuccess(exit) ? Effect.void : flushWhileClosing)),
+	)
 
 	const track = (name: string, options: TrackOptions = {}): Effect.Effect<void> =>
 		Effect.sync(() => {
@@ -403,11 +476,8 @@ export const make = Effect.fn("MapleEvents.make")(function* (config: MapleEvents
 				buffer.splice(0, Num.subtract(buffer.length, MAX_BUFFERED_EVENTS))
 			return buffer.length >= maxBatchSize
 		}).pipe(
-			// Forked into the client's scope so `track` returns at once. Uninterruptible: closing the
-			// scope waits for its POST instead of dropping the batch it took.
-			Effect.flatMap((full) =>
-				full ? Effect.forkIn(flush, scope, { uninterruptible: true }) : Effect.void,
-			),
+			// Not awaited, so `track` returns at once.
+			Effect.flatMap((full) => (full ? startFlush : Effect.void)),
 			Effect.asVoid,
 		)
 

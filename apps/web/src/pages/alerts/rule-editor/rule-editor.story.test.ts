@@ -4,19 +4,15 @@ import { AlertDestinationId } from "@maple/domain/http"
 
 import { Effect, Result, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import { defaultAnomalyRuleRow, scopedAnomalyRuleRow } from "../model/shared/anomaly-test-fixtures"
 import { chainDestinations, populatedChains } from "../model/shared/escalation-test-fixtures"
-import { DESTINATION_ID, ruleId } from "../../../kit/alert-test-rows"
+import { DESTINATION_ID } from "../../../kit/alert-test-rows"
 import { LeavePage, Navigate, ShowToast } from "../../../app-requests"
 
 import { FocusById, RuleEditorMessage as Msg, RunRuleTest, SaveRule, TrackRuleCreated } from "./messages"
 import { isHoldingEdits } from "./state"
 import { edited, EDITING, run, story, type StoryS, TEMPLATED } from "./scene"
 
-import type { EditorAnswers } from "./states"
-
 const DESTINATION = Schema.decodeSync(AlertDestinationId)(DESTINATION_ID)
-const ANOMALY: EditorAnswers = { ...TEMPLATED, search: { template: "anomaly" } }
 
 /** An edit; a preview it newly asks for stays pending. */
 const send = (s: StoryS, message: Msg) => edited(s, () => s.send(message))
@@ -45,6 +41,92 @@ describe("alert rule editor steps", () => {
 					const s = yield* story(TEMPLATED)
 					expect(s.model.form?.destinationIds).toEqual([DESTINATION_ID])
 					expect(s.model.form?.name).toBe("Slow P95 latency")
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a template opened by its link fills the query builder, as picking it in the editor does
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({
+						...TEMPLATED,
+						search: { template: "high_error_rate", serviceName: "checkout" },
+					})
+					expect(s.model.form).toMatchObject({
+						signalType: "builder_query",
+						queryBuilderDraft: {
+							aggregation: "error_rate",
+							whereClause: 'root_only = true AND service.name = "checkout"',
+						},
+					})
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a traffic floor fires on silence only as a Built-in rule, from the link and picked in the editor
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const linked = yield* story({ ...TEMPLATED, search: { template: "throughput_drop" } })
+					expect(linked.model.form?.signalType).toBe("throughput")
+				}),
+			),
+		).resolves.toBeUndefined()
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: {} })
+					send(s, Msg.ClickedTemplate({ id: "throughput_drop" }))
+					expect(s.model.form?.signalType).toBe("throughput")
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// Apdex has no query, so its template stays Built-in
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: { template: "low_apdex" } })
+					expect(s.model.form?.signalType).toBe("apdex")
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a service no filter can name keeps the rule Built-in, from the link and picked in the editor
+		const serviceName = `api "blue" 'east'`
+		const scoped = { signalType: "error_rate", serviceNames: [serviceName] }
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const linked = yield* story({
+						...TEMPLATED,
+						search: { template: "high_error_rate", serviceName },
+					})
+					expect(linked.model.form).toMatchObject(scoped)
+				}),
+			),
+		).resolves.toBeUndefined()
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: { serviceName } })
+					send(s, Msg.ClickedTemplate({ id: "high_error_rate" }))
+					expect(s.model.form).toMatchObject(scoped)
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// a trace query filters on one service, so a template picked for two stays Built-in
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story({ ...TEMPLATED, search: {} })
+					const serviceNames = ["checkout", "api"]
+					send(s, Msg.ClickedSignalKind({ kind: "builtin" }))
+					send(s, Msg.ChangedChips({ id: "rule-services", selected: serviceNames }))
+					send(s, Msg.ClickedTemplate({ id: "high_error_rate" }))
+					expect(s.model.form).toMatchObject({ signalType: "error_rate", serviceNames })
 				}),
 			),
 		).resolves.toBeUndefined()
@@ -85,92 +167,10 @@ describe("alert rule editor steps", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
-
-		// picking signals narrows an anomaly rule, and saving sends the scope with both pinned tiers
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(ANOMALY)
-					// Anomaly paging is opt-in: a new anomaly rule pages nobody until picked.
-					expect(s.model.form?.destinationIds).toEqual([])
-					send(s, Msg.ChangedField({ field: "name", value: "Checkout anomalies" }))
-					send(s, Msg.ToggledAnomalySignal({ signal: "error_spike" }))
-					send(s, Msg.ToggledAnomalySignal({ signal: "error_rate" }))
-					pickExisting(s, "critical")
-					expect(s.model.form?.anomalySignals).toEqual(["error_rate", "error_spike"])
-					s.send(Msg.ClickedSave())
-					s.expectExact(SaveRule)
-					expect(s.pending[0]?.command.args).toMatchObject({
-						payload: {
-							signal_type: "anomaly",
-							anomaly_signals: ["error_rate", "error_spike"],
-							thresholds: [
-								expect.objectContaining({ severity: "warning", value: 1 }),
-								expect.objectContaining({ severity: "critical", value: 2 }),
-							],
-						},
-					})
-					saved(s)
-				}),
-			),
-		).resolves.toBeUndefined()
-
-		// a scoped anomaly rule with nobody to page cannot be saved
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story(ANOMALY)
-					send(s, Msg.ChangedField({ field: "name", value: "Error rate anomalies" }))
-					send(s, Msg.ToggledAnomalySignal({ signal: "error_rate" }))
-					pickExisting(s, "warning")
-					send(s, Msg.ClickedRemoveDestination({ tier: "warning", id: DESTINATION }))
-					s.send(Msg.ClickedSave())
-					s.expectExact(FocusById)
-					s.resolve(FocusById, Component.noop)
-				}),
-			),
-		).resolves.toBeUndefined()
-
-		// the default anomaly rule keeps its kind and scope, and saves unrouted
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({
-						...EDITING,
-						search: { ruleId: ruleId(7) },
-						rules: [defaultAnomalyRuleRow()],
-					})
-					const before = s.model.form
-					send(s, Msg.ToggledAnomalySignal({ signal: "throughput" }))
-					send(s, Msg.ClickedSignalKind({ kind: "builtin" }))
-					send(s, Msg.ChangedChips({ id: "rule-services", selected: ["checkout"] }))
-					expect(s.model.form).toEqual(before)
-					send(s, Msg.ChangedField({ field: "name", value: "Anomalies (everything else)" }))
-					s.send(Msg.ClickedSave())
-					s.expectExact(SaveRule)
-					saved(s)
-				}),
-			),
-		).resolves.toBeUndefined()
 	})
 
-	it("editing a scoped anomaly rule opens on its scope", async () => {
-		await expect(
-			run(
-				Effect.gen(function* () {
-					const s = yield* story({
-						...EDITING,
-						search: { ruleId: ruleId(8) },
-						rules: [scopedAnomalyRuleRow()],
-					})
-					expect(s.model.form?.signalType).toBe("anomaly")
-					expect(s.model.form?.serviceNames).toEqual(["checkout"])
-					expect(s.model.form?.anomalySignals).toEqual(["error_rate", "latency_p95"])
-				}),
-			),
-		).resolves.toBeUndefined()
-
-		// a chain alone routes a tier; a tier with neither cannot be saved, and the picker shows why
+	it("a chain alone routes a tier", async () => {
+		// a tier with neither a destination nor a chain cannot be saved, and the picker shows why
 		await expect(
 			run(
 				Effect.gen(function* () {

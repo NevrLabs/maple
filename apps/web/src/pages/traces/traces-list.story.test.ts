@@ -280,6 +280,18 @@ it("traces list: the peek sheet", async () => {
 		}),
 	)
 
+	// a pasted trace opens as a row does, with the list's filters for its way back
+	await story(
+		Effect.gen(function* () {
+			const s = yield* entered({ services: ["checkout"] })
+			listed(s)
+			s.send(TracesListMessage.PastedTraceId({ traceId: "4bf92f3577b34da6a3ce929d0e0e4736" }))
+			const { path, params } = navigated(s)
+			assert.strictEqual(path, "/traces/4bf92f3577b34da6a3ce929d0e0e4736")
+			assert.include(params.get("services") ?? "", "checkout")
+		}),
+	)
+
 	// below md Enter opens the trace page and j moves the focus, even with a peek in the URL
 	await story(
 		Effect.gen(function* () {
@@ -304,6 +316,72 @@ describe("traces list: never sent", () => {
 		assert.notInclude(html, 'data-slot="setup-prompt"')
 	})
 })
+
+describe("traces list: a page of noise", () => {
+	const noise: TracesPage = { rows: [], scannedCount: 100, hiddenCount: 100 }
+	const drawn = (page: TracesPage) =>
+		componentHtml(
+			TracesListPageNoDeps,
+			tracesListFixtureProps({}),
+			tracesListFixtureLayer({ list: { ok: page } }),
+		)
+
+	it("says the traces are hidden, and offers the older ones while there are more", async () => {
+		const full = await drawn(noise)
+		assert.include(full, "Only single-span noise so far")
+		assert.include(full, "100 traces hidden")
+		assert.include(full, "Look further back")
+		assert.notInclude(full, "No traces in this window")
+
+		const last = await drawn({ rows: [], scannedCount: 3, hiddenCount: 3 })
+		assert.include(last, "3 traces hidden")
+		assert.include(last, "Show noise")
+		assert.notInclude(last, "Look further back")
+	})
+})
+
+describe("traces list: edits beside a where clause", () => {
+	const clause = 'service.name contains "check" AND http.method = "GET"'
+	const filtered = withClause({}, clause)
+
+	it("the clause's text leaves the URL once an edit changes a filter it set, and stays otherwise", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered(filtered)
+				s.send(TracesListMessage.ToggledHasError())
+				assert.strictEqual(navigated(s).params.get("whereClause"), clause)
+				s.send(TracesListMessage.RemovedFilterChip({ id: "httpMethods" }))
+				const { params } = navigated(s)
+				assert.isNull(params.get("whereClause"))
+				assert.isNull(params.get("httpMethods"))
+				// The clause's other filter still applies, as its chip says.
+				assert.deepStrictEqual(listParam(params, "services"), ["check"])
+			}),
+		))
+
+	it("a rail pick matches exactly in place of a contains filter", () =>
+		story(
+			Effect.gen(function* () {
+				const s = yield* entered(filtered)
+				s.send(TracesListMessage.ToggledFacetOption({ facet: "services", name: "checkout" }))
+				const { params } = navigated(s)
+				assert.deepStrictEqual(listParam(params, "services"), ["checkout"])
+				assert.isNull(params.get("serviceMatchMode"))
+			}),
+		))
+})
+
+it("F opens the advanced filter with no traces to list", () =>
+	story(
+		Effect.gen(function* () {
+			const s = yield* entered({ services: ["nowhere"] })
+			listed(s, [EMPTY_PAGE])
+			s.subscription('traces-list-keys:"list"', TracesListMessage.PressedListKey({ key: "f" }))
+				.keepPending("attributeKeys")
+				.keepPending("resourceKeys")
+			assert.isTrue(s.model.isAdvancedOpen)
+		}),
+	))
 
 describe("traces list: drawn span count and root state", () => {
 	const drawn = (search: Search, fixture: Parameters<typeof tracesListFixtureLayer>[0] = {}) =>

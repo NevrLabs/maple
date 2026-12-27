@@ -132,6 +132,40 @@ describe("remote-ops request shapes", () => {
 		expect(url.searchParams.get("end_time")).toBe("2026-08-15T13:00:00.000Z")
 	})
 
+	it("listServices reads every page, so a name past the first hundred is still found", async () => {
+		const service = (index: number) => ({
+			object: "service",
+			name: `service-${index}`,
+			service_namespaces: [],
+			deployment_environments: [],
+			throughput: 1,
+			traced_throughput: 1,
+			span_count: 1,
+			has_sampling: false,
+			sampling_weight: 1,
+			error_count: 0,
+			error_rate: 0,
+			p50_latency_ms: 1,
+			p95_latency_ms: 1,
+			p99_latency_ms: 1,
+		})
+		const requests = stubV2((url) => {
+			const page = Number(new URL(url).searchParams.get("cursor") ?? "0")
+			const rows = Arr.makeBy(page === 21 ? 20 : 100, (index) => service(page * 100 + index))
+			return page === 21
+				? listEnvelope(rows)
+				: { ...listEnvelope(rows), has_more: true, next_cursor: String(page + 1) }
+		})
+		const services = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.listServices(v2, { range: RANGE, environment: Option.none() }),
+			),
+		)
+		expect(requests).toHaveLength(22)
+		expect(services).toHaveLength(2120)
+		expect(services.at(-1)?.name).toBe("service-2119")
+	})
+
 	it("searchTraces POSTs /v2/traces/search scoped to root spans", async () => {
 		const requests = stubV2(() => listEnvelope([]))
 		await Effect.runPromise(
@@ -158,6 +192,65 @@ describe("remote-ops request shapes", () => {
 			// rows would no longer describe one trace each.
 			filters: { span_scope: "root", service_name: "api", has_error: true },
 		})
+	})
+
+	it("searchTraces reads a later page from the same root search, past the cursor cap", async () => {
+		const traceId = (index: number) => Str.padStart(32, "0")(String(index))
+		const trace = (index: number) => ({
+			id: traceId(index),
+			object: "trace",
+			start_time: "2026-08-15T12:00:00.000Z",
+			duration_ms: 1,
+			root_span_name: "GET /",
+			root_span_kind: "Server",
+			root_service_name: "api",
+			root_status_code: "Ok",
+			root_has_error: false,
+			deployment_environment: "production",
+			service_namespace: null,
+			http_method: null,
+			http_route: null,
+			http_status_code: null,
+		})
+		const requests = stubV2(() =>
+			requests.length === 1
+				? { ...listEnvelope(Arr.makeBy(100, trace)), has_more: true, next_cursor: "page-2" }
+				: {
+						...listEnvelope(Arr.makeBy(21, (index) => trace(100 + index))),
+						has_more: true,
+						next_cursor: "page-3",
+					},
+		)
+		const out = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.searchTraces(v2, {
+					...NO_TRACE_FILTERS,
+					environment: Option.some("production"),
+					limit: 20,
+					offset: 100,
+				}),
+			),
+		)
+
+		expect(Arr.map(out.spans, (span) => String(span.traceId))).toEqual(
+			Arr.makeBy(20, (index) => traceId(100 + index)),
+		)
+		expect(out.pagination).toEqual({ offset: 100, limit: 20, hasMore: true })
+		expect(Arr.map(requests, (request) => request.body)).toMatchObject([
+			{ limit: 100, filters: { span_scope: "root", deployment_environment: "production" } },
+			{ limit: 21, cursor: "page-2", filters: { span_scope: "root" } },
+		])
+	})
+
+	it("searchTraces refuses an offset that would read a thousand pages", async () => {
+		const requests = stubV2(() => listEnvelope([]))
+		const exit = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Effect.exit(Remote.searchTraces(v2, { ...NO_TRACE_FILTERS, offset: 100_000 })),
+			),
+		)
+		expect(Exit.isFailure(exit)).toBe(true)
+		expect(requests).toHaveLength(0)
 	})
 
 	it("searchTraces refuses a span-name filter instead of silently searching roots", async () => {
@@ -378,6 +471,32 @@ describe("remote-ops request shapes", () => {
 				"p99Duration",
 			].sort(),
 		)
+	})
+
+	it("tracesBreakdown asks for no more groups than the API serves in one read", async () => {
+		const seen = stubV2(() => ({
+			object: "trace_breakdown",
+			aggregation: "count",
+			start_time: "2026-08-15T12:00:00.000Z",
+			end_time: "2026-08-15T13:00:00.000Z",
+			group_by: "service",
+			data: [],
+		}))
+		await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.tracesBreakdown(v2, {
+					range: RANGE,
+					service: Option.none(),
+					spanName: Option.none(),
+					groupBy: "service",
+					limit: 500,
+					errorsOnly: false,
+					environment: Option.none(),
+				}),
+			),
+		)
+		expect(Arr.map(seen, (request) => request.body.limit)).toContain(100)
+		expect(Arr.map(seen, (request) => request.body.limit)).not.toContain(500)
 	})
 })
 
@@ -608,5 +727,172 @@ describe("remote-ops window properties", () => {
 			),
 		)
 		expect(Arbitrary.formatCheckFailure(result)).toBeUndefined()
+	})
+})
+
+const INCIDENT_ID = "inc_tC4d9V79DCDzgbGKhAnff9"
+const INCIDENT = {
+	id: INCIDENT_ID,
+	object: "alert_incident",
+	rule_id: "alrt_gU26thvJECdQvu54Ad9jiz",
+	rule_name: "Checkout error rate",
+	group_key: "checkout",
+	signal_type: "error_rate",
+	severity: "critical",
+	peak_severity: "critical",
+	status: "open",
+	comparator: "gt",
+	threshold: 0.05,
+	threshold_upper: null,
+	first_triggered_at: "2026-07-15T09:10:00.000Z",
+	last_triggered_at: "2026-07-15T09:40:00.000Z",
+	resolved_at: null,
+	last_observed_value: 0.09,
+	last_sample_count: 132,
+	dedupe_key: "k",
+	last_delivered_event_type: null,
+	last_notified_at: null,
+	hold_reason: null,
+	held_since: null,
+	acknowledged_at: null,
+	acknowledged_by: null,
+	acknowledged_via: null,
+	first_acknowledged_at: null,
+	error_issue_id: null,
+	escalation: null,
+	silence_id: null,
+	silenced_at: null,
+}
+
+describe("alert incidents", () => {
+	it("lists open incidents that paged me, with the public id a later ack takes", async () => {
+		const requests = stubV2(() => ({ ...listEnvelope([INCIDENT]), has_more: true, next_cursor: "next" }))
+		const result = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.listAlertIncidents(v2, {
+					status: "open",
+					pagedMe: true,
+					rule: Option.some(INCIDENT.rule_id),
+					limit: 500,
+					cursor: Option.none(),
+				}),
+			),
+		)
+
+		const request = requests[0]
+		ok(request !== undefined)
+		const url = new URL(request.url)
+		expect(url.pathname).toBe("/v2/alerts/incidents")
+		expect(Rec.fromEntries(url.searchParams)).toEqual({
+			limit: "100",
+			status: "open",
+			paged: "me",
+			rule_id: INCIDENT.rule_id,
+		})
+		expect(result.nextCursor).toBe("next")
+		expect(result.incidents[0]).toMatchObject({
+			id: INCIDENT_ID,
+			ruleId: INCIDENT.rule_id,
+			group: "checkout",
+			acknowledgedBy: null,
+		})
+	})
+
+	it("asks for no status when listing all", async () => {
+		const requests = stubV2(() => listEnvelope([]))
+		await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.listAlertIncidents(v2, {
+					status: "all",
+					pagedMe: false,
+					rule: Option.none(),
+					limit: 20,
+					cursor: Option.some("next"),
+				}),
+			),
+		)
+		const request = requests[0]
+		ok(request !== undefined)
+		expect(Rec.fromEntries(new URL(request.url).searchParams)).toEqual({ limit: "20", cursor: "next" })
+	})
+
+	it.each(["acknowledge", "unacknowledge", "resolve"] as const)(
+		"POSTs %s for the incident",
+		async (action) => {
+			const requests = stubV2(() => INCIDENT)
+			await Effect.runPromise(
+				Effect.flatMap(v2Client, (v2) =>
+					Remote.respondToAlertIncident(v2, { id: INCIDENT_ID, action }),
+				),
+			)
+			const request = requests[0]
+			ok(request !== undefined)
+			expect(request.method).toBe("POST")
+			expect(new URL(request.url).pathname).toBe(`/v2/alerts/incidents/${INCIDENT_ID}/${action}`)
+		},
+	)
+
+	it.each([
+		[
+			404,
+			"@maple/http/errors/AlertIncidentNotFoundError",
+			"not_found_error",
+			"alert_incident_not_found",
+			"Alert incident not found",
+			`incident ${INCIDENT_ID} not found in the workspace`,
+		],
+		[
+			409,
+			"@maple/http/errors/AlertIncidentResolvedError",
+			"conflict_error",
+			"alert_incident_resolved",
+			"Alert incident already resolved",
+			`incident ${INCIDENT_ID} is already resolved`,
+		],
+	])("says why a %i refused the answer", async (status, _tag, type, code, title, message) => {
+		const refusal = Object.assign(
+			async () =>
+				Response.json(
+					{
+						error: {
+							_tag,
+							type,
+							code,
+							title,
+							message: status === 404 ? "No such alert incident." : "Already resolved",
+							...(status === 404 ? { param: "id" } : undefined),
+							retryable: false,
+							recovery: "none",
+						},
+					},
+					{ status },
+				),
+			{ preconnect: globalThis.fetch.preconnect },
+		) satisfies typeof fetch
+		const error = await Effect.runPromise(
+			makeV2Client("https://api.maple.test", "maple_ak_testtoken").pipe(
+				Effect.provide(FetchHttpClient.layer),
+				Effect.flatMap((v2) =>
+					Remote.respondToAlertIncident(v2, { id: INCIDENT_ID, action: "resolve" }),
+				),
+				Effect.provideService(FetchHttpClient.Fetch, refusal),
+				Effect.flip,
+			),
+		)
+		expect(error).toMatchObject({ message })
+	})
+
+	it("refuses an id of another kind before any request", async () => {
+		const requests = stubV2(() => INCIDENT)
+		const error = await Effect.runPromise(
+			Effect.flatMap(v2Client, (v2) =>
+				Remote.respondToAlertIncident(v2, { id: INCIDENT.rule_id, action: "resolve" }),
+			).pipe(Effect.flip),
+		)
+		expect(error).toMatchObject({
+			_tag: "@maple/cli/UsageError",
+			hint: "find the id with `maple incidents`",
+		})
+		expect(requests).toHaveLength(0)
 	})
 })

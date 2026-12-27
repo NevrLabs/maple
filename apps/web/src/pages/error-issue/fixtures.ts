@@ -12,7 +12,7 @@ import type {
 	IssueEscalationAttemptsResponse,
 	VcsPullRequestsResponse,
 } from "@maple/domain/http"
-import type { V2AnomalyIncident, V2ErrorIssueDetail, V2Investigation } from "@maple/domain/http/v2"
+import type { V2ErrorIssueDetail, V2Investigation } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
 import { Component } from "effect/ui"
 import type { ThemeColors } from "@maple/views/charts/theme-colors"
@@ -28,7 +28,6 @@ import {
 	GetGithubStatus,
 	GetIssueGrouping,
 	ListIssueAffectedUsers,
-	ListIssueAnomalies,
 	ListIssueEscalations,
 	ListIssueEvents,
 	ListIssueInvestigations,
@@ -52,6 +51,7 @@ import {
 	RefreshIssueGrouping,
 	RetryIssueEvents,
 	RetryIssueGrouping,
+	RetryIssuePullRequests,
 	RetrySimilarIssues,
 	RunIssueWrite,
 	SplitOutFingerprint,
@@ -73,7 +73,6 @@ export type IssueAnswers = Readonly<{
 	pullRequests?: Answer<ErrorIssuePullRequestsResponse> | undefined
 	verifications?: Answer<ErrorIssueVerificationsResponse> | undefined
 	investigations?: Answer<ReadonlyArray<V2Investigation>> | undefined
-	anomalies?: Answer<ReadonlyArray<V2AnomalyIncident>> | undefined
 	githubStatus?: Answer<GithubIntegrationStatus> | undefined
 	vcsPullRequests?: Answer<VcsPullRequestsResponse> | undefined
 	grouping?: Answer<ErrorIssueGroupingResponse> | undefined
@@ -103,7 +102,6 @@ const fixtureData = (answers: IssueAnswers) =>
 		ListIssuePullRequests.toLayer(() => orNever(answers.pullRequests)),
 		ListIssueVerifications.toLayer(() => orNever(answers.verifications)),
 		ListIssueInvestigations.toLayer(() => orNever(answers.investigations)),
-		ListIssueAnomalies.toLayer(() => orNever(answers.anomalies)),
 		GetGithubStatus.toLayer(() => orNever(answers.githubStatus)),
 		ListVcsPullRequests.toLayer(() => orNever(answers.vcsPullRequests)),
 		GetIssueGrouping.toLayer(() => orNever(answers.grouping)),
@@ -126,6 +124,7 @@ const fixtureData = (answers: IssueAnswers) =>
 		RefreshIssueGrouping.toLayer(() => Effect.void),
 		RetryIssueEvents.toLayer(() => Effect.void),
 		RetryIssueGrouping.toLayer(() => Effect.void),
+		RetryIssuePullRequests.toLayer(() => Effect.void),
 		RetrySimilarIssues.toLayer(() => Effect.void),
 	)
 

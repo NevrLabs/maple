@@ -17,12 +17,34 @@ For Effect 4 (`effect` 4.1.6 or later):
 npm install @maple-dev/effect-sdk effect
 ```
 
-On Effect 3, install the `effect-v3` npm tag with the platform packages it needs. That build is older than the Effect 4 release, and the options on these pages describe the Effect 4 release.
+### Effect 3
+
+The SDK needs Effect 4. On Effect 3, send traces, logs and metrics to Maple with Effect's own OTLP layer:
 
 ```bash
-npm install @maple-dev/effect-sdk@effect-v3 effect @effect/platform \
-  @effect/opentelemetry
+npm install effect@^3.21 @effect/platform@^0.96 @effect/opentelemetry@^0.63
 ```
+
+```typescript
+import { Otlp } from "@effect/opentelemetry"
+import { FetchHttpClient } from "@effect/platform"
+import { Effect, Layer } from "effect"
+
+const MapleLive = Otlp.layerJson({
+	baseUrl: "https://ingest.maple.dev", // EU: https://ingest.eu.maple.dev
+	headers: { Authorization: `Bearer ${process.env.MAPLE_INGEST_KEY}` },
+	resource: {
+		serviceName: "my-app",
+		attributes: { "deployment.environment.name": "production" },
+	},
+}).pipe(Layer.provide(FetchHttpClient.layer))
+
+const program = Effect.log("Hello from Effect!").pipe(Effect.withSpan("hello-maple"))
+
+Effect.runPromise(program.pipe(Effect.provide(MapleLive)))
+```
+
+The options on the pages below describe the Effect 4 SDK.
 
 ## Pick your platform
 
@@ -88,7 +110,7 @@ Options for `Maple.layer()` on the server and browser entry points, and for `mak
 | `emitSessionMeta`             | `boolean`                         | browser            | Post session metadata rows for sessions without a recording. Default `true`                                                                                                                                       |
 | `maxBatchSize`                | `number`                          | server             | Max telemetry items per export batch                                                                                                                                                                              |
 | `maxQueueSize`                | `number`                          | server             | Spans and log records held for export, per signal, before new ones are dropped. Default `2048`, or `maxBatchSize` if larger                                                                                       |
-| `onDrop`                      | `(drop: ExportDrop) => void`      | all                | Called with `{ signal, count, total }` when a full queue drops telemetry. Without it the SDK warns on `console` at 1, 10, 100, ... dropped                                                                        |
+| `onDrop`                      | `(drop: ExportDrop) => void`      | all                | Called with `{ signal, count, total, reason }` when the SDK drops telemetry: `queue_full`, or `rejected` on presets with a `flush()`. Without it the SDK warns on `console` at 1, 10, 100, ... dropped            |
 | `loggerExportInterval`        | `Duration.Input`                  | server, browser    | Export interval for logs                                                                                                                                                                                          |
 | `metricsExportInterval`       | `Duration.Input`                  | server             | Export interval for metrics                                                                                                                                                                                       |
 | `tracerExportInterval`        | `Duration.Input`                  | server, browser    | Export interval for traces                                                                                                                                                                                        |

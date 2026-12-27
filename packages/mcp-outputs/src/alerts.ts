@@ -14,8 +14,6 @@ export const AlertRuleRow = Schema.Struct({
 	serviceNames: Schema.Array(Schema.String),
 	/** Deployment environments the rule is scoped to. Empty means all. */
 	environments: Schema.Array(Schema.String),
-	/** Anomaly rules only: detector signals in scope. Empty means every signal. */
-	anomalySignals: Schema.optionalKey(Schema.Array(Schema.String)),
 	signalType: Schema.String,
 	comparator: Schema.String,
 	threshold: Schema.Number,
@@ -47,8 +45,6 @@ export const AlertRuleRow = Schema.Struct({
 	),
 	createdAt: Schema.String,
 	updatedAt: Schema.String,
-	/** The org's built-in default anomaly rule: it cannot be scoped, disabled or deleted. */
-	isDefault: Schema.optionalKey(Schema.Boolean),
 })
 
 export const ListAlertRulesOutput = Schema.Struct({
@@ -127,7 +123,7 @@ export const AlertRuleFirstEvaluation = Schema.Struct({
 	),
 	/** Set when the preview could not run; the rule saved regardless. */
 	previewError: Schema.optionalKey(Schema.String),
-	/** Set when the rule has nothing to preview, e.g. an anomaly rule. */
+	/** Set when the rule has nothing to preview. */
 	previewSkipped: Schema.optionalKey(Schema.String),
 })
 
@@ -306,6 +302,8 @@ export const ListAlertIncidentsOutput = Schema.Struct({
 	resolvedCount: Schema.Number,
 	/** With status=open: incidents of the same filters resolved in the last 24 hours. */
 	recentlyResolvedCount: Schema.optionalKey(Schema.Number),
+	/** True when more resolved incidents were stored than read, so `recentlyResolvedCount` is a floor. */
+	recentlyResolvedIsLowerBound: Schema.optionalKey(Schema.Boolean),
 	...IncidentFilters,
 })
 

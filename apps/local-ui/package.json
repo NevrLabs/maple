@@ -6,7 +6,7 @@
 		"dev": "vite dev --port ${PORT:-4319} --host ${HOST:-127.0.0.1}",
 		"build": "vite build",
 		"test": "vitest run --passWithNoTests",
-		"typecheck": "tsrs --noEmit"
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit"
 	},
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:alchemy",
@@ -24,7 +24,6 @@
 		"@tailwindcss/vite": "catalog:tailwind",
 		"@types/node": "catalog:tooling",
 		"tailwindcss": "catalog:tailwind",
-		"tw-animate-css": "catalog:tailwind",
 		"typescript": "catalog:tooling",
 		"vite": "catalog:",
 		"vitest": "catalog:"

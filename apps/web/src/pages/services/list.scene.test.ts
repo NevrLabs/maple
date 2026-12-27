@@ -9,12 +9,14 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 
+import { incidentRow } from "../../kit/alert-test-rows"
 import type { ServicesSearch } from "../../route/search"
 import {PinNamespace, Navigate} from "../../app-requests"
 import { BaselineArgs, OverviewArgs } from "../../queries/services"
 
 import type { ServiceRow, ServicesFacets, Sparklines } from "./list-data"
-import { RICH_ROWS, SERVICES_NOW, SERVICES_WINDOW, serviceRow } from "./list-fixture-data"
+import { deployInfo } from "./list-derive"
+import { RICH_ROWS, SHA_EXPRESS, SERVICES_NOW, SERVICES_WINDOW, serviceRow } from "./list-fixture-data"
 import { servicesListFixtureProps } from "./list-fixtures"
 import { initFilterSections, ReadRememberedFilterSections } from "@maple/views/kit/filters/FilterSections"
 import { MountServicesTable } from "./ListView"
@@ -50,12 +52,9 @@ const entered = (search: Search = {}, pinnedNamespace: string | null = null) =>
 		s.expectExact(ReadRememberedFilterSections).resolve(ReadRememberedFilterSections, {})
 		s.loaded("window", { window: SERVICES_WINDOW, nowMs: SERVICES_NOW })
 		s.keepPending("presence").keepPending("baseline").keepPending("liveness").keepPending("chartRuntime")
-		Arr.forEach(
-			["overview", "sparklines", "facets", "anomalies", "incidents", "themeColors"] as const,
-			(name) => {
-				s.keepPending(name)
-			},
-		)
+		Arr.forEach(["overview", "sparklines", "facets", "incidents", "themeColors"] as const, (name) => {
+			s.keepPending(name)
+		})
 		return s
 	})
 
@@ -70,7 +69,6 @@ const loaded = (
 ) => {
 	s.loaded("overview", rows)
 		.loaded("sparklines", sparklines)
-		.loaded("anomalies", [])
 		.loaded("facets", facetsResponse(facets))
 		.loaded("incidents", { _tag: "Rows", rows: [] })
 		.loaded("themeColors", {})
@@ -100,12 +98,14 @@ const drawn = (
 		facets?: ServicesFacets
 		isHealthUnknown?: boolean
 		canReadDeployments?: boolean
+		search?: Search
+		incidents?: ReadonlyArray<ReturnType<typeof incidentRow>>
 		/** The page's Model before its reads land: a focused row, a hovered sparkline. */
 		model?: Partial<typeof ENTRY>
 	}> = {},
 ) =>
 	Effect.gen(function* () {
-		const base = servicesListFixtureProps("org_acme", {})
+		const base = servicesListFixtureProps("org_acme", options.search ?? {})
 		const s = yield* HtmlScene.make(ServicesListPageNoDeps, {
 			...base,
 			context: { ...base.context, canReadDeployments: options.canReadDeployments ?? false },
@@ -118,16 +118,14 @@ const drawn = (
 		if (options.isHealthUnknown === true)
 			s.loaded("overview", rows)
 				.loaded("sparklines", options.sparklines ?? {})
-				.loadFailed("anomalies", toLoadFailure("boom"))
 				.loaded("incidents", { _tag: "Unavailable" })
 				.loaded("facets", facetsResponse(options.facets ?? PRODUCTION))
 				.loaded("themeColors", {})
 		else
 			s.loaded("overview", rows)
 				.loaded("sparklines", options.sparklines ?? {})
-				.loaded("anomalies", [])
 				.loaded("facets", facetsResponse(options.facets ?? PRODUCTION))
-				.loaded("incidents", { _tag: "Rows", rows: [] })
+				.loaded("incidents", { _tag: "Rows", rows: options.incidents ?? [] })
 				.loaded("themeColors", {})
 		s.expectMount(MountServicesTable())
 		return s
@@ -140,6 +138,17 @@ const argsOf = <A>(s: Steps | Drawn, name: string, schema: Schema.Decoder<A>): A
 	Schema.decodeUnknownSync(Schema.UndefinedOr(schema))(
 		Option.getOrUndefined(Arr.findFirst(s.queryInfo, (info) => info.name === name))?.args,
 	)
+
+describe("services list deploys", () => {
+	it("a rollout shows the share of the commit the cell names, not of the one it replaces", () => {
+		const info = deployInfo(
+			Arr.flatMap(RICH_ROWS, (row) => (row.serviceName === "cart-api" ? row.commits : [])),
+		)
+		expect(info?.sha).toBe(SHA_EXPRESS)
+		expect(info?.rollout?.percentage).toBe(30)
+		expect(Arr.map(info?.rollout?.others ?? [], (commit) => commit.percentage)).toEqual([70])
+	})
+})
 
 describe("services list reads", () => {
 	it("the org namespace pin overrides the URL's namespace filters in the requests", () =>
@@ -214,6 +223,19 @@ it("services list table", async () => {
 				const s = loaded(yield* entered({}, "shop"), [serviceRow("checkout", "production", "shop")])
 				s.send(Msg.ClickedClearNamespacePin()).expectExact(PinNamespace)
 				s.resolve(PinNamespace, Component.noop)
+			}),
+		),
+	).resolves.toBeUndefined()
+})
+
+it("the count follows the health filter when the window holds more services than one read", async () => {
+	const rows = Arr.makeBy(500, (index) => serviceRow(`service-${index}`))
+	const incidents = [incidentRow({ group_key: "service-7", severity: "critical" })]
+	await expect(
+		run(
+			Effect.gen(function* () {
+				const s = yield* drawn(rows, { search: { health: "unhealthy" }, incidents })
+				s.expect(Locator.text("1 of the first 500 services", { exact: false })).toExist()
 			}),
 		),
 	).resolves.toBeUndefined()

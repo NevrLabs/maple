@@ -19,7 +19,7 @@ When a destructive step is uncertain, the CLI stops and prints the paths it kept
 
 ## Checkpoints
 
-A checkpoint is a snapshot of the store that has been test-restored before it is kept. The running server takes one every 30 minutes by default, so a crash loses at most 30 minutes of telemetry. Change the cadence with `maple start --checkpoint-interval` (`45s`, `2h`, or `off` to disable).
+A checkpoint is a snapshot of the store that has been test-restored before it is kept. The running server takes one every 30 minutes by default, and Maple keeps accepting telemetry meanwhile. What arrives after a checkpoint has started is only in the next one, so a crash can lose 30 minutes of telemetry plus the time two checkpoints take (the last finished one and the one in progress), or more if checkpoints fail. Change the cadence with `maple start --checkpoint-interval` (`45s`, `2h`, or `off` to disable).
 
 ```bash
 maple start
@@ -118,6 +118,6 @@ maple archive retire-live 2026-09-20 --apply
 
 `archive create` exports the day from the current checkpoint (or the one you pass with `--checkpoint-id`), then checks row counts and checksums before the archive appears in `archive list`. The checkpoint is not deleted while the export runs. Days past their retention are refused, since the checkpoint no longer holds them.
 
-Exporting the same day again, for example after late data arrives, writes a new copy that replaces the old one in `archive list`. If the new copy has fewer rows, it is refused unless you pass `--allow-shrink`. The old files stay on disk until `maple archive gc --apply` removes them (without `--apply`, gc only reports what it would delete).
+Exporting the same day again, for example after late data arrives, writes a new copy that replaces the old one in `archive list`. If the new copy has fewer rows, it is refused unless you pass `--allow-shrink`. The old files stay on disk until `maple archive gc --apply` removes them (without `--apply`, gc only reports what it would delete). gc keeps the newest replaced copy of each signal and day; pass `--keep 0` to remove that one too.
 
 Every subcommand and flag is in the [CLI reference](/docs/reference/cli#maple-archive). The on-disk layout and the recovery rules for interrupted runs are in the [local telemetry archives design doc](https://github.com/MapleTechLabs/maple/blob/main/docs/local-telemetry-archives.md).

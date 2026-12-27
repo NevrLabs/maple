@@ -17,7 +17,7 @@ enum SignalUnit: Codable {
 	case plain
 	/// An SLO burn rate: a multiple of the sustainable rate, shown as `14.4x` like the web.
 	case burnRate
-	/// An anomaly rule's severity code: 2 critical, 1 warning, 0 normal, shown as the word like the web.
+	/// A Maple AI alert's severity code (and a past anomaly's): 2 critical, 1 warning, 0 normal, shown as the word like the web.
 	case anomalySeverity
 
 	func format(_ value: Double?) -> String {
@@ -47,14 +47,15 @@ struct SignalDisplay: Codable {
 		case .p95Latency: self.init(label: "p95 latency", unit: .milliseconds)
 		case .p99Latency: self.init(label: "p99 latency", unit: .milliseconds)
 		case .apdex: self.init(label: "Apdex", unit: .apdex)
-		case .throughput: self.init(label: "Throughput", unit: .perMinute)
+		// The rule compares the requests in its window, not a rate.
+		case .throughput: self.init(label: "Throughput", unit: .count)
 		case .builderQuery: self.init(label: "Query", unit: .plain)
 		case .rawQuery: self.init(label: "Raw query", unit: .plain)
 		// A monitor's hidden rule: down is 1, up is 0, so the value reads as a plain number.
 		case .uptime: self.init(label: "Uptime check", unit: .plain)
 		// An SLO's hidden rule: the value is how many times faster than sustainable the budget burns.
 		case .sloBurnRate: self.init(label: "SLO burn rate", unit: .burnRate)
-		// An anomaly rule: the value is a severity code, shown as Warning or Critical.
+		// A past anomaly incident (detection was removed): the value is a severity code, shown as Warning or Critical.
 		case .anomaly: self.init(label: "Anomaly", unit: .anomalySeverity)
 		// An audit log detection's hidden rule: the value is how many matching events arrived.
 		case .audit: self.init(label: "Audit log", unit: .count)
@@ -130,37 +131,6 @@ extension AlertSeverity {
 		switch self {
 		case .critical: Token.destructive
 		case .warning: Token.severityWarn
-		}
-	}
-}
-
-extension AnomalyIncidentSeverity {
-	var label: String { rawValue.capitalized }
-	var tint: Color {
-		switch self {
-		case .critical: Token.destructive
-		case .warning: Token.severityWarn
-		}
-	}
-}
-
-extension AnomalySignalType {
-	var label: String {
-		switch self {
-		case .errorRate: "Error rate"
-		case .latencyP95: "p95 latency"
-		case .throughput: "Throughput"
-		case .errorSpike: "Error spike"
-		case .logVolume: "Log volume"
-		}
-	}
-
-	var unit: SignalUnit {
-		switch self {
-		case .errorRate: .ratio
-		case .latencyP95: .milliseconds
-		case .throughput: .perMinute
-		case .errorSpike, .logVolume: .count
 		}
 	}
 }

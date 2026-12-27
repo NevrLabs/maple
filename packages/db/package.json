@@ -10,7 +10,7 @@
 		"./tables": "./src/tables/index.ts"
 	},
 	"scripts": {
-		"typecheck": "tsrs --noEmit",
+		"typecheck": "tsrs --checkers 1 --incremental --noEmit",
 		"test": "vitest run --passWithNoTests",
 		"db:generate": "bun --bun effect-orm generate",
 		"db:check": "bun --bun effect-orm check",
@@ -24,7 +24,7 @@
 		"@effect/sql-pg": "4.2.1",
 		"@effect/sql-pglite": "4.2.1",
 		"@electric-sql/pglite": "^0.6.3",
-		"@maple-dev/effect-orm": "1.3.1",
+		"@maple-dev/effect-orm": "2.0.0",
 		"@maple/domain": "workspace:*",
 		"@maple/primitives": "workspace:*",
 		"@maple/security-audit": "workspace:*",

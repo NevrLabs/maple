@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use maple_ingest::metrics;
@@ -6,9 +7,10 @@ use maple_ingest::usage_metrics::{usage_cardinality_view, UsageMetrics};
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use opentelemetry_otlp::{
-    Compression as OtlpCompression, LogExporter, MetricExporter, Protocol, SpanExporter,
-    WithExportConfig, WithHttpConfig,
+    Compression as OtlpCompression, ExporterBuildError, LogExporter, MetricExporter, Protocol,
+    SpanExporter, WithExportConfig, WithHttpConfig,
 };
+use opentelemetry_sdk::error::OTelSdkResult;
 use opentelemetry_sdk::logs::log_processor_with_async_runtime::BatchLogProcessor;
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::periodic_reader_with_async_runtime::PeriodicReader;
@@ -17,13 +19,15 @@ use opentelemetry_sdk::runtime::Tokio as OtelTokio;
 use opentelemetry_sdk::trace::span_processor_with_async_runtime::BatchSpanProcessor;
 use opentelemetry_sdk::trace::{
     BatchConfigBuilder, Sampler, SamplingDecision, SamplingResult, SdkTracerProvider, ShouldSample,
+    SpanData, SpanProcessor,
 };
+use opentelemetry_sdk::Resource;
 use tracing::warn;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::Layer as _;
 
-use crate::config::AppConfig;
+use crate::config::{AppConfig, UsageMirror};
 
 /// Resolve the deployment environment in maple's canonical priority order.
 /// MAPLE_ENVIRONMENT is what apps/api/alchemy.run.ts and friends set via
@@ -163,7 +167,7 @@ pub(crate) fn init_tracing(
     let provider = SdkTracerProvider::builder()
         .with_resource(resource.clone())
         .with_sampler(SelfTraceSampler::new(config.self_trace_sample_ratio))
-        .with_span_processor(processor)
+        .with_span_processor(SkipMemoryHits(processor))
         .build();
     // The runtime argument is not optional here: the runtime-less
     // `logs::BatchLogProcessor` drives exports from its own OS thread
@@ -242,6 +246,62 @@ impl ShouldSample for SelfTraceSampler {
         }
         result
     }
+}
+
+/// A slower check waited on something, so its span is worth keeping. Well under the fastest
+/// key store query (about 0.9 ms), so a dropped span is never the parent of one.
+const MEMORY_HIT_MAX: Duration = Duration::from_micros(250);
+
+/// Drops the auth and entitlement spans of a check answered from memory: nearly every
+/// request has both, and the server span already names the org and the key.
+#[derive(Debug)]
+pub(crate) struct SkipMemoryHits<P>(pub(crate) P);
+
+impl<P: SpanProcessor> SpanProcessor for SkipMemoryHits<P> {
+    fn on_start(&self, span: &mut opentelemetry_sdk::trace::Span, cx: &opentelemetry::Context) {
+        self.0.on_start(span, cx);
+    }
+
+    fn on_end(&self, span: SpanData) {
+        if is_memory_hit(&span) {
+            metrics::self_trace_span_dropped(span.name.into_owned());
+        } else {
+            self.0.on_end(span);
+        }
+    }
+
+    fn force_flush(&self) -> OTelSdkResult {
+        self.0.force_flush()
+    }
+
+    fn shutdown_with_timeout(&self, timeout: Duration) -> OTelSdkResult {
+        self.0.shutdown_with_timeout(timeout)
+    }
+
+    fn set_resource(&mut self, resource: &Resource) {
+        self.0.set_resource(resource);
+    }
+}
+
+/// A refusal, a stale answer or an error is never a plain hit.
+fn is_memory_hit(span: &SpanData) -> bool {
+    let has = |key: &str, value: bool| {
+        span.attributes
+            .iter()
+            .any(|kv| kv.key.as_str() == key && kv.value == opentelemetry::Value::Bool(value))
+    };
+    matches!(
+        span.name.as_ref(),
+        "ingest.authenticate" | "ingest.entitlement_check"
+    ) && span.status == opentelemetry::trace::Status::Unset
+        && has("maple.ingest.cache_hit", true)
+        && !has("maple.ingest.auth.stale", true)
+        && !has("maple.billing.stale", true)
+        && !has("maple.billing.allowed", false)
+        && span
+            .end_time
+            .duration_since(span.start_time)
+            .is_ok_and(|elapsed| elapsed < MEMORY_HIT_MAX)
 }
 
 /// Wire up OTLP metric export, mirroring `init_tracing`. The gateway's own
@@ -421,13 +481,43 @@ pub(crate) fn init_usage_metrics(
         .with_interval(Duration::from_mins(1))
         .build();
 
-    let provider = SdkMeterProvider::builder()
+    let mut builder = SdkMeterProvider::builder()
         .with_resource(resource)
         .with_reader(reader)
-        .with_view(usage_cardinality_view)
-        .build();
+        .with_view(usage_cardinality_view);
+    // Each reader keeps its own delta state, so a failing mirror never costs the regional copy.
+    if let Some(mirror) = &config.usage_mirror {
+        match usage_mirror_exporter(mirror) {
+            Ok(exporter) => {
+                builder = builder.with_reader(
+                    PeriodicReader::builder(exporter, OtelTokio)
+                        .with_interval(Duration::from_mins(1))
+                        .build(),
+                );
+            }
+            Err(error) => {
+                eprintln!("Failed to build usage mirror exporter: {error}; usage is not mirrored");
+            }
+        }
+    }
+    let provider = builder.build();
 
     Some(UsageMetrics::new(provider))
+}
+
+/// Sends the usage counters, and nothing else, to another region's public gateway.
+fn usage_mirror_exporter(mirror: &UsageMirror) -> Result<MetricExporter, ExporterBuildError> {
+    MetricExporter::builder()
+        .with_http()
+        .with_endpoint(format!("{}/v1/metrics", mirror.endpoint))
+        .with_headers(HashMap::from([(
+            "authorization".to_owned(),
+            format!("Bearer {}", mirror.ingest_key),
+        )]))
+        .with_protocol(Protocol::HttpBinary)
+        .with_compression(OtlpCompression::Gzip)
+        .with_temporality(Temporality::Delta)
+        .build()
 }
 
 pub(crate) fn should_export_self_telemetry(

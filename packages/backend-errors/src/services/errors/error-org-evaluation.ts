@@ -62,14 +62,11 @@ import { StackSymbolicator } from "@maple/backend-errors/sourcemaps/StackSymboli
 import { actorRowToDocument, ErrorActorsService } from "./ErrorActorsService"
 import { ErrorIssueWorkflowService } from "./ErrorIssueWorkflowService"
 import { IssueFixVerificationService } from "./IssueFixVerificationService"
-import { ErrorPolicyService } from "./ErrorPolicyService"
-import {
-	type ErrorEnvironmentObservation,
-	type ErrorNotificationScope,
-	mergeEnvironmentObservations,
-} from "./error-notification-routing"
+import { ErrorPolicyService, notificationPolicyRouting } from "./ErrorPolicyService"
+import { type ErrorEnvironmentObservation, mergeEnvironmentObservations } from "./error-notification-routing"
 import { describeCause, makeErrorDatabaseExecute, makePersistenceError } from "./error-persistence"
 import { issueFingerprintHashes } from "./issue-fingerprints"
+import { NOTIFICATION_DELIVERY_RETENTION_DAYS } from "./error-tick-types"
 import { systemTenant } from "@maple/backend-core/auth/system-tenant"
 import { SYSTEM_USER_ID, TICK_MINUTE_MS, TICK_MAX_WINDOW_MS } from "./error-tick-window"
 
@@ -98,9 +95,6 @@ export const CANDIDATE_RETENTION_MS = Duration.toMillis(Duration.days(7))
 const RESOLVED_RETENTION_DAYS = 14
 const ARCHIVED_RETENTION_DAYS = 90
 
-/** How long a delivered, failed or silenced notification outbox row is kept for debugging. */
-const NOTIFICATION_DELIVERY_RETENTION_DAYS = 30
-
 /** Outbox rows pruned per org per retention run. */
 export const NOTIFICATION_DELIVERY_PRUNE_BATCH = 1000
 const DAY_MS = Duration.toMillis(Duration.days(1))
@@ -115,9 +109,6 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 	const policies = yield* ErrorPolicyService
 	const fixVerification = yield* IssueFixVerificationService
 	const defaultPolicy = policies.defaultNotificationPolicy
-	const parsePolicyDestinations = policies.parseNotificationDestinationIds
-	const parsePolicyEnvironmentRoutes = policies.parseNotificationEnvironmentRoutes
-	const parsePolicyScopePatterns = policies.parseNotificationScopePatterns
 	const warehouse = yield* WarehouseQueryService
 	const earlyPromotionsPerDay = yield* EarlyPromotionsPerDay
 	// Starts the investigation agent when an incident opens (org opt-in).
@@ -225,8 +216,6 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		expired: ReadonlyArray<ErrorIssueRow>,
 		systemActor: ActorDocument,
 	) {
-		if (expired.length === 0) return 0
-
 		yield* Effect.forEach(expired, (row) =>
 			Effect.gen(function* () {
 				const prevActorId = row.leaseHolderActorId
@@ -274,19 +263,6 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 		const initialProcessedThrough = Num.subtract(cutoffMs, TICK_BOOTSTRAP_WINDOW_MS)
 		const claim = yield* dbExecute((db) =>
 			Effect.gen(function* () {
-				yield* db.run(
-					PG.insertInto(ErrorTickStates)
-						.values({
-							orgId,
-							processedThrough: initialProcessedThrough,
-							bootstrapCompleted: false,
-							claimToken: null,
-							claimExpiresAt: null,
-							updatedAt: nowMs,
-						})
-						.onConflictDoNothing({ target: ["orgId"] }),
-				)
-
 				// `for update skip locked` is what makes the TTL a crash-recovery
 				// mechanism rather than a deadline. `persistErrorTickWindow` holds this
 				// row locked for the life of its transaction, so a legitimately slow
@@ -302,7 +278,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					])
 					.forUpdate({ skipLocked: true })
 
-				const claimed = yield* db.run(
+				const claimCursor = db.run(
 					PG.update(ErrorTickStates)
 						.set({
 							claimToken,
@@ -312,7 +288,23 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 						.where(($) => [PG.inSubquery($.orgId, claimable)])
 						.returning("processedThrough", "bootstrapCompleted"),
 				)
-				return claimed
+				const claimed = yield* claimCursor
+				if (claimed.length > 0) return claimed
+				// Nothing claimed: held, already current, or an org's first tick. Only the last creates a row.
+				const created = yield* db.run(
+					PG.insertInto(ErrorTickStates)
+						.values({
+							orgId,
+							processedThrough: initialProcessedThrough,
+							bootstrapCompleted: false,
+							claimToken: null,
+							claimExpiresAt: null,
+							updatedAt: nowMs,
+						})
+						.onConflictDoNothing({ target: ["orgId"] })
+						.returning("orgId"),
+				)
+				return created.length === 0 ? claimed : yield* claimCursor
 			}),
 		)
 		const row = claim[0]
@@ -371,12 +363,12 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					)
 		const policy = preamble.policyRow ?? defaultPolicy(orgId, nowMs)
 
-		const leasesExpired = yield* expireLeasesForOrg(
-			orgId,
-			nowMs,
-			preamble.expiredLeases,
-			systemActor,
-		).pipe(Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)))
+		// Most ticks expire nothing, so the call and its span wait for a lease.
+		const leasesExpired = Arr.isReadonlyArrayNonEmpty(preamble.expiredLeases)
+			? yield* expireLeasesForOrg(orgId, nowMs, preamble.expiredLeases, systemActor).pipe(
+					Effect.onError(() => releaseTickClaim(orgId, tickWindow.claimToken, nowMs)),
+				)
+			: 0
 
 		const woken = yield* Effect.forEach(preamble.wakeCandidates, (row) =>
 			applyTransition(orgId, systemActor.id, row, SYSTEM_WORKFLOW_MOVES.wake.to, {
@@ -625,14 +617,7 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					},
 				)
 
-		const policyDestinations = parsePolicyDestinations(policy.destinationIdsJson)
-		const policyEnvironmentRoutes = parsePolicyEnvironmentRoutes(policy.environmentRoutesJson)
-		const policyScope: ErrorNotificationScope = {
-			environments: parsePolicyScopePatterns(policy.environmentsJson),
-			excludeEnvironments: parsePolicyScopePatterns(policy.excludeEnvironmentsJson),
-			serviceNames: parsePolicyScopePatterns(policy.serviceNamesJson),
-			excludeServiceNames: parsePolicyScopePatterns(policy.excludeServiceNamesJson),
-		}
+		const routing = notificationPolicyRouting(policy)
 
 		// Query ClickHouse for triggering deployment environments for any fingerprint that does
 		// not already have a dispatched open incident, independently of open-time notification
@@ -768,9 +753,9 @@ export const makeErrorOrgEvaluation = Effect.gen(function* () {
 					lastSeenMs: row.lastSeenMs,
 				})),
 				policy,
-				destinationIds: policyDestinations,
-				environmentRoutes: policyEnvironmentRoutes,
-				notificationScope: policyScope,
+				destinationIds: routing.destinationIds,
+				environmentRoutes: routing.environmentRoutes,
+				notificationScope: routing.scope,
 				windowEndMs,
 				autoResolveMinutes: ERROR_INCIDENT_AUTO_RESOLVE_MINUTES,
 				claimToken: tickWindow.claimToken,

@@ -20,16 +20,18 @@ To have a coding agent do this setup, use the [maple-onboard](https://github.com
 
 ```bash
 npm install @vercel/otel \
-  @opentelemetry/api \
-  @opentelemetry/api-logs \
-  @opentelemetry/instrumentation \
-  @opentelemetry/resources \
-  @opentelemetry/sdk-trace-base \
-  @opentelemetry/sdk-logs \
-  @opentelemetry/sdk-metrics \
-  @opentelemetry/exporter-logs-otlp-proto \
-  @opentelemetry/exporter-metrics-otlp-proto
+  @opentelemetry/api@~1.9.1 \
+  @opentelemetry/api-logs@^0.223 \
+  @opentelemetry/instrumentation@^0.223 \
+  @opentelemetry/resources@^2 \
+  @opentelemetry/sdk-trace-base@^2 \
+  @opentelemetry/sdk-logs@^0.223 \
+  @opentelemetry/sdk-metrics@^2 \
+  @opentelemetry/exporter-logs-otlp-proto@^0.223 \
+  @opentelemetry/exporter-metrics-otlp-proto@^0.223
 ```
+
+Keep the version ranges. `@vercel/otel` needs the OpenTelemetry JS 2.x packages, and without the ranges npm picks 3.x and stops with `ERESOLVE`. If the app also uses [Maple's browser SDK](/docs/frontend/nextjs#install), install `@opentelemetry/api@^1.10.0` with the override shown there.
 
 `@vercel/otel` declares the other `@opentelemetry/*` packages as peer dependencies, so they are installed alongside it. It includes its own OTLP trace exporter. The log and metric exporters come from the standard OpenTelemetry packages.
 
@@ -160,7 +162,7 @@ Most attributes are optional. These unlock specific features.
 Set `vcs.ref.head.revision` (the full 40-character commit SHA) and `vcs.repository.url.full` on the resource. `vcs.ref.head.revision` drives deploy markers and the **Recent deploys** panel on each service page. With the [GitHub integration](/docs/integrations/github), the two attributes also drive commit hover cards on traces. The resource in [Configure](#configure) already sets both. Read the SHA from your CI or host at build time, such as `GITHUB_SHA` or `VERCEL_GIT_COMMIT_SHA`, not from `git` at runtime:
 
 ```bash
-export OTEL_RESOURCE_ATTRIBUTES="vcs.repository.url.full=https://github.com/acme/api,vcs.ref.head.revision=$GITHUB_SHA"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,vcs.repository.url.full=https://github.com/acme/api,vcs.ref.head.revision=$GITHUB_SHA"
 ```
 
 ### Databases

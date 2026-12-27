@@ -235,6 +235,12 @@ interface InternalFilter {
 	readonly unnotified?: boolean
 }
 
+/** A dependency finding's key ends in its advisory id. */
+const advisoryOfKey = (findingKey: string | undefined): string | undefined =>
+	Option.getOrUndefined(
+		Option.flatMap(Option.fromUndefinedOr(findingKey), (key) => Arr.last(Str.split(":")(key))),
+	)
+
 /** The finding's Linear issue, from its tracking row. */
 export const ticketOf = (tracked: TrackedFinding | undefined): SecurityFindingEntry["ticket"] => {
 	const row = tracked?.row
@@ -358,6 +364,7 @@ class SecurityFindingSources extends Context.Service<SecurityFindingSources>()(
 								onNone: () => true,
 								onSome: (hit) => hit.productionKnown,
 							}),
+							unscannedServices: [],
 							capped: false,
 						} satisfies DependencyRead
 					}
@@ -370,17 +377,32 @@ class SecurityFindingSources extends Context.Service<SecurityFindingSources>()(
 							(repo) => Str.toLowerCase(repo.fullName) === wanted,
 						),
 					)
+					const scope = { repositoryId: repository?.id, advisoryId: options.advisoryId }
 					// An unknown repository has no findings; reading the org's would spend the cap on others.
 					const findings =
 						wanted !== undefined && repository === undefined
-							? { findings: [], production: { available: true } }
-							: yield* dependencyReader.listFindings(tenant, { repositoryId: repository?.id })
+							? { findings: [], production: { available: true }, unscannedServices: [] }
+							: yield* dependencyReader.listFindings(tenant, scope)
+					const capped = findings.findings.length >= FINDINGS_LIMIT
+					// Open findings fill the cap first, so a settled state is read apart from them.
+					const settled = options.status
+					const rows =
+						!capped || settled === undefined || settled === "all" || settled === "open"
+							? findings.findings
+							: [
+									...Arr.filter(findings.findings, (finding) => finding.status !== settled),
+									...(yield* dependencyReader.listFindings(tenant, {
+										...scope,
+										status: settled,
+									})).findings,
+								]
 					return {
 						_tag: "read",
 						repositories: repositories.repositories,
-						findings: findings.findings,
+						findings: rows,
 						productionKnown: findings.production.available,
-						capped: findings.findings.length >= FINDINGS_LIMIT,
+						unscannedServices: findings.unscannedServices,
+						capped,
 					} satisfies DependencyRead
 				},
 				Effect.catch(unavailable("dependency findings")),
@@ -579,7 +601,12 @@ export class SecurityFindingsService extends Context.Service<
 							[
 								wanted.has("code") ? readCode(tenant) : skip,
 								wanted.has("code") || wanted.has("dependencies")
-									? readDependencies(tenant)
+									? readDependencies(tenant, {
+											status,
+											advisoryId: wanted.has("code")
+												? undefined
+												: advisoryOfKey(internal.findingKey),
+										})
 									: skip,
 								wanted.has("exposure") ? readExposure(tenant, window) : skip,
 								wanted.has("runtimes") ? readRuntimes(tenant, window) : skip,
@@ -848,18 +875,13 @@ export class SecurityFindingsService extends Context.Service<
 			next: SecurityFindingPolicy,
 		) {
 			yield* requirePosture(tenant)
-			const wanted = Arr.dedupe(next.overdueDestinationIds)
-			const own = yield* tracking.ownDestinations(tenant.orgId, wanted)
-			if (own.length !== wanted.length) {
+			const saved = yield* tracking.putPolicy(tenant.orgId, next, tenant.userId)
+			if (Option.isNone(saved)) {
 				return yield* new SecurityFindingPolicyInvalidError({
 					message: "An overdue notice destination is not one of this organization's.",
 				})
 			}
-			return yield* tracking.putPolicy(
-				tenant.orgId,
-				{ dueDays: next.dueDays, overdueDestinationIds: wanted },
-				tenant.userId,
-			)
+			return saved.value
 		})
 
 		return {

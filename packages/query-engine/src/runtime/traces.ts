@@ -6,7 +6,7 @@ import {
 import { QueryEngineValidationError } from "@maple/domain/http/query-engine"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { Array as Arr, Effect, Option } from "effect"
-import { attributeIndexMode, isMissingWarehouseTable } from "../capabilities"
+import { isMissingWarehouseTable, traceReadModes } from "../capabilities"
 import * as CH from "../ch"
 import { rawBreakdownSpanVerdict, spanBudgetApplies } from "./breakdown-span-budget"
 import type { QueryContext, QueryEngineExecuteOptions, QueryTenant } from "./ports"
@@ -45,7 +45,7 @@ export const executeTracesTimeseries = Effect.fnUntraced(function* <T extends Qu
 				(capabilities) =>
 					CH.tracesTimeseriesQuery({
 						...opts,
-						attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+						...traceReadModes(capabilities),
 						allMetrics: true,
 						needsSampling: true,
 						overviewTiers,
@@ -88,7 +88,7 @@ export const executeTracesTimeseries = Effect.fnUntraced(function* <T extends Qu
 		(capabilities) =>
 			CH.tracesTimeseriesQuery({
 				...opts,
-				attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+				...traceReadModes(capabilities),
 				needsSampling: false,
 			}),
 		params,
@@ -96,11 +96,17 @@ export const executeTracesTimeseries = Effect.fnUntraced(function* <T extends Qu
 	)
 
 	const field = tracesChartField(query.metric, opts.numericAggregation)
+	// A bucket whose spans never carry the attribute has no average or percentile to draw.
+	const numericFn = opts.numericAggregation?.fn
+	const charted =
+		numericFn === undefined || numericFn === "sum"
+			? rows
+			: Arr.filter(rows, (row) => Number(row.valueCount) > 0)
 	return new QueryEngineExecuteResponse({
 		result: {
 			kind: "timeseries",
 			source: "traces",
-			data: groupTimeSeriesRows(rows, (row) => Number(row[field]), fillOptions),
+			data: groupTimeSeriesRows(charted, (row) => Number(row[field]), fillOptions),
 		},
 	})
 })
@@ -171,7 +177,7 @@ export const executeTracesBreakdown = Effect.fnUntraced(function* <T extends Que
 		(capabilities) =>
 			CH.tracesBreakdownQuery({
 				...opts,
-				attributeIndexMode: attributeIndexMode(capabilities, "traces"),
+				...traceReadModes(capabilities),
 				metric: query.metric,
 				groupBy: query.groupBy,
 				groupByAttributeKey:

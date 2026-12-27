@@ -6,6 +6,18 @@ import Testing
 /// The phone must show the number the web board shows for the same widget, so
 /// these mirror the web's `toReadyData` cases.
 struct WidgetDataTests {
+	@Test func aRequestRateIsShownPerSecond() {
+		let rows: [[String: JSONValue]] = [0, 60, 180].map { ["bucket": .string(String($0)), "api": .number(120)] }
+		let date = { (text: String) in Double(text).map(Date.init(timeIntervalSince1970:)) }
+		func chart(_ unit: String, isPromQL: Bool = false) -> [Double?] {
+			MobileWidget(id: "w", visualization: "chart", title: "", unit: unit, isPromQL: isPromQL)
+				.perSecond(rows, date: date).map { $0["api"]?.number }
+		}
+		#expect(chart("requests_per_sec") == [2, 2, 2])
+		#expect(chart("requests_per_sec", isPromQL: true) == [120, 120, 120])
+		#expect(chart("number") == [120, 120, 120])
+	}
+
 	private func json(_ text: String) throws -> JSONValue {
 		try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
 	}
@@ -30,6 +42,26 @@ struct WidgetDataTests {
 		transform.reduceAggregate = "max"
 		let data = WidgetData(response: try json(#"{"data":[{"bucket":"b1","p95":120},{"bucket":"b2","p95":340}]}"#), transform: transform)
 		#expect(data.number == 340)
+	}
+
+	@Test(arguments: [("first", 130.0), ("avg", 110), ("min", 90), ("max", 130)])
+	func reduceLeavesOutBucketsWithoutAReading(aggregate: String, expected: Double) throws {
+		var transform = WidgetTransform()
+		transform.reduceField = "value"
+		transform.reduceAggregate = aggregate
+		let data = WidgetData(
+			response: try json(#"{"data":[{"bucket":"b1"},{"bucket":"b2","A":130},{"bucket":"b3","A":90}]}"#),
+			transform: transform
+		)
+		#expect(data.number == expected)
+	}
+
+	@Test func reduceKeepsAMeasuredZero() throws {
+		var transform = WidgetTransform()
+		transform.reduceField = "A"
+		transform.reduceAggregate = "avg"
+		let data = WidgetData(response: try json(#"{"data":[{"bucket":"b1","A":0},{"bucket":"b2","A":10}]}"#), transform: transform)
+		#expect(data.number == 5)
 	}
 
 	@Test func reduceOfNoRowsIsZero() throws {

@@ -86,7 +86,7 @@ export const securityAuditSpendWindow = (
  * serves; there, a pick without it runs on the region's default. `verifies` is false for a model
  * that refused verifier prompts in the phase 0 eval. `inputUsd` and `outputUsd` are OpenRouter's
  * list prices per million tokens; `intelligenceIndex` is the public benchmark score named by
- * `SECURITY_AUDIT_INTELLIGENCE_SOURCE` (both checked 2026-11-12).
+ * `SECURITY_AUDIT_INTELLIGENCE_SOURCE` (both checked 2026-12-24).
  */
 export const SECURITY_AUDIT_MODELS = [
 	{
@@ -97,17 +97,17 @@ export const SECURITY_AUDIT_MODELS = [
 		verifies: true,
 		inputUsd: 0.15,
 		outputUsd: 0.6,
-		intelligenceIndex: 29,
+		intelligenceIndex: 36,
 	},
 	{
-		id: "anthropic/claude-sonnet-5.5",
-		label: "Claude Sonnet 5.5",
+		id: "anthropic/claude-sonnet-5.6",
+		label: "Claude Sonnet 5.6",
 		provider: "Anthropic",
 		eu: true,
 		verifies: true,
 		inputUsd: 2,
 		outputUsd: 10,
-		intelligenceIndex: 42,
+		intelligenceIndex: 54,
 	},
 	{
 		id: "anthropic/claude-haiku-5.5",
@@ -117,7 +117,7 @@ export const SECURITY_AUDIT_MODELS = [
 		verifies: true,
 		inputUsd: 0.1,
 		outputUsd: 0.5,
-		intelligenceIndex: 30,
+		intelligenceIndex: 26,
 	},
 	{
 		id: "openai/gpt-6-luna",
@@ -127,7 +127,7 @@ export const SECURITY_AUDIT_MODELS = [
 		verifies: true,
 		inputUsd: 0.1,
 		outputUsd: 0.5,
-		intelligenceIndex: 21,
+		intelligenceIndex: 19,
 	},
 ] as const
 
@@ -176,7 +176,7 @@ export const securityAuditPriceLevel = (model: ListPrice): number =>
 	)
 
 /** Where `intelligenceIndex` comes from, as the picker's tooltip names it. */
-export const SECURITY_AUDIT_INTELLIGENCE_SOURCE = "Artificial Analysis Intelligence Index v5.0.1, high effort"
+export const SECURITY_AUDIT_INTELLIGENCE_SOURCE = "Artificial Analysis Intelligence Index v5.1, high effort"
 
 /** Index points, 10 per level; the leaderboard tops out in the 60s. */
 const INTELLIGENCE_LEVEL_BOUNDS: LevelBounds = [15, 25, 35, 45]
@@ -185,11 +185,37 @@ const INTELLIGENCE_LEVEL_BOUNDS: LevelBounds = [15, 25, 35, 45]
 export const securityAuditIntelligenceLevel = (model: Readonly<{ intelligenceIndex: number }>): number =>
 	levelWithin(INTELLIGENCE_LEVEL_BOUNDS, model.intelligenceIndex)
 
+/**
+ * Models audits no longer offer, each with the one a saved pick of it now runs on. Kept apart from
+ * `currentModelId`, since reviews still offer them. The label names the model on runs it did.
+ */
+const RETIRED_AUDIT_MODELS: ReadonlyArray<
+	Readonly<{ id: string; label: string; successor: SecurityAuditModelOption["id"] }>
+> = [
+	{
+		id: "anthropic/claude-sonnet-5.5",
+		label: "Claude Sonnet 5.5",
+		successor: "anthropic/claude-sonnet-5.6",
+	},
+]
+
+const retiredAuditModel = (id: string) => Arr.findFirst(RETIRED_AUDIT_MODELS, (model) => model.id === id)
+
 /** The catalogue entry for an id, a retired id's successor, or undefined for an id dropped outright. */
 export const securityAuditModelOption = (id: string): SecurityAuditModelOption | undefined => {
-	const current = currentModelId(id)
+	const current = Option.match(retiredAuditModel(id), {
+		onNone: () => currentModelId(id),
+		onSome: (model) => model.successor,
+	})
 	return Option.getOrUndefined(Arr.findFirst(SECURITY_AUDIT_MODELS, (model) => model.id === current))
 }
+
+/** The name of the model a finished run used: a retired one keeps its own; an unknown id reads as the id. */
+export const securityAuditRanModelLabel = (id: string): string =>
+	Option.match(retiredAuditModel(id), {
+		onNone: () => securityAuditModelOption(id)?.label ?? id,
+		onSome: (model) => model.label,
+	})
 
 /**
  * Security-audit default models per deployment region. Discovery hunts on a cheap model so
@@ -198,6 +224,6 @@ export const securityAuditModelOption = (id: string): SecurityAuditModelOption |
  * on Claude Haiku there.
  */
 export const DEFAULT_AUDIT_MODELS = {
-	us: { discovery: "deepseek/deepseek-v4.1-flash-1214:nitro", validation: "anthropic/claude-sonnet-5.5" },
-	eu: { discovery: "anthropic/claude-haiku-5.5", validation: "anthropic/claude-sonnet-5.5" },
+	us: { discovery: "deepseek/deepseek-v4.1-flash-1214:nitro", validation: "anthropic/claude-sonnet-5.6" },
+	eu: { discovery: "anthropic/claude-haiku-5.5", validation: "anthropic/claude-sonnet-5.6" },
 } as const satisfies Record<"us" | "eu", Record<"discovery" | "validation", string>>

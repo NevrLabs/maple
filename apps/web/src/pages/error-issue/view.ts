@@ -18,12 +18,11 @@ import { AppRoute, hrefOf } from "../../route"
 import { DashboardPage, type RailSheets } from "../../kit/DashboardPage"
 import { GatedControl } from "../../kit/GatedControl"
 import { AttachDialog, type GithubState } from "./AttachDialog"
-import { chartWindowOf, occurrenceMarkersOf, tabOf, windowLabel } from "./issue-data"
+import { chartWindowOf, occurrenceMarkersOf, tabOf, windowLabel, windowSearchOf } from "./issue-data"
 import { IssueMessage } from "./messages"
 import { CommentComposer, IssueTimeline } from "./view-activity"
 import { affectedUserHref } from "./view-affected-users"
 import { GetItFixedPanel } from "./view-agent-handoff"
-import { RelatedAnomaliesSection } from "./view-anomalies"
 import { chartCaption, formatBucket, occurrenceChart, occurrencePointsOf, signalOf } from "./view-chart"
 import {
 	canRunInvestigations,
@@ -87,6 +86,9 @@ const LatestOccurrences = (h: H, view: IssueView, detail: Detail) => {
 	]
 }
 
+/** Incidents the API lists at most, whatever the window. */
+const INCIDENTS_LIMIT = 50
+
 const IncidentsPanel = (h: H, view: IssueView, detail: Detail) =>
 	Panel(h, { className: "shrink-0 overflow-hidden" }).children(
 		PanelHeader(h, {
@@ -95,14 +97,16 @@ const IncidentsPanel = (h: H, view: IssueView, detail: Detail) =>
 				detail.incidents.length === 0
 					? undefined
 					: Typography(h, { size: "2xs", tone: "muted", numeric: true }).children(
-							`${detail.incidents.length} opened`,
+							detail.incidents.length >= INCIDENTS_LIMIT
+								? `latest ${INCIDENTS_LIMIT}`
+								: `${detail.incidents.length} opened`,
 						),
 		}),
 		detail.incidents.length === 0
 			? h.p
 					.class("px-4 py-3 text-xs text-muted-foreground")
 					.children(
-						"None in this window. An incident opens when the error is first seen or comes back after a fix.",
+						"None yet. An incident opens when the error is first seen or comes back after a fix.",
 					)
 			: IncidentsTable(h, detail.incidents, clockOf(view)),
 	)
@@ -119,7 +123,10 @@ const MergedNotice = (h: H, view: IssueView, issue: Detail["issue"]) =>
 							"New occurrences of this error land on ",
 							TextLink(h, {
 								href: hrefOf(
-									AppRoute.ErrorIssue({ issueId: issue.mergedIntoIssueId, search: {} }),
+									AppRoute.ErrorIssue({
+										issueId: issue.mergedIntoIssueId,
+										search: windowSearchOf(view.search),
+									}),
 								),
 								tone: "primary",
 							}).children("the issue it was merged into"),
@@ -197,11 +204,10 @@ const Overview = (h: H, view: IssueView, detail: Detail, signal: Signal | null) 
 		canRunInvestigations(view) || investigation !== null
 			? [GetItFixedPanel(h, view, issue, investigation, view.aiCardGate)]
 			: []
-	const anomalies = RelatedAnomaliesSection(h, view.anomalies, clockOf(view))
 	return VStack(h, { gap: "4" }).children(
 		MergedNotice(h, view, issue),
 		issue.kind === "alert"
-			? [AlertSourceCard(h, issue), IssueStats(h, issue, statInputs), ...fix, ...anomalies]
+			? [AlertSourceCard(h, issue), IssueStats(h, issue, statInputs), ...fix]
 			: [
 					ExceptionPanel(h, view.model, issue, detail.latestStacktrace, detail.latestStack),
 					// How often and since when, over the window's bars: one panel, read top to bottom.
@@ -212,10 +218,12 @@ const Overview = (h: H, view: IssueView, detail: Detail, signal: Signal | null) 
 					...fix,
 					...LatestOccurrences(h, view, detail),
 					IncidentsPanel(h, view, detail),
-					...anomalies,
 				],
 	)
 }
+
+const eventsOf = (view: IssueView) =>
+	AsyncResult.isSuccess(view.reads.events) ? view.reads.events.value.events : []
 
 const RightPanel = (h: H, view: IssueView, detail: Detail) => {
 	const verification = latestVerificationOf(view)
@@ -227,13 +235,14 @@ const RightPanel = (h: H, view: IssueView, detail: Detail) => {
 			IssueSidebar(h, view, detail.issue, detail.environments, windowCountOf(detail)),
 			VStack(h, { gap: "4", className: "px-4 pb-4" }).children(
 				verification !== null
-					? VerificationCard(h, verification, detail.issue.workflowState, view.nowMs)
+					? VerificationCard(h, verification, detail.issue, eventsOf(view), view.nowMs)
 					: isTriager &&
 						  AWAITING_FIX_STATES.has(detail.issue.workflowState) &&
+						  AsyncResult.isSuccess(view.reads.pullRequests) &&
 						  pullRequests.length === 0
 						? AttachNudge(h)
 						: null,
-				PullRequestsPanel(h, pullRequests, {
+				PullRequestsPanel(h, view.reads.pullRequests, {
 					isBusy: view.model.isAttaching || view.model.isDetaching,
 					canTriage: isTriager,
 					grants: view.grants,
@@ -244,7 +253,7 @@ const RightPanel = (h: H, view: IssueView, detail: Detail) => {
 
 const ActivityTab = (h: H, view: IssueView, detail: Detail) => {
 	const { issue } = detail
-	const events = AsyncResult.isSuccess(view.reads.events) ? view.reads.events.value.events : []
+	const events = eventsOf(view)
 	const participants = [
 		...(issue.leaseHolder ? [issue.leaseHolder] : []),
 		...(issue.assignedActor ? [issue.assignedActor] : []),
@@ -336,13 +345,7 @@ export const IssueLoaded = (
 	return DashboardPage(
 		h,
 		{
-			titleContent: HeaderTitle(
-				h,
-				detail.issue,
-				linkedInvestigationOf(view),
-				view.anomalies,
-				signal?.surge ?? null,
-			),
+			titleContent: HeaderTitle(h, detail.issue, linkedInvestigationOf(view), signal?.surge ?? null),
 			actions: HeaderActions(h, view, detail.issue),
 			tabs: IssueTabs(h, view.issueId, view.search, {
 				active: tab,

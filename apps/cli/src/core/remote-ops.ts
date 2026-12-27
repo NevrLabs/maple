@@ -7,6 +7,7 @@
 // returning a narrower answer; a partially-correct observability answer is
 // worse than a refusal, because nothing about the output says it was partial.
 
+import { WarehouseClientError } from "@maple/domain/http/warehouse-errors"
 import {
 	Number as Num,
 	DateTime,
@@ -19,8 +20,8 @@ import {
 	String as Str,
 } from "effect"
 import { MetricName, ServiceName, SpanId, TraceId } from "@maple/domain"
+import { AlertIncidentPublicId, AlertRulePublicId, type V2AlertIncident } from "@maple/domain/http/v2"
 import { MAX_LIST_RANGE_SECONDS } from "@maple/query-engine"
-import { clusterLogPatterns } from "@maple/query-engine/observability"
 import type {
 	InspectTraceOutput,
 	LogEntry,
@@ -32,7 +33,7 @@ import type {
 	SpanResult,
 } from "@maple/query-engine/observability"
 import type { ListMetricsRow as ListMetricsOutput } from "@maple/query-engine/ch"
-import { CliNotFoundError } from "../lib/errors"
+import { CliNotFoundError, CliUsageError } from "../lib/errors"
 import type { Range } from "./time"
 import { type MapleV2Client, toV2Window, unsupportedInRemote } from "./v2-client"
 
@@ -46,6 +47,32 @@ const V2_LIST_MAX = 100
 
 const clampListLimit = (limit: number): number => Num.ReducerMin.combine(limit, V2_LIST_MAX)
 
+/** Rows of a cursor-paged list until `wanted` of them or its end, so a cut page never reads as the whole list. */
+const pagedRows = <A, E, R>(
+	wanted: number,
+	readPage: (query: {
+		readonly limit: number
+		readonly cursor?: string
+	}) => Effect.Effect<{ readonly data: ReadonlyArray<A>; readonly next_cursor: string | null }, E, R>,
+	rows: ReadonlyArray<A> = [],
+	cursor: Option.Option<string> = Option.none(),
+): Effect.Effect<ReadonlyArray<A>, E, R> =>
+	Effect.flatMap(
+		readPage({
+			limit: clampListLimit(Num.subtract(wanted, rows.length)),
+			...Option.match(cursor, { onNone: () => undefined, onSome: (cursor) => ({ cursor }) }),
+		}),
+		(page) => {
+			const read = [...rows, ...page.data]
+			return page.next_cursor === null || page.data.length === 0 || read.length >= wanted
+				? Effect.succeed(read)
+				: pagedRows(wanted, readPage, read, Option.some(page.next_cursor))
+		},
+	)
+
+/** A hundred pages; the MCP trace search stops at the same offset. */
+const MAX_TRACE_OFFSET = 10_000
+
 /** v2 filters take branded ids; decode rather than cast so a bad value fails here. */
 const serviceName = (value: string) => Schema.decodeSync(ServiceName)(value)
 const traceId = (value: string) => Schema.decodeSync(TraceId)(value)
@@ -55,18 +82,20 @@ export const listServices = (
 	p: { range: Range; environment: Option.Option<string> },
 ) =>
 	Effect.map(
-		client.services.list({
-			query: {
-				...toV2Window(p.range),
-				limit: V2_LIST_MAX,
-				...Option.match(p.environment, {
-					onNone: () => undefined,
-					onSome: (deployment_environment) => ({ deployment_environment }),
-				}),
-			},
-		}),
+		pagedRows(Number.POSITIVE_INFINITY, (page) =>
+			client.services.list({
+				query: {
+					...toV2Window(p.range),
+					...page,
+					...Option.match(p.environment, {
+						onNone: () => undefined,
+						onSome: (deployment_environment) => ({ deployment_environment }),
+					}),
+				},
+			}),
+		),
 		(list) =>
-			Arr.map(list.data, (s): ServiceSummary => ({
+			Arr.map(list, (s): ServiceSummary => ({
 				name: s.name,
 				throughput: s.throughput,
 				errorCount: s.error_count,
@@ -144,18 +173,20 @@ export const searchTraces = (
 			"filtering by span name searches individual spans by substring, and /v2/traces/search returns root spans matched on an exact name.",
 		)
 	}
-	if (p.offset > 0) {
-		return unsupportedInRemote(
-			"list_traces",
-			"/v2/traces/search paginates by opaque cursor, and the search that takes --offset has no environment filter; drop --env to page with --offset.",
+	if (p.offset > MAX_TRACE_OFFSET) {
+		return Effect.fail(
+			new WarehouseClientError({
+				message: `--offset goes up to ${MAX_TRACE_OFFSET} against a workspace. Narrow the time window to reach older traces.`,
+				pipeName: "list_traces",
+			}),
 		)
 	}
 	const limit = clampListLimit(p.limit)
-	return Effect.map(
+	const search = (page: { readonly limit: number; readonly cursor?: string }) =>
 		client.traces.search({
 			payload: {
 				...toV2Window(p.range),
-				limit,
+				...page,
 				filters: {
 					span_scope: "root",
 					...Option.match(p.service, {
@@ -181,27 +212,35 @@ export const searchTraces = (
 					}),
 				},
 			},
-		}),
-		(list): SearchTracesOutput => ({
-			timeRange: p.range,
-			// Every row is a root span, so the span fields describe the root. v2
-			// search carries no attribute maps or span id; those are only available
-			// per-span via `GET /v2/traces/:id`.
-			spans: Arr.map(list.data, (t): SpanResult => ({
-				traceId: t.id,
-				spanId: null,
-				spanName: t.root_span_name,
-				serviceName: t.root_service_name,
-				durationMs: t.duration_ms,
-				statusCode: t.root_status_code,
-				statusMessage: "",
-				attributes: {},
-				resourceAttributes: {},
-				timestamp: t.start_time,
-			})),
-			pagination: { offset: 0, limit, hasMore: list.has_more },
-		}),
-	)
+		})
+	// v2 pages by cursor, so a later page reads the rows before it, and one after it to know of more.
+	const end = Num.sum(p.offset, limit)
+	const page =
+		p.offset === 0
+			? Effect.map(search({ limit }), (list) => ({ rows: list.data, hasMore: list.has_more }))
+			: Effect.map(pagedRows(Num.increment(end), search), (rows) => ({
+					rows: rows.slice(p.offset, end),
+					hasMore: rows.length > end,
+				}))
+	return Effect.map(page, ({ rows, hasMore }): SearchTracesOutput => ({
+		timeRange: p.range,
+		// Every row is a root span, so the span fields describe the root. v2
+		// search carries no attribute maps or span id; those are only available
+		// per-span via `GET /v2/traces/:id`.
+		spans: Arr.map(rows, (t): SpanResult => ({
+			traceId: t.id,
+			spanId: null,
+			spanName: t.root_span_name,
+			serviceName: t.root_service_name,
+			durationMs: t.duration_ms,
+			statusCode: t.root_status_code,
+			statusMessage: "",
+			attributes: {},
+			resourceAttributes: {},
+			timestamp: t.start_time,
+		})),
+		pagination: { offset: p.offset, limit, hasMore },
+	}))
 }
 
 /** Rebuild the nested span tree v2 flattens into a parent-linked collection. */
@@ -384,9 +423,7 @@ export const searchLogs = (
 	if (p.offset > 0) {
 		return unsupportedInRemote(
 			"list_logs",
-			p.includeAttributes
-				? "/v2/logs/search paginates by opaque cursor, and the search that takes --offset returns no attributes; drop --attributes to page with --offset."
-				: "/v2/logs/search paginates by opaque cursor, and the search that takes --offset has no environment filter; drop --env to page with --offset.",
+			"/v2/logs/search paginates by opaque cursor, and the search that takes --offset returns no attributes; drop --attributes to page with --offset.",
 		)
 	}
 	const limit = clampListLimit(p.limit)
@@ -428,44 +465,6 @@ export const searchLogs = (
 	})
 }
 
-export const mineLogPatterns = (
-	client: MapleV2Client,
-	p: {
-		range: Range
-		service: Option.Option<string>
-		severity: Option.Option<string>
-		search: Option.Option<string>
-		environment: Option.Option<string>
-		limit: number
-	},
-) =>
-	Effect.map(
-		client.logs.search({
-			payload: {
-				...toV2Window(p.range),
-				limit: V2_LIST_MAX,
-				filters: logFilters({ ...p, traceId: Option.none() }),
-			},
-		}),
-		(page) => {
-			// Clustering runs over whatever the API returns. v2 caps a page at 100,
-			// so remote mode samples far less than local's 10k default; the
-			// templates are the same, their counts are drawn from a smaller sample.
-			const rows = Arr.map(page.data, (l) => ({
-				body: l.body,
-				severityText: l.severity_text,
-				serviceName: l.service_name,
-			}))
-			const { patterns } = clusterLogPatterns(rows, p.limit)
-			return {
-				timeRange: p.range,
-				sampleSize: V2_LIST_MAX,
-				totalSampled: rows.length,
-				patterns,
-			}
-		},
-	)
-
 /**
  * v2 speaks snake_case resources; local mode returns the warehouse's
  * `ListMetricsOutput` rows. `maple metrics` must print the same columns either
@@ -482,19 +481,21 @@ export const listMetrics = (
 	},
 ) =>
 	Effect.map(
-		client.metrics.list({
-			query: {
-				...toV2Window(p.range),
-				limit: clampListLimit(p.limit),
-				...Option.match(p.service, {
-					onNone: () => undefined,
-					onSome: (service) => ({ service_name: serviceName(service) }),
-				}),
-				...Option.match(p.search, { onNone: () => undefined, onSome: (search) => ({ search }) }),
-			},
-		}),
+		pagedRows(p.limit, (page) =>
+			client.metrics.list({
+				query: {
+					...toV2Window(p.range),
+					...page,
+					...Option.match(p.service, {
+						onNone: () => undefined,
+						onSome: (service) => ({ service_name: serviceName(service) }),
+					}),
+					...Option.match(p.search, { onNone: () => undefined, onSome: (search) => ({ search }) }),
+				},
+			}),
+		),
 		(list) =>
-			Arr.map(list.data, (m): ListMetricsOutput => ({
+			Arr.map(list, (m): ListMetricsOutput => ({
 				metricName: m.name,
 				metricType: m.type,
 				serviceName: m.service_name,
@@ -631,7 +632,7 @@ export const tracesBreakdown = (
 						aggregation,
 						group_by: group,
 						filters,
-						...(p.limit > 0 ? { limit: p.limit } : undefined),
+						...(p.limit > 0 ? { limit: clampListLimit(p.limit) } : undefined),
 					},
 				}),
 			),
@@ -699,3 +700,79 @@ export const promqlMetricNames = (client: MapleV2Client, p: { range: Range }) =>
 		(response) => response.data,
 	)
 }
+
+const INCIDENT_NOT_FOUND_TAG = "@maple/http/errors/AlertIncidentNotFoundError"
+const INCIDENT_RESOLVED_TAG = "@maple/http/errors/AlertIncidentResolvedError"
+
+/** The client decodes public ids to internal ones; print the `inc_…` form every other surface uses. */
+const toIncident = (incident: V2AlertIncident) => ({
+	id: Schema.encodeSync(AlertIncidentPublicId)(incident.id),
+	ruleId: Schema.encodeSync(AlertRulePublicId)(incident.rule_id),
+	ruleName: incident.rule_name,
+	group: incident.group_label ?? incident.group_key,
+	severity: incident.severity,
+	status: incident.status,
+	signalType: incident.signal_type,
+	lastValue: incident.last_observed_value,
+	threshold: incident.threshold,
+	openedAt: incident.first_triggered_at,
+	acknowledgedAt: incident.acknowledged_at,
+	acknowledgedBy: incident.acknowledged_by?.name ?? null,
+	resolvedAt: incident.resolved_at,
+})
+export type AlertIncidentOutput = ReturnType<typeof toIncident>
+
+const parseId = <A>(schema: Schema.Codec<A, string>, value: string, hint: string) =>
+	Schema.decodeEffect(schema)(value).pipe(
+		Effect.mapError(() => new CliUsageError({ message: `${value} is not a valid id`, hint })),
+	)
+
+export const listAlertIncidents = (
+	client: MapleV2Client,
+	p: {
+		status: "open" | "resolved" | "all"
+		pagedMe: boolean
+		rule: Option.Option<string>
+		limit: number
+		cursor: Option.Option<string>
+	},
+) =>
+	Effect.gen(function* () {
+		const rule = yield* Effect.transposeOption(
+			Option.map(p.rule, (id) =>
+				parseId(AlertRulePublicId, id, "pass the rule's alrt_ id, as `maple incidents` prints it"),
+			),
+		)
+		const page = yield* client.alertIncidents.list({
+			query: {
+				limit: clampListLimit(p.limit),
+				status: p.status === "all" ? undefined : p.status,
+				paged: p.pagedMe ? "me" : undefined,
+				rule_id: Option.getOrUndefined(rule),
+				cursor: Option.getOrUndefined(p.cursor),
+			},
+		})
+		return { incidents: Arr.map(page.data, toIncident), nextCursor: page.next_cursor }
+	})
+
+export const respondToAlertIncident = (
+	client: MapleV2Client,
+	p: { id: string; action: "acknowledge" | "unacknowledge" | "resolve" },
+) =>
+	Effect.gen(function* () {
+		const id = yield* parseId(AlertIncidentPublicId, p.id, "find the id with `maple incidents`")
+		const incident = yield* client.alertIncidents[p.action]({ params: { id } })
+		return toIncident(incident)
+	}).pipe(
+		Effect.catchIf(isV2ErrorTagged(INCIDENT_NOT_FOUND_TAG), () =>
+			Effect.fail(
+				new CliNotFoundError({
+					message: `incident ${p.id} not found in the workspace`,
+					hint: "find the id with `maple incidents`",
+				}),
+			),
+		),
+		Effect.catchIf(isV2ErrorTagged(INCIDENT_RESOLVED_TAG), () =>
+			Effect.fail(new CliUsageError({ message: `incident ${p.id} is already resolved` })),
+		),
+	)

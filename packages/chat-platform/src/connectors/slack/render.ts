@@ -14,9 +14,10 @@
  */
 import { chatActionControlId, chatAlertAckControlId, type ChatActionToken } from "../../action-token"
 import type { ChatAlertBlock, ChatBlock, ChatToolActivity } from "../../render/blocks"
+import { cutMarkdown } from "../../render/split"
 import { truncate as clamp } from "@maple/strings"
 import { escapeMrkdwn, toMrkdwn } from "./mrkdwn"
-import { Number as Num, DateTime, Array as Arr, String as Str } from "effect"
+import { Number as Num, DateTime, Array as Arr, Result, String as Str } from "effect"
 
 export interface SlackText {
 	readonly type: "mrkdwn"
@@ -154,6 +155,12 @@ const section = (text: string): SlackSection => ({
 	text: { type: "mrkdwn", text: clamp(text, MAX_SECTION_CHARS) },
 })
 
+/** Escapes and bullets make mrkdwn longer than the markdown it was cut from: past one section it takes another. */
+const sections = (markdown: string): Array<SlackSection> =>
+	Arr.filterMap(cutMarkdown(toMrkdwn(markdown), MAX_SECTION_CHARS), (text) =>
+		Str.trim(text) === "" ? Result.failVoid : Result.succeed(section(text)),
+	)
+
 const context = (text: string): SlackContext => ({
 	type: "context",
 	elements: [{ type: "mrkdwn", text: clamp(text, MAX_SECTION_CHARS) }],
@@ -251,6 +258,8 @@ const slackDate = (ms: number): string =>
  */
 const alertAttachment = (block: ChatAlertBlock): SlackAttachment => {
 	const summary = toMrkdwn(block.summary)
+	const narrow = Arr.filter(block.fields, (field) => field.wide !== true)
+	const wide = Arr.filter(block.fields, (field) => field.wide === true)
 	const blocks: Array<SlackBlock> = [
 		{
 			type: "header",
@@ -258,10 +267,10 @@ const alertAttachment = (block: ChatAlertBlock): SlackAttachment => {
 		},
 		{
 			...section(Str.trim(summary) === "" ? EMPTY_TEXT : summary),
-			...(block.fields.length === 0
+			...(narrow.length === 0
 				? undefined
 				: {
-						fields: Arr.map(block.fields.slice(0, MAX_FIELDS), (field) => ({
+						fields: Arr.map(narrow.slice(0, MAX_FIELDS), (field) => ({
 							type: "mrkdwn" as const,
 							text: clamp(
 								`*${escapeMrkdwn(field.label)}*\n${toMrkdwn(field.value)}`,
@@ -271,6 +280,9 @@ const alertAttachment = (block: ChatAlertBlock): SlackAttachment => {
 					}),
 		},
 	]
+	for (const field of wide.slice(0, MAX_FIELDS)) {
+		blocks.push(section(`*${escapeMrkdwn(field.label)}*\n${toMrkdwn(field.value)}`))
+	}
 	if (block.imageUrl !== null && block.imageUrl.length <= MAX_IMAGE_URL_CHARS) {
 		blocks.push({
 			type: "image",
@@ -329,14 +341,12 @@ export const renderSlackMessage = (blocks: ReadonlyArray<ChatBlock>): SlackMessa
 	for (const block of blocks) {
 		switch (block.kind) {
 			case "prose": {
-				const text = toMrkdwn(block.markdown)
-				if (Str.trim(text) !== "") rendered.push(section(text))
+				rendered.push(...sections(block.markdown))
 				fallback.push(block.markdown)
 				break
 			}
 			case "page": {
-				const text = toMrkdwn(block.fallback)
-				if (Str.trim(text) !== "") rendered.push(section(text))
+				rendered.push(...sections(block.fallback))
 				fallback.push(block.fallback)
 				break
 			}

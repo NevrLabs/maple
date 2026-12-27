@@ -3,7 +3,7 @@
  * for fix verifications, status-page custom domains, alert flow wakes, per-destination alert
  * deliveries, escalation member paging, issue escalations, and smart-alerts notifications, plus
  * periodic crons for alert rule evaluation, error ingestion, status page publishing, overdue outbox
- * wakes, anomaly detection, maintenance windows, service-map rollups, and hourly cluster reconciliation.
+ * wakes, maintenance windows, service-map rollups, and hourly cluster reconciliation.
  */
 import {
 	AiWorker,
@@ -215,7 +215,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 						return yield* runAlertFlowWake(deps, orgId, runId, options)
 					}),
 				),
-			alertDelivery: (orgId, destinationId) =>
+			alertDelivery: (orgId, destinationId, ruleId) =>
 				withEntityBoundary(
 					"alerting.cluster.alert_delivery",
 					{ "maple.org_id": orgId, "maple.delivery.destination_id": destinationId },
@@ -224,7 +224,7 @@ export default class Alerting extends Cloudflare.Worker<Alerting>()(
 					Effect.gen(function* () {
 						const { runAlertDeliveryWake } = yield* scheduled
 						const deps = yield* clusterDeps
-						return yield* runAlertDeliveryWake(deps, orgId, destinationId)
+						return yield* runAlertDeliveryWake(deps, orgId, destinationId, ruleId)
 					}),
 				),
 			alertMemberDelivery: (orgId) =>

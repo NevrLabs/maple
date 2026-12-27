@@ -9,7 +9,7 @@ import { isDialogOpen, isEditableTarget } from "@maple/ui/lib/keyboard"
 import { RELOAD_SPIN } from "@maple/views/data/timing.helpers"
 import { isSameFailure, type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { presenceOf, type SignalPresences } from "@maple/views/data/signal-presence"
-import { Button } from "@maple/views/kit/Button"
+import { Button, LinkButton } from "@maple/views/kit/Button"
 import { Kbd } from "@maple/views/kit/Display"
 import { DocsLink } from "@maple/views/kit/DocsLink"
 import { ExcludedEmptyHint } from "@maple/views/kit/filters/ExcludedEmptyHint"
@@ -28,6 +28,7 @@ import {
 } from "@maple/views/logs/explorer/LogsStreamArea"
 import { LogsVolume, LogsVolumeEvents } from "@maple/views/logs/explorer/LogsVolume"
 import {
+	editedQuery,
 	excludedValues,
 	hasActiveFilters,
 	LogsQuery,
@@ -50,7 +51,7 @@ import { LogRecord } from "@maple/views/kit/logs/log-row-view"
 import { ToastType } from "@maple/views/kit/toast.helpers"
 import { hstackClass } from "@maple/views/kit/stack.helpers"
 import { typographyClass } from "@maple/views/kit/typography.helpers"
-import { Number as Num, Duration, Effect, Option, Schema, Stream, Queue } from "effect"
+import { Number as Num, Array as Arr, Duration, Effect, Option, Schema, Stream, Queue } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import * as AsyncData from "@maple/views/data/async-data"
 import { pollTicks } from "../../data/poll"
@@ -59,6 +60,7 @@ import { docsUrl } from "../../kit/docs"
 import { memoHref, readSearch, searchParamsOf } from "../../kit/saved-views/state"
 import { canWidenTimeRange, searchPreset, WIDEN_TIME_PRESET } from "../../kit/time-controls"
 import { PRESET_VALUES } from "../../kit/time-range-picker"
+import { logAlertHref } from "./log-alert"
 import { LOG_PAGE_PATH, logTraceHref } from "./log-links"
 import { resolveRefreshIntervalSeconds } from "../../route/dashboard-controls"
 import { AppRoute, hrefOf } from "../../route"
@@ -345,7 +347,7 @@ const SearchEmpty = (h: H, search: Search) => {
 		gap: "2",
 		align: "center",
 		justify: "center",
-		className: "h-48 rounded-md border px-6 text-center",
+		className: "min-h-48 rounded-md border px-6 py-6 text-center",
 	}).children(
 		Typography(h, { size: "sm", tone: "muted" }).children(
 			...(traceId
@@ -365,6 +367,7 @@ const SearchEmpty = (h: H, search: Search) => {
 							search.search ?? "",
 							"”",
 						),
+						" in this window",
 					]),
 		),
 		traceId &&
@@ -377,9 +380,16 @@ const SearchEmpty = (h: H, search: Search) => {
 				"Logs link to a trace when your logger bridge runs inside the active span.",
 				DocsLink(h, docsUrl("logs")),
 			),
-		Button(h, { variant: "link", size: "xs" }, ["Clear search"]).on(
-			"click",
-			LogsListMessage.ClickedClearSearch(),
+		HStack(h, { gap: "3" }).children(
+			canWidenTimeRange(search, DEFAULT_PRESET) &&
+				Button(h, { variant: "outline", size: "xs" }, ["Widen time range"]).on(
+					"click",
+					LogsListMessage.ClickedWidenRange(),
+				),
+			Button(h, { variant: "link", size: "xs" }, ["Clear search"]).on(
+				"click",
+				LogsListMessage.ClickedClearSearch(),
+			),
 		),
 		ExclusionsHint(h, search),
 	)
@@ -454,6 +464,14 @@ const HeaderActions = (h: H, model: LogsListModel, props: LogsListProps, queries
 					RequestedToast: (toast) => LogsListMessage.RequestedViewsToast(toast),
 				}),
 		}),
+		...Arr.map(Arr.fromOption(logAlertHref(logsQueryOf(search), props.context.pinnedNamespace)), (href) =>
+			LinkButton(h, { variant: "outline", size: "sm", href }, [
+				Icon(h, "BellIcon"),
+				h.span.class("hidden sm:inline").children("Create alert"),
+			])
+				.key("logs-create-alert")
+				.attr("aria-label", "Create alert"),
+		),
 		AdvancedFilterButton(h, {
 			isActive: (search.whereClause ?? "") !== "",
 			onClick: LogsListMessage.ClickedAdvancedFilter(),
@@ -685,6 +703,13 @@ export const initialLogsListModel: LogsListModel = {
 const navigate = (search: SearchInput, isReplace = false) =>
 	Navigate.make({ url: logsHref(search), isReplace })
 
+/** The clause's text stays only while every param it sets still holds what it says. */
+const withoutStaleClause = (search: Search): Search =>
+	search.whereClause === undefined ||
+	logsHref(applyLogsWhereClause(search, search.whereClause)) === logsHref(search)
+		? search
+		: { ...search, whereClause: undefined }
+
 export const LogsListPageNoDeps = LogsListDef.make({
 	init: () => initialLogsListModel,
 	update: {
@@ -714,8 +739,11 @@ export const LogsListPageNoDeps = LogsListDef.make({
 			version === $.model.refreshVersion ? $.evolve({ isReloading: false }) : $.model,
 		ClickedResetTimeRange: ($) => $.run(navigate(withPreset($.props.search, DEFAULT_PRESET))),
 		ClickedWidenRange: ($) => $.run(navigate(withPreset($.props.search, WIDEN_TIME_PRESET))),
-		ClickedClearSearch: ($) =>
-			$.run(navigate({ ...$.props.search, search: undefined, traceId: undefined })),
+		ClickedClearSearch: ($) => {
+			const query = logsQueryOf($.props.search)
+			const cleared = editedQuery(query, { ...query, search: undefined, traceId: undefined })
+			return $.run(navigate({ ...$.props.search, ...cleared }))
+		},
 		ClickedClearFilters: ($) =>
 			$.run(navigate({ ...$.props.search, ...withoutFilters(logsQueryOf($.props.search)) })),
 		ClickedClearExclusions: ($) =>
@@ -732,7 +760,7 @@ export const LogsListPageNoDeps = LogsListDef.make({
 		// The cadence lives in `?refresh=`, written in place.
 		PickedRefreshInterval: ($, { seconds }) =>
 			$.run(navigate({ ...$.props.search, refresh: seconds === 0 ? undefined : seconds }, true)),
-		ChangedQuery: ($, { query }) => $.run(navigate({ ...$.props.search, ...query })),
+		ChangedQuery: ($, { query }) => $.run(navigate(withoutStaleClause({ ...$.props.search, ...query }))),
 		// Absolute bounds, written in place.
 		ChoseVolumeRange: ($, range) =>
 			$.run(navigate({ ...$.props.search, ...range, timePreset: undefined }, true)),

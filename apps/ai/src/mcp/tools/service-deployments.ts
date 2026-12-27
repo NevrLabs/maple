@@ -440,17 +440,29 @@ export function registerServiceDeploymentsTool(server: McpToolRegistrar) {
 				next:
 					first === undefined
 						? Arr.map(versions.slice(0, 1), (v) =>
-								doc.next("diagnose_service", { service: v.service }, "check its health"),
+								doc.next(
+									"diagnose_service",
+									{ service: v.service, environment: v.environment || undefined },
+									"check its health",
+								),
 							)
 						: [
 								doc.next(
 									"compare_periods",
-									{ around_time: first.current.firstSeen, service: first.current.service },
+									{
+										around_time: first.current.firstSeen,
+										service: first.current.service,
+										environment: first.current.environment || undefined,
+									},
 									`before/after the ${versionLabel(first.current)} rollout`,
 								),
 								doc.next(
 									"find_errors",
-									{ service: first.current.service, start_time: first.current.firstSeen },
+									{
+										service: first.current.service,
+										environment: first.current.environment || undefined,
+										start_time: first.current.firstSeen,
+									},
 									"errors since the new version started",
 								),
 							],

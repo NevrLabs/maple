@@ -14,7 +14,7 @@ import { componentHtml } from "@maple/views/testing/render"
 import { shortId } from "@maple/ui/lib/ids"
 import { Array as Arr, Effect, Option, Schema, type Scope, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { assert, describe, it } from "vitest"
+import { assert, describe, expect, it } from "vitest"
 import { Navigate, ShowToast } from "../../app-requests"
 import { spanLogKey } from "../../data/trace-source"
 import { ReadSpanLog } from "../../queries/traces"
@@ -22,6 +22,7 @@ import { AppRoute, urlToAppRoute } from "../../route"
 import { fromString } from "../../route/url"
 
 import {
+	FIXTURE_COMMIT,
 	FIXTURE_DB,
 	FIXTURE_TRACE,
 	FIXTURE_TRACE_DATA,
@@ -31,6 +32,7 @@ import {
 import { snappedCorrelationWindow } from "./trace-route"
 import { TracePageNoDeps, traceBreadcrumbs } from "./TracePage"
 import {
+	CopyTraceCommitSha,
 	MeasureSplit,
 	TraceViewComponent,
 	TraceViewEvents,
@@ -78,6 +80,49 @@ const loaded = (s: Steps) =>
 		.keepPending("productEvents")
 		.keepPending("spanEvents")
 
+describe("trace commit", () => {
+	it("a click copies the whole SHA", async () => {
+		await expect(
+			story(
+				Effect.gen(function* () {
+					const s = loaded(yield* entered())
+					s.send(TraceViewMessage.ClickedCopyCommitSha({ sha: FIXTURE_COMMIT })).expectExact(
+						CopyTraceCommitSha.make({ sha: FIXTURE_COMMIT }),
+					)
+					s.resolve(CopyTraceCommitSha, TraceViewMessage.CompletedCopyCommitSha({ isOk: true }))
+					s.expectExact(ShowToast)
+					s.resolve(ShowToast, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+	})
+
+	it("a SHA a repository can hold opens a card, and any other revision only copies", async () => {
+		const revision = (value: string) => {
+			const [root] = FIXTURE_TRACE_DATA.rootSpans
+			return componentHtml(
+				TracePageNoDeps,
+				traceFixtureProps(),
+				traceFixtureLayer({
+					hierarchy: {
+						ok: {
+							...FIXTURE_TRACE_DATA,
+							rootSpans:
+								root === undefined
+									? []
+									: [{ ...root, resourceAttributes: { "vcs.ref.head.revision": value } }],
+						},
+					},
+				}),
+			)
+		}
+		const [commit, tag] = await Promise.all([revision(FIXTURE_COMMIT), revision("v2.4.1")])
+		assert.include(commit, 'id="trace-commit-card-trigger"')
+		assert.include(tag, "Copy commit SHA v2.4.1")
+		assert.notInclude(tag, "trace-commit-card")
+	})
+})
+
 describe("trace", () => {
 	it("entry asks for the span hierarchy at the URL's time and the replays together", async () => {
 		await story(
@@ -89,7 +134,13 @@ describe("trace", () => {
 					traceId: FIXTURE_TRACE,
 					timestamp: "2026-10-01 11:43:32",
 				})
-				assert.deepStrictEqual(argsOf(s, "replay"), { orgId: "org_parity", traceId: FIXTURE_TRACE })
+				// a session that saw the trace may have started a day before it
+				assert.deepStrictEqual(argsOf(s, "replay"), {
+					orgId: "org_parity",
+					traceId: FIXTURE_TRACE,
+					startTime: "2026-09-30 11:38:30",
+					endTime: "2026-10-01 11:48:30",
+				})
 				assert.isUndefined(argsOf(s, "logsCount"))
 			}),
 		)
@@ -101,6 +152,25 @@ describe("trace", () => {
 				s.keepPending("clock")
 				assert.isUndefined(argsOf(s, "hierarchy"))
 				assert.isUndefined(argsOf(s, "replay"))
+			}),
+		)
+
+		// a trace that runs past the link's window asks again for replays up to its own end
+		await story(
+			Effect.gen(function* () {
+				const replayEnd = (totalDurationMs: number) =>
+					Effect.gen(function* () {
+						const s = yield* entered()
+						s.keepPending("hierarchy").loaded("hierarchy", {
+							...FIXTURE_TRACE_DATA,
+							totalDurationMs,
+						})
+						s.keepPending("logsCount").keepPending("productEvents").keepPending("spanEvents")
+						if (totalDurationMs > 120) s.keepPending("replay")
+						return argsOf(s, "replay")?.endTime
+					})
+				assert.strictEqual(yield* replayEnd(120), "2026-10-01 11:48:30")
+				assert.strictEqual(yield* replayEnd(2 * 3_600_000), "2026-10-01 13:48:30")
 			}),
 		)
 
@@ -160,6 +230,47 @@ describe("trace", () => {
 				assert.deepStrictEqual(JSON.parse(params.get("resourceAttributeFilters") ?? "null"), [
 					{ key: "service.namespace", value: "shop", negated: true },
 				])
+			}),
+		)
+	})
+
+	it("a filter from the span panel keeps the list's window, and reads every span for a child span", async () => {
+		const DAY_LATER = Date.UTC(2026, 9, 2, 12)
+		const opened = (props: Partial<TraceViewProps>) =>
+			Effect.gen(function* () {
+				const s = yield* Story.make(TraceViewComponent, { ...PROPS, ...props })
+				s.loaded("clock", DAY_LATER).keepPending("replay")
+				loaded(s)
+				s.send(
+					TraceViewMessage.RequestedAttributeFilter({
+						scope: "span",
+						key: "db.system",
+						value: "postgresql",
+						isExclude: false,
+					}),
+				)
+				const args = Option.getOrUndefined(
+					Arr.findFirst(s.pending, (run) => run.command.name === Navigate.key),
+				)?.command.args
+				s.resolve(Navigate, Component.noop)
+				const url = typeof args === "object" && args !== null && "url" in args ? String(args.url) : ""
+				return new URL(url, "https://app.test").searchParams
+			})
+		await story(
+			Effect.gen(function* () {
+				// Opened from a list: its window, not its filters.
+				const kept = yield* opened({
+					spanId: FIXTURE_DB.spanId,
+					listQuery: "timePreset=7d&services=%5B%22shop%22%5D",
+				})
+				assert.strictEqual(kept.get("timePreset"), "7d")
+				assert.isNull(kept.get("services"))
+				assert.strictEqual(kept.get("rootOnly"), "false")
+				// Opened by its link a day later: the day around the trace.
+				const around = yield* opened({ spanId: FIXTURE_TRACE_DATA.rootSpans[0]?.spanId })
+				assert.strictEqual(around.get("startTime"), "2026-09-30 23:43:32")
+				assert.strictEqual(around.get("endTime"), "2026-10-01 23:43:32")
+				assert.isNull(around.get("rootOnly"))
 			}),
 		)
 	})
@@ -378,21 +489,25 @@ it("trace page", async () => {
 		)
 	}
 	{
-		// a trace cut at the span cap says how many of its spans it shows, a whole one nothing
-		const cut = (totalSpanCount: number | undefined) =>
+		// a trace that is cut, or may be, says how many of its spans it shows, a whole one nothing
+		const shown = (truncated: boolean, totalSpanCount: number | undefined) =>
 			componentHtml(
 				TracePageNoDeps,
 				traceFixtureProps(),
 				traceFixtureLayer({
-					hierarchy: { ok: { ...FIXTURE_TRACE_DATA, truncated: true, totalSpanCount } },
+					hierarchy: { ok: { ...FIXTURE_TRACE_DATA, truncated, totalSpanCount } },
 				}),
 			)
-		const [whole, counted, uncounted] = await Promise.all([
+		const [olderApi, whole, counted, uncounted, unchecked] = await Promise.all([
 			componentHtml(TracePageNoDeps, traceFixtureProps(), traceFixtureLayer()),
-			cut(12_431),
-			cut(undefined),
+			shown(false, 4),
+			shown(true, 12_431),
+			shown(true, undefined),
+			shown(false, undefined),
 		])
+		assert.notInclude(olderApi, "Showing")
 		assert.notInclude(whole, "Showing")
+		assert.include(unchecked, "Showing 4 spans, the trace may have more")
 		assert.include(counted, "Showing 4 of 12,431 spans")
 		assert.include(uncounted, "Showing 4 spans of a larger trace")
 	}

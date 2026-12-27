@@ -20,17 +20,16 @@ export type Sort<K = string> = Readonly<{ key: K | null; dir: SortDir }>
 /** A sortable cell value; a missing one sorts as text. */
 export type SortValue = number | string | undefined
 
-/** Same key flips the direction (desc, asc, then source order when resettable); a new key starts asc for names, desc otherwise. */
+/** Same key flips the direction (then back to source order when resettable); a new key starts asc for names, desc otherwise. */
 export const nextSort = <K>(
 	sort: Sort<K>,
 	key: K,
 	options: Readonly<{ stringKeys?: ReadonlyArray<K>; resettable?: boolean }> = {},
 ): Sort<K> => {
-	if (key === sort.key) {
-		if (sort.dir === "asc" && options.resettable === true) return { key: null, dir: sort.dir }
-		return { key, dir: sort.dir === "asc" ? "desc" : "asc" }
-	}
-	return { key, dir: options.stringKeys?.includes(key) === true ? "asc" : "desc" }
+	const firstDir = options.stringKeys?.includes(key) === true ? "asc" : "desc"
+	if (key !== sort.key) return { key, dir: firstDir }
+	if (sort.dir !== firstDir && options.resettable === true) return { key: null, dir: sort.dir }
+	return { key, dir: sort.dir === "asc" ? "desc" : "asc" }
 }
 
 /** A string a number reads from, not blank. */
@@ -62,6 +61,28 @@ export const urlSortPatch = <K extends string>(
 	return key === defaults.sortBy && sortDir === defaults.sortDir
 		? { sortBy: undefined, sortDir: undefined }
 		: { sortBy: key, sortDir }
+}
+
+type UrlSort<K extends string> = Readonly<{ sortBy?: K | undefined; sortDir?: SortDir | undefined }>
+
+/** The order a list's URL holds, `defaults` when it holds none. */
+export const sortFromUrl = <K extends string, D extends string = K>(
+	search: UrlSort<K>,
+	defaults: Sort<D>,
+): Sort<K | D> =>
+	search.sortBy === undefined ? defaults : { key: search.sortBy, dir: search.sortDir ?? "desc" }
+
+/** The URL's order after a header click, by `nextSort`; the default order leaves the URL. */
+export const clickedUrlSort = <K extends string>(
+	sort: Sort,
+	key: K,
+	defaults: Sort,
+	options?: Parameters<typeof nextSort<string>>[2],
+): UrlSort<K> => {
+	const next = nextSort<string>(sort, key, options)
+	return next.key === null || (next.key === defaults.key && next.dir === defaults.dir)
+		? { sortBy: undefined, sortDir: undefined }
+		: { sortBy: key, sortDir: next.dir }
 }
 
 /** A stable sort by the active column, source order without one. */

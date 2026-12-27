@@ -178,6 +178,8 @@ const DIGEST_SERVICE_LIMIT = 10
 
 /** Rows in each breakdown table. */
 const DIGEST_BREAKDOWN_LIMIT = 10
+/** Last week is read deeper, so a namespace that climbed into this week's list is not called new. */
+const DIGEST_PREVIOUS_BREAKDOWN_LIMIT = 200
 
 function requestsByEnvironment(rows: ReadonlyArray<ServiceOverviewRow>): Map<string, number> {
 	const totals = new Map<string, number>()
@@ -587,7 +589,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 						),
 						tracesBreakdown(
 							"namespace",
-							DIGEST_BREAKDOWN_LIMIT,
+							DIGEST_PREVIOUS_BREAKDOWN_LIMIT,
 							previousStart,
 							previousEnd,
 							"digestNamespaceBreakdown",
@@ -613,6 +615,11 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 			// namespace.
 			const scopeIsEmpty = isScoped && membership === undefined
 			const serviceFilter = isScoped ? membership : undefined
+			// Usage compares two weeks, so it reads the services of either: one that went quiet this
+			// week still counts towards last week, and one new this week towards this one.
+			const usageServices = isScoped
+				? nonEmpty(Arr.dedupe(Arr.map(overviewRows, (r) => r.serviceName)))
+				: undefined
 
 			const errorsByType = (
 				startTime: string,
@@ -647,12 +654,12 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 
 			const [usageRows, topErrors] = yield* Effect.all(
 				[
-					scopeIsEmpty
+					isScoped && usageServices === undefined
 						? Effect.succeed([])
 						: run(
 								CH.compilePeriodCompare(
 									CH.serviceUsageQuery(
-										serviceFilter === undefined ? {} : { serviceNames: serviceFilter },
+										usageServices === undefined ? {} : { serviceNames: usageServices },
 									),
 									{ orgId, currentStart, currentEnd, previousStart, previousEnd },
 									CH.serviceUsageRowSchema,
@@ -822,6 +829,7 @@ export class DigestService extends Context.Service<DigestService>()("@maple/back
 					start: formatDate(currentStartMs),
 					end: formatDate(Num.subtract(todayStartMs, DAY_MS)),
 				},
+				window: { startTime: currentStart, endTime: currentEnd },
 				scope,
 				summary: {
 					requests: {

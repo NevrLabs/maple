@@ -10,7 +10,7 @@ An uptime check is a request Maple makes to your system on a schedule: an HTTP r
 
 | Check type     | Create in                                 | Assertions                                            | Test before saving? |
 | -------------- | ----------------------------------------- | ----------------------------------------------------- | ------------------- |
-| **HTTP**       | App, API, MCP, Terraform, Pulumi, Alchemy | Status, body, headers, JSON path (MCP: status & body) | Yes (**Run test**)  |
+| **HTTP**       | App, API, MCP, Terraform, Pulumi, Alchemy | Status, response time, body, headers, JSON path (MCP: status, response time & body) | Yes (**Run test**)  |
 | **TCP port**   | App, API, MCP, Terraform, Pulumi, Alchemy | Connection succeeds                                   | No                  |
 | **DNS record** | App, API, MCP, Terraform, Pulumi, Alchemy | Optional expected value                               | No                  |
 | **Multi-step** | API, Terraform, Pulumi, Alchemy           | Per-step status, headers, body, JSON path             | No                  |
@@ -77,7 +77,7 @@ An HTTP check passes when every assertion holds. With no status assertion, any r
 
 A multi-step check runs up to 10 HTTP requests in order, such as logging in, creating an order and reading it back. A step can read a value from its response, and later steps use it as `{{name}}` in their URL, headers and body. The first step that fails ends the run, and its error becomes the check's error.
 
-Create a multi-step check with the [API](/docs/reference/api) (`POST /v2/uptime_monitors`) or with the [Alchemy](/docs/iac/alchemy-resources#mapleuptimemonitor) resource, with `kind` and `config.type` set to `multistep`:
+Create a multi-step check with the [API](/docs/reference/api) (`POST /v2/uptime_monitors`), [Terraform](/docs/iac/terraform-resources), Pulumi or the [Alchemy](/docs/iac/alchemy-resources#mapleuptimemonitor) resource, with `kind` and `config.type` set to `multistep`:
 
 ```json
 {
@@ -234,7 +234,7 @@ Checks for organizations in the US region run from Ashburn, Virginia (US East). 
 - **Redirects.** A check follows up to 5 redirects. A redirect to another origin drops your configured headers and body.
 - **No browser checks.** Checks send HTTP requests; they do not load a page in a browser or run its scripts. A [multi-step check](#multi-step-checks) covers an API flow of up to 10 requests.
 - **Certificate warnings at 14 days, HTTPS checks only.** The warning window is fixed. For a different window, or a private endpoint, use the Collector's [`httpcheck.tls.cert_remaining`](/docs/alerting/uptime-monitoring#alert-before-a-certificate-expires) metric.
-- **Plan allowance.** Every plan includes 10 monitors. On a paid plan, each monitor past 10 costs $0.50 a month, and the form says so before you create one. The free trial stops at 10: creating an 11th fails with `402` until you add a card in **Settings → Billing**. Monitor rules do not count toward the [alert rule limit](/docs/reference/limits).
+- **Plan allowance.** Every plan includes 10 monitors. On a paid plan, each monitor past 10 costs $0.50 a month, and the form says so before you create one. The free trial stops at 10: creating an 11th fails with `402` until you add a card in **Settings → Billing & usage**. Monitor rules do not count toward the [alert rule limit](/docs/reference/limits).
 
 ## Troubleshooting
 

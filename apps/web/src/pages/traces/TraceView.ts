@@ -18,6 +18,8 @@ import { Dialog } from "@maple/views/kit/Dialog"
 import { DialogDescription, DialogHeader, DialogPortal, DialogTitle } from "@maple/views/kit/DialogView"
 import { ErrorState } from "@maple/views/kit/ErrorState"
 import { TraceFlow, TraceFlowEvents } from "@maple/views/kit/flow/TraceFlow"
+import { HoverCard, HoverCardPortal } from "@maple/views/kit/HoverCard"
+import { Pressable } from "@maple/views/kit/Pressable"
 import { HttpSpanLabel } from "@maple/views/kit/HttpSpanLabel"
 import { Icon, type IconName } from "@maple/views/kit/Icon"
 import { LogRecord } from "@maple/views/kit/logs/log-row-view"
@@ -67,6 +69,8 @@ import {
 	type CorrelationArgs,
 	type ProductEvent,
 } from "../../queries/traces"
+import { CommitCardBody, CommitCardBodyEvents } from "../../kit/CommitCard"
+import { isResolvableSha } from "../../kit/commit-card"
 import { hasInfraCorrelations, logsHref } from "../logs/list-search"
 import { LOG_PAGE_PATH, logTraceHref } from "../logs/log-links"
 import { copiedToast } from "../logs/toasts"
@@ -85,8 +89,10 @@ import {
 } from "./trace-parts"
 import {
 	attributeFilterUrl,
+	listWindowOf,
 	backToTracesHref,
 	decodeTraceId,
+	replayWindow,
 	snappedCorrelationWindow,
 	TraceView as TraceViewName,
 } from "./trace-route"
@@ -134,6 +140,8 @@ const SpanAttributeScope = Schema.Literals(["span", "resource"])
 export const TraceViewMessage = UiSchema.TaggedEnum({
 	ClickedRetry: {},
 	ClickedCopyTraceId: {},
+	ClickedCopyCommitSha: { sha: Schema.String },
+	CompletedCopyCommitSha: { isOk: Schema.Boolean },
 	CompletedCopyTraceId: { isOk: Schema.Boolean },
 	SelectedTab: { value: Schema.String },
 	ChangedSplit: { message: SplitMessage },
@@ -173,6 +181,12 @@ export type TraceViewEvents = typeof TraceViewEvents.Type
 
 const CopyTraceId = Command.make("CopyTraceId", { args: { traceId: Schema.String } }, ({ traceId }) =>
 	Effect.map(writeClipboard(traceId), (isOk) => TraceViewMessage.CompletedCopyTraceId({ isOk })),
+)
+
+export const CopyTraceCommitSha = Command.make(
+	"CopyTraceCommitSha",
+	{ args: { sha: Schema.String } },
+	({ sha }) => Effect.map(writeClipboard(sha), (isOk) => TraceViewMessage.CompletedCopyCommitSha({ isOk })),
 )
 
 /** Escape anywhere but a field closes the span panel; an open dialog or sheet keeps its own Escape. */
@@ -290,10 +304,7 @@ const TraceViewDef = Html.component({
 		},
 		replay: {
 			query: ReadTraceReplay,
-			args: ({ props }) =>
-				Option.getOrUndefined(
-					Option.map(decodeTraceId(props.traceId), (traceId) => ({ orgId: props.orgId, traceId })),
-				),
+			args: ({ props, queries }) => replayArgs(props, queries.hierarchy),
 		},
 	},
 })
@@ -322,6 +333,29 @@ function correlationArgs(props: TraceViewProps, hierarchy: HierarchyResult): Cor
 	)
 }
 
+/**
+ * The URL's time places the window without the trace, until a loaded trace turns out to run past
+ * it. A link without a time waits for the trace.
+ */
+function replayArgs(props: TraceViewProps, hierarchy: HierarchyResult): CorrelationArgs | undefined {
+	const linked = Option.flatMap(Option.fromUndefinedOr(props.t), (time) => replayWindow(time, 0))
+	const loaded = Option.flatMap(loadedOf(hierarchy), (trace) =>
+		replayWindow(trace.traceStartTime, trace.data.totalDurationMs),
+	)
+	const window = Option.orElse(
+		Option.filter(loaded, (own) => !Option.exists(linked, (link) => link.endTime >= own.endTime)),
+		() => linked,
+	)
+	return Option.getOrUndefined(
+		Option.zipWith(decodeTraceId(props.traceId), window, (traceId, { startTime, endTime }) => ({
+			orgId: props.orgId,
+			traceId,
+			startTime,
+			endTime,
+		})),
+	)
+}
+
 const isLoadedSpan = (hierarchy: HierarchyResult, spanId: string): boolean =>
 	Option.exists(loadedOf(hierarchy), (trace) => hasLoadedSpan(trace.data.rootSpans, spanId))
 
@@ -336,6 +370,14 @@ const selectedSpanOf = (props: TraceViewProps, trace: LoadedTrace): SpanNodeData
 	props.spanId === undefined || props.spanId === ""
 		? undefined
 		: findSpanById(trace.data.rootSpans, props.spanId)
+
+/** The window a list opened from this trace shows (`listWindowOf`). */
+const shownWindowOf = (props: TraceViewProps, trace: Option.Option<LoadedTrace>, nowMs: number | null) =>
+	listWindowOf(
+		props.listQuery,
+		Option.match(trace, { onNone: () => "", onSome: ({ traceStartTime }) => traceStartTime }),
+		nowMs ?? 0,
+	)
 
 const servicesCache = new WeakMap<TraceData["spans"], ReadonlyArray<string>>()
 
@@ -591,6 +633,41 @@ const MobileSplit = (
 	}),
 ]
 
+/** The root's commit: a click copies the SHA, and one a repository can hold opens its commit card. */
+const CommitSha = (h: H, props: TraceViewProps, queries: Queries, sha: string) => {
+	const button = Pressable(h, {
+		className:
+			"cursor-pointer font-mono text-xs text-muted-foreground hover:text-foreground active:text-foreground",
+		label: `Copy commit SHA ${shortId(sha, "sha")}`,
+	}).on("click", TraceViewMessage.ClickedCopyCommitSha({ sha }))
+	if (!isResolvableSha(sha)) return button.children(shortId(sha, "sha"))
+	const id = props.isPeek ? "trace-peek-commit-card" : "trace-commit-card"
+	return HoverCard(h, {
+		key: id,
+		props: { id, openDelayMs: 200, side: "bottom", align: "start", sideOffset: 6 },
+		view: (card) =>
+			HStack(h, { as: "span", inline: true }).children(
+				card.trigger(button).children(shortId(sha, "sha")),
+				HoverCardPortal(h, card, "w-80 p-0")?.children(
+					CommitCardBody(h, {
+						key: sha,
+						props: {
+							orgId: props.orgId,
+							sha,
+							nowMs: valueOf(queries.clock) ?? 0,
+							timeZone: props.timeZone,
+						},
+						onEmit: (event) =>
+							CommitCardBodyEvents.match(event, {
+								ClickedCopySha: ({ sha: copied }) =>
+									TraceViewMessage.ClickedCopyCommitSha({ sha: copied }),
+							}),
+					}),
+				),
+			),
+	})
+}
+
 const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queries, trace: LoadedTrace) => {
 	const selected = selectedSpanOf(props, trace)
 	const errors = traceErrors(trace.data.rootSpans)
@@ -603,6 +680,7 @@ const Body = (h: H, model: TraceViewModel, props: TraceViewProps, queries: Queri
 				timeZone: props.timeZone,
 				nowMs: valueOf(queries.clock) ?? 0,
 				onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
+				commit: (sha) => CommitSha(h, props, queries, sha),
 			}),
 			TraceTruncationNotice(h, trace.data, "shrink-0"),
 			MissingSpanNotice(h, trace.data, props.spanId, "shrink-0"),
@@ -791,6 +869,7 @@ const PeekLoaded = (
 						timeZone: props.timeZone,
 						nowMs: valueOf(queries.clock) ?? 0,
 						onCopyTraceId: TraceViewMessage.ClickedCopyTraceId(),
+						commit: (sha) => CommitSha(h, props, queries, sha),
 					}),
 					TraceTruncationNotice(h, trace.data, "shrink-0"),
 					MissingSpanNotice(h, trace.data, props.spanId, "shrink-0"),
@@ -872,6 +951,8 @@ export const TraceViewComponent = TraceViewDef.make({
 		ClickedRetry: ($) => $.run(RefreshTraces.make({})),
 		ClickedCopyTraceId: ($) => $.run(CopyTraceId.make({ traceId: $.props.traceId })),
 		CompletedCopyTraceId: ($, { isOk }) => $.run(ShowToast.make(copiedToast("trace ID", isOk))),
+		ClickedCopyCommitSha: ($, { sha }) => $.run(CopyTraceCommitSha.make({ sha })),
+		CompletedCopyCommitSha: ($, { isOk }) => $.run(ShowToast.make(copiedToast("commit SHA", isOk))),
 		SelectedTab: ($, { value }) =>
 			isTraceView(value) && value !== $.props.view
 				? $.emit(TraceViewEvents.ChangedView({ view: value }))
@@ -925,7 +1006,10 @@ export const TraceViewComponent = TraceViewDef.make({
 		ChoseLogSheetAttributeFilter: ($, filter) =>
 			$.run(
 				Navigate.make({
-					url: logsHref({ attrs: addLogAttributeFilter(undefined, filter) }),
+					url: logsHref({
+						attrs: addLogAttributeFilter(undefined, filter),
+						...shownWindowOf($.props, loadedOf($.queries.hierarchy), valueOf($.queries.clock)),
+					}),
 					isReplace: false,
 				}),
 			),
@@ -945,8 +1029,22 @@ export const TraceViewComponent = TraceViewDef.make({
 				? $.emit(TraceViewEvents.SelectedSpan({ spanId }))
 				: $.run(spanNotLoadedToast())
 		},
-		RequestedAttributeFilter: ($, { scope, key, value, isExclude }) =>
-			$.run(Navigate.make({ url: attributeFilterUrl(scope, key, value, isExclude), isReplace: false })),
+		RequestedAttributeFilter: ($, filter) => {
+			const trace = loadedOf($.queries.hierarchy)
+			const isChild = Option.exists(
+				trace,
+				(loaded) => (selectedSpanOf($.props, loaded)?.parentSpanId ?? "") !== "",
+			)
+			return $.run(
+				Navigate.make({
+					url: attributeFilterUrl(filter, {
+						isRoot: !isChild,
+						window: shownWindowOf($.props, trace, valueOf($.queries.clock)),
+					}),
+					isReplace: false,
+				}),
+			)
+		},
 	},
 	// Escape closes the span panel on the page; the peek sheet keeps its own Escape.
 	subscriptions: ($) =>

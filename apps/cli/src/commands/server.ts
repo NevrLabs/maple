@@ -551,6 +551,16 @@ const ensureInitialCheckpoint = (
 			: Option.none<number>()
 	})
 
+/** A refresh can fail on a store the first checkpoint also failed for, and then nothing stands. */
+export const checkpointFailedNote = (
+	reason: "initial" | "refresh",
+	hasRestorePoint: boolean,
+	retryCommand: string,
+): string =>
+	reason === "refresh" && hasRestorePoint
+		? "could not refresh the checkpoint; the previous one still stands"
+		: `could not take ${reason === "initial" ? "an initial checkpoint" : "a checkpoint, and this store has no restore point yet"}; run ${bold(retryCommand)} to retry`
+
 interface CheckpointTarget {
 	readonly dataDir: string
 	readonly host: string
@@ -638,14 +648,12 @@ const takeCheckpointQuietly = (
 					return true
 				}),
 			onFailure: (error) =>
-				Effect.sync(() => {
+				Effect.map(checkpointAvailability(target.dataDir), (availability) => {
 					debugLog(`checkpoint (${reason}) failed`, error.message)
 					process.stderr.write(
-						reason === "initial"
-							? dim(
-									`◌ could not take an initial checkpoint; run ${bold(mapleCommand("checkpoint", target.scope))} to retry\n`,
-								)
-							: dim("◌ could not refresh the checkpoint; the previous one still stands\n"),
+						dim(
+							`◌ ${checkpointFailedNote(reason, availability.available, mapleCommand("checkpoint", target.scope))}\n`,
+						),
 					)
 					return false
 				}),
@@ -658,12 +666,13 @@ const takeCheckpointQuietly = (
 
 /**
  * Refresh the store's restore point on an interval for as long as the server
- * runs, so a crash costs at most one interval of telemetry.
+ * runs. Exports accepted while a checkpoint is taken are not in it, so a crash
+ * can cost one interval plus the time of two checkpoints, more after failures.
  *
- * `BACKUP` runs on the server's own JS thread and stalls ingest and queries
- * while it runs, so an idle server skips it: once this process has a
- * checkpoint, a tick with nothing ingested or deleted since that checkpoint
- * started (`/local/status` `lastIngestAtMs`/`lastDeleteAtMs`) has nothing new to protect. Consecutive
+ * A refresh copies and re-reads the whole store, so an idle server skips it: once
+ * this process has a checkpoint, a tick with nothing ingested or deleted since that
+ * checkpoint started (`/local/status` `lastIngestAtMs`/`lastDeleteAtMs`) has nothing
+ * new to protect. Consecutive
  * failures back the interval off (`checkpointRefreshBackoff`).
  */
 const checkpointRefreshLoop = (
@@ -1553,7 +1562,7 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 					dim(
 						`◌ stopping maple (PID ${pid})` +
 							(checkpointRunning
-								? "; a checkpoint is in progress, waiting for it to finish"
+								? "; a checkpoint is in progress, waiting for it to end (a copy still running is cancelled)"
 								: ""),
 					),
 				),
@@ -1579,7 +1588,9 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 					if (busy && !wait.waitingNoted) {
 						yield* Effect.sync(() =>
 							process.stderr.write(
-								dim("\n◌ a checkpoint is in progress, waiting for it to finish"),
+								dim(
+									"\n◌ a checkpoint is in progress, waiting for it to end (a copy still running is cancelled)",
+								),
 							),
 						)
 					}
@@ -1589,7 +1600,7 @@ export const stop = Command.make("stop", { dataDir: dataDirFlag }).pipe(
 							pid,
 							timeoutMs: busy ? STOP_CHECKPOINT_TIMEOUT_MS : STOP_TIMEOUT_MS,
 							message: busy
-								? `maple (PID ${pid}) is still finishing a checkpoint and exits once it completes; ` +
+								? `maple (PID ${pid}) is still ending a checkpoint and exits after that; ` +
 									`run \`${mapleCommand("stop", scope)}\` again to keep waiting.`
 								: `maple did not stop within ${Num.divideUnsafe(STOP_TIMEOUT_MS, 1000)}s. As a last resort, ` +
 									`\`kill -9 ${pid}\`; the next start will then find the store not cleanly closed.`,

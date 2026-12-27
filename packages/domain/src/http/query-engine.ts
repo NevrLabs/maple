@@ -117,9 +117,9 @@ export class SpanHierarchyResponse extends Schema.Class<SpanHierarchyResponse>("
 			resourceAttributes: Schema.String,
 		}),
 	),
-	/** True when the trace stores more spans than `data` holds (the 5,000 span cap). */
+	/** True when the trace stores more spans than `data` holds. */
 	truncated: Schema.optionalKey(Schema.Boolean),
-	/** Spans stored in the window read. Absent when a truncated trace could not be counted. */
+	/** Spans stored in the window read. Absent when not counted, or when the trace may run past the window. */
 	totalSpanCount: Schema.optionalKey(Schema.Number),
 }) {}
 
@@ -381,6 +381,7 @@ export class ErrorRateByServiceResponse extends Schema.Class<ErrorRateByServiceR
 export class ServiceOverviewRequest extends Schema.Class<ServiceOverviewRequest>("ServiceOverviewRequest")({
 	startTime: TinybirdDateTime,
 	endTime: TinybirdDateTime,
+	serviceName: Schema.optional(ServiceName),
 	environments: OptionalDeploymentEnvs,
 	namespaces: OptionalServiceNamespaces,
 	commitShas: OptionalCommitShas,
@@ -2419,6 +2420,19 @@ export class ListLogsRequest extends Schema.Class<ListLogsRequest>("ListLogsRequ
 	 * value. An arbitrary string here was a 500 rather than a 400.
 	 */
 	cursor: Schema.optional(TinybirdDateTime),
+	/**
+	 * The last row itself. It wins over `cursor`, which alone skips the rows that share its
+	 * timestamp: exporters with millisecond clocks write many of those.
+	 */
+	cursorIdentity: Schema.optional(
+		Schema.Struct({
+			timestamp: TinybirdDateTime,
+			serviceName: Schema.String,
+			traceId: Schema.String,
+			spanId: Schema.String,
+			recordIdentity: Schema.String,
+		}),
+	),
 	search: Schema.optional(Schema.String),
 	/** Exact OTel event names: only records whose event name is one of these. */
 	eventNames: Schema.optional(Schema.Array(Schema.String)),
@@ -2455,6 +2469,8 @@ export class GetLogRequest extends Schema.Class<GetLogRequest>("GetLogRequest")(
 	serviceName: ServiceName,
 	traceId: Schema.optional(Schema.String),
 	spanId: Schema.optional(Schema.String),
+	/** The record's hash, which tells apart logs one service wrote at the same time. */
+	recordIdentity: Schema.optional(Schema.String),
 }) {}
 
 // `data` holds 0 or 1 rows — the requested log, or nothing if it aged out.

@@ -336,9 +336,41 @@ it("diagnose_service", async () => {
 		)
 	}
 	{
+		// the dashboard link opens on the environment that was diagnosed
+		const everywhere = markdown(await call("diagnose_service", { service: "checkout" }))
+		const production = markdown(
+			await call("diagnose_service", { service: "checkout", environment: "production" }),
+		)
+		expect(everywhere).toContain("/services/checkout?startTime=")
+		expect(everywhere).not.toContain("environments=")
+		expect(production).toContain("&environments=%5B%22production%22%5D")
+	}
+	{
 		// omits infrastructure for a service with no Kubernetes context
 		const output = decode(DiagnoseServiceOutput, await call("diagnose_service", { service: "cron" }))
 		expect(output.infrastructure).toBeUndefined()
 		expect(output.infrastructureError).toBeUndefined()
+	}
+	{
+		// says "no limit" only for a workload whose pods were seen, "no data" for one without pod metrics
+		const workload = {
+			serviceName: "checkout",
+			workloadKind: "deployment",
+			namespace: "shop",
+			clusterName: "",
+			avgCpuLimitUtilization: null,
+			avgMemoryLimitUtilization: null,
+		}
+		rules.unshift({
+			match: (sql) => Str.includes("avgCpuLimitUtilization")(sql),
+			rows: [
+				{ ...workload, workloadName: "seen", podCount: 2 },
+				{ ...workload, workloadName: "unseen", podCount: 0 },
+			],
+		})
+		const text = markdown(await call("diagnose_service", { service: "checkout" }))
+		rules.shift()
+		expect(text).toMatch(/deployment\/seen \| shop \| 2 \| no limit \| no limit/)
+		expect(text).toMatch(/deployment\/unseen \| shop \| 0 \| no data \| no data/)
 	}
 })

@@ -1,5 +1,6 @@
 import { UptimeMonitorId } from "@maple/domain"
-import { UPTIME_SERVICE_NAME } from "@maple/domain/uptime"
+import { UPTIME_MONITOR_ID_ATTRIBUTE, UPTIME_SERVICE_NAME } from "@maple/domain/uptime"
+import { quoteWhereValue } from "@maple/domain/where-clause"
 import {
 	UptimeMonitorPublicId,
 	type V2UptimeMonitor,
@@ -12,6 +13,7 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { MapleApiV2Client } from "../../platform/api-clients"
 import { AppRoute, hrefOf } from "../../route/index"
 import type { AlertsUptimeNewSearch } from "../../route/search"
+import { withClause } from "../../pages/traces/list-edits"
 
 // The uptime monitor reads and writes, as Effects the pages' Commands wrap, and their links.
 
@@ -113,7 +115,15 @@ export const uptimeTabHref = (): string => hrefOf(AppRoute.AlertsSection({ secti
 /** Every check is a span in the `maple-uptime` service, namespace `maple-services`. */
 export const UPTIME_SERVICE = UPTIME_SERVICE_NAME
 
-export const uptimeTracesHref = (): string =>
-	hrefOf(AppRoute.Traces({ search: { services: [UPTIME_SERVICE] } }))
+/** The window's check spans of one monitor. */
+export const uptimeTracesHref = (id: UptimeMonitorId, timePreset: string): string =>
+	hrefOf(
+		AppRoute.Traces({
+			search: withClause(
+				{ services: [UPTIME_SERVICE], timePreset },
+				`resource.${UPTIME_MONITOR_ID_ATTRIBUTE} = ${quoteWhereValue(id)}`,
+			),
+		}),
+	)
 
 export const traceHref = (traceId: string): string => hrefOf(AppRoute.Trace({ traceId, search: {} }))

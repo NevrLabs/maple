@@ -1,8 +1,14 @@
 /** `/errors`: the issues list. One instance per org; search changes arrive as props. */
-import { type ErrorIssueId, IssueKind, WORKFLOW_STATE_ORDER, type WorkflowState } from "@maple/domain/http"
+import {
+	type ErrorIssueId,
+	IssueKind,
+	IssueSeverity,
+	WORKFLOW_STATE_ORDER,
+	type WorkflowState,
+} from "@maple/domain/http"
 import type { V2ErrorIssue } from "@maple/domain/http/v2"
 import * as Policy from "@maple/domain/policy"
-import { pluralize } from "@maple/ui/lib/format"
+import { countLabel, pluralize } from "@maple/ui/lib/format"
 import { Command, Component, Subscription } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
@@ -15,6 +21,7 @@ import {
 	updateFilterSections,
 	withRemembered,
 } from "@maple/views/kit/filters/FilterSections"
+import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { RefreshButton } from "@maple/views/kit/RefreshButton"
 import { Number as Num, Array as Arr, Option, Record as Rec, Schema, Stream, String as Str } from "effect"
 import { AsyncResult } from "effect/reactivity"
@@ -43,6 +50,7 @@ import {
 	ResolveErrorsWindow,
 } from "../../queries/errors"
 import type { FingerprintArgs, SparkArgs } from "../../queries/errors"
+import { type DestinationName, ReadAlertDestinations } from "../../queries/error-issue"
 import { ReadSessionGrants } from "../../queries/session-grants"
 import { ReadSignalPresence } from "../../queries/users"
 import { sparkFingerprintHashes } from "./model/kit/error-signal"
@@ -69,6 +77,7 @@ import {
 	CompleteErrorsReloadSpin,
 	CopyRowText,
 	DebounceErrorsSearch,
+	EvaluateHubEscalation,
 	HubMessage,
 	OpenInNewTab,
 	PickerKind,
@@ -76,6 +85,7 @@ import {
 	RetryErrorsPage,
 	RunHubWrite,
 } from "./hub-messages"
+import { destinationNamesOf } from "../error-issue/issue-writes"
 import { listKeys, MountFilterRail } from "./hub-mounts"
 import {
 	DEFAULT_HUB_SORT,
@@ -83,9 +93,10 @@ import {
 	DEFAULT_SEVERITY_FILTER,
 	HUB_SORTS,
 	HUB_VIEWS,
+	hubViewOf,
 	SEVERITY_FILTERS,
 } from "./hub-params"
-import { rowActionsOf, rowTargetsOf } from "./hub-rows"
+import { issueHref, rowActionsOf, rowTargetsOf } from "./hub-rows"
 import {
 	FilterRail,
 	HubEmpty,
@@ -125,6 +136,15 @@ export const HubModel = Schema.Struct({
 	writingIds: Schema.Array(Schema.String),
 	/** The one quick-pick open across the list. */
 	picker: Schema.NullOr(Schema.Struct({ issueId: Schema.String, kind: PickerKind })),
+	/** A severity change that notifies someone, waiting on the confirmation. */
+	pendingSeverity: Schema.NullOr(
+		Schema.Struct({
+			severity: IssueSeverity,
+			ids: Schema.Array(Schema.String),
+			isBulk: Schema.Boolean,
+			destinationIds: Schema.Array(Schema.String),
+		}),
+	),
 	filterSections: FilterSectionsModel,
 	/** Reload's count: the window re-reads up to now on each. */
 	refreshVersion: Schema.Number,
@@ -221,6 +241,12 @@ export const HubDef = Html.component({
 					? undefined
 					: busiestArgsOf(props.context.orgId, props.search, resolved.window)
 			},
+		},
+		/** The names the severity confirmation lists. */
+		destinations: {
+			query: ReadAlertDestinations,
+			args: ({ props, model }) =>
+				model.pendingSeverity === null ? undefined : { orgId: props.context.orgId },
 		},
 		/** Page one, then each "Load more" cursor; a new list query starts at page one again. */
 		pages: {
@@ -513,6 +539,18 @@ export const CLEARED_ERROR_FILTERS = {
 	regressed: undefined,
 } satisfies Partial<Search>
 
+/** Regressed issues are open ones: with that filter a stored Closed list shows Open, and stays there without it. */
+const leftClosed = (search: Search): Partial<Search> | undefined =>
+	hubViewOf(search.view) === "closed" ? { view: undefined } : undefined
+
+const withoutRegressed = (search: Search): Partial<Search> => ({
+	regressed: undefined,
+	...(search.regressed === true ? leftClosed(search) : undefined),
+})
+
+const toggledRegressed = (search: Search): Partial<Search> =>
+	search.regressed === true ? withoutRegressed(search) : { regressed: true, ...leftClosed(search) }
+
 /** The Model on entry, before any search is typed or row touched. */
 export const entryModel = (search: Search): HubModel => ({
 	routeHref: searchHref(search),
@@ -525,6 +563,7 @@ export const entryModel = (search: Search): HubModel => ({
 	focusedId: null,
 	writingIds: [],
 	picker: null,
+	pendingSeverity: null,
 	filterSections: initFilterSections(),
 	refreshVersion: 0,
 	isReloading: false,
@@ -562,6 +601,8 @@ export const hubPageImpl: HubImpl = {
 			const refreshVersion = Num.increment($.model.refreshVersion)
 			return $.evolve({ refreshVersion, isReloading: true }).run(
 				CompleteErrorsReloadSpin.make({ version: refreshVersion }),
+				// The list's own reads name no window, so a later one alone would not ask for them again.
+				RefreshErrorIssues.make({}),
 			)
 		},
 		CompletedReloadSpin: ($, { version }) =>
@@ -580,7 +621,7 @@ export const hubPageImpl: HubImpl = {
 			const search = $.props.search
 			const patch: Partial<Search> =
 				param === "regressed"
-					? { regressed: search.regressed === true ? undefined : true }
+					? toggledRegressed(search)
 					: param === "kind"
 						? { kind: name === search.kind || !isIssueKind(name) ? undefined : name }
 						: param === "service"
@@ -588,8 +629,17 @@ export const hubPageImpl: HubImpl = {
 							: { env: name === search.env ? undefined : name }
 			return $.run(navigate(search, patch))
 		},
-		ClickedClearFilters: ($) => $.run(navigate($.props.search, CLEARED_ERROR_FILTERS)),
-		RemovedFilterChip: ($, { param }) => $.run(navigate($.props.search, { [param]: undefined })),
+		ClickedClearFilters: ($) =>
+			$.run(
+				navigate($.props.search, { ...CLEARED_ERROR_FILTERS, ...withoutRegressed($.props.search) }),
+			),
+		RemovedFilterChip: ($, { param }) =>
+			$.run(
+				navigate(
+					$.props.search,
+					param === "regressed" ? withoutRegressed($.props.search) : { [param]: undefined },
+				),
+			),
 		ChangedSearchDraft: ($, { value }) => {
 			const searchGeneration = Num.increment($.model.searchGeneration)
 			return $.evolve({ searchDraft: value, searchGeneration }).run(
@@ -605,7 +655,13 @@ export const hubPageImpl: HubImpl = {
 			Option.match(asView(value), {
 				onNone: () => $.model,
 				onSome: (view) =>
-					$.run(navigate($.props.search, { view: view === DEFAULT_HUB_VIEW ? undefined : view })),
+					$.run(
+						navigate($.props.search, {
+							view: view === DEFAULT_HUB_VIEW ? undefined : view,
+							// A regressed issue is open again, so the Closed list holds none.
+							...(view === "closed" ? { regressed: undefined } : undefined),
+						}),
+					),
 			}),
 		PickedSort: ($, { value }) =>
 			Option.match(asSort(value), {
@@ -664,9 +720,7 @@ export const hubPageImpl: HubImpl = {
 					: value === signal.issue.workflowState
 						? null
 						: transitionWrite(value)
-			return write === null
-				? closed
-				: apply($, startWrite($, { ...$.model, picker: null }, [signal.id], write, false))
+			return write === null ? closed : apply($, pickedWrite($, [signal.id], write, false))
 		},
 		GotRowMenuEvent: ($, { id, event }) => {
 			const found = Arr.findFirst(signalsFrom($.props, $.queries), (signal) => signal.id === id)
@@ -681,7 +735,7 @@ export const hubPageImpl: HubImpl = {
 					? $.model
 					: apply($, startWrite($, $.model, [issue.id], { _tag: "Transition", toState }, false))
 			}
-			const href = `/errors/issues/${issue.id}`
+			const href = issueHref(issue.id)
 			switch (rowActionsOf(issue, canTriage)[event.index]) {
 				case "severity":
 					return $.evolve(openedPicker($.model, id, "severity"))
@@ -712,7 +766,28 @@ export const hubPageImpl: HubImpl = {
 		// The bulk bar acts on the selection and clears it at once.
 		ClickedBulkClaim: ($) => apply($, bulkWrite($, { _tag: "Claim" })),
 		ClickedClearSelection: ($) => $.evolve(CLEARED_SELECTION),
-		PickedBulkSeverity: ($, { value }) => apply($, bulkWrite($, severityWrite(value))),
+		PickedBulkSeverity: ($, { value }) =>
+			apply($, pickedWrite($, selectedInOrder($), severityWrite(value), true)),
+		EvaluatedEscalation: ($, { severity, ids, isBulk, preview }) => {
+			if (preview === null)
+				return $.run(
+					ShowToast.make({
+						type: "error",
+						title: "Couldn't check who gets notified, so the severity was not changed. Try again.",
+						description: "",
+					}),
+				)
+			const { outcome, destinationIds } = preview
+			return outcome === "route"
+				? $.evolve({ pendingSeverity: { severity, ids, isBulk, destinationIds } })
+				: apply($, severityWritten($, { severity, ids, isBulk }))
+		},
+		// Closing the dialog drops the change and keeps the selection.
+		ClosedSeverityConfirm: ($) => $.evolve({ pendingSeverity: null }),
+		ClickedConfirmSeverity: ($) =>
+			$.model.pendingSeverity === null
+				? $.model
+				: apply($, severityWritten($, $.model.pendingSeverity)),
 		PickedBulkState: ($, { value }) => {
 			const write = transitionWrite(value)
 			return write === null ? $.model : apply($, bulkWrite($, write))
@@ -805,6 +880,7 @@ export const hubPageImpl: HubImpl = {
 							timeZone: context.timeZone,
 							nowMs,
 							sparkWindow,
+							isCounted: AsyncResult.isSuccess(queries.volume),
 							picker:
 								model.picker !== null && model.picker.issueId === signal.id
 									? model.picker.kind
@@ -865,6 +941,11 @@ export const hubPageImpl: HubImpl = {
 					onClearAll: HubMessage.ClickedClearFilters(),
 				}),
 				h.div.children(...ListBody(h, listState)),
+				SeverityConfirm(
+					h,
+					model.pendingSeverity,
+					Option.getOrElse(AsyncResult.value(h.queries.destinations), () => []),
+				),
 			],
 		)
 	},
@@ -885,6 +966,7 @@ const openedPicker = (model: HubModel, id: string, kind: PickerKind): Partial<Hu
 
 type HubCommand =
 	| ReturnType<typeof RunHubWrite.make>
+	| ReturnType<typeof EvaluateHubEscalation.make>
 	| ReturnType<typeof ShowToast.make>
 	| ReturnType<typeof Navigate.make>
 	| ReturnType<typeof RefreshErrorIssues.make>
@@ -917,6 +999,58 @@ const startWrite = (
 
 const bulkWrite = ($: Modelled, write: HubWrite): Outcome =>
 	startWrite($, { ...$.model, ...CLEARED_SELECTION }, selectedInOrder($), write, true)
+
+type PickedSeverity = Pick<NonNullable<HubModel["pendingSeverity"]>, "severity" | "ids" | "isBulk">
+
+const severityWritten = ($: Modelled, { severity, ids, isBulk }: PickedSeverity): Outcome =>
+	startWrite(
+		$,
+		{ ...$.model, pendingSeverity: null, ...(isBulk ? CLEARED_SELECTION : undefined) },
+		ids,
+		{ _tag: "SetSeverity", severity },
+		isBulk,
+	)
+
+/** A pick's write. A severity level asks who it notifies first, as the issue's page does. */
+const pickedWrite = ($: Modelled, ids: ReadonlyArray<string>, write: HubWrite, isBulk: boolean): Outcome => {
+	const model = { ...$.model, picker: null }
+	return write._tag === "SetSeverity" && write.severity !== null && ids.length > 0
+		? {
+				model,
+				commands: [EvaluateHubEscalation.make({ severity: write.severity, ids, isBulk })],
+			}
+		: startWrite($, isBulk ? { ...model, ...CLEARED_SELECTION } : model, ids, write, isBulk)
+}
+
+/** The destinations by name, or counted while any name is unknown: not read yet, or deleted. */
+const notifiedLabel = (destinations: ReadonlyArray<DestinationName>, ids: ReadonlyArray<string>): string =>
+	Arr.every(ids, (id) => Arr.some(destinations, (destination) => destination.id === id))
+		? Arr.join(destinationNamesOf(destinations, ids), ", ")
+		: countLabel(ids.length, "alert destination")
+
+/** Who the pending change notifies, and for how many issues. */
+const SeverityConfirm = (
+	h: Html.H<HubMessage>,
+	pending: HubModel["pendingSeverity"],
+	destinations: ReadonlyArray<DestinationName>,
+) => {
+	const count = pending?.ids.length ?? 0
+	const names = notifiedLabel(destinations, pending?.destinationIds ?? [])
+	return ConfirmDialog(h, {
+		id: "errors-severity-confirm",
+		open: pending !== null,
+		onClose: HubMessage.ClosedSeverityConfirm(),
+		tone: "default",
+		hasIcon: false,
+		title:
+			count > 1
+				? `Change severity of ${count} issues to ${pending?.severity ?? ""}?`
+				: `Change severity to ${pending?.severity ?? ""}?`,
+		description: [count > 1 ? `This notifies ${names} about each issue.` : `This notifies ${names}.`],
+		confirmLabel: "Change severity and notify",
+		onConfirm: HubMessage.ClickedConfirmSeverity(),
+	})
+}
 
 const completedWrite = (
 	model: HubModel,
@@ -969,7 +1103,7 @@ const pressedListKey = ($: Modelled, key: string, isShift: boolean): Outcome => 
 						model,
 						commands: [
 							Navigate.make({
-								url: hrefOf(AppRoute.ErrorIssue({ issueId: focused, search: {} })),
+								url: issueHref(focused),
 								isReplace: false,
 							}),
 						],
@@ -1016,6 +1150,8 @@ export const errorsHubLayers = [
 	GetErrorsVolume.layer,
 	GetErrorsSpark.layer,
 	RunHubWrite.layer,
+	EvaluateHubEscalation.layer,
+	ReadAlertDestinations.layer,
 	RefreshErrorIssues.layer,
 	RetryErrorsPage.layer,
 ] as const

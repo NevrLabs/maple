@@ -1,6 +1,7 @@
 // The search schema of every route. Shapes match the URLs already in use, so existing links decode.
 import { Schema, SchemaGetter } from "effect"
 import { MCP_CLIENT_KINDS } from "@maple/domain/mcp-clients"
+import { CostCurrency } from "@maple/domain/cost"
 import { DATA_SOURCE_KINDS } from "@maple/domain/data-sources"
 import {
 	AiSessionSortDir,
@@ -641,9 +642,9 @@ export type AlertsTab = typeof AlertsTab.Type
 const alertsHubSearchFields = {
 	serviceName: StringParam,
 	status: StringParam,
-	/** The Inbox narrowed to one kind of incident: "anomaly" lists anomalies alone. */
+	/** The Inbox narrowed to one kind of incident: "smart_alert" lists Maple AI Alerts alone. */
 	signal: StringParam,
-	/** The Anomalies view's incidents: open (the default), "resolved" or "all". */
+	/** That view's incidents: open (the default), "resolved" or "all". Named by the view it first served. */
 	anomalyStatus: StringParam,
 	/** The Silences tab narrowed to one maintenance window's occurrences (`mw_…`). */
 	window: StringParam,
@@ -681,17 +682,6 @@ export const ProductAnalyticsSearch = Schema.Struct({
 	branches: NumberParam,
 })
 
-/**
- * `/anomalies`, retired: it only redirects to the Alerts Inbox's Anomalies view. Old links spelled
- * the filters several ways (`services=["a"]`, `services=a`, `service=a`), so every value is read
- * as given and the redirect keeps what it can understand; a malformed one is dropped, never a 404.
- */
-export const AnomaliesSearch = Schema.Struct({
-	status: Schema.optional(Schema.Unknown),
-	services: Schema.optional(Schema.Unknown),
-	service: Schema.optional(Schema.Unknown),
-})
-
 export const CodeReviewSearch = Schema.Struct(CodeReviewSearchFields)
 
 /** The dimensions `/cost` groups by and filters on (a subset of `CostDimension`). */
@@ -707,10 +697,12 @@ export const COST_GROUP_BYS = [
 
 /**
  * `/cost`: the day range, the grouping (`cloud_service` when absent), the table's order (`cost`
- * when absent), and one value list per dimension a row click narrowed to.
+ * when absent), the billing currency (the largest when absent), and one value list per dimension a
+ * row click narrowed to.
  */
 export const CostSearch = Schema.Struct({
 	...TimeRangeSearchFields,
+	currency: Schema.optional(CostCurrency),
 	groupBy: Schema.optional(Schema.Literals(COST_GROUP_BYS)),
 	sort: Schema.optional(Schema.Literals(["cost", "change"])),
 	cloud_service: OptionalStringArrayParam,
@@ -724,10 +716,11 @@ export const CostSearch = Schema.Struct({
 
 /**
  * `/cost/budgets/new`: `budgetId` edits that budget. The rest prefill a new one with the slice of
- * spend the Cost page was filtered to, one value list per dimension.
+ * spend the Cost page was on: its currency when one was picked, and one value list per dimension.
  */
 export const CostBudgetNewSearch = Schema.Struct({
 	budgetId: StringParam,
+	currency: Schema.optional(CostCurrency),
 	cloud_service: OptionalStringArrayParam,
 	provider: OptionalStringArrayParam,
 	service_category: OptionalStringArrayParam,
@@ -1108,17 +1101,35 @@ export const InfraHostsSearch = Schema.Struct({
 	osTypes: OptionalStringArrayParam,
 	arches: OptionalStringArrayParam,
 	clouds: OptionalStringArrayParam,
+	sortBy: Schema.optional(Schema.Literals(["hostName", "load15", "lastSeen"])),
+	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })
 
 export const InfraKubernetesSearch = Schema.Struct(TimeRangeSearchFields)
 
 export const InfraPlanetscaleSearch = Schema.Struct({
+	sortBy: Schema.optional(
+		Schema.Literals([
+			"name",
+			"branchCount",
+			"connectionsAvg",
+			"cpuMaxPercent",
+			"memMaxPercent",
+			"storageUsedPercent",
+			"replicaLagMaxSeconds",
+		]),
+	),
+	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })
 
 export const InfraRailwaySearch = Schema.Struct({
 	q: StringParam,
+	sortBy: Schema.optional(
+		Schema.Literals(["displayName", "memoryMax", "cpuMax", "peakOfLimit", "replicas", "lastSeen"]),
+	),
+	sortDir: SortDirParam,
 	...TimeRangeSearchFields,
 })
 
@@ -1199,6 +1210,10 @@ export const InfraKubernetesServiceSearch = Schema.Struct(TimeRangeSearchFields)
 export const InfraKubernetesNodesSearch = Schema.Struct({
 	q: StringParam,
 	status: Schema.optional(Schema.Literals(["active", "idle", "ended"])),
+	sortBy: Schema.optional(
+		Schema.Literals(["nodeName", "cpuUtilization", "memoryUtilization", "uptime", "lastSeen"]),
+	),
+	sortDir: SortDirParam,
 	nodeNames: OptionalStringArrayParam,
 	clusters: OptionalStringArrayParam,
 	environments: OptionalStringArrayParam,
@@ -1242,6 +1257,17 @@ export const InfraKubernetesWorkloadsSearch = Schema.Struct({
 	kind: Schema.optional(WorkloadKindLiteral),
 	q: StringParam,
 	scope: Schema.optional(Schema.Literals(["saturated", "elevated", "stale"])),
+	sortBy: Schema.optional(
+		Schema.Literals([
+			"workloadName",
+			"podCount",
+			"restarts",
+			"peakCpuLimitPct",
+			"peakMemoryLimitPct",
+			"lastSeen",
+		]),
+	),
+	sortDir: SortDirParam,
 	workloadNames: OptionalStringArrayParam,
 	namespaces: OptionalStringArrayParam,
 	clusters: OptionalStringArrayParam,

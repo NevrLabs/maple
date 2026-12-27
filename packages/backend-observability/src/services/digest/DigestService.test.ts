@@ -579,6 +579,14 @@ describe("DigestService.generateDigestData", () => {
 				].includes(call.context),
 			)
 			assert.isAbove(scoped.length, 0)
+			// Last week's namespaces are read deeper than the ten shown, or a climber would read as new.
+			assert.deepStrictEqual(
+				Arr.map(
+					Arr.filter(seen, (call) => call.context === "digestNamespaceBreakdown"),
+					(call) => /LIMIT (\d+)/.exec(call.sql)?.[1],
+				),
+				["10", "200"],
+			)
 			for (const call of scoped) {
 				assert.include(call.sql, "DeploymentEnv IN ('production')")
 				assert.include(call.sql, "ServiceNamespace IN ('edge')")
@@ -671,6 +679,31 @@ describe("DigestService.generateDigestData — scope containment", () => {
 			)
 			assert.include(errors?.sql, "ServiceName IN ('api')")
 			assert.notInclude(errors?.sql, "DeploymentEnv IN", "no environment in this scope")
+		}).pipe(Effect.provide(layer))
+	})
+
+	it.effect("counts last week's ingestion from a service that has gone quiet since", () => {
+		const seen: Array<SeenQuery> = []
+		const { layer } = makeHarness(
+			{
+				...multiEnvFixture,
+				digestServiceOverviewCompare: [
+					...multiEnvFixture.digestServiceOverviewCompare,
+					overview({ serviceName: "legacy", serviceNamespace: "edge", period: "previous" }),
+				],
+			},
+			seen,
+		)
+		return Effect.gen(function* () {
+			yield* TestClock.setTime(TICK_MS)
+			const digest = yield* DigestService
+			yield* digest.generateDigestData(ORG_ID, { environments: [], namespaces: ["edge"] })
+
+			const sqlOf = (context: string) =>
+				Option.getOrThrow(Arr.findFirst(seen, (call) => call.context === context)).sql
+			assert.include(sqlOf("digestServiceUsageCompare"), "ServiceName IN ('api', 'legacy')")
+			// This week's errors come from this week's services.
+			assert.include(sqlOf("digestTopErrors"), "ServiceName IN ('api')")
 		}).pipe(Effect.provide(layer))
 	})
 

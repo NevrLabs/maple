@@ -2,11 +2,9 @@ import type {
 	AlertDestinationId,
 	AlertSeverity,
 	AlertSignalType,
-	AnomalySignalType,
 	EscalationChainId,
 } from "@maple/domain/http"
-import { ANOMALY_SIGNALS } from "@maple/web-data/alerts/anomaly-rule"
-import { switchSignalKind } from "@maple/web-data/alerts/rule-modes"
+import { losesMeaningAsQuery, switchSignalKind } from "@maple/web-data/alerts/rule-modes"
 import { ALERT_TEMPLATES } from "../model/shared/templates"
 import { suggestCriticalThreshold } from "./derive"
 import { asFormState, fromFormState, type RuleForm } from "./form"
@@ -77,17 +75,6 @@ export const addCriticalTier = (form: RuleForm): RuleForm => ({
 	},
 })
 
-/** An anomaly rule's signal toggled in or out of its scope, kept in the editor's order. */
-export const toggleAnomalySignal = (form: RuleForm, signal: AnomalySignalType): RuleForm => ({
-	...form,
-	anomalySignals: form.anomalySignals.includes(signal)
-		? Arr.filter(form.anomalySignals, (existing) => existing !== signal)
-		: Arr.filter(
-				ANOMALY_SIGNALS,
-				(candidate) => candidate === signal || form.anomalySignals.includes(candidate),
-			),
-})
-
 /** Services: each named service is already its own group, and exclude only narrows "all services". */
 export const setServices = (form: RuleForm, serviceNames: ReadonlyArray<string>): RuleForm => ({
 	...form,
@@ -129,19 +116,9 @@ export const updateTierIds = (
 					},
 				}
 
-/**
- * A destination picked for a tier joins it. On an anomaly rule it also leaves the other tier:
- * critical anomaly pages already reach the warning destinations, so being on both only doubles
- * the page. A threshold rule keeps it on both, since each of its tiers needs its own destinations.
- */
+/** A destination picked for a tier joins it. Each tier needs its own, so it stays on the other too. */
 export const assignToTier = (form: RuleForm, tier: Tier, id: AlertDestinationId): RuleForm =>
-	updateTierIds(
-		form.signalType === "anomaly"
-			? updateTierIds(form, tier === "warning" ? "critical" : "warning", removeId(id))
-			: form,
-		tier,
-		addId(id),
-	)
+	updateTierIds(form, tier, addId(id))
 
 export const addId = (id: AlertDestinationId) => (ids: ReadonlyArray<AlertDestinationId>) => [
 	...new Set([...ids, id]),
@@ -149,12 +126,12 @@ export const addId = (id: AlertDestinationId) => (ids: ReadonlyArray<AlertDestin
 export const removeId = (id: AlertDestinationId) => (ids: ReadonlyArray<AlertDestinationId>) =>
 	Arr.filter(ids, (existing) => existing !== id)
 
-/** Templates fill the query builder; Apdex has no builder aggregation, so it stays Built-in. */
+/** Templates fill the query builder, unless the rule would lose something there: then Built-in. */
 export const pickTemplate = (form: RuleForm, templateId: string): RuleForm => {
 	const template = Arr.findFirst(ALERT_TEMPLATES, (candidate) => candidate.id === templateId)
 	if (Option.isNone(template)) return form
 	const applied = fromFormState(template.value.apply(form))
-	return applied.signalType === "apdex" ? applied : switchKind(applied, "builder_query").form
+	return losesMeaningAsQuery(asFormState(applied)) ? applied : switchKind(applied, "builder_query").form
 }
 
 const MAX_TAGS = 20

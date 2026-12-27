@@ -28,6 +28,7 @@ import {
 	ShareLinkRateLimit,
 	sourceMapBucketLayer,
 	VcsBackfillQueueProducer,
+	VcsCiQueueProducer,
 	VcsSyncQueueProducer,
 	type WorkflowStarter,
 	WorkflowStartError,
@@ -168,8 +169,10 @@ const limiters = {
 export const selfhostPorts = (env: Record<string, unknown>, vcsSync?: QueueProducer) =>
 	Layer.mergeAll(
 		Layer.succeed(VcsSyncQueueProducer, vcsSync ?? droppingQueue("vcs-sync")),
-		// Both upstream VCS lanes use the durable selfhost consumer.
+		// All three upstream VCS lanes (webhook deltas, finished CI runs and jobs, the bulk backfill) share
+		// the durable selfhost consumer (vcs-queue.ts); upstream gave CI its own queue in #3720.
 		Layer.succeed(VcsBackfillQueueProducer, vcsSync ?? droppingQueue("vcs-backfill")),
+		Layer.succeed(VcsCiQueueProducer, vcsSync ?? droppingQueue("vcs-ci")),
 		// Repository secret scans run in Cloudflare's sandbox; self-host has no scanner to hand them to.
 		Layer.succeed(RepoScanQueueProducer, droppingQueue("repo-scans")),
 		Layer.succeed(PlanetScaleWebhookQueueProducer, droppingQueue("planetscale-webhooks")),

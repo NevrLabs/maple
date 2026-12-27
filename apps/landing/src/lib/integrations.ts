@@ -2,7 +2,7 @@
 // `docsHref`: change the guide and the page together, so the two never disagree.
 //
 // No `.astro` imports, so the hub, the `.md` twins and the tests can read this.
-import * as m from "../paraglide/messages.js"
+import * as m from "../i18n/messages.js"
 
 interface IntegrationStep {
 	title: string
@@ -65,7 +65,7 @@ export const integrations: Record<string, Integration> = {
 		steps: [
 			{
 				title: "Install dependencies",
-				code: `npm install @vercel/otel @opentelemetry/sdk-logs @opentelemetry/exporter-logs-otlp-proto`,
+				code: `npm install @vercel/otel @opentelemetry/sdk-logs@^0.223 @opentelemetry/exporter-logs-otlp-proto@^0.223`,
 				language: "bash",
 			},
 			{
@@ -987,7 +987,7 @@ pub fn init() -> Result<(SdkTracerProvider, SdkLoggerProvider), Box<dyn std::err
 				code: `// src/main.rs
 mod telemetry;
 
-use axum::{routing::get, Router};
+use axum::{extract::Request, routing::get, Router};
 use tower_http::trace::TraceLayer;
 
 #[tokio::main]
@@ -997,9 +997,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Router::new()
         .route("/api/orders", get(handle_orders))
         // Request spans default to DEBUG, below the INFO filter, so raise them
-        .layer(TraceLayer::new_for_http().make_span_with(
-            tower_http::trace::DefaultMakeSpan::new().level(tracing::Level::INFO),
-        ));
+        .layer(TraceLayer::new_for_http().make_span_with(|request: &Request| {
+            tracing::info_span!("request", method = %request.method(), path = request.uri().path())
+        }));
     let listener = tokio::net::TcpListener::bind("0.0.0.0:8080").await?;
     let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -1115,7 +1115,7 @@ cargo run --release`,
 		steps: [
 			{
 				title: "Install the packages",
-				code: `npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node`,
+				code: `npm install ai@^7.0.106 @ai-sdk/otel @opentelemetry/sdk-node@^0.223`,
 				language: "bash",
 			},
 			{
@@ -1364,7 +1364,7 @@ result = agent.invoke(
 				title: "Install the bridge",
 				code: `npm install @openai/agents \\
   @arizeai/openinference-instrumentation-openai-agents \\
-  @arizeai/openinference-core @opentelemetry/api @opentelemetry/sdk-node`,
+  @arizeai/openinference-core @opentelemetry/api@~1.9.1 @opentelemetry/sdk-node@^0.223`,
 				language: "bash",
 			},
 			{

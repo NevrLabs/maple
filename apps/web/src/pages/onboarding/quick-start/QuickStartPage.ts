@@ -649,6 +649,7 @@ export const QuickStartPage = QuickStartDef.make({
 				props: {
 					surface: "connect_step",
 					publicKey: keys._tag === "Ready" ? keys.publicKey : "",
+					isKeyPending: keys._tag === "Pending",
 					showsProgress: true,
 					isCompact: false,
 				},
@@ -660,6 +661,7 @@ export const QuickStartPage = QuickStartDef.make({
 				state.connectDeferred === true ? "connect" : "live",
 				// Someone who put the connect step off lands here: the setup can follow them by email.
 				state.connectDeferred === true ? setupEmail : null,
+				setupLinkOf(),
 			),
 			teamPreview: TeamPreview(h),
 			drawer: ConnectDrawerFrame(h, {

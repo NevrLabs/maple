@@ -43,6 +43,7 @@ import { SYSTEM_ERRORS_AGENT_NAME } from "@maple/domain/system-agents"
 import { currentTxid, readTxid } from "@maple/backend-platform/electric-txid"
 import { transitionRow } from "@maple/backend-platform/transition-row"
 import { ErrorActorsService } from "./ErrorActorsService"
+import { queueResolves } from "./error-issue-resolves"
 import { makeErrorDatabaseExecute } from "./error-persistence"
 import { issueFingerprintHashes } from "./issue-fingerprints"
 import { wakeIssueEscalationAfterCommit, writeIssueSeverity } from "./issue-severity"
@@ -606,6 +607,16 @@ const make: Effect.Effect<
 		return Effect.void
 	}
 
+	const movedMeanwhile = (issueId: ErrorIssueId, fromState: WorkflowState, toState: WorkflowState) =>
+		Effect.fail(
+			new ErrorIssueTransitionError({
+				message: `The issue moved out of '${fromState}' while this change to '${toState}' was in flight. Re-read it and retry.`,
+				issueId,
+				fromState,
+				toState,
+			}),
+		)
+
 	const applyTransitionInTx: ErrorIssueWorkflowServiceApi["applyTransitionInTx"] = (
 		db,
 		orgId,
@@ -703,22 +714,17 @@ const make: Effect.Effect<
 					),
 			).pipe(
 				Effect.catchTag("@maple/backend/TransitionConflictError", () =>
-					Effect.fail(
-						new ErrorIssueTransitionError({
-							message: `The issue moved out of '${fromState}' while this change to '${toState}' was in flight. Re-read it and retry.`,
-							issueId: row.id,
-							fromState,
-							toState,
-						}),
-					),
+					movedMeanwhile(row.id, fromState, toState),
 				),
 			)
 			if (toState === "done") {
-				yield* db.run(
+				const closed = yield* db.run(
 					PG.update(ErrorIncidents)
 						.set({ status: "resolved", resolvedAt: timestamp, updatedAt: timestamp })
-						.where(($) => [$.orgId.eq(orgId), $.issueId.eq(row.id), $.status.eq("open")]),
+						.where(($) => [$.orgId.eq(orgId), $.issueId.eq(row.id), $.status.eq("open")])
+						.returning(),
 				)
+				yield* queueResolves(db, orgId, row, closed, timestamp)
 				yield* db.run(
 					PG.update(ErrorIssueStates)
 						.set({ openIncidentId: null, updatedAt: timestamp })
@@ -734,7 +740,53 @@ const make: Effect.Effect<
 	)(function* (orgId, actorId, row, toState, opts = {}) {
 		const timestamp = opts.timestamp ?? (yield* Clock.currentTimeMillis)
 		const fromState = row.workflowState
-		if (fromState === toState) return row
+		if (fromState === toState) {
+			const snoozeUntil = opts.snoozeUntilMs
+			if (toState !== "wontfix" || snoozeUntil === undefined || snoozeUntil === row.snoozeUntil)
+				return row
+			// No move, but a new snooze: adding, extending or clearing one is the whole request.
+			const type = snoozeUntil === null ? "unsnooze" : "snooze"
+			const eventInsert = buildEventInsert(orgId, row.id, actorId ?? null, type, timestamp, {
+				payload: {
+					...opts.payload,
+					...(snoozeUntil === null ? undefined : { snoozeUntil }),
+					...(opts.note ? { note: opts.note } : undefined),
+				},
+			})
+			const isChanged = yield* dbExecute((db) =>
+				db.transaction(
+					Effect.gen(function* () {
+						const changed = yield* db.run(
+							PG.update(ErrorIssues)
+								.set({ snoozeUntil, updatedAt: timestamp })
+								.where(($) => [
+									$.orgId.eq(orgId),
+									$.id.eq(row.id),
+									$.workflowState.eq("wontfix"),
+								])
+								.returning("id"),
+						)
+						if (changed.length === 0) return false
+						yield* db.run(PG.insertInto(ErrorIssueEvents).values(eventInsert))
+						return true
+					}),
+				),
+			)
+			// No "retry": that would move an issue someone just reopened back to `wontfix`.
+			if (!isChanged)
+				return yield* new ErrorIssueTransitionError({
+					message:
+						"The issue left 'wontfix' before the new snooze was saved, so nothing changed. Re-read it before deciding.",
+					issueId: row.id,
+					fromState,
+					toState,
+				})
+			if (actorId) {
+				yield* recordEventAudit(orgId, row.id, actorId, type, {})
+				yield* actorsService.touchActor(orgId, actorId, timestamp)
+			}
+			return yield* requireIssue(orgId, row.id)
+		}
 		// One transaction, because a `done` that committed the issue but lost the
 		// incident resolution or its timeline event could never be repaired: a
 		// retry sees `fromState === toState` and returns before reaching them.
@@ -821,6 +873,11 @@ const make: Effect.Effect<
 		if (current.leaseHolderActorId !== null && current.leaseHolderActorId !== actorId) {
 			return yield* leaseConflict(issueId, current)
 		}
+		const target: WorkflowState =
+			opts?.transitionTo ?? (current.workflowState === "in_progress" ? "todo" : current.workflowState)
+		// Before the lease goes: a refused move must leave the holder holding it.
+		if (target !== current.workflowState)
+			yield* validateTransition(issueId, current.workflowState, target)
 		// Guard on the holder the check above saw: a claim committed in between wins.
 		const released = yield* dbExecute((db) =>
 			db.run(
@@ -847,8 +904,6 @@ const make: Effect.Effect<
 			payload: opts?.note ? { note: opts.note } : {},
 			timestamp,
 		})
-		const target: WorkflowState =
-			opts?.transitionTo ?? (current.workflowState === "in_progress" ? "todo" : current.workflowState)
 		let next = yield* requireIssue(orgId, issueId)
 		if (target !== next.workflowState) {
 			next = yield* applyTransition(orgId, actorId, next, target, {

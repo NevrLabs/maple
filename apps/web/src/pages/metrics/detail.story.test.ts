@@ -3,13 +3,14 @@
 import { Component } from "effect/ui"
 import { Story } from "effect/ui/testing"
 import * as Chart from "@maple/views/charts/chart"
+import { componentHtml } from "@maple/views/testing/render"
 import { toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Effect, Option, Result, Schema, type Scope } from "effect"
 import { assert, describe, expect, it } from "vitest"
 import { behindToastContent } from "../dashboards/model/kit/store"
 import type { MetricSearch } from "../../route/search"
 import { Navigate } from "../../app-requests"
-import { ExemplarArgs } from "../../queries/metric-detail"
+import { chartRead, ExemplarArgs } from "../../queries/metric-detail"
 
 import {
 	AddMetricWidget,
@@ -17,7 +18,7 @@ import {
 	DebounceMetricWhere,
 	MetricDetailMessage,
 } from "./detail-messages"
-import { metricDetailFixtureProps } from "./detail-fixtures"
+import { metricDetailFixtureProps, metricDetailFixtureLayer } from "./detail-fixtures"
 import { DETAIL_NAME, DISTRIBUTION, detailRow, HISTOGRAM_ROWS } from "./fixture-data"
 import { METRICS_NOW, METRICS_WINDOW } from "./fixtures"
 import { MetricDetailPageNoDeps } from "./MetricDetailPage"
@@ -153,14 +154,49 @@ it("metric page steps", async () => {
 					url: `/metrics/${DETAIL_NAME}?display=distribution`,
 					isReplace: true,
 				})
-				s.send(MetricDetailMessage.ClickedExemplar({ traceId: "trace-slow", spanId: "s1" }))
+				s.send(
+					MetricDetailMessage.ClickedExemplar({
+						traceId: "trace-slow",
+						spanId: "s1",
+						timestamp: "2026-10-01 11:59:00",
+					}),
+				)
 				assert.deepStrictEqual(navigated(s), {
-					url: "/traces/trace-slow?spanId=s1",
+					url: "/traces/trace-slow?spanId=s1&t=2026-10-01+11%3A59%3A00",
 					isReplace: false,
 				})
 			}),
 		),
 	).resolves.toBeUndefined()
+})
+
+describe("metric page with nothing to draw", () => {
+	it("the chart read never widens an empty window, compared or not", () => {
+		expect(chartRead(undefined)).toStrictEqual({ strategy: { enableEmptyRangeFallback: false } })
+		expect(chartRead({ mode: "previous_period", includePercentChange: false })).toStrictEqual({
+			strategy: { enableEmptyRangeFallback: false },
+			comparison: { mode: "previous_period", includePercentChange: false },
+		})
+	})
+
+	const drawn = (search: Search, rows: ReadonlyArray<ReturnType<typeof detailRow>>) =>
+		componentHtml(
+			MetricDetailPageNoDeps,
+			metricDetailFixtureProps("org_story", DETAIL_NAME, search),
+			metricDetailFixtureLayer({ catalog: () => Effect.succeed(rows) }),
+		)
+
+	it("a window with no datapoints offers a wider one while the range is short", async () => {
+		expect(await drawn({ timePreset: "1h" }, [])).toContain("Widen time range")
+		expect(await drawn({ timePreset: "7d" }, [])).not.toContain("Widen time range")
+	})
+
+	it("a where clause the chart cannot apply is said under the query row", async () => {
+		expect(await drawn({ where: 'http.route = "/api/users"' }, HISTOGRAM_ROWS)).toContain("http.route")
+		expect(await drawn({ where: 'attr.http.route = "/a"' }, HISTOGRAM_ROWS)).not.toContain(
+			'data-slot="alert"',
+		)
+	})
 })
 
 describe("metric page heatmap picks", () => {

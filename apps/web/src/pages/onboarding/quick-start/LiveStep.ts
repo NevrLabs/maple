@@ -69,7 +69,14 @@ const startCards = (findings: LiveFindings | null): ReadonlyArray<StartCard> => 
 		action: "See its traces",
 		href: hrefOf(
 			AppRoute.Traces({
-				search: findings?.slowest == null ? {} : { services: [findings.slowest.serviceName] },
+				search:
+					findings?.slowest == null
+						? {}
+						: {
+								services: [findings.slowest.serviceName],
+								rootOnly: false,
+								timePreset: "24h",
+							},
 			}),
 		),
 	},
@@ -81,7 +88,11 @@ const startCards = (findings: LiveFindings | null): ReadonlyArray<StartCard> => 
 				? "Exceptions are grouped into issues as soon as one is thrown."
 				: `${findings.mostErrors.serviceName} fails ${percent(findings.mostErrors.errorRate)} of requests.`,
 		action: "Triage issues",
-		href: hrefOf(AppRoute.Errors({ search: {} })),
+		href: hrefOf(
+			AppRoute.Errors({
+				search: findings?.mostErrors == null ? {} : { service: findings.mostErrors.serviceName },
+			}),
+		),
 	},
 ]
 

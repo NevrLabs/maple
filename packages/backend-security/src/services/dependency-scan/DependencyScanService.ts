@@ -42,6 +42,7 @@ import {
 	findingKey,
 	latestCompletedPerCommit,
 	latestScanPerCommit,
+	withoutLostMatches,
 	needsScan,
 	productionByFinding,
 	type RunningService,
@@ -52,7 +53,7 @@ import {
 // The Dependencies tab's reads and writes: repositories with their latest scan, findings with
 // their repository named, triage, and "scan now", which goes through the VCS sync queue.
 
-/** Findings returned per read; the table sorts worst first, so the cut drops the least severe. */
+/** Findings returned per read: open ones first, each worst first, so the cut drops settled ones. */
 export const FINDINGS_LIMIT = 500
 /** Findings read before ranking, so a deployed older finding is not cut before its traffic counts. */
 const FINDINGS_CANDIDATES = 2000
@@ -187,6 +188,8 @@ export interface DependencyScanServiceApi {
 		query: {
 			readonly status?: DependencyFindingStatus | undefined
 			readonly repositoryId?: VcsRepositoryId | undefined
+			/** Only this advisory's findings, by its id or an alias. */
+			readonly advisoryId?: string | undefined
 		},
 	) => Effect.Effect<DependencyFindingsResponse, DependencyScanPersistenceError>
 	readonly updateFinding: (
@@ -265,7 +268,16 @@ export interface DependencyScanReaderApi {
 		},
 		DependencyScanPersistenceError
 	>
-	readonly listFindings: DependencyScanServiceApi["listFindings"]
+	/**
+	 * The findings, plus the services whose running commit has no completed scan. Both come from one
+	 * read of production, so a service is never missing from the findings and absent here too.
+	 */
+	readonly listFindings: (
+		...args: Parameters<DependencyScanServiceApi["listFindings"]>
+	) => Effect.Effect<
+		DependencyFindingsResponse & { readonly unscannedServices: ReadonlyArray<DependencyRunningService> },
+		DependencyScanPersistenceError
+	>
 	/**
 	 * One finding by id with the services running it, past the list's cap; None when its repository is
 	 * gone. `productionKnown` is false when telemetry could not be read, so no services means unknown.
@@ -404,19 +416,19 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 					repositoryIds: Arr.map(running, (service) => service.repositoryId),
 					commitShas: Arr.map(running, (service) => service.commitSha),
 				})
-				const completed = latestCompletedPerCommit(scans)
 				const matches = yield* store.matchesOfScans({
 					orgId: tenant.orgId,
-					scanIds: Arr.map([...completed.values()], (scan) => scan.id),
+					scanIds: Arr.map([...latestCompletedPerCommit(scans).values()], (scan) => scan.id),
 				})
+				const kept = withoutLostMatches(scans, matches)
 				const production: Production = {
 					available: true,
 					running,
 					runningServices: distinctServices(rows),
 					complete: rows.length < CH.RUNNING_COMMITS_CAP,
-					latest: latestScanPerCommit(scans),
+					latest: latestScanPerCommit(kept),
 					matches,
-					completed,
+					completed: latestCompletedPerCommit(kept),
 				}
 				yield* Effect.annotateCurrentSpan({
 					"maple.depscan.running_services": production.runningServices,
@@ -480,7 +492,7 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 				return { repositories, productionScans: productionScanJobs(connected, production, now) }
 			})
 
-			const listFindings: DependencyScanServiceApi["listFindings"] = Effect.fn(
+			const listFindings: DependencyScanReaderApi["listFindings"] = Effect.fn(
 				"DependencyScanReader.listFindings",
 			)(function* (tenant, query) {
 				const orgId = tenant.orgId
@@ -496,6 +508,7 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 						status: query.status,
 						repositoryId: query.repositoryId,
 						repositoryIds: [...names.keys()],
+						advisoryId: query.advisoryId,
 					})
 					.pipe(Effect.mapError(persistence("Could not list findings")))
 				const production = yield* productionOrNone(tenant, connected)
@@ -510,7 +523,13 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 					return { row, order, services, score: riskScore(row, spans) }
 				})
 					.sort((a, b) =>
-						b.score !== a.score ? Num.subtract(b.score, a.score) : Num.subtract(a.order, b.order),
+						(a.row.status === "open") !== (b.row.status === "open")
+							? a.row.status === "open"
+								? -1
+								: 1
+							: b.score !== a.score
+								? Num.subtract(b.score, a.score)
+								: Num.subtract(a.order, b.order),
 					)
 					.slice(0, FINDINGS_LIMIT)
 				yield* Effect.annotateCurrentSpan({
@@ -534,6 +553,16 @@ export class DependencyScanReader extends Context.Service<DependencyScanReader, 
 						runningServices: production.runningServices,
 						linkedServices: distinctServices(production.running),
 					},
+					unscannedServices: Arr.map(
+						Arr.filter(
+							production.running,
+							(service) =>
+								(query.repositoryId === undefined ||
+									service.repositoryId === query.repositoryId) &&
+								scanAt(production.completed, service) === undefined,
+						),
+						toRunningService,
+					),
 				}
 			})
 

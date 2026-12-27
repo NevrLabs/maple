@@ -29,6 +29,7 @@ import { DB_ICON } from "@maple/views/service-map/map/node-card"
 import * as ServiceMap from "@maple/views/service-map/map/service-map"
 import { Number as Num, Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
+import type { TimeSearch } from "../../kit/time-controls"
 import type { BranchStats, DbSummary } from "./data"
 import type { DbChartsInputs } from "./DbCharts"
 import { FailureAlert, HyperdriveSection, PlanetscaleSection, QueryActivity, TopQueries } from "./DbSections"
@@ -45,6 +46,8 @@ export type DatabasePanelInputs = Readonly<{
 	planetscale: PlanetScaleNodeMetrics | undefined
 	rows: ScopedRows
 	durationSeconds: number
+	serviceHref: (serviceName: string) => string
+	window: TimeSearch
 }>
 
 /** What the panel reads besides its node: the map, the node's reads and the two plots. */
@@ -206,7 +209,9 @@ export const DatabasePanel = <M>(h: Html.H<M>, state: DatabasePanelState<M>, inp
 		ScrollArea(h, { idPrefix: "service-map-db-scroll", className: "flex-1 min-h-0" }).children(
 			h.div.class("p-4 space-y-5").children(
 				metricsGrid(h, metrics),
-				hyperdrive !== undefined && hyperdrive.length > 0 ? [HyperdriveSection(h, hyperdrive)] : [],
+				hyperdrive !== undefined && hyperdrive.length > 0
+					? [HyperdriveSection(h, hyperdrive, inputs.window)]
+					: [],
 				inputs.planetscale === undefined
 					? []
 					: [PlanetscaleSection(h, state.branchStats, inputs.planetscale)],
@@ -235,6 +240,7 @@ export const DatabasePanel = <M>(h: Html.H<M>, state: DatabasePanelState<M>, inp
 									Arr.map(metrics.callers, (caller) =>
 										EdgeRow(h, {
 											service: caller.sourceService,
+											href: inputs.serviceHref(caller.sourceService),
 											edge: caller,
 											durationSeconds: inputs.durationSeconds,
 											unit: "calls/s",

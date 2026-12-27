@@ -1,7 +1,11 @@
-import { encodeJson } from "@maple/views/data/request-key"
-import { Base64Url } from "effect/encoding"
 import type { DashboardDocument } from "@maple/domain/http"
 import { dataSourceRawSql, isQueryDataSource } from "@maple/widgets/dashboard"
+import {
+	interpolateDisplayText,
+	interpolateWidgetParams,
+	type VariableValues,
+} from "@maple/query-client/dashboard-variables"
+import { encodeChartParam } from "../../../alerts/model/shared/chart-param"
 import type { AlertsCreateSearch } from "../../../../route/search"
 import { Option } from "effect"
 
@@ -11,30 +15,24 @@ type Widget = DashboardDocument["widgets"][number]
 export const isAlertable = (widget: Widget): boolean =>
 	isQueryDataSource(widget.dataSource) || dataSourceRawSql(widget.dataSource) !== null
 
-// Unpadded UTF-8 base64url.
-const toBase64Url = (input: string): string => Base64Url.encode(input)
-
-/** Keeps the encoded param well under practical URL limits. */
-const MAX_ENCODED_LENGTH = 12_000
-
-const encodeAlertChart = (dashboardId: string, widget: Widget): string | undefined => {
-	const encoded = toBase64Url(
-		encodeJson({
-			dashboardId,
-			widget: {
-				id: widget.id,
-				visualization: widget.visualization,
-				dataSource: widget.dataSource,
-				display: { title: widget.display.title },
-			},
-		}),
-	)
-	return encoded.length > MAX_ENCODED_LENGTH ? undefined : encoded
-}
-
-/** "Create alert": the live widget snapshot rides in `chart`. */
-export const createAlertSearch = (dashboardId: string, widget: Widget): typeof AlertsCreateSearch.Type => {
-	const chart = encodeAlertChart(dashboardId, widget)
+/** "Create alert": the live widget snapshot rides in `chart`, reading and named with the variable values it draws with. */
+export const createAlertSearch = (
+	dashboardId: string,
+	widget: Widget,
+	variables: VariableValues,
+): typeof AlertsCreateSearch.Type => {
+	const chart = encodeChartParam(dashboardId, {
+		id: widget.id,
+		visualization: widget.visualization,
+		dataSource: interpolateWidgetParams({ ...widget.dataSource }, variables),
+		display: {
+			title: Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(widget.display.title), (title) =>
+					interpolateDisplayText(title, variables),
+				),
+			),
+		},
+	})
 	return {
 		dashboardId,
 		widgetId: widget.id,

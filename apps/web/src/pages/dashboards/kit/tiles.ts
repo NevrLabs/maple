@@ -2,6 +2,7 @@
 import type { DashboardDocument } from "@maple/domain/http"
 import { EMPTY_VALUE, formatValueByUnit } from "@maple/ui/lib/format"
 import { shortId } from "@maple/ui/lib/ids"
+import { toEpochMs } from "@maple/ui/lib/time-format"
 import { cn } from "@maple/ui/lib/utils"
 import { dataSourceTransform, type SharedWidgetDisplayV3 } from "@maple/widgets/dashboard"
 import { Number as Num, Formatter, Array as Arr, Record as Rec, String as Str, Option } from "effect"
@@ -35,6 +36,7 @@ import {
 	TruncatedTableCell,
 } from "@maple/views/kit/Table"
 import { TextLink } from "@maple/views/kit/TextLink"
+import { Timestamp } from "@maple/views/kit/Timestamp"
 import { TruncatedText } from "@maple/views/kit/TruncatedText"
 import { Typography } from "@maple/views/kit/Typography"
 
@@ -64,6 +66,8 @@ export type TileContext<M> = Readonly<{
 	chartRuntime: ChartRuntime
 	nowMs: number | null
 	timeZone: string
+	/** The window the rows were read over: a link out of one opens on it. */
+	readWindow?: Readonly<{ startTime: string; endTime: string }> | undefined
 	tableSort: TableSort
 	onChart: (message: Chart.Message) => M
 	onSort: (field: string, isText: boolean) => M
@@ -190,6 +194,32 @@ const cellStyle = (
 // The outer cells take the tile header's inset, so the first column starts under the title.
 const TILE_TABLE = "[&_:is(th,td):first-child]:ps-3 [&_:is(th,td):last-child]:pe-3"
 
+/**
+ * A grouped table is saved with one `value` column, but two queries answer with a column each, named
+ * after them. Those take its place, unitless: the saved unit is the first query's.
+ */
+export const tableColumnsOf = (widget: Widget, rows: ReadonlyArray<Row>): ReadonlyArray<Column> => {
+	// A group only one query answered lacks the other's key, so every row is asked.
+	const keys = Arr.dedupe(Arr.flatMap(rows, (row) => Rec.keys(row)))
+	if ((widget.display.columns ?? []).length === 0)
+		return Arr.map(keys, (key): Column => ({ field: key, header: key }))
+	const columns = columnsOf(widget, rows, () => true)
+	if (keys.length === 0 || keys.includes("value")) return columns
+	// The hidden ones count as named, or their data would come back as a column.
+	const named = [
+		...Arr.map(columns, (column) => column.field),
+		...Arr.map(widget.display.columns ?? [], (column) => column.field),
+	]
+	return Arr.flatMap(columns, (column) =>
+		column.field === "value"
+			? Arr.map(
+					Arr.filter(keys, (key) => !named.includes(key)),
+					(key): Column => ({ field: key, header: key, align: column.align }),
+				)
+			: [column],
+	)
+}
+
 /** Sortable headers, unit-formatted cells, progressive column reveal. */
 const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 	const options = frame(ctx, widget, {
@@ -201,7 +231,7 @@ const tableTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 	const truncated = rowLimit !== undefined && rows.length >= rowLimit
 	return widgetFrame(h, { ...options, footer: truncated ? `Top ${rowLimit} rows` : undefined }, () => {
 		if (rows.length === 0) return [widgetEmptyState(h)]
-		const columns = columnsOf(widget, rows, () => true)
+		const columns = tableColumnsOf(widget, rows)
 		const sort = ctx.tableSort
 		const textFields = Arr.filter(Rec.keys(rows[0] ?? {}), (field) => !isNumericCell(rows[0]?.[field]))
 		const sorted = sortRowsByField(rows, sort)
@@ -299,8 +329,26 @@ export const listCellText = (value: unknown, unit?: string): string =>
 			)
 		: formatCell(value, unit)
 
-const listCell = <M>(h: Html.H<M>, column: Column, index: number, row: Row) => {
+/** A row's own time as an instant; the warehouse sends it as UTC text without a zone. */
+const rowTimeOf = (column: Column, value: unknown): Option.Option<number> =>
+	(column.field === "timestamp" || column.field === "startTime") && typeof value === "string"
+		? Option.liftPredicate((epochMs: number) => Number.isFinite(epochMs))(toEpochMs(value))
+		: Option.none()
+
+const listCell = <M>(h: Html.H<M>, ctx: TileContext<M>, column: Column, index: number, row: Row) => {
 	const value = resolveFieldPath(row, column.field)
+	const time = rowTimeOf(column, value)
+	if (Option.isSome(time))
+		return TableCell(h, cn("text-xs whitespace-nowrap", columnVisibilityClass(index)))
+			.attr("style", styleText(cellStyle(column)))
+			.children(
+				Timestamp(h, {
+					value: time.value,
+					timeZone: ctx.timeZone,
+					nowMs: ctx.nowMs ?? time.value,
+					withMilliseconds: true,
+				}),
+			)
 	const display = listCellText(value, column.unit)
 	const className = cn("text-xs", columnVisibilityClass(index))
 	const content: View.Content<M> | string =
@@ -321,7 +369,11 @@ const listCell = <M>(h: Html.H<M>, column: Column, index: number, row: Row) => {
 				})()
 			: column.field === "spanName" && typeof value === "string" && value !== ""
 				? TextLink(h, {
-						href: hrefOf(AppRoute.Traces({ search: { spanNames: [value] } })),
+						href: hrefOf(
+							AppRoute.Traces({
+								search: { spanNames: [value], rootOnly: false, ...ctx.readWindow },
+							}),
+						),
 						tone: "inherit",
 						className: "inline",
 					})
@@ -371,7 +423,7 @@ const listTile = <M>(h: Html.H<M>, ctx: TileContext<M>, widget: Widget) => {
 				TableBody(h).children(
 					Arr.map(rows, (row) =>
 						TableRow(h).children(
-							Arr.map(columns, (column, index) => listCell(h, column, index, row)),
+							Arr.map(columns, (column, index) => listCell(h, ctx, column, index, row)),
 						),
 					),
 				),

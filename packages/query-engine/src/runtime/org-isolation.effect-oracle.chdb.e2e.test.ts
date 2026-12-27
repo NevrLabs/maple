@@ -755,8 +755,9 @@ const isolation = Oracle.law({
 				},
 			},
 		],
-		// 20 arms drawn uniformly: at 60 runs about 3 random seeds in 5 miss one; at 200, under 1 in 1,000.
-		runs: 200,
+		// 20 arms, not drawn uniformly (int draws lean to the range's edges), the rarest in about 3% of
+		// histories. About 1 seed in 700 misses one at 250 runs; the random seed then draws extra rounds.
+		runs: 250,
 		states: [...ARMS, "non-empty answer", "other orgs' rows"],
 	},
 	resolve: (h: History): Plan => ({ history: relevant(h), request: requestOf(h) }),
@@ -793,7 +794,7 @@ const isolation = Oracle.law({
 		{
 			// The same table read in several branches: one branch losing its filter must still fail.
 			name: "one of two reads of a table without the tenant filter",
-			history: "services:facets over twin rows",
+			history: "errors:facets over twin rows",
 			label: "tenant filter",
 			corrupt: (observed) => ({
 				...observed,
@@ -833,7 +834,8 @@ const admitOtherOrgs: Rewrite = (sql, tenantOrg, otherOrgs) =>
 
 describe.skipIf(!chdbEnabled)("org isolation on chDB", () => {
 	layer(storesLayer, { timeout: 120_000 })("two chDB stores", (it) => {
-		Oracle.testIn(it, isolation, { timeout: 120_000 })
+		// A seed takes up to 79 s in CI, and about twice that when it draws every extra round.
+		Oracle.testIn(it, isolation, { timeout: 240_000 })
 
 		it.effect(
 			"planted: a compile that also admits the other orgs is caught on every arm",

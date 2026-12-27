@@ -21,6 +21,7 @@ import { V2SourceMap } from "@maple/domain/http/v2"
 import { fleetDeployment } from "../../lab/deployments-fixture"
 
 import { Navigate } from "../../app-requests"
+import { AppRoute, hrefOf } from "../../route"
 import { TimeRangePicker, TimeRangePickerProps } from "../../kit/TimeRangePicker"
 import type {
 	Endpoint,
@@ -298,6 +299,52 @@ describe("service detail Overview", () => {
 			}),
 		)
 
+		// the issue list stops at five, so a full one can only say how many there are at least
+		await ok(
+			Effect.gen(function* () {
+				const withIssues = (count: number) => ({
+					...OVERVIEW_ANSWERED,
+					issues: Arr.makeBy(count, (i) => ({ ...ISSUE_NEW, id: `iss_${i}` })),
+					deploys: deploys([deploy("v2.0.0", 60, 0.05), deploy("v1.9.0", 300)]),
+				})
+				const partial = Locator.text("At least 5 open issues first seen since.", { exact: false })
+				const exact = Locator.text("before it. 4 open issues first seen since.", { exact: false })
+				;(yield* drawn({}, withIssues(5))).expect(partial).toExist()
+				;(yield* drawn({}, withIssues(4))).expect(exact).toExist()
+			}),
+		)
+
+		// the drawer lists eight operations, says how many it left out, and links each to its traces
+		await ok(
+			Effect.gen(function* () {
+				const moved = Arr.makeBy(11, (i) => ({ ...operation(`GET /op-${i}`, 0.01), spanCount: 100 }))
+				const s = yield* drawn(
+					{ deploy: "v2.0.0", deployEnv: "production" },
+					{
+						...OVERVIEW_ANSWERED,
+						deploys: deploys([deploy("v2.0.0", 60, 0.05)]),
+						deployBefore: moved,
+						deployAfter: moved,
+						shipped: deploys([]),
+					},
+				)
+				s.expect(Locator.text("3 more not shown")).toExist()
+				const href = hrefOf(
+					AppRoute.Traces({
+						search: {
+							services: ["payment-svc"],
+							spanNames: ["GET /op-0"],
+							rootOnly: false,
+							deploymentEnvs: ["production"],
+							startTime: "2026-10-01 11:00:00",
+							endTime: "2026-10-01 11:30:00",
+						},
+					}),
+				)
+				s.expect(Locator.attr("href", href)).toExist()
+			}),
+		)
+
 		// a fresh deploy too quiet to compare says so, not "no change"
 		await ok(
 			Effect.gen(function* () {
@@ -404,7 +451,7 @@ describe("service detail Overview", () => {
 						HtmlLocator.role("link", { name: /payment-svc/ }),
 						Locator.attr(
 							"href",
-							"/infra/gcp/cloudRun/payment-svc?project=acme-prod&region=europe-west1",
+							"/infra/gcp/cloudRun/payment-svc?project=acme-prod&region=europe-west1&timePreset=12h",
 						),
 					),
 				).toExist()
@@ -430,6 +477,17 @@ describe("service detail tabs", () => {
 				).toExist()
 			}),
 		))
+
+	it("the Operations tab says when it lists only the busiest", async () => {
+		const note = Locator.text("the 25 busiest operations at most", { exact: false })
+		const named = (count: number) => Arr.makeBy(count, (i) => operation(`GET /${i}`, 0))
+		await ok(
+			Effect.gen(function* () {
+				;(yield* drawn({ tab: "operations" }, { operations: named(24) })).expect(note).toBeAbsent()
+				;(yield* drawn({ tab: "operations" }, { operations: named(25) })).expect(note).toExist()
+			}),
+		)
+	})
 
 	it("the Operations tab drills down when pressing Enter or Space on a focused row", async () => {
 		for (const key of ["Enter", " "] as const) {
@@ -487,6 +545,10 @@ describe("service detail tabs", () => {
 				assert.include(asked?.url, '/traces?services=["payment-svc"]')
 				assert.include(asked?.url, "db.system.name")
 				assert.include(asked?.url, "postgresql")
+				assert.include(
+					Str.replaceAll("+", " ")(asked?.url ?? ""),
+					'(db.namespace = "orders" OR server.address = "orders")',
+				)
 			}),
 		)
 
@@ -621,6 +683,44 @@ describe("the API tab's endpoint drawer", () => {
 			}),
 		))
 
+	it("an API tab whose responses carried no status does not call them all below 400", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn(
+					{ tab: "api" },
+					{ endpoints: [endpoint("/health")], statusBreakdown: [] },
+				)
+				s.expect(Locator.text("No status codes recorded in this window")).toExist()
+				s.expect(Locator.text("Every response in this window was below 400")).toBeAbsent()
+			}),
+		))
+
+	it("a status code links to the service's spans that answered with it", () =>
+		ok(
+			Effect.gen(function* () {
+				const s = yield* drawn(
+					{ tab: "api", environments: ["production"] },
+					{
+						endpoints: [endpoint("/health")],
+						statusBreakdown: [
+							{
+								spanName: "GET /health",
+								httpStatusCode: "503",
+								errorType: "",
+								spanCount: 4,
+								estimatedSpanCount: 4,
+							},
+						],
+					},
+				)
+				const link = Locator.attr("title", "Open the traces that answered 503")
+				s.expect(link).toHaveAttribute(
+					"href",
+					"/traces?services=%5B%22payment-svc%22%5D&httpStatusCodes=%5B%22503%22%5D&deploymentEnvs=%5B%22production%22%5D&rootOnly=false&whereClause=span.kind+%3D+%22Server%22&attributeFilters=%5B%7B%22key%22%3A%22span.kind%22%2C%22value%22%3A%22Server%22%7D%5D",
+				)
+			}),
+		))
+
 	it("status codes that are loading or failed do not read as none recorded", () =>
 		ok(
 			Effect.gen(function* () {
@@ -747,6 +847,18 @@ describe("service detail, Source maps card", () => {
 			},
 			{ serviceName: "web" },
 		)
+
+	it("a full page of unused maps does not claim the older ones were never used", async () => {
+		await ok(
+			Effect.gen(function* () {
+				const maps = [sourceMap(RELEASE, 1), sourceMap(RELEASE, 2)]
+				;(yield* withMaps(maps, undefined, true))
+					.expect(Locator.text("Not by the newest 2 files"))
+					.toExist()
+				;(yield* withMaps(maps)).expect(Locator.text("Not yet")).toExist()
+			}),
+		)
+	})
 
 	it("without a resolved commit the card shows no repository link", () =>
 		ok(

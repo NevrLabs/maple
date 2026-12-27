@@ -24,7 +24,7 @@ import {
 	type ColumnAccessor,
 } from "@maple-dev/effect-orm/clickhouse"
 import { httpDisplaySpanName } from "../../traces-shared"
-import { CHNumber } from "../schema"
+import { CHNumber, CHNumberOrZero } from "../schema"
 import { DateTimeUtcFromWarehouse } from "../../datetime"
 import * as Datasources from "@maple/domain/tinybird/datasources"
 import { orgIdParam } from "../tables"
@@ -60,6 +60,7 @@ export interface ServiceOperationsSummaryOutput {
 /**
  * UInt64 columns (`count`, `countIf`) arrive as JSON strings from BYO
  * ClickHouse; {@link CHNumber} coerces them centrally via `decodeRows`.
+ * `avg` and `quantile` are nullable columns, read as 0 like the rollup query's.
  */
 export const serviceOperationsSummaryRowSchema = Schema.Struct({
 	spanName: Schema.String,
@@ -68,10 +69,10 @@ export const serviceOperationsSummaryRowSchema = Schema.Struct({
 	errorCount: CHNumber,
 	estimatedErrorCount: CHNumber,
 	errorRate: CHNumber,
-	avgDurationMs: CHNumber,
-	p50DurationMs: CHNumber,
-	p95DurationMs: CHNumber,
-	p99DurationMs: CHNumber,
+	avgDurationMs: CHNumberOrZero,
+	p50DurationMs: CHNumberOrZero,
+	p95DurationMs: CHNumberOrZero,
+	p99DurationMs: CHNumberOrZero,
 })
 
 export const displaySpanName = ($: ColumnAccessor<typeof Datasources.traces.columns>) =>
@@ -440,7 +441,8 @@ export function routeUsageQuery(opts: RouteUsageOpts) {
 			bServiceName: $.ServiceName,
 			bSpanName: displaySpanName($),
 			bSpanCount: CH.count(),
-			bErrorCount: CH.countIf($.StatusCode.eq("Error")),
+			bEstimatedSpanCount: CH.sum($.SampleRate),
+			bEstimatedErrorCount: CH.sumIf($.SampleRate, $.StatusCode.eq("Error")),
 			bDurationQuantiles: CH.rawExpr(RAW_DURATION_STATE, DURATION_STATE),
 			bFirst: CH.min_(CH.toStartOfMinute(CH.toDateTime($.Timestamp))),
 			bLast: CH.max_(CH.toStartOfMinute(CH.toDateTime($.Timestamp))),
@@ -461,7 +463,8 @@ export function routeUsageQuery(opts: RouteUsageOpts) {
 			bServiceName: $.ServiceName,
 			bSpanName: $.SpanName,
 			bSpanCount: CH.sum($.SpanCount),
-			bErrorCount: CH.sum($.ErrorCount),
+			bEstimatedSpanCount: CH.sum($.EstimatedSpanCount),
+			bEstimatedErrorCount: CH.sum($.EstimatedErrorCount),
 			bDurationQuantiles: CH.rawExpr(ROLLUP_DURATION_STATE, DURATION_STATE),
 			bFirst: CH.min_($.Minute),
 			bLast: CH.max_($.Minute),
@@ -482,7 +485,8 @@ export function routeUsageQuery(opts: RouteUsageOpts) {
 			bServiceName: $.ServiceName,
 			bSpanName: $.SpanName,
 			bSpanCount: CH.sum($.SpanCount),
-			bErrorCount: CH.sum($.ErrorCount),
+			bEstimatedSpanCount: CH.sum($.EstimatedSpanCount),
+			bEstimatedErrorCount: CH.sum($.EstimatedErrorCount),
 			bDurationQuantiles: CH.rawExpr(ROLLUP_DURATION_STATE, DURATION_STATE),
 			bFirst: CH.min_($.Hour),
 			bLast: CH.max_($.Hour),
@@ -502,8 +506,9 @@ export function routeUsageQuery(opts: RouteUsageOpts) {
 		.select(($) => ({
 			serviceName: $.bServiceName,
 			spanName: $.bSpanName,
-			spanCount: CH.sum($.bSpanCount),
-			errorCount: CH.sum($.bErrorCount),
+			// Requests, not stored spans: the gateway keeps every error and samples the rest.
+			spanCount: CH.round_(CH.sum($.bEstimatedSpanCount)),
+			errorCount: CH.round_(CH.sum($.bEstimatedErrorCount)),
 			p95DurationMs: mergedDurationQuantile(2),
 			firstSeen: CH.min_($.bFirst),
 			lastSeen: CH.max_($.bLast),

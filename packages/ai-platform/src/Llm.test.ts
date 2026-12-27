@@ -27,11 +27,15 @@ import { PR_REVIEW_MODELS } from "@maple/domain/http"
 
 import {
 	DEFAULT_DECISION_MODEL,
+	DEFAULT_HUNTED_REVIEW_MODEL,
+	DEFAULT_REVIEW_HUNT_MODEL,
 	layerDecisionModel,
 	layerLlm,
 	loadLlmSettings,
+	resolveReviewHuntModel,
 	resolveReviewModel,
 	resolveSecurityAuditModel,
+	securityAuditModelIds,
 	resolveSecurityAuditDiscoveryFallback,
 	DEFAULT_AUDIT_MODELS,
 	DEFAULT_ANTHROPIC_MODEL,
@@ -605,6 +609,15 @@ describe("resolveSecurityAuditModel", () => {
 			resolveSecurityAuditModel(env, "discovery", undefined, "anthropic/claude-haiku-5.5").name,
 		).toBe("anthropic/claude-haiku-5.5")
 	})
+
+	it("keeps a saved Claude Sonnet 5.5 pick in its own stage, as 5.6", () => {
+		expect(
+			securityAuditModelIds(openRouterEnv, {
+				discovery: "anthropic/claude-sonnet-5.5",
+				validation: "anthropic/claude-haiku-5.5",
+			}),
+		).toEqual({ discovery: "anthropic/claude-sonnet-5.6", validation: "anthropic/claude-haiku-5.5" })
+	})
 })
 
 describe("resolveSecurityAuditDiscoveryFallback", () => {
@@ -617,6 +630,24 @@ describe("resolveSecurityAuditDiscoveryFallback", () => {
 		})
 		expect(fallback?.name).toBe(DEFAULT_AUDIT_MODELS.eu.discovery)
 	})
+})
+
+it("a hunted review runs on two models of its own, under the same overrides", () => {
+	const hunter = Option.getOrThrow(resolveReviewHuntModel(openRouterEnv))
+	expect.soft(hunter.name).toBe(DEFAULT_REVIEW_HUNT_MODEL)
+	// Not the unknown-model default, which would cut a long report short.
+	expect.soft(hunter.limits.output).toBeGreaterThan(8_000)
+	expect
+		.soft(Option.isNone(resolveReviewHuntModel({ ...openRouterEnv, MAPLE_LLM_PROVIDER: "workers-ai" })))
+		.toBe(true)
+
+	const eu = { ...openRouterEnv, MAPLE_REGION: "eu" }
+	expect
+		.soft(resolveReviewModel(eu, undefined, Option.none(), true, true).name)
+		.toBe(DEFAULT_HUNTED_REVIEW_MODEL)
+	expect
+		.soft(resolveReviewModel(eu, undefined, Option.some("openai/gpt-6.1-sol"), true, true).name)
+		.toBe("openai/gpt-6.1-sol")
 })
 
 it("resolveReviewModel", () => {

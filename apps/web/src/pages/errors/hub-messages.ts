@@ -1,5 +1,10 @@
 /** The errors hub's messages, and the Commands that answer with them. */
-import { ErrorIssueId, WorkflowState } from "@maple/domain/http"
+import {
+	ErrorIssueId,
+	EscalationPolicyEvaluationRequest,
+	IssueSeverity,
+	WorkflowState,
+} from "@maple/domain/http"
 import { writeClipboard } from "@maple/ui/lib/clipboard"
 import { Command, UiSchema } from "effect/ui"
 import { RELOAD_SPIN, SEARCH_DEBOUNCE } from "@maple/views/data/timing.helpers"
@@ -7,6 +12,7 @@ import { ContextMenuEvents } from "@maple/views/kit/ContextMenu"
 import { FilterSectionsMessage } from "@maple/views/kit/filters/FilterSections"
 import { Effect, Schema } from "effect"
 import { MapleInternalApiClient } from "../../platform/api-clients"
+import { ErrorIssueInvestigationsTag } from "../../queries/error-issue"
 import { ErrorIssuesTag, ListErrorIssuesPage } from "../../queries/errors"
 import { HubWrite, runHubWrite, WriteOutcome } from "./hub-writes"
 
@@ -57,6 +63,20 @@ export const HubMessage = UiSchema.TaggedEnum({
 		outcome: WriteOutcome,
 	},
 	CompletedCopy: { label: Schema.String, isOk: Schema.Boolean },
+	/** Who a severity change notifies; `null` when that could not be read. */
+	EvaluatedEscalation: {
+		severity: IssueSeverity,
+		ids: Schema.Array(Schema.String),
+		isBulk: Schema.Boolean,
+		preview: Schema.NullOr(
+			Schema.Struct({
+				outcome: Schema.Literals(["route", "skip"]),
+				destinationIds: Schema.Array(Schema.String),
+			}),
+		),
+	},
+	ClosedSeverityConfirm: {},
+	ClickedConfirmSeverity: {},
 	CompletedOpenInNewTab: {},
 	GotFilterSectionsMessage: { message: FilterSectionsMessage },
 	/** The sections' open states remembered from other pages, read on entry. */
@@ -83,9 +103,37 @@ export const CompleteErrorsReloadSpin = Command.make(
 
 /** A write that took (or a conflict that says the rows are stale): every issue read again. */
 export class RefreshErrorIssues extends Command.Service<RefreshErrorIssues>()("errors/RefreshIssues", {
-	invalidates: () => [ErrorIssuesTag],
+	invalidates: () => [ErrorIssuesTag, ErrorIssueInvestigationsTag],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+/** Asks who a severity change notifies, before it is written. */
+export class EvaluateHubEscalation extends Command.Service<EvaluateHubEscalation>()(
+	"errors/EvaluateEscalation",
+	{
+		args: { severity: IssueSeverity, ids: Schema.Array(Schema.String), isBulk: Schema.Boolean },
+		success: HubMessage,
+	},
+) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			MapleInternalApiClient,
+			(client) => (picked) =>
+				Effect.match(
+					client.errors.evaluateEscalationPolicy({
+						payload: new EscalationPolicyEvaluationRequest({
+							severity: picked.severity,
+							source: "manual",
+						}),
+					}),
+					{
+						onSuccess: (preview) => HubMessage.EvaluatedEscalation({ ...picked, preview }),
+						onFailure: () => HubMessage.EvaluatedEscalation({ ...picked, preview: null }),
+					},
+				),
+		),
+	)
 }
 
 /** One row's write, or the bulk bar's over the selection; each issue's outcome kept. */

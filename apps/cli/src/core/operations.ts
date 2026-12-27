@@ -47,7 +47,6 @@ import {
 	topOperations as obsTopOperations,
 	metricExemplars as obsMetricExemplars,
 	spanFidelity,
-	type MineLogPatternsOutput,
 	type SearchLogsOutput,
 	type SearchTracesOutput,
 	type ServiceEdge,
@@ -335,9 +334,9 @@ export const searchTraces = (p: {
 				limit: p.limit,
 				offset: p.offset,
 			}).pipe(withEnvironment(p.environment)),
-			// `/v2/traces/search` matches root spans on an exact name and pages by
-			// cursor. The MCP tool searches spans by substring, takes a numeric
-			// offset, and accepts an attribute filter, but filters no environment.
+			// `/v2/traces/search` matches root spans on an exact name. The MCP tool searches
+			// spans by substring and accepts an attribute filter, but also matches non-root
+			// entry spans, so an offset alone stays on v2: every page then lists the same rows.
 			({
 				v2,
 				mcp,
@@ -350,8 +349,7 @@ export const searchTraces = (p: {
 						}),
 					)
 				}
-				return Option.isNone(p.environment) &&
-					(Option.isSome(p.spanName) || p.offset > 0 || Option.isSome(firstAttr))
+				return Option.isSome(p.spanName) || Option.isSome(firstAttr)
 					? RemoteMcp.searchTraces(mcp, {
 							...p,
 							attributeKey: Option.map(firstAttr, (attr) => attr.key),
@@ -668,12 +666,10 @@ export const searchLogs = (p: {
 			offset: p.offset,
 			includeAttributes: p.includeAttributes,
 		}).pipe(withEnvironment(p.environment)),
-		// A numeric offset needs the MCP tool, which has no environment filter
-		// and no attributes; v2 then explains why --offset is unavailable.
+		// A numeric offset needs the MCP tool, whose rows carry no attributes; v2
+		// then explains why --offset is unavailable.
 		({ v2, mcp }): Effect.Effect<SearchLogsOutput, EitherFailure<"searchLogs">> =>
-			p.offset > 0 && Option.isNone(p.environment) && !p.includeAttributes
-				? RemoteMcp.searchLogs(mcp, p)
-				: Remote.searchLogs(v2, p),
+			p.offset > 0 && !p.includeAttributes ? RemoteMcp.searchLogs(mcp, p) : Remote.searchLogs(v2, p),
 		"list_logs",
 	)
 
@@ -702,10 +698,8 @@ export const mineLogPatterns = (p: {
 			}),
 			limit: p.limit,
 		}).pipe(withEnvironment(p.environment)),
-		// The MCP tool clusters a 10k-log sample server-side, as local mode does;
-		// it has no environment filter, so --env falls back to v2's 100-log page.
-		({ v2, mcp }): Effect.Effect<MineLogPatternsOutput, EitherFailure<"mineLogPatterns">> =>
-			Option.isNone(p.environment) ? RemoteMcp.mineLogPatterns(mcp, p) : Remote.mineLogPatterns(v2, p),
+		// The MCP tool clusters a 10k-log sample server-side, as local mode does.
+		({ mcp }) => RemoteMcp.mineLogPatterns(mcp, p),
 		"list_logs",
 	)
 
@@ -1285,22 +1279,26 @@ const localMetricSeries = (p: MetricSeriesInput) =>
 	Effect.gen(function* () {
 		const executor = yield* WarehouseExecutor
 		const window = { orgId: LOCAL_ORG_ID, startTime: p.range.startTime, endTime: p.range.endTime }
-		const catalog = yield* executor.compiledQuery(
-			CH.compile(
-				CH.listMetricsQuery({
-					search: p.name,
-					...Option.match(p.service, {
-						onNone: () => undefined,
-						onSome: (serviceName) => ({ serviceName }),
+		const catalogOf = (name: { readonly exactName: string } | { readonly search: string }) =>
+			executor.compiledQuery(
+				CH.compile(
+					CH.listMetricsQuery({
+						...name,
+						...Option.match(p.service, {
+							onNone: () => undefined,
+							onSome: (serviceName) => ({ serviceName }),
+						}),
+						limit: 50,
 					}),
-					limit: 50,
-				}),
-				window,
-			),
-			{ profile: "list", context: "cli.metricEntry" },
-		)
-		const found = Arr.findFirst(catalog, (m) => m.metricName === p.name)
+					window,
+				),
+				{ profile: "list", context: "cli.metricEntry" },
+			)
+		// By exact name: 50 newer names that contain this one would push it off a search's page.
+		const exact = yield* catalogOf({ exactName: p.name })
+		const found = Arr.head(exact)
 		if (Option.isNone(found)) {
+			const catalog = yield* catalogOf({ search: p.name })
 			return {
 				_tag: "missing",
 				similar: [...new Set(Arr.map(catalog, (m) => m.metricName))],
@@ -1512,4 +1510,19 @@ export const getMcpServerOverview = (p: Parameters<typeof RemoteMcp.getMcpServer
 		unsupportedInLocal("get_mcp_server_overview"),
 		({ mcp }) => RemoteMcp.getMcpServerOverview(mcp, p),
 		"get_mcp_server_overview",
+	)
+
+/** Alert rules run in a workspace, so their incidents are remote only. */
+export const listAlertIncidents = (p: Parameters<typeof Remote.listAlertIncidents>[1]) =>
+	dispatch(
+		unsupportedInLocal("list_alert_incidents"),
+		({ v2 }) => Remote.listAlertIncidents(v2, p),
+		"list_alert_incidents",
+	)
+
+export const respondToAlertIncident = (p: Parameters<typeof Remote.respondToAlertIncident>[1]) =>
+	dispatch(
+		unsupportedInLocal("respond_to_alert_incident"),
+		({ v2 }) => Remote.respondToAlertIncident(v2, p),
+		"respond_to_alert_incident",
 	)
