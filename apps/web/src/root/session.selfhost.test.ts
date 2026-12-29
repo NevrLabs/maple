@@ -41,6 +41,7 @@ const signedIn: RootModel = {
 	isShortcutsOpen: false,
 	isConnectOpen: false,
 	isSupportChannelOpen: false,
+	heldUrl: null,
 	preload: initPreload(),
 }
 
