@@ -32,6 +32,7 @@ import {
 	Layer,
 	Predicate,
 	Option,
+	Result,
 	Schema,
 	String as Str,
 	Array as Arr,
@@ -544,8 +545,18 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 									...(cluster !== null ? cluster : null),
 								}
 							})
-							return { db, branches: branchInfos }
-						}),
+							return { db, branches: Result.succeed(branchInfos) }
+						}).pipe(
+							// One unreadable database must not hold back the others. A timeout still ends the
+							// refresh: it is the provider, and every database would wait it out in turn.
+							Effect.catchIf(
+								(error) =>
+									(error._tag === "@maple/http/errors/IntegrationsUpstreamError" &&
+										!isUpstreamTimeout(error)) ||
+									error._tag === "@maple/backend/integrations/PlanetScaleForbiddenError",
+								(error) => Effect.succeed({ db, branches: Result.fail(error) }),
+							),
+						),
 					{ concurrency: 4 },
 				)
 
@@ -583,6 +594,12 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 							yield* Effect.forEach(
 								withBranches,
 								({ db: upstream, branches }) => {
+									const existing = existingByDatabaseId.get(upstream.id)
+									const known = Result.isSuccess(branches)
+										? branches.success
+										: existing?.branchesJson
+									// Never seen and unreadable: nothing to say about its branches yet.
+									if (known === undefined) return Effect.void
 									const values = {
 										name: upstream.name,
 										kind: normalizeKind(upstream.kind),
@@ -590,11 +607,10 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 										region:
 											upstream.region?.slug ?? upstream.region?.display_name ?? null,
 										plan: upstream.plan ?? null,
-										branchesJson: branches,
+										branchesJson: known,
 										deletedAt: null,
 										updatedAt: now,
 									}
-									const existing = existingByDatabaseId.get(upstream.id)
 									return existing !== undefined
 										? db.run(
 												PG.update(PlanetscaleDatabases)
@@ -639,7 +655,10 @@ export class PlanetScaleService extends Context.Service<PlanetScaleService, Plan
 					),
 				)
 
-				return written ? withBranches.length : null
+				if (!written) return null
+				const unreadable = Arr.findFirst(withBranches, ({ branches }) => Result.isFailure(branches))
+				if (Option.isSome(unreadable)) yield* Effect.fromResult(unreadable.value.branches)
+				return withBranches.length
 			})
 
 			/**

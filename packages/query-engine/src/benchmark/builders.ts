@@ -363,6 +363,10 @@ const cloudResourceFixtures: ReadonlyArray<BuilderFixture> = [
 // `/users` reads (user-activity.ts): the rollup scoped to a user and namespaces, and the raw
 // trace/log reads narrowed to the services its slices name.
 const USER_SCOPE = { userId: "user_catalog", namespaces: ["storefront"] }
+const USER_STRETCHES: ReadonlyArray<readonly [string, string]> = [
+	["2026-05-01 01:00:00", "2026-05-01 02:00:00"],
+	["2026-05-01 05:00:00", "2026-05-01 07:00:00"],
+]
 const userActivityFixture = (name: string, compile: () => CompiledQuery<unknown>): BuilderFixture => ({
 	module: "user-activity",
 	name,
@@ -373,20 +377,23 @@ const userActivityFixtures: ReadonlyArray<BuilderFixture> = [
 	userActivityFixture("userActivitySlicesQuery", () =>
 		CH.compileUnsafe(CH.userActivitySlicesQuery(USER_SCOPE), window),
 	),
+	userActivityFixture("userActivityCoverageQuery", () =>
+		CH.compileUnsafe(CH.userActivityCoverageQuery(), window),
+	),
 	userActivityFixture("userActivitySummaryQuery", () =>
 		CH.compileUnsafe(CH.userActivitySummaryQuery(USER_SCOPE), window),
 	),
 	userActivityFixture("userActivityDaysQuery", () =>
 		CH.compileUnsafe(CH.userActivityDaysQuery(USER_SCOPE), window),
 	),
-	userActivityFixture("userActivityServicesQuery", () =>
-		CH.compileUnsafe(CH.userActivityServicesQuery(USER_SCOPE), window),
-	),
 	userActivityFixture("userActivityIdentityQuery", () =>
 		CH.compileUnsafe(CH.userActivityIdentityQuery(USER_SCOPE), window),
 	),
 	userActivityFixture("userActivityTotalsQuery", () =>
-		CH.compileUnsafe(CH.userActivityTotalsQuery({ userIds: ["user_a", "user_b"] }), window),
+		CH.compileUnsafe(
+			CH.userActivityTotalsQuery({ userIds: ["user_a", "user_b"], topRoutes: true }),
+			window,
+		),
 	),
 	userActivityFixture("userTracesQuery", () =>
 		CH.compileUnsafe(CH.userTracesQuery({ ...USER_SCOPE, serviceNames: ["api"] }), window),
@@ -399,6 +406,24 @@ const userActivityFixtures: ReadonlyArray<BuilderFixture> = [
 			),
 		),
 		label: "notable",
+	},
+	{
+		...userActivityFixture("userLogsQuery", () =>
+			CH.compileUnsafe(
+				CH.userLogsQuery({ ...USER_SCOPE, serviceNames: ["api"], stretches: USER_STRETCHES }),
+				window,
+			),
+		),
+		label: "stretches",
+	},
+	{
+		...userActivityFixture("userTracesQuery", () =>
+			CH.compileUnsafe(
+				CH.userTracesQuery({ ...USER_SCOPE, serviceNames: ["api"], stretches: USER_STRETCHES }),
+				window,
+			),
+		),
+		label: "stretches",
 	},
 	userActivityFixture("userOperationsQuery", () =>
 		CH.compileUnsafe(CH.userOperationsQuery({ ...USER_SCOPE, serviceNames: ["api"] }), window),
@@ -3333,6 +3358,28 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "users",
+		name: "usersRecentIdsQuery",
+		label: "lastHour",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersRecentIdsQuery({ ...USERS_SCOPE, activityRollup: true }, 201, "2026-01-02 00:00:00"),
+				window,
+			),
+	},
+	{
+		module: "users",
+		name: "usersListQuery",
+		label: "byId",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersListQuery({ ...USERS_SCOPE, activityRollup: true }, {}, 201, {
+					userIds: ["user_42", "user_43"],
+				}),
+				window,
+			),
+	},
+	{
+		module: "users",
 		name: "usersRecentFloorQuery",
 		label: "default",
 		compile: () =>
@@ -3369,6 +3416,41 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () =>
 			CH.compileUnsafe(CH.usersGroupsQuery({ ...USERS_SCOPE, activityRollup: true }), {
+				...window,
+				activeSince: START_TIME,
+			}),
+	},
+	{
+		module: "users",
+		name: "usersGroupsQuery",
+		label: "grouped",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersGroupsQuery({ ...USERS_SCOPE, activityRollup: true }, {}, 200, "grouped"),
+				{ ...window, activeSince: START_TIME },
+			),
+	},
+	{
+		module: "users",
+		name: "usersGroupsQuery",
+		label: "matching",
+		compile: () =>
+			CH.compileUnsafe(
+				CH.usersGroupsQuery(
+					{ ...USERS_SCOPE, activityRollup: true },
+					{ hasErrors: true },
+					200,
+					"matching",
+				),
+				{ ...window, activeSince: START_TIME },
+			),
+	},
+	{
+		module: "users",
+		name: "usersUngroupedQuery",
+		label: "default",
+		compile: () =>
+			CH.compileUnsafe(CH.usersUngroupedQuery({ ...USERS_SCOPE, activityRollup: true }), {
 				...window,
 				activeSince: START_TIME,
 			}),
@@ -3422,12 +3504,6 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 	},
 	{
 		module: "users",
-		name: "userDevicesQuery",
-		label: "default",
-		compile: () => CH.compileUnsafe(CH.userDevicesQuery(USERS_SCOPE), { ...window, userId: "user_42" }),
-	},
-	{
-		module: "users",
 		name: "userEventDaysQuery",
 		label: "default",
 		compile: () => CH.compileUnsafe(CH.userEventDaysQuery(USERS_SCOPE), { ...window, userId: "user_42" }),
@@ -3452,12 +3528,6 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		label: "default",
 		compile: () =>
 			CH.compileUnsafe(CH.userMcpSummaryQuery(USERS_SCOPE), { ...window, userId: "user_42" }),
-	},
-	{
-		module: "users",
-		name: "userServicesQuery",
-		label: "default",
-		compile: () => CH.compileUnsafe(CH.userServicesQuery(USERS_SCOPE), { ...window, userId: "user_42" }),
 	},
 	{
 		module: "users",
@@ -4280,7 +4350,7 @@ export const builderFixtures: ReadonlyArray<BuilderFixture> = [
 		sampleValues: { orgId: ORG_ID },
 	},
 
-	// User analytics (`/users?view=analytics`): each read once over every row and once narrowed to a
+	// User analytics (`/users`): each read once over every row and once narrowed to a
 	// namespace and a service, which splits the scope predicate by the row's origin.
 	{
 		module: "user-analytics",

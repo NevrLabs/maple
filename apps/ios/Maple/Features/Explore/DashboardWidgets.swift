@@ -26,6 +26,12 @@ enum WidgetFormat {
 		}
 	}
 
+	/// Shares and durations of different things do not add up to a total.
+	static func isAdditive(_ unit: String?) -> Bool {
+		guard let unit else { return true }
+		return !unit.hasPrefix("percent") && !unit.hasPrefix("duration_")
+	}
+
 	/// `formatStatValue`: the unit formatting wrapped in the widget's prefix and suffix.
 	static func stat(_ value: Double, widget: MobileWidget) -> String {
 		(widget.prefix ?? "") + Self.value(value, unit: widget.unit) + (widget.suffix ?? "")
@@ -115,7 +121,7 @@ struct DashboardWidgetCard: View {
 		case .breakdown:
 			guard case .ready(let data) = result else { return nil }
 			let items = DashboardBarList.items(data.rows)
-			guard !items.isEmpty else { return nil }
+			guard !items.isEmpty, WidgetFormat.isAdditive(widget.unit) else { return nil }
 			return WidgetFormat.value(items.reduce(0) { $0 + $1.value }, unit: widget.unit) + " total"
 		default: return nil
 		}
@@ -282,7 +288,22 @@ private struct DashboardLineChart: View {
 					.font(Typo.tiny)
 					.accessibilityElement(children: .combine)
 				}
+				MoreItems(count: series.count - 8)
 			}
+		}
+	}
+}
+
+/// `and 12 more`: what a widget holds beyond what a phone card shows.
+private struct MoreItems: View {
+	let count: Int
+
+	var body: some View {
+		if count > 0 {
+			Text("and \(count) more")
+				.font(Typo.tiny)
+				.tabularNumbers()
+				.foregroundStyle(Token.mutedForeground)
 		}
 	}
 }
@@ -341,6 +362,8 @@ private struct DashboardBarList: View {
 				}
 				.accessibilityElement(children: .combine)
 			}
+			MoreItems(count: items.count - 8)
+				.frame(maxWidth: .infinity, alignment: .leading)
 		}
 	}
 }
@@ -373,19 +396,22 @@ private struct DashboardTable: View {
 
 	var body: some View {
 		let columns = columns
-		TableCard(columns: [columns.label ?? "Row"] + columns.numbers, title: title.isEmpty ? nil : title) {
-			ForEach(Array(rows.prefix(10).enumerated()), id: \.offset) { _, row in
-				TableRow {
-					Text(columns.label.flatMap { row[$0]?.string } ?? Format.placeholder)
-						.font(Typo.small)
-						.foregroundStyle(Token.foreground)
-						.lineLimit(1)
-				} trailing: {
-					ForEach(columns.numbers, id: \.self) { key in
-						TableCell(text: row[key]?.number.map { format($0, key: key) } ?? Format.placeholder, tint: tint(key))
+		VStack(alignment: .leading, spacing: 8) {
+			TableCard(columns: [columns.label ?? "Row"] + columns.numbers, title: title.isEmpty ? nil : title) {
+				ForEach(Array(rows.prefix(10).enumerated()), id: \.offset) { _, row in
+					TableRow {
+						Text(columns.label.flatMap { row[$0]?.string } ?? Format.placeholder)
+							.font(Typo.small)
+							.foregroundStyle(Token.foreground)
+							.lineLimit(1)
+					} trailing: {
+						ForEach(columns.numbers, id: \.self) { key in
+							TableCell(text: row[key]?.number.map { format($0, key: key) } ?? Format.placeholder, tint: tint(key))
+						}
 					}
 				}
 			}
+			MoreItems(count: rows.count - 10)
 		}
 	}
 

@@ -101,7 +101,13 @@ export class CostSyncWriteError extends Schema.TaggedError<CostSyncWriteError>()
 /** Internal only: failing with it inside the failure span records the exception event error views read. */
 class CostSyncFailedError extends Schema.TaggedError<CostSyncFailedError>()(
 	"@maple/backend/cost/CostSyncFailedError",
-	{ message: Schema.String, orgId: OrgId, sourceId: CostSourceId, reason: Schema.String },
+	{
+		message: Schema.String,
+		orgId: OrgId,
+		sourceId: CostSourceId,
+		reason: Schema.String,
+		reconnect: Schema.Boolean,
+	},
 ) {}
 
 export interface CostSyncSummary {
@@ -146,6 +152,7 @@ type FailureReason = CostProviderError["reason"] | "write"
 interface StepFailure {
 	readonly reason: FailureReason
 	readonly message: string
+	readonly reconnect?: boolean
 }
 
 /** A claim's run so far. `source` mirrors what the steps wrote, so the next plan reads it. */
@@ -429,6 +436,7 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 						orgId: source.orgId,
 						sourceId: source.id,
 						reason: failure.reason,
+						reconnect: failure.reconnect ?? false,
 					})
 				}).pipe(
 					Effect.withSpan("CostSyncService.syncFailed", {
@@ -509,8 +517,8 @@ export class CostSyncService extends Context.Service<CostSyncService, CostSyncSe
 				// Doubles as the lease check before anything reaches the warehouse.
 				if (!(yield* updateLeased(source, counted, now))) return done({ leaseLost: true })
 				if (Result.isFailure(pulled)) {
-					const { reason, message } = pulled.failure
-					return done({ failure: { reason, message } })
+					const { reason, message, reconnect = false } = pulled.failure
+					return done({ failure: { reason, message, reconnect } })
 				}
 				// Readers keep only the newest `IngestedAt` per source and day, so each must be a whole pull.
 				const { rows, outsideWindow } = toCostDailyRows(

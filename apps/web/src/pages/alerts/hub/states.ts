@@ -18,6 +18,7 @@ import type {
 	AlertRuleRow,
 	AlertRuleStateRow,
 } from "@maple/web-data/collections/alerts"
+import { skippedDeliveries } from "../model/shared/delivery-test-fixtures"
 import { chainDestinations, populatedChains } from "../model/shared/escalation-test-fixtures"
 import {
 	populatedWindows,
@@ -88,10 +89,7 @@ export type HubAnswers = Readonly<{
 	hasSmartAlerts?: boolean | undefined
 	smartAlertsStatus?: Answer<V2SmartAlertsShadow>
 	smartAlertsSettings?: Answer<V2SmartAlertsSettings>
-	/** The Rules search box. */
-	rulesQuery?: string | undefined
-	uptimeQuery?: string | undefined
-	uptimeStatus?: "all" | "down" | "degraded" | "paused" | undefined
+
 	open?: HubOpen | undefined
 }>
 
@@ -324,13 +322,13 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["rules-maple-ai-first-run", { ...MAPLE_AI_FIRST_RUN, at: { tab: "rules" } }],
 	["rules-first-run", { ...FIRST_RUN, at: { tab: "rules" } }],
 	["rules-firing", { ...LOADED, at: { tab: "rules", status: "firing" } }],
-	["rules-search", { ...LOADED, at: { tab: "rules" }, rulesQuery: "checkout" }],
+	["rules-search", { ...LOADED, at: { tab: "rules", q: "checkout" } }],
 	["uptime-loading", { ...LOADED, at: { tab: "uptime" } }],
 	["uptime-failed", { ...LOADED, at: { tab: "uptime" }, monitors: failed, namespaces: ok({}) }],
 	["uptime-empty", { ...UPTIME, monitors: ok([]) }],
 	["uptime", UPTIME],
-	["uptime-down", { ...UPTIME, uptimeStatus: "down" }],
-	["uptime-search-empty", { ...UPTIME, uptimeQuery: "nothing matches" }],
+	["uptime-down", { ...UPTIME, at: { tab: "uptime", status: "down" } }],
+	["uptime-search-empty", { ...UPTIME, at: { tab: "uptime", q: "nothing matches" } }],
 	["slos-loading", { ...LOADED, at: { tab: "slos" } }],
 	["slos-failed", { ...LOADED, at: { tab: "slos" }, slos: failed }],
 	["slos-empty", { ...SLOS, slos: ok([]) }],
@@ -354,6 +352,7 @@ export const HUB_STATES: ReadonlyArray<readonly [string, HubAnswers]> = [
 	["routing-failed", { ...ROUTING, routingDeliveries: failed, chains: failed }],
 	["routing-empty", { ...ROUTING, destinations: [], chains: ok([]) }],
 	["routing", ROUTING],
+	["routing-skipped", { ...ROUTING, routingDeliveries: ok(skippedDeliveries) }],
 	["routing-member", { ...ROUTING, grants: MEMBER }],
 	["dialog-new-destination", { ...ROUTING, open: "new-destination" }],
 	["dialog-delete-destination", { ...ROUTING, open: "delete-destination" }],

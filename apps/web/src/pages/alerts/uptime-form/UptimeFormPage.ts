@@ -9,14 +9,15 @@ import { type LoadFailure, toLoadFailure } from "@maple/views/data/load-failure"
 import { Array as Arr, Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { monitorCostNotice } from "../../../kit/billing/uptime-allowance"
-import { monitorHref, uptimeTabHref } from "../../../kit/uptime/commands"
+import { MONITOR_NOT_FOUND_CODE, monitorHref, uptimeTabHref } from "../../../kit/uptime/commands"
 import { PROBE_LOCATION } from "../../../kit/uptime/derive"
 import { formIssues, wireConfig, wirePayload } from "../../../kit/uptime/form-derive"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { DashboardPage } from "../../../kit/DashboardPage"
 import { FormActionBar, FormCard, FormScrollArea, ManagersOnlyPage } from "../../../kit/FormSection"
 import { pickedDestination } from "../../../kit/PickList"
+import { ResourceNotFound } from "../../../kit/ResourceNotFound"
 import {
 	AlertDestinationRows,
 	ReadMonitorAllowance,
@@ -25,6 +26,7 @@ import {
 	SupportedTimeZones,
 } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
+import { RefreshUptimeMonitor } from "../../../queries/uptime"
 import {
 	canManage,
 	decodeDestinationId,
@@ -33,6 +35,7 @@ import {
 	ENTRY_MODEL,
 	formOf,
 	hasSavedRequestExtras,
+	isDirty,
 	isSessionLoaded,
 	UPTIME_FORM_BREADCRUMBS,
 	UptimeFormDef,
@@ -124,6 +127,7 @@ export const uptimeFormImpl: Parameters<typeof UptimeFormDef.make>[0] = {
 				},
 			)
 		},
+		ClickedRetry: ($) => $.run(RefreshUptimeMonitor.make({})),
 		ClickedTest: ($) => {
 			const form = formOf($)
 			return $.model.isTesting || form.kind !== "http"
@@ -169,7 +173,13 @@ export const uptimeFormImpl: Parameters<typeof UptimeFormDef.make>[0] = {
 		// Inline beside the action bar, never a toast over its buttons.
 		FailedSave: ($, { failure }) => $.evolve({ isSaving: false, saveFailure: failure }),
 	},
-	subscriptions: () => [reportBreadcrumbs(UPTIME_FORM_BREADCRUMBS)],
+	subscriptions: ($) => [
+		reportBreadcrumbs(UPTIME_FORM_BREADCRUMBS),
+		confirmUnsavedEdits(
+			!$.model.isSaving && isDirty($),
+			"This monitor has changes you have not saved. Leave without saving them?",
+		),
+	],
 	view: (h, model) => {
 		const editingId = editingIdOf(h.props)
 		const isEdit = editingId !== null
@@ -264,7 +274,20 @@ export const uptimeFormImpl: Parameters<typeof UptimeFormDef.make>[0] = {
 		}
 		if (!isEdit) return formPage()
 		const failed = (failure: LoadFailure) =>
-			DashboardPage(h, header, [ErrorState(h, { failure, title: "Couldn't load the monitor" })])
+			DashboardPage(h, header, [
+				failure.code === MONITOR_NOT_FOUND_CODE
+					? ResourceNotFound(h, {
+							title: "Monitor not found",
+							description:
+								"It may have been deleted. The list shows the ones your organization has now.",
+							back: { href: uptimeTabHref(), label: "Back to uptime" },
+						})
+					: ErrorState(h, {
+							failure,
+							title: "Couldn't load the monitor",
+							onRetry: Msg.ClickedRetry(),
+						}),
+			])
 		return AsyncResult.matchWithError(h.queries.existing, {
 			onInitial: () =>
 				DashboardPage(h, header, [
@@ -288,6 +311,7 @@ export const UptimeFormPage = UptimeFormPageNoDeps.pipe(
 		AlertDestinationRows.layer,
 		ReadMonitorAllowance.layer,
 		ReadSessionGrants.layer,
+		RefreshUptimeMonitor.layer,
 		SaveUptimeDraft.layer,
 		TestUptimeDraft.layer,
 		TrackMonitorCreated.layer,

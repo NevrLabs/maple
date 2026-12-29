@@ -10,6 +10,7 @@ import {
 	OnCallScheduleId,
 } from "@maple/domain/http"
 import { V2AlertIncident, V2AlertMaintenanceWindow } from "@maple/domain/http/v2"
+import { LoadFailure } from "@maple/views/data/load-failure"
 import { Html } from "effect/ui/html"
 import { AsyncResult } from "effect/reactivity"
 import { Option, Schema } from "effect"
@@ -39,7 +40,7 @@ import { ListAlertFlows } from "../../../queries/alert-flows"
 import { GetSmartAlertsShadow, ReadSmartAlertsSettings } from "../../../queries/smart-alerts"
 import { AlertIncidentRows, AlertRuleRows, AlertRuleStateRows } from "../../../queries/overview"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { HubMessage as Msg, UptimeKindFilter, UptimeStatusFilter } from "./messages"
+import { HubMessage as Msg } from "./messages"
 
 export const HubProps = nativePageProps({ tab: AlertsTab, search: AlertsHubSearch })
 export type HubProps = typeof HubProps.Type
@@ -72,12 +73,11 @@ export const HubModel = Schema.Struct({
 	isSnapshotRequested: Schema.Boolean,
 	/** Live destinations sync gave up before answering: plain-HTTP `/v2` destinations stand in until sync returns. */
 	isDestinationsSnapshotRequested: Schema.Boolean,
-	/** Rules tab: the search box and "Show all". */
-	rulesQuery: Schema.String,
+	/** Rules tab: "Show all". */
 	isShowingAllRules: Schema.Boolean,
-	/** The enable/disable PATCH in flight and whether the last one failed. */
+	/** The enable/disable PATCH in flight and the last one's failure. */
 	togglingRuleId: Schema.NullOr(AlertRuleId),
-	hasToggleFailed: Schema.Boolean,
+	toggleFailure: Schema.NullOr(LoadFailure),
 	/** Inbox: the keyboard-focused open incident, by id (the live list reorders under it). */
 	focusedIncidentId: Schema.NullOr(Schema.String),
 	/** Acknowledgements that landed, laid over the live rows until they sync. */
@@ -92,9 +92,7 @@ export const HubModel = Schema.Struct({
 	destinationDialog: Schema.NullOr(
 		Schema.Struct({ form: DestinationForm, editingId: Schema.NullOr(AlertDestinationId) }),
 	),
-	uptimeQuery: Schema.String,
-	uptimeStatus: UptimeStatusFilter,
-	uptimeKind: UptimeKindFilter,
+
 	togglingMonitorIds: Schema.Array(UptimeMonitorId),
 	deletingMonitorId: Schema.NullOr(UptimeMonitorId),
 	confirmDeleteMonitorId: Schema.NullOr(UptimeMonitorId),
@@ -125,10 +123,9 @@ export const ENTRY_MODEL: HubModel = {
 	destinationsSyncAttempt: 0,
 	isSnapshotRequested: false,
 	isDestinationsSnapshotRequested: false,
-	rulesQuery: "",
 	isShowingAllRules: false,
 	togglingRuleId: null,
-	hasToggleFailed: false,
+	toggleFailure: null,
 	focusedIncidentId: null,
 	acknowledged: [],
 	acknowledgingIncidentIds: [],
@@ -138,9 +135,7 @@ export const ENTRY_MODEL: HubModel = {
 	brokenLogos: [],
 	openings: 0,
 	destinationDialog: null,
-	uptimeQuery: "",
-	uptimeStatus: "all",
-	uptimeKind: "all",
+
 	togglingMonitorIds: [],
 	deletingMonitorId: null,
 	confirmDeleteMonitorId: null,

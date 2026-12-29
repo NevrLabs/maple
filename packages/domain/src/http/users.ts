@@ -52,7 +52,7 @@ export const UserListItem = Schema.Struct({
 	errors: Schema.Number,
 	/** Entry-point requests carrying the user's id; MCP tool calls where the span rollup is absent. */
 	requests: Schema.Number,
-	/** The user's busiest route, `null` without requests. */
+	/** The user's busiest route, `null` without requests or where the read left it out (the directory). */
 	topRoute: Schema.NullOr(Schema.String),
 	/** Requests in 7 equal slices of the window, oldest first; empty without the span rollup. */
 	activity: Schema.Array(Schema.Number),
@@ -186,6 +186,25 @@ export class UserDetailRequest extends Schema.Class<UserDetailRequest>("UserDeta
 	userId: EndUserId,
 }) {}
 
+/** A stretch of the timeline: `before` is the previous one's `olderThan`, absent for the newest. */
+export class UserActivityRequest extends Schema.Class<UserActivityRequest>("UserActivityRequest")({
+	...windowFields,
+	userId: EndUserId,
+	before: Schema.optionalKey(TinybirdDateTime),
+}) {}
+
+/** The deepest offset a user's rows page to. */
+export const USER_ROWS_MAX_OFFSET = 5_000
+
+/** One page of a user's rows, newest first: `offset` rows in, absent for the first page. */
+export class UserRowsRequest extends Schema.Class<UserRowsRequest>("UserRowsRequest")({
+	...windowFields,
+	userId: EndUserId,
+	offset: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: USER_ROWS_MAX_OFFSET })),
+	),
+}) {}
+
 export const UserService = Schema.Struct({
 	service: Schema.String,
 	/** `''` when the service map does not know the service. */
@@ -262,6 +281,16 @@ export const UserSessionItem = Schema.Struct({
 	entryPath: Schema.String,
 	/** `"Chrome · macOS"`, `''` when the SDK sent neither. */
 	device: Schema.String,
+	browser: Schema.String,
+	os: Schema.String,
+	/** ISO code, `''` when the gateway did not know it. */
+	country: Schema.String,
+	clicks: Schema.Number,
+	/** A replay was recorded, not only the session's events. */
+	isRecorded: Schema.Boolean,
+	/** The replay's own `active` or `ended`; a killed tab stays `active`, so read it with the heartbeat. */
+	status: Schema.String,
+	lastActivityMs: Schema.Number,
 })
 export type UserSessionItem = typeof UserSessionItem.Type
 
@@ -273,6 +302,17 @@ export const UserEventItem = Schema.Struct({
 	service: Schema.String,
 	/** The page path, else the first properties as `key=value`. */
 	detail: Schema.String,
+	/** `''` for an event sent without a page. */
+	pagePath: Schema.String,
+	host: Schema.String,
+	/** The event's properties, capped, in the order the SDK sent them. */
+	properties: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })),
+	/** `''` outside a browser session. */
+	sessionId: Schema.String,
+	/** `false` when the session is known to have no replay, so its page has nothing to play. */
+	isRecorded: Schema.Boolean,
+	/** `''` outside a trace. */
+	traceId: Schema.String,
 })
 export type UserEventItem = typeof UserEventItem.Type
 
@@ -311,12 +351,27 @@ export const UserActivityItem = Schema.Struct({
 })
 export type UserActivityItem = typeof UserActivityItem.Type
 
+/** The newest MCP sessions one user page reads; a user with this many may have more. */
+export const USER_MCP_SESSIONS_LIMIT = 100
+
 export class UserActivityResponse extends Schema.Class<UserActivityResponse>("UserActivityResponse")({
 	sessions: Schema.Array(UserSessionItem),
 	events: Schema.Array(UserEventItem),
 	mcpSessions: Schema.Array(UserMcpSessionItem),
 	/** Sessions, events, MCP sessions, failed or slow requests and warnings merged, the latest first, capped. */
 	activity: Schema.Array(UserActivityItem),
+	/** Older rows exist: the `before` that reads them, absent once the timeline is complete. */
+	olderThan: Schema.optionalKey(TinybirdDateTime),
+}) {}
+
+export class UserSessionsResponse extends Schema.Class<UserSessionsResponse>("UserSessionsResponse")({
+	sessions: Schema.Array(UserSessionItem),
+	hasMore: Schema.Boolean,
+}) {}
+
+export class UserEventsResponse extends Schema.Class<UserEventsResponse>("UserEventsResponse")({
+	events: Schema.Array(UserEventItem),
+	hasMore: Schema.Boolean,
 }) {}
 
 /** One request of the user: an entry-point span (Server/Consumer or a root). */
@@ -331,14 +386,24 @@ export const UserTraceItem = Schema.Struct({
 	/** `Ok`, `Error` or `Unset`. */
 	status: Schema.String,
 	isRoot: Schema.Boolean,
+	/** The OTel span kind, `Client` for a request a browser or app sent. */
+	spanKind: Schema.String,
+	/** The HTTP attributes that name the request, only those the span carried. */
+	attributes: Schema.Record(Schema.String, Schema.String),
 })
 export type UserTraceItem = typeof UserTraceItem.Type
 
-/** One operation the user called: their entry spans of one service and span name, summed. */
+/** One endpoint the user called: their entry spans of one service, method and route, summed. */
 export const UserOperationItem = Schema.Struct({
 	service: Schema.String,
 	/** The display span name, e.g. `GET /checkout`. */
 	spanName: Schema.String,
+	/** `GET`, `''` for a span that is not HTTP. */
+	method: Schema.String,
+	/** The host an outgoing request called, else `''`. */
+	host: Schema.String,
+	/** `http.route`, else `url.template`, else the path with its ids as `:id`; `''` when none is known. */
+	route: Schema.String,
 	requests: Schema.Number,
 	errors: Schema.Number,
 	p50Ms: Schema.Number,
@@ -350,8 +415,11 @@ export type UserOperationItem = typeof UserOperationItem.Type
 export class UserTracesResponse extends Schema.Class<UserTracesResponse>("UserTracesResponse")({
 	/** The latest first, capped. */
 	traces: Schema.Array(UserTraceItem),
-	/** The busiest operations first, capped. */
+	/** The busiest operations first, capped; only on the first page. */
 	operations: Schema.Array(UserOperationItem),
+	/** Set when the user sends too much to total the whole window: the operations count from here on. */
+	operationsSinceMs: Schema.optionalKey(Schema.Number),
+	hasMore: Schema.Boolean,
 }) {}
 
 export const UserLogItem = Schema.Struct({
@@ -362,12 +430,14 @@ export const UserLogItem = Schema.Struct({
 	body: Schema.String,
 	/** `''` for a log outside a trace. */
 	traceId: Schema.String,
+	spanId: Schema.String,
 })
 export type UserLogItem = typeof UserLogItem.Type
 
 export class UserLogsResponse extends Schema.Class<UserLogsResponse>("UserLogsResponse")({
 	/** The latest first, capped. */
 	logs: Schema.Array(UserLogItem),
+	hasMore: Schema.Boolean,
 }) {}
 
 /**
@@ -428,7 +498,7 @@ export class UserCalendarResponse extends Schema.Class<UserCalendarResponse>("Us
 	indexed: Schema.Boolean,
 }) {}
 
-// --- analytics (`/users?view=analytics`) ----------------------------------------------------------
+// --- analytics (`/users`) ----------------------------------------------------------
 
 const serviceName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(255))
 
@@ -573,7 +643,7 @@ export class UsersInternalApiGroup extends HttpApiGroup.make("usersInternal")
 	)
 	.add(
 		HttpApiEndpoint.post("activity", "/activity", {
-			payload: UserDetailRequest,
+			payload: UserActivityRequest,
 			success: UserActivityResponse,
 			// The issue reads resolve fingerprints to issues in Postgres.
 			error: [...warehouseReadHttpErrors, ErrorPersistenceError],
@@ -588,15 +658,29 @@ export class UsersInternalApiGroup extends HttpApiGroup.make("usersInternal")
 		}),
 	)
 	.add(
+		HttpApiEndpoint.post("sessions", "/sessions", {
+			payload: UserRowsRequest,
+			success: UserSessionsResponse,
+			error: warehouseReadHttpErrors,
+		}),
+	)
+	.add(
+		HttpApiEndpoint.post("events", "/events", {
+			payload: UserRowsRequest,
+			success: UserEventsResponse,
+			error: warehouseReadHttpErrors,
+		}),
+	)
+	.add(
 		HttpApiEndpoint.post("traces", "/traces", {
-			payload: UserDetailRequest,
+			payload: UserRowsRequest,
 			success: UserTracesResponse,
 			error: warehouseReadHttpErrors,
 		}),
 	)
 	.add(
 		HttpApiEndpoint.post("logs", "/logs", {
-			payload: UserDetailRequest,
+			payload: UserRowsRequest,
 			success: UserLogsResponse,
 			error: warehouseReadHttpErrors,
 		}),

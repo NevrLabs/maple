@@ -49,6 +49,7 @@ import { HttpSavedViewsLive } from "@/routes/internal/saved-views.http"
 import { HttpRolesLive } from "@/routes/internal/roles.http"
 import { RolesService } from "@/services/roles/RolesService"
 import { HttpCodeReviewLive } from "@/routes/internal/code-review.http"
+import { HttpAgentFeedbackTriageLive } from "@/routes/internal/agent-feedback.http"
 import { HttpAuditTrailLive } from "@/routes/internal/audit-trail.http"
 import { HttpCloudSecurityLive } from "@/routes/internal/cloud-security.http"
 import { HttpSecurityAuditReadsLive } from "@maple/backend-security/security-audit/security-audit-reads"
@@ -229,6 +230,7 @@ const ApiInternalRoutes = HttpApiBuilder.layer(MapleInternalApi).pipe(
 			HttpCloudflareCostLive,
 			HttpAnthropicCostLive,
 			HttpFeatureRequestsLive,
+			HttpAgentFeedbackTriageLive,
 			HttpOpenAiCostLive,
 			HttpMongodbCostLive,
 			HttpTwilioCostLive,

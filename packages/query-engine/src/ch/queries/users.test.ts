@@ -4,12 +4,10 @@ import { compileUnionUnsafe, compileUnsafe } from "@maple-dev/effect-orm/clickho
 import { OrgId } from "@maple/domain"
 import {
 	hasUserSources,
-	userDevicesQuery,
 	userEventsQuery,
 	userEventsSummaryQuery,
 	userMcpSummaryQuery,
 	userReplayProfileQuery,
-	userServicesQuery,
 	userVisitorIdsQuery,
 	usersAnonymousVisitorsQuery,
 	usersFacetsQuery,
@@ -175,11 +173,9 @@ describe("one user's reads", () => {
 	it("filters OrgId and the exact user id in every read", () => {
 		const sqls = [
 			compileUnsafe(userReplayProfileQuery(unscoped), userParams).sql,
-			compileUnsafe(userDevicesQuery(unscoped), userParams).sql,
 			compileUnsafe(userEventsSummaryQuery(unscoped), userParams).sql,
 			compileUnsafe(userEventsQuery(unscoped), userParams).sql,
 			compileUnsafe(userMcpSummaryQuery(unscoped), userParams).sql,
-			compileUnsafe(userServicesQuery(unscoped), userParams).sql,
 			compileUnsafe(userVisitorIdsQuery(), userParams).sql,
 		]
 		Arr.forEach(sqls, (sql) => {
@@ -198,6 +194,12 @@ describe("one user's reads", () => {
 			.soft(compileUnsafe(userMcpSummaryQuery(storefront), userParams).sql)
 			.toContain("traces.ResourceAttributes['service.namespace'] IN ('storefront')")
 	})
+})
+
+it("an event finds its session's replay by id, and says so when there is none", () => {
+	const { sql } = compileUnsafe(userEventsQuery(unscoped), { ...params, userId: "user_42" })
+	expect.soft(sql).not.toContain("LastActivityAt")
+	expect.soft(sql).toMatch(/if\(.*session\.sessionId.* = '', 'false', .*session\.recorded/)
 })
 
 describe("a namespace no service resolves to", () => {

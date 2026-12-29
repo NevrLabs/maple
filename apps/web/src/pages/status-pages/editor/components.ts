@@ -3,11 +3,11 @@
  * unsaved edits asks first), removed behind a confirm, moved within their group (the order saves
  * from the same bar), and added from the same checklist the builder uses.
  */
-import type { StatusPageComponentId } from "@maple/domain"
+import { type StatusPageComponentId, StatusPageComponentStatus, UptimeMonitorId } from "@maple/domain"
 import type { V2StatusPageComponent, V2UptimeMonitor } from "@maple/domain/http/v2"
 import type { LoadFailure } from "@maple/views/data/load-failure"
 import { encodeJson } from "@maple/views/data/request-key"
-import { Number as Num, Array as Arr, Option, String as Str } from "effect"
+import { Number as Num, Array as Arr, Option, Schema, String as Str } from "effect"
 import { groupIndexOf, groupOrder, moved, movedGroup } from "../model/shared/component-order"
 import {
 	type ComponentForm,
@@ -15,6 +15,7 @@ import {
 	componentPayload,
 	type ComponentTextField,
 	emptyComponentForm,
+	orNull,
 } from "../model/shared/form"
 import {
 	draftComponents,
@@ -54,6 +55,28 @@ export const groupGripId = (group: string | null): string =>
 const isSame = (form: ComponentForm, other: ComponentForm): boolean =>
 	encodeJson(componentPayload(form)) === encodeJson(componentPayload(other))
 
+const decodeMonitorId = Schema.decodeUnknownOption(UptimeMonitorId)
+const decodeStatus = Schema.decodeUnknownOption(StatusPageComponentStatus)
+
+/** The component as its open form has it, so previews follow every keystroke. */
+export const asEdited = (c: Ctx, component: V2StatusPageComponent): V2StatusPageComponent =>
+	c.model.panel?._tag === "Component" ? withForm(c, component) : component
+
+/** The component with its form's edits, also those a tab switch left behind a closed panel. */
+export const withForm = (c: Ctx, component: V2StatusPageComponent): V2StatusPageComponent => {
+	const form = c.model.componentForm
+	if (form.editingId !== component.id) return component
+	return {
+		...component,
+		name: Str.trim(form.name) === "" ? component.name : Str.trim(form.name),
+		description: orNull(form.description),
+		group: orNull(form.group),
+		monitor_id: Option.getOrNull(decodeMonitorId(form.monitorId)),
+		manual_status: Option.getOrNull(decodeStatus(form.manualStatus)),
+		show_uptime: form.showUptime,
+	}
+}
+
 /** The listed component the open form edits, while the form differs from it. */
 export const unsavedComponent = (c: Ctx): Option.Option<V2StatusPageComponent> =>
 	Arr.findFirst(
@@ -63,14 +86,16 @@ export const unsavedComponent = (c: Ctx): Option.Option<V2StatusPageComponent> =
 			!isSame(c.model.componentForm, componentFormOf(row)),
 	)
 
-/** Unsaved edits that leaving would lose: not the form a save in flight is sending. */
-const editsAtRisk = (c: Ctx): Option.Option<V2StatusPageComponent> =>
-	Option.filter(
-		unsavedComponent(c),
-		() =>
-			c.model.componentSave?._tag !== "Saving" ||
-			!isSame(c.model.componentSave.form, c.model.componentForm),
-	)
+/** Unsaved edits that leaving would lose: during a save, what differs from the form it is sending. */
+export const editsAtRisk = (c: Ctx): Option.Option<V2StatusPageComponent> => {
+	const { componentForm, componentSave } = c.model
+	return componentSave?._tag === "Saving" && componentSave.componentId === componentForm.editingId
+		? Arr.findFirst(
+				componentsOf(c),
+				(row) => row.id === componentForm.editingId && !isSame(componentSave.form, componentForm),
+			)
+		: unsavedComponent(c)
+}
 
 /** Opens the component in its row; its unsaved edits, left there by a tab switch, open with it. */
 const openComponent = (c: Ctx, componentId: StatusPageComponentId, isRevealed: boolean): Out =>
@@ -353,6 +378,12 @@ export const openAdd = (c: Ctx): Out => {
 /** Whether the Add panel open now is the one `session` started in. */
 const isAddSession = (c: Ctx, session: number): boolean =>
 	c.model.panel?._tag === "Add" && c.model.panel.session === session
+
+/** The Add sheet holds picked components or a typed URL, and no request is adding them. */
+export const isAddAtRisk = (c: Ctx): boolean =>
+	c.model.panel?._tag === "Add" &&
+	!c.model.isAddingComponents &&
+	(draftComponents(c.model.addPicker).length > 0 || Str.trim(c.model.addPicker.url) !== "")
 
 export const addPickerStep = (c: Ctx, message: PickerMessage): Out => {
 	const step = updatePicker(c.model.addPicker, message)

@@ -17,7 +17,10 @@ describe("custom role editor", () => {
 			run(
 				Effect.gen(function* () {
 					const s = yield* story(ON_CALL.id)
+					expect(s.subscriptions).toContain("blocking:false")
 					s.send(tick("uptime_monitors:manage"))
+					// Leaving the page now asks first.
+					expect(s.subscriptions).toContain("blocking:true")
 					const v = yield* given(ON_CALL.id, { model: s.model })
 					v.expect(text("1 unsaved change")).toExist()
 					v.expect(text("Applies to 3 members on their next request.")).toExist()
@@ -158,6 +161,24 @@ describe("custom role editor", () => {
 					expect(argsOf(s)).toMatchObject({ expectedUpdatedAt: 5, payload: { name: "Responder" } })
 					s.resolve(SaveRole, Msg.FailedSave({ error: "Unavailable" }))
 					s.resolve(ShowToast, Component.noop)
+				}),
+			),
+		).resolves.toBeUndefined()
+
+		// nothing can be edited while the role saves: the saved role would replace the edit
+		await expect(
+			run(
+				Effect.gen(function* () {
+					const s = yield* story(ON_CALL.id)
+					s.send(tick("uptime_monitors:manage")).send(Msg.ClickedSave())
+					s.keepPending(SaveRole).send(Msg.ChangedName({ value: "Responder" }))
+					const saving = s.model
+					expect(saving.draft?.name).toBe(ON_CALL.name)
+					s.resolve(SaveRole, Msg.FailedSave({ error: "Unavailable" }))
+					s.resolve(ShowToast, Component.noop)
+					const v = yield* given(ON_CALL.id, { model: saving })
+					v.expect(HtmlLocator.role("textbox", { name: "Name" })).toBeDisabled()
+					v.expect(checkbox(/^Read telemetry/u)).toHaveAttribute("aria-disabled", "true")
 				}),
 			),
 		).resolves.toBeUndefined()

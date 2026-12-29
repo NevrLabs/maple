@@ -763,7 +763,7 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		path: "/lab/users",
 		title: "Users",
 		description:
-			"The `/users` directory (Effect UI) over a fixture week: an id-only user, a backend-only service account, a very long email, no requests; one state at a time (`?item=list|groups|one-group|filtered|filtered-empty|empty|no-telemetry|loading|failed`).",
+			"The `/users` tabs (Effect UI), the overview's charts and the lists over a fixture week: an id-only user, a backend-only service account, a very long email, no requests; one state at a time (`?item=overview|overview-weekly|overview-empty|overview-replay-only|list|groups|one-group|filtered|filtered-empty|empty|no-telemetry|loading|failed`).",
 		kind: "lab",
 		session: "none",
 	},
@@ -1020,6 +1020,14 @@ export const LAB_ENTRIES: ReadonlyArray<LabEntry> = [
 		title: "Settings (Effect UI), Audit log",
 		description:
 			"The Effect UI /settings page on its Audit log tab inside the real shell (`?item=`): entries, one expanded, none yet, loading and failing.",
+		kind: "lab",
+		session: "none",
+	},
+	{
+		path: "/lab/settings-native-agent-feedback",
+		title: "Settings (Effect UI), Agent feedback",
+		description:
+			"The Effect UI /settings page on its Agent feedback tab inside the real shell (`?item=`): open reports, one expanded, done ones, none, none matching, loading and failing.",
 		kind: "lab",
 		session: "none",
 	},

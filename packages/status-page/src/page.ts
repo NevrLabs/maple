@@ -117,7 +117,7 @@ const renderHero = (
 								`${escapeHtml(component.name)} (${COMPONENT_STATUS_LABEL[component.status]})`,
 						),
 						", ",
-					)}. We'll post an update here.</p>`
+					)}.</p>`
 			: `<ul>${Arr.join(
 					Arr.map(
 						active,
@@ -455,6 +455,20 @@ const renderFooter = (
 	return `<footer>${powered}<p class="links">${Arr.join(links, " · ")}</p><p id="updated">Updated ${formatAge(Num.subtract(nowMs, freshness.updatedAt))}</p></footer>`
 }
 
+/** `Active incidents`, `Active maintenance` or both, by what the list holds. */
+const kindHeading = (
+	lead: "Active" | "Past",
+	incidents: ReadonlyArray<StatusPageSnapshotIncident>,
+	noun: "incident" | "incidents" = "incidents",
+): string => {
+	const maintenance = Arr.filter(incidents, (incident) => incident.kind === "maintenance").length
+	return maintenance === 0
+		? `${lead} ${noun}`
+		: maintenance === incidents.length
+			? `${lead} maintenance`
+			: `${lead} ${noun} and maintenance`
+}
+
 /** `We're experiencing a partial outage. Active incident: API errors.` */
 const statusSummary = (
 	overall: StatusPageComponentStatus,
@@ -462,7 +476,7 @@ const statusSummary = (
 ): string =>
 	active.length === 0
 		? `${HERO_SENTENCE[overall]}.`
-		: `${HERO_SENTENCE[overall]}. ${active.length === 1 ? "Active incident" : "Active incidents"}: ${Arr.join(
+		: `${HERO_SENTENCE[overall]}. ${kindHeading("Active", active, Arr.filter(active, (incident) => incident.kind !== "maintenance").length === 1 ? "incident" : "incidents")}: ${Arr.join(
 				Arr.map(active, (incident) => incident.title),
 				", ",
 			)}.`
@@ -557,7 +571,7 @@ export const renderPage = (
 				? ""
 				: renderSection(
 						"active",
-						"Active incidents",
+						kindHeading("Active", active),
 						Arr.join(
 							Arr.map(active, (incident) => renderIncident(incident, options)),
 							"",
@@ -577,7 +591,7 @@ export const renderPage = (
 			renderCalendar(today, days, entries),
 			renderSection(
 				"past",
-				"Past incidents",
+				kindHeading("Past", past),
 				past.length === 0
 					? `<p class="empty">No incidents reported recently.</p>`
 					: Arr.join(

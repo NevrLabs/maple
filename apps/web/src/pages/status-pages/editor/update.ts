@@ -10,6 +10,7 @@ import {
 	FetchEditorPreview,
 	ReadEditorClock,
 	RetryEditorReads,
+	RefreshEditorCustomDomain,
 	RefreshEditorReads,
 } from "./commands-local"
 import * as C from "./components"
@@ -62,6 +63,7 @@ const readHandlers = {
 	ChangedConfig: ($) => (isFresh($.queries.config) ? $.set(D.rebaseJsonDraft(ctxOf($))) : $.model),
 	ClickedRetry: ($) => $.run(RetryEditorReads.make({})),
 	ClickedRetryCustomDomain: ($) => $.run(RefreshEditorReads.make({})),
+	TickedCustomDomainPoll: ($) => $.run(RefreshEditorCustomDomain.make({})),
 	PickedPageMenuItem: ($, { value }) => stepWith($, (c) => pickPageMenuItem(c, value)),
 	ElapsedPreviewDebounce: ($, { generation }) =>
 		generation !== $.model.previewGeneration
@@ -97,7 +99,11 @@ const readHandlers = {
 } satisfies Partial<EditorHandlers>
 
 const componentHandlers = {
-	ChangedComponentField: ($, { field, value }) => stepWith($, (c) => C.changeComponent(c, field, value)),
+	ChangedComponentField: ($, { field, value }) =>
+		stepWith($, (c) => {
+			const changed = C.changeComponent(c, field, value)
+			return field === "monitorId" ? schedulePreview({ ...c, model: changed.model }) : changed
+		}),
 	ToggledComponentUptime: ($) => stepWith($, C.toggleComponentUptime),
 	SearchedGroup: ($, { query }) => $.evolve({ groupQuery: query }),
 	PickedGroup: ($, { group }) => stepWith($, (c) => C.pickGroup(c, group)),
@@ -138,7 +144,12 @@ const componentHandlers = {
 
 const incidentHandlers = {
 	ClickedNewIncident: ($, { kind }) => stepWith($, (c) => I.openComposer(c, kind)),
-	RequestedCloseCompose: ($) => ($.model.isCreatingIncident ? $.model : $.evolve({ isComposeOpen: false })),
+	RequestedCloseCompose: ($) => stepWith($, (c) => I.closeIncidentDialog(c, "compose")),
+	ClickedConfirmDiscardIncident: ($) =>
+		$.model.discardingIncident === null
+			? $.model
+			: $.evolve({ ...I.closedDialog($.model.discardingIncident), discardingIncident: null }),
+	RequestedCloseDiscardIncident: ($) => $.evolve({ discardingIncident: null }),
 	ChangedIncidentKind: ($, { kind }) => stepWith($, (c) => I.changeIncidentKind(c, kind)),
 	ChangedIncidentField: ($, { field, value }) => stepWith($, (c) => I.changeIncident(c, field, value)),
 	ToggledIncidentComponent: ($, { componentId }) =>
@@ -152,8 +163,7 @@ const incidentHandlers = {
 	FailedCreateIncident: ($, { failure }) => stepWith($, (c) => I.createIncidentFailed(c, failure)),
 	ClickedPostUpdate: ($, { incidentId, isResolving }) =>
 		stepWith($, (c) => I.openUpdate(c, incidentId, isResolving)),
-	RequestedCloseUpdate: ($) =>
-		$.model.updateForm._tag === "Posting" ? $.model : $.evolve({ isUpdateOpen: false }),
+	RequestedCloseUpdate: ($) => stepWith($, (c) => I.closeIncidentDialog(c, "update")),
 	ChangedUpdateField: ($, { field, value }) => stepWith($, (c) => I.changeUpdate(c, field, value)),
 	SubmittedUpdateWrite: ($) => stepWith($, I.reviewUpdate),
 	ClickedUpdateBack: ($) => stepWith($, I.backToUpdateWrite),
@@ -165,8 +175,7 @@ const incidentHandlers = {
 	FailedPublishIncident: ($, { incidentId, failure }) =>
 		stepWith($, (c) => I.publishIncidentFailed(c, incidentId, failure)),
 	ClickedEditIncident: ($, { incidentId }) => stepWith($, (c) => I.openIncidentEdit(c, incidentId)),
-	RequestedCloseEditIncident: ($) =>
-		$.model.isSavingIncident ? $.model : $.evolve({ isEditIncidentOpen: false }),
+	RequestedCloseEditIncident: ($) => stepWith($, (c) => I.closeIncidentDialog(c, "edit")),
 	ChangedIncidentEditField: ($, { field, value }) =>
 		stepWith($, (c) => I.changeIncidentEdit(c, field, value)),
 	ToggledIncidentEditComponent: ($, { componentId }) =>
@@ -217,9 +226,9 @@ const settingsHandlers = {
 			const access = A.saveAccess({ ...c, model: saved.model })
 			return { model: access.model, run: [...saved.run, ...access.run] }
 		}),
-	FailedSaveSettings: ($, { failure }) =>
+	FailedSaveSettings: ($, { failure, slug }) =>
 		stepWith($, (c) =>
-			S.saveSettingsFailed({ ...c, model: { ...c.model, savesAccessNext: false } }, failure),
+			S.saveSettingsFailed({ ...c, model: { ...c.model, savesAccessNext: false } }, failure, slug),
 		),
 	ClickedPublish: ($) => stepWith($, S.publish),
 	SucceededPublish: ($, { result }) => stepWith($, (c) => S.published(c, result)),

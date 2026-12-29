@@ -6,10 +6,10 @@
 import { Number as Num, type DateTime, Array as Arr, Option } from "effect"
 import * as CH from "@maple-dev/effect-orm/expr"
 import * as T from "@maple-dev/effect-orm/clickhouse"
-import { from, param, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
+import { from, fromQuery, param, type ColumnAccessor } from "@maple-dev/effect-orm/clickhouse"
 import * as Datasources from "@maple/domain/tinybird/datasources"
-import { orgIdParam, utcSecondsParam } from "../tables"
-import { utcHourFloor } from "./query-helpers"
+import { exactDateTime64, orgIdParam, utcSecondsParam } from "../tables"
+import { buildProjectedMapExpr, ROOT_SPAN_ATTR_KEYS, utcHourCeil, utcHourFloor } from "./query-helpers"
 import { displaySpanName } from "./service-operations"
 
 /** The page's namespace scope: the org-global pin, else the rail's picks. Empty means all. */
@@ -36,7 +36,7 @@ const activityWindow = ($: ActivityColumns, scope: UserNamespaceScope) => [
 	$.OrgId.eq(orgIdParam),
 	namespaceCondition($.ServiceNamespace, scope),
 	$.Hour.gte(utcHourFloor("startTime")),
-	$.Hour.lte(utcHourFloor("endTime")),
+	$.Hour.lt(utcHourCeil("endTime")),
 ]
 
 /** Entry-point latency in ms; an empty digest merges to nan, so a row with no requests reads 0. */
@@ -46,15 +46,11 @@ const requestQuantileMs = (index: 1 | 2) =>
 		T.float64,
 	)
 
-/** `minIf`/`maxIf` over the `Hour` column, typed as the hour (the DSL's take numbers only). */
-const hourIf = (fn: "minIf" | "maxIf", hour: ActivityColumns["Hour"], condition: CH.Condition) =>
-	CH.compileTypedFnCall(fn, T.dateTime.schema, hour, condition)
-
 export type UserActivitySlicesOpts = UserScopeOpts
 
 /**
- * One (service, namespace) the user was active in, with the first and last hour that held a
- * request and a log line. An hour bound is meaningless when its count is 0.
+ * One (service, namespace) the user was active in: its totals, and one entry per active hour in the
+ * parallel `hour*` arrays, so a raw read opens only the hours that hold what it lists.
  */
 export interface UserActivitySliceOutput {
 	readonly serviceName: string
@@ -62,33 +58,74 @@ export interface UserActivitySliceOutput {
 	readonly spanCount: number
 	readonly requestCount: number
 	readonly logCount: number
-	readonly firstRequestHour: DateTime.Utc
-	readonly lastRequestHour: DateTime.Utc
-	readonly firstLogHour: DateTime.Utc
-	readonly lastLogHour: DateTime.Utc
+	/** Hour starts, epoch seconds. */
+	readonly hours: ReadonlyArray<number>
+	readonly hourRequests: ReadonlyArray<number>
+	readonly hourFailedRequests: ReadonlyArray<number>
+	/** The hour's slowest request, ms; 0 without one. */
+	readonly hourSlowestMs: ReadonlyArray<number>
+	readonly hourLogs: ReadonlyArray<number>
+	/** Log lines of severity WARN and up. */
+	readonly hourWarnLogs: ReadonlyArray<number>
 }
 
+/** The digest keeps its extreme values apart, so the top quantile is the slowest request itself. */
+const SLOWEST_REQUEST_MS_SQL =
+	"if(sum(RequestCount) > 0, arrayElement(quantilesTDigestIfMerge(1.0)(RequestDurationQuantiles), 1) / 1000000, 0)"
+
+const hourArray = (column: string) =>
+	CH.rawExpr<ReadonlyArray<number>>(`groupArray(${column})`, T.array(T.float64))
+
 /**
- * Feeds `userTracesQuery` / `userLogsQuery`: their services and window come from these rows. One
- * row per service, uncapped, so a long window cannot drop a service's older hours.
+ * Feeds the raw trace and log reads: their services and hours come from these rows. One row per
+ * service, uncapped, so a long window cannot drop a service's older hours.
  */
 export function userActivitySlicesQuery(opts: UserActivitySlicesOpts) {
-	return from(Datasources.userActivityHourly)
+	const byHour = from(Datasources.userActivityHourly)
 		.select(($) => ({
 			serviceName: $.ServiceName,
 			serviceNamespace: $.ServiceNamespace,
-			spanCount: CH.sum($.SpanCount),
-			requestCount: CH.sum($.RequestCount),
-			logCount: CH.sum($.LogCount),
-			// Counts are never negative, so a part with a count above 0 marks an hour that held one.
-			firstRequestHour: hourIf("minIf", $.Hour, $.RequestCount.gt(0)),
-			lastRequestHour: hourIf("maxIf", $.Hour, $.RequestCount.gt(0)),
-			firstLogHour: hourIf("minIf", $.Hour, $.LogCount.gt(0)),
-			lastLogHour: hourIf("maxIf", $.Hour, $.LogCount.gt(0)),
+			hour: CH.rawExpr("toUnixTimestamp(Hour)", T.uint32),
+			spans: CH.sum($.SpanCount),
+			requests: CH.sum($.RequestCount),
+			failedRequests: CH.sum($.FailedRequestCount),
+			slowestMs: CH.rawExpr(SLOWEST_REQUEST_MS_SQL, T.float64),
+			logs: CH.sum($.LogCount),
+			warnLogs: CH.sum($.WarnLogCount.add($.ErrorLogCount)),
 		}))
 		.where(($) => [...activityWindow($, opts), $.UserId.eq(opts.userId)])
+		.groupBy("serviceName", "serviceNamespace", "hour")
+	return fromQuery(byHour, "by_hour")
+		.select(($) => ({
+			serviceName: $.serviceName,
+			serviceNamespace: $.serviceNamespace,
+			spanCount: CH.sum($.spans),
+			requestCount: CH.sum($.requests),
+			logCount: CH.sum($.logs),
+			hours: hourArray("hour"),
+			hourRequests: hourArray("requests"),
+			hourFailedRequests: hourArray("failedRequests"),
+			hourSlowestMs: hourArray("slowestMs"),
+			hourLogs: hourArray("logs"),
+			hourWarnLogs: hourArray("warnLogs"),
+		}))
 		.groupBy("serviceName", "serviceNamespace")
 		.orderBy(["serviceName", "asc"])
+		.format("JSON")
+}
+
+/** A row when the rollup already held the org's spans on the day before the window, so it covers it. */
+export function userActivityCoverageQuery() {
+	const start = utcHourFloor("startTime")
+	return from(Datasources.userActivityHourly)
+		.select(($) => ({ hour: $.Hour }))
+		.where(($) => [
+			$.OrgId.eq(orgIdParam),
+			$.Hour.gte(CH.compileTypedFnCall("subtractDays", CH.schemaOf(start), start, CH.lit(1))),
+			$.Hour.lt(start),
+			$.SpanCount.gt(0),
+		])
+		.limit(1)
 		.format("JSON")
 }
 
@@ -173,37 +210,10 @@ export function userActivityIdentityQuery(opts: UserScopeOpts) {
 		.format("JSON")
 }
 
-export interface UserActivityServiceOutput {
-	readonly serviceName: string
-	readonly serviceNamespace: string
-	readonly requestCount: number
-	readonly failedRequestCount: number
-	readonly errorSpanCount: number
-	readonly logCount: number
-	readonly lastSeen: DateTime.Utc
-}
-
-/** The services (with namespace) a user's signals reached, busiest first. */
-export function userActivityServicesQuery(opts: UserScopeOpts & { readonly limit?: number }) {
-	return from(Datasources.userActivityHourly)
-		.select(($) => ({
-			serviceName: $.ServiceName,
-			serviceNamespace: $.ServiceNamespace,
-			requestCount: CH.sum($.RequestCount),
-			failedRequestCount: CH.sum($.FailedRequestCount),
-			errorSpanCount: CH.sum($.ErrorSpanCount),
-			logCount: CH.sum($.LogCount),
-			lastSeen: CH.max_($.LastSeen),
-		}))
-		.where(($) => [...activityWindow($, opts), $.UserId.eq(opts.userId)])
-		.groupBy("serviceName", "serviceNamespace")
-		.orderBy(["requestCount", "desc"], ["serviceName", "asc"])
-		.limit(opts.limit ?? 200)
-		.format("JSON")
-}
-
 export interface UserActivityTotalsOpts extends UserNamespaceScope {
 	readonly userIds: readonly string[]
+	/** Read each user's busiest route; off, `topRoute` is `''`. Its state dwarfs every other column. */
+	readonly topRoutes?: boolean
 }
 
 export function userActivityTotalsQuery(opts: UserActivityTotalsOpts) {
@@ -217,7 +227,10 @@ export function userActivityTotalsQuery(opts: UserActivityTotalsOpts) {
 			errorLogCount: CH.sum($.ErrorLogCount),
 			firstSeen: CH.min_($.FirstSeen),
 			lastSeen: CH.max_($.LastSeen),
-			topRoute: CH.rawExpr<string>(`tupleElement(arrayElement(${TOP_ROUTES_SQL}, 1), 1)`, T.string),
+			topRoute:
+				opts.topRoutes === true
+					? CH.rawExpr<string>(`tupleElement(arrayElement(${TOP_ROUTES_SQL}, 1), 1)`, T.string)
+					: CH.lit(""),
 			requestHours: CH.rawExpr<ReadonlyArray<number>>(
 				`tupleElement(${REQUESTS_BY_HOUR_SQL}, 1)`,
 				T.array(T.uint32),
@@ -239,7 +252,10 @@ export function userActivityTotalsQuery(opts: UserActivityTotalsOpts) {
 export interface UserRawReadOpts extends UserScopeOpts {
 	/** The services `userActivitySlicesQuery` returned; `startTime`/`endTime` span its hours. */
 	readonly serviceNames: readonly string[]
+	/** The stretches inside the window that hold the rows, `[start, end)`; absent reads all of it. */
+	readonly stretches?: ReadonlyArray<readonly [start: string, end: string]>
 	readonly limit?: number
+	readonly offset?: number
 }
 
 /** `user.id`, else `enduser.id`, as plain map equalities so the attribute-value bloom index applies. */
@@ -258,6 +274,19 @@ const logUserCondition = ($: LogColumns, userId: string) =>
 const servicesCondition = (column: CH.Expr<string>, serviceNames: readonly string[]) =>
 	serviceNames.length > 0 ? CH.inList(column, serviceNames) : NEVER
 
+/** Plain ranges on the sort key's time, so the hours between two stretches are pruned, not filtered. */
+const stretchCondition = (at: CH.Expr<DateTime.Utc>, stretches: UserRawReadOpts["stretches"]) =>
+	stretches !== undefined && Arr.isReadonlyArrayNonEmpty(stretches)
+		? Arr.reduce(
+				Arr.tailNonEmpty(stretches),
+				withinStretch(at, Arr.headNonEmpty(stretches)),
+				(any, stretch) => any.or(withinStretch(at, stretch)),
+			)
+		: undefined
+
+const withinStretch = (at: CH.Expr<DateTime.Utc>, [start, end]: readonly [string, string]) =>
+	at.gte(exactDateTime64(start)).and(at.lt(exactDateTime64(end)))
+
 export interface UserTraceOutput {
 	readonly traceId: string
 	readonly spanId: string
@@ -268,6 +297,8 @@ export interface UserTraceOutput {
 	readonly durationMs: number
 	readonly statusCode: string
 	readonly isRoot: number
+	/** The HTTP attributes that name the request (`ROOT_SPAN_ATTR_KEYS`), `''` for an absent one. */
+	readonly attributes: Readonly<Record<string, string>>
 }
 
 export interface UserTracesOpts extends UserRawReadOpts {
@@ -289,12 +320,14 @@ export function userTracesQuery(opts: UserTracesOpts) {
 			durationMs: $.Duration.div(1000000),
 			statusCode: $.StatusCode,
 			isRoot: CH.if_($.ParentSpanId.eq(""), CH.lit(1), CH.lit(0)),
+			attributes: buildProjectedMapExpr(ROOT_SPAN_ATTR_KEYS, "SpanAttributes"),
 		}))
 		.where(($) => [
 			$.OrgId.eq(orgIdParam),
 			servicesCondition($.ServiceName, opts.serviceNames),
 			$.Timestamp.gte(param.dateTime("startTime")),
 			$.Timestamp.lte(param.dateTime("endTime")),
+			stretchCondition($.Timestamp, opts.stretches),
 			namespaceCondition($.ResourceAttributes.get("service.namespace"), opts),
 			$.IsEntryPoint.eq(1),
 			traceUserCondition($, opts.userId),
@@ -308,14 +341,21 @@ export function userTracesQuery(opts: UserTracesOpts) {
 				),
 			),
 		])
-		.orderBy(["timestamp", "desc"])
+		.orderBy(["timestamp", "desc"], ["spanId", "asc"])
 		.limit(opts.limit ?? 100)
+		.offset(opts.offset ?? 0)
 		.format("JSON")
 }
 
 export interface UserOperationOutput {
 	readonly serviceName: string
 	readonly spanName: string
+	/** `GET`, `''` for a span that is not HTTP. */
+	readonly method: string
+	/** The host an outgoing request called, `''` for one the service served. */
+	readonly host: string
+	/** The endpoint: `http.route`, else `url.template`, else the path with its ids as `:id`. */
+	readonly route: string
 	readonly requestCount: number
 	readonly errorCount: number
 	readonly p50DurationMs: number | null
@@ -323,31 +363,76 @@ export interface UserOperationOutput {
 	readonly lastSeen: DateTime.Utc
 }
 
-/** The user's requests grouped by operation (service and display span name), busiest first. */
+const firstAttribute = (...keys: ReadonlyArray<string>) =>
+	`coalesce(${Arr.join(
+		Arr.map(keys, (key) => `nullIf(SpanAttributes['${key}'], '')`),
+		", ",
+	)}, '')`
+
+const URL_SQL = firstAttribute("url.full", "http.url")
+/** Legacy first, as `httpRequestMethodExpr` and the span filters read it, so a row and its link agree. */
+const METHOD_SQL = `upper(${firstAttribute("http.method", "http.request.method")})`
+const PATH_SQL = `coalesce(nullIf(SpanAttributes['url.path'], ''), nullIf(cutQueryString(SpanAttributes['http.target']), ''), nullIf(path(${URL_SQL}), ''), '')`
+
+/** A path segment that is an id: a number, a uuid, long hex, or a prefixed id (`usr_2f9a...`). */
+const ID_SEGMENT =
+	"^([0-9]+|[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|[0-9a-fA-F]{16,}|[A-Za-z]+_[0-9A-Za-z]{10,})$"
+
+/** Many SDKs name a span only `GET` or `HTTP GET`; the semantic conventions still carry its route. */
+const ROUTE_SQL = `if(${METHOD_SQL} = '', '', coalesce(nullIf(SpanAttributes['http.route'], ''), nullIf(SpanAttributes['url.template'], ''), arrayStringConcat(arrayMap(s -> if(match(s, '${ID_SEGMENT}'), ':id', s), splitByChar('/', ${PATH_SQL})), '/')))`
+
+/**
+ * Named only on an outgoing request, whose path alone does not say which service it called.
+ * `domainRFC`, as `domain` reads no host from a URL with credentials.
+ */
+const HOST_SQL = `if(${METHOD_SQL} = '' OR SpanKind != 'Client', '', coalesce(nullIf(domainRFC(${URL_SQL}), ''), ${firstAttribute("server.address", "net.peer.name")}))`
+
+/** One name per endpoint: a span name can carry the concrete path, which would split its ids into rows. */
+const ENDPOINT_NAME_SQL = `concat(${METHOD_SQL}, ' ', ${ROUTE_SQL})`
+
+/** The user's requests grouped by endpoint (service, method, host and route; else span name), busiest first. */
 export function userOperationsQuery(opts: UserRawReadOpts) {
-	return from(Datasources.traces)
-		.select(($) => ({
-			serviceName: $.ServiceName,
-			spanName: displaySpanName($),
-			requestCount: CH.count(),
-			errorCount: CH.countIf($.StatusCode.eq("Error")),
-			p50DurationMs: CH.quantile(0.5)($.Duration).div(1_000_000),
-			p95DurationMs: CH.quantile(0.95)($.Duration).div(1_000_000),
-			lastSeen: CH.max_($.Timestamp),
-		}))
-		.where(($) => [
-			$.OrgId.eq(orgIdParam),
-			servicesCondition($.ServiceName, opts.serviceNames),
-			$.Timestamp.gte(param.dateTime("startTime")),
-			$.Timestamp.lte(param.dateTime("endTime")),
-			namespaceCondition($.ResourceAttributes.get("service.namespace"), opts),
-			$.IsEntryPoint.eq(1),
-			traceUserCondition($, opts.userId),
-		])
-		.groupBy("serviceName", "spanName")
-		.orderBy(["requestCount", "desc"])
-		.limit(opts.limit ?? 50)
-		.format("JSON")
+	return (
+		from(Datasources.traces)
+			.select(($) => ({
+				serviceName: $.ServiceName,
+				spanName: CH.if_(
+					CH.rawExpr<string>(ROUTE_SQL, T.string).eq(""),
+					displaySpanName($),
+					CH.rawExpr<string>(ENDPOINT_NAME_SQL, T.string),
+				),
+				method: CH.rawExpr<string>(METHOD_SQL, T.string),
+				host: CH.rawExpr<string>(HOST_SQL, T.string),
+				route: CH.rawExpr<string>(ROUTE_SQL, T.string),
+				requestCount: CH.count(),
+				errorCount: CH.countIf($.StatusCode.eq("Error")),
+				p50DurationMs: CH.quantile(0.5)($.Duration).div(1_000_000),
+				p95DurationMs: CH.quantile(0.95)($.Duration).div(1_000_000),
+				lastSeen: CH.max_($.Timestamp),
+			}))
+			.where(($) => [
+				$.OrgId.eq(orgIdParam),
+				servicesCondition($.ServiceName, opts.serviceNames),
+				$.Timestamp.gte(param.dateTime("startTime")),
+				$.Timestamp.lte(param.dateTime("endTime")),
+				stretchCondition($.Timestamp, opts.stretches),
+				namespaceCondition($.ResourceAttributes.get("service.namespace"), opts),
+				$.IsEntryPoint.eq(1),
+				traceUserCondition($, opts.userId),
+			])
+			.groupBy("serviceName", "spanName", "method", "host", "route")
+			// Every group key, so a tie at the limit keeps the same rows on each read.
+			.orderBy(
+				["requestCount", "desc"],
+				["spanName", "asc"],
+				["route", "asc"],
+				["serviceName", "asc"],
+				["method", "asc"],
+				["host", "asc"],
+			)
+			.limit(opts.limit ?? 50)
+			.format("JSON")
+	)
 }
 
 export interface UserLogOutput {
@@ -379,6 +464,7 @@ export function userLogsQuery(opts: UserRawReadOpts & { readonly minSeverity?: n
 			$.TimestampTime.lte(utcSecondsParam("endTime")),
 			$.Timestamp.gte(param.dateTime("startTime")),
 			$.Timestamp.lte(param.dateTime("endTime")),
+			stretchCondition($.Timestamp, opts.stretches),
 			servicesCondition($.ServiceName, opts.serviceNames),
 			namespaceCondition($.ResourceAttributes.get("service.namespace"), opts),
 			logUserCondition($, opts.userId),
@@ -388,8 +474,17 @@ export function userLogsQuery(opts: UserRawReadOpts & { readonly minSeverity?: n
 				),
 			),
 		])
-		.orderBy(["timestamp", "desc"])
+		.orderBy(
+			["timestamp", "desc"],
+			["spanId", "asc"],
+			["body", "asc"],
+			["traceId", "asc"],
+			["serviceName", "asc"],
+			["severityNumber", "asc"],
+			["severityText", "asc"],
+		)
 		.limit(opts.limit ?? 200)
+		.offset(opts.offset ?? 0)
 		.format("JSON")
 }
 

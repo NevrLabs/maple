@@ -1,5 +1,7 @@
 import type {
+	UserActivityRequest,
 	UserDetailRequest,
+	UserRowsRequest,
 	UsersAnalyticsIntervalRequest,
 	UsersAnalyticsRequest,
 	UsersFacetsRequest,
@@ -17,16 +19,20 @@ import {
 	readUsersScopes,
 } from "./user-analytics"
 import {
+	type ActivityOptions,
 	readUserActivity,
 	readUserCalendar,
+	readUserEvents,
 	readUserIssues,
 	readUserLogs,
 	readUserOverview,
 	readUserProfile,
+	readUserSessions,
 	readUserTraces,
 	readUsersFacets,
 	readUsersGroups,
 	readUsersList,
+	type UsersListOptions,
 } from "./users-reads"
 
 // The one entry point to the users reads (dashboard handler, v2 API, MCP tools): the warehouse and
@@ -40,22 +46,25 @@ const make = Effect.gen(function* () {
 			Effect.provideService(Database, database),
 		)
 	return {
-		list: (tenant: TenantContext, request: UsersListRequest) => provide(readUsersList(tenant, request)),
+		list: (tenant: TenantContext, request: UsersListRequest, options?: UsersListOptions) =>
+			provide(readUsersList(tenant, request, options)),
 		groups: (tenant: TenantContext, request: UsersGroupsRequest) =>
 			provide(readUsersGroups(tenant, request)),
 		facets: (tenant: TenantContext, request: UsersFacetsRequest) =>
 			provide(readUsersFacets(tenant, request)),
-		overview: (tenant: TenantContext, request: UserDetailRequest) =>
-			provide(readUserOverview(tenant, request)),
+		overview: (tenant: TenantContext, request: UserDetailRequest, options?: ActivityOptions) =>
+			provide(readUserOverview(tenant, request, options)),
 		profile: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserProfile(tenant, request)),
-		activity: (tenant: TenantContext, request: UserDetailRequest) =>
-			provide(readUserActivity(tenant, request)),
+		activity: (tenant: TenantContext, request: UserActivityRequest, options?: ActivityOptions) =>
+			provide(readUserActivity(tenant, request, options)),
 		issues: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserIssues(tenant, request)),
-		traces: (tenant: TenantContext, request: UserDetailRequest) =>
-			provide(readUserTraces(tenant, request)),
-		logs: (tenant: TenantContext, request: UserDetailRequest) => provide(readUserLogs(tenant, request)),
+		sessions: (tenant: TenantContext, request: UserRowsRequest) =>
+			provide(readUserSessions(tenant, request)),
+		events: (tenant: TenantContext, request: UserRowsRequest) => provide(readUserEvents(tenant, request)),
+		traces: (tenant: TenantContext, request: UserRowsRequest) => provide(readUserTraces(tenant, request)),
+		logs: (tenant: TenantContext, request: UserRowsRequest) => provide(readUserLogs(tenant, request)),
 		calendar: (tenant: TenantContext, request: UserDetailRequest) =>
 			provide(readUserCalendar(tenant, request)),
 		analyticsActivity: (tenant: TenantContext, request: UsersAnalyticsRequest) =>

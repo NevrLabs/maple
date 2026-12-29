@@ -4,7 +4,7 @@ name: selfhost regen
 # you name, and commit them back so the gate runs on the final head (run 29; the MacBook route
 # is not always reachable). Route table first (PATCHES #5: `gate.ts` reads it and the graph
 # changes with every upstream range), then the kit index upstream checks in its own CI.
-# Refuse to be clever: no matrix, no artifacts, two files.
+# Refuse to be clever: no matrix, no artifacts, the generated files named below.
 
 on:
     # Dispatching by name needs the file on the default branch, which this fork keeps as a pure
@@ -55,6 +55,13 @@ jobs:
             - name: Regenerate the kit index
               run: bun run ui:index
 
+            # The MCP server lists the committed descriptors instead of building the catalog, so a
+            # textual merge of that file is proven only by regenerating it (run 32; the MacBook route
+            # ran this step, the hosted one did not).
+            - name: Regenerate the MCP tool descriptors
+              working-directory: apps/ai
+              run: bun run mcp:tools
+
             - name: Commit back when either moved
               env:
                   REF: ${{ inputs.ref }}
@@ -62,12 +69,12 @@ jobs:
                   set -euo pipefail
                   # A push-triggered run has no input; it runs on its own branch.
                   REF="${REF:-$GITHUB_REF_NAME}"
-                  if git diff --quiet -- apps/selfhost/src/route-table.generated.ts packages/views/src/kit/INDEX.md; then
+                  if git diff --quiet -- apps/selfhost/src/route-table.generated.ts packages/views/src/kit/INDEX.md apps/ai/src/mcp/tool-descriptors.generated.ts apps/ai/src/mcp/internal-tool-descriptors.generated.ts apps/ai/src/mcp/tool-modules.generated.ts; then
                       echo "generated files already current"
                       exit 0
                   fi
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-                  git add apps/selfhost/src/route-table.generated.ts packages/views/src/kit/INDEX.md
-                  git commit -m "chore(selfhost): regenerate the route table and the kit index (run 29)"
+                  git add apps/selfhost/src/route-table.generated.ts packages/views/src/kit/INDEX.md apps/ai/src/mcp/tool-descriptors.generated.ts apps/ai/src/mcp/internal-tool-descriptors.generated.ts apps/ai/src/mcp/tool-modules.generated.ts
+                  git commit -m "chore(selfhost): regenerate the route table, the kit index and the MCP descriptors"
                   git push origin "HEAD:${REF}"

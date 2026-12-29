@@ -58,6 +58,8 @@ import { doc } from "../lib/tool-doc"
 const SIGNALS = IngestRuleSignal.literals
 const PREVIEW_WINDOW = P.timeWindow({ defaultHours: 1, maxHours: 24 })
 const PREVIEW_SALT = "preview"
+/** The most records one preview samples. */
+const PREVIEW_MAX = 500
 
 /** The tool parameter a validator problem is about, so the model knows which argument to fix. */
 export const parameterOfProblem = (problem: string): string => {
@@ -402,7 +404,7 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 			),
 			service: P.service("Only sample this service"),
 			...PREVIEW_WINDOW.fields,
-			limit: P.limit({ default: 200, max: 500, noun: "sample records" }),
+			limit: P.limit({ default: 200, max: PREVIEW_MAX, noun: "sample records" }),
 		}),
 		aliases: { ...P.SERVICE_ALIASES, action: "rule_action" },
 		untrustedOutput: true,
@@ -460,6 +462,12 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 			const notes = previewNotes(spec, signal)
 			return {
 				signal,
+				timeRange: { start: window.st, end: window.et },
+				...Option.match(Option.fromUndefinedOr(params.service), {
+					onNone: () => undefined,
+					onSome: (service) => ({ service }),
+				}),
+				limit: params.limit,
 				...previewOver(spec, records),
 				problems: [],
 				...(notes.length > 0 ? { notes } : undefined),
@@ -467,6 +475,23 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 		}),
 		render: (output) => ({
 			title: "Ingest Rule Preview",
+			scope: [
+				[
+					"Sampled from",
+					output.timeRange === undefined
+						? undefined
+						: `${output.timeRange.start} to ${output.timeRange.end}${
+								output.sampled === output.limit
+									? `, the newest ${output.sampled} only (${
+											output.sampled < PREVIEW_MAX
+												? "raise limit for more"
+												: "the most one preview reads"
+										})`
+									: ""
+							}`,
+				],
+				["Service", output.service],
+			],
 			// A refused preview ran nothing, so it shows why and no counts.
 			blocks:
 				output.problems.length > 0
@@ -500,13 +525,13 @@ export function registerIngestRuleTools(server: McpToolRegistrar) {
 			name: "manage_ingest_rule",
 			title: "Manage Ingest Rule",
 			description:
-				"Create, change or delete an ingest rule: what Maple drops, samples or redacts from incoming telemetry before storing it. Org admins and engineers only.",
+				"Create, change or delete an ingest rule: what Maple drops, samples, redacts or parses in incoming telemetry before storing it. Org admins and engineers only.",
 			phrases: ["Managing an ingest rule"],
 			scopeFamily: "ingest_rules",
 		})
 		.action("create", {
 			description:
-				"Add a rule that drops or redacts telemetry before Maple stores or bills it. Dropped data is never billed. Drop rules need at least one condition. Preview with preview_ingest_rule first. Applies to new data within 30 seconds.",
+				"Add a rule that drops, redacts or parses telemetry before Maple stores or bills it. Dropped data is never billed. Drop rules need at least one condition. Preview with preview_ingest_rule first. Applies to new data within 30 seconds.",
 			parameters: Schema.Struct({
 				name: P.text("A label for the rule"),
 				...SPEC_FIELDS,

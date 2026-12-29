@@ -1,5 +1,5 @@
 /** The Settings tab: the page's fields behind a save bar, Publish now, the break-glass token, delete. */
-import { StatusPageAutoIncidents } from "@maple/domain"
+import { StatusPageAutoIncidents, StatusPageIncidentImpact } from "@maple/domain"
 import type {
 	V2StatusPage,
 	V2StatusPageBreakGlassToken,
@@ -31,10 +31,12 @@ import {
 	SaveEditorSettings,
 } from "./commands-writes"
 import type { BreakGlassAction } from "./model"
-import { canBreakGlass, canManage, type Ctx, pageIdOf, pageOf, settingsOf } from "./reads"
+import { canBreakGlass, canManage, type Ctx, isSettingsDirty, pageIdOf, pageOf, settingsOf } from "./reads"
 import { errorToast, navigate, out, type Out, toast } from "./step"
 
 const decodeAutoIncidents = Schema.decodeUnknownOption(StatusPageAutoIncidents)
+
+const decodeImpact = Schema.decodeUnknownOption(StatusPageIncidentImpact)
 
 const withSettings = (c: Ctx, change: (form: SettingsForm) => SettingsForm): Out =>
 	Option.match(settingsOf(c), {
@@ -48,10 +50,16 @@ export const changeSetting = (c: Ctx, field: SettingsTextField, value: string): 
 				onNone: () => out(c.model),
 				onSome: (autoIncidents) => withSettings(c, (form) => ({ ...form, autoIncidents })),
 			})
-		: withSettings(c, (form) => ({
-				...form,
-				[field]: field === "slug" ? Str.toLowerCase(Str.trim(value)) : value,
-			}))
+		: field === "autoIncidentImpact"
+			? Option.match(decodeImpact(value), {
+					onNone: () => out(c.model),
+					onSome: (autoIncidentImpact) =>
+						withSettings(c, (form) => ({ ...form, autoIncidentImpact })),
+				})
+			: withSettings(c, (form) => ({
+					...form,
+					[field]: field === "slug" ? Str.toLowerCase(Str.trim(value)) : value,
+				}))
 
 export const changeTheme = (c: Ctx, change: Partial<ThemeForm>): Out =>
 	withSettings(c, (form) => ({ ...form, theme: { ...form.theme, ...change } }))
@@ -143,9 +151,17 @@ export const saveSettings = (c: Ctx): Out => {
 		hasSettingsIssues(edits)
 		? out(c.model)
 		: out(
-				{ ...c.model, isSavingSettings: true, settingsFailure: null },
+				{ ...c.model, isSavingSettings: true, sentSettings: edits, settingsFailure: null },
 				SaveEditorSettings.make({ pageId, payload: settingsPayload(edits) }),
 			)
+}
+
+/** Settings edits that leaving would lose: during a save, what differs from the form it is sending. */
+export const isSettingsAtRisk = (c: Ctx): boolean => {
+	const { isSavingSettings, sentSettings, settingsEdits } = c.model
+	return isSavingSettings && sentSettings !== null
+		? settingsEdits !== null && !isSameSettings(sentSettings, settingsEdits)
+		: isSettingsDirty(c)
 }
 
 /** The saved page shows over the read; edits made while it was in flight stay. */
@@ -156,10 +172,10 @@ export const savedSettings = (c: Ctx, page: V2StatusPage): Out => {
 }
 
 /** A taken address is the field's error, not the form's. */
-export const saveSettingsFailed = (c: Ctx, settingsFailure: LoadFailure): Out =>
+export const saveSettingsFailed = (c: Ctx, settingsFailure: LoadFailure, slug: string | undefined): Out =>
 	out(
-		settingsFailure.code === SLUG_TAKEN && c.model.settingsEdits !== null
-			? { ...c.model, isSavingSettings: false, takenSlug: c.model.settingsEdits.slug }
+		settingsFailure.code === SLUG_TAKEN && slug !== undefined
+			? { ...c.model, isSavingSettings: false, takenSlug: slug }
 			: { ...c.model, isSavingSettings: false, settingsFailure },
 	)
 

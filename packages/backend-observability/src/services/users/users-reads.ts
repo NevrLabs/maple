@@ -1,10 +1,13 @@
 import {
+	USER_MCP_SESSIONS_LIMIT,
 	UserActivityResponse,
 	UserCalendarResponse,
+	UserEventsResponse,
 	UserIssuesResponse,
 	UserLogsResponse,
 	UserOverviewResponse,
 	UserProfileResponse,
+	UserSessionsResponse,
 	UserTracesResponse,
 	UsersFacetsResponse,
 	UsersGroupsResponse,
@@ -12,6 +15,7 @@ import {
 	type UserActivityItem,
 	type UserCalendarDay,
 	type UserChannel,
+	type UserActivityRequest,
 	type UserDetailRequest,
 	type UserEventItem,
 	type UserIssueItem,
@@ -20,6 +24,7 @@ import {
 	type UserMcpSessionItem,
 	type UserOperationItem,
 	type UserProfileItem,
+	type UserRowsRequest,
 	type UserService,
 	type UserSessionItem,
 	type UserSignalKind,
@@ -30,7 +35,17 @@ import {
 	type UsersListRequest,
 	type TenantContext,
 } from "@maple/domain/http"
-import { Number as Num, Array as Arr, Clock, DateTime, Effect, Option, Order, String as Str } from "effect"
+import {
+	Number as Num,
+	Array as Arr,
+	Clock,
+	DateTime,
+	Effect,
+	Option,
+	Order,
+	Record as Rec,
+	String as Str,
+} from "effect"
 import { CH, formatWarehouseDateTime, parseWarehouseDateTime } from "@maple/query-engine"
 import { WarehouseQueryService } from "@maple/backend-core/warehouse/WarehouseQueryService"
 import {
@@ -297,6 +312,12 @@ const readGroupNames = Effect.fn("UsersReads.groupNames")(function* (
  */
 const RECENT_ROWS = [20_000, 200_000] as const
 
+/**
+ * How far back the unfiltered first page looks before ranking the whole window: a busy org fills it
+ * from the last hour, reading one or two of the rollup's day partitions.
+ */
+const RECENT_SPANS_MS = [HOUR_MS, DAY_MS] as const
+
 /** The most users a filter may match and still be read in full; `uniq` is exact up to 65536. */
 const MATCHING_USERS_MAX = 50_000
 
@@ -310,10 +331,15 @@ interface ListPage<Row> {
 	 * it, from this `toString` DateTime64 (the instant after the floor) down.
 	 */
 	readonly resume?: string
+	/** The page's rollup totals, when its users were known before its rows. */
+	readonly totals?: ReadonlyArray<UserTotals>
 }
 
+type UserTotals = CH.InferQueryOutput<ReturnType<typeof CH.userActivityTotalsQuery>>
+
 /**
- * One directory page over a bounded set of users. A filter matching few users reads them all;
+ * One directory page over a bounded set of users. The unfiltered first page names its users first,
+ * from the newest slice that holds enough. A filter matching few users reads them all;
  * otherwise only the users active after the newest {@link RECENT_ROWS} rows, who outrank the rest.
  */
 const listPage = <Row, E, R>(
@@ -323,6 +349,7 @@ const listPage = <Row, E, R>(
 	filter: CH.UsersListFilter,
 	limit: number,
 	run: (bound: CH.UsersListBound | undefined) => Effect.Effect<ReadonlyArray<Row>, E, R>,
+	readTotals: (userIds: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<UserTotals>, E, R>,
 ) =>
 	Effect.gen(function* () {
 		const warehouse = yield* WarehouseQueryService
@@ -344,6 +371,43 @@ const listPage = <Row, E, R>(
 			if (Option.isSome(matching) && matching.value.users <= MATCHING_USERS_MAX)
 				return yield* whole({ matching: true })
 		}
+		/** The page of the users seen in the window's last `spanMs`; none when they do not fill it. */
+		const recent = (spanMs: number) =>
+			Effect.gen(function* () {
+				const { startMs, endMs } = windowMs(params)
+				const sinceMs = Num.subtract(endMs, spanMs)
+				// The rollup's first hour may begin before the window: only a later slice bounds it.
+				const isWhole = sinceMs <= startMs
+				const found = yield* warehouse.compiledQuery(
+					tenant,
+					CH.compile(
+						CH.usersRecentIdsQuery(
+							scope,
+							Num.increment(limit),
+							isWhole ? undefined : formatWarehouseDateTime(sinceMs),
+						),
+						params,
+					),
+					{ profile: "list", context: "usersRecentIds" },
+				)
+				const userIds = Arr.map(found, (row) => row.userId)
+				if (!Arr.isReadonlyArrayNonEmpty(userIds))
+					return isWhole ? Option.some<ListPage<Row>>({ rows: [] }) : Option.none<ListPage<Row>>()
+				if (!isWhole && userIds.length <= limit) return Option.none<ListPage<Row>>()
+				const [rows, totals] = yield* Effect.all([run({ userIds }), readTotals(userIds)], {
+					concurrency: 2,
+				})
+				return Option.some<ListPage<Row>>({ rows, totals })
+			})
+		const isFirstUnfiltered = filter.after === undefined && !CH.usersListFiltered(filter)
+		if (isFirstUnfiltered) {
+			const [hour, day] = RECENT_SPANS_MS
+			const page = yield* recent(hour).pipe(
+				Effect.flatMap(Option.match({ onNone: () => recent(day), onSome: Effect.succeedSome })),
+			)
+			yield* Effect.annotateCurrentSpan({ "maple.users.list_recent": Option.isSome(page) })
+			if (Option.isSome(page)) return page.value
+		}
 		/** The users active after the newest `rows` rows; none when the window holds fewer rows. */
 		const ranked = (rows: number) =>
 			warehouse
@@ -356,7 +420,7 @@ const listPage = <Row, E, R>(
 					Effect.flatMap((floor) =>
 						Option.isSome(floor) && floor.value.rows >= rows
 							? Effect.asSome(
-									Effect.map(run({ since: floor.value.floor }), (page) => ({
+									Effect.map(run({ since: floor.value.floor }), (page): ListPage<Row> => ({
 										rows: page,
 										resume: floor.value.resume,
 									})),
@@ -367,9 +431,12 @@ const listPage = <Row, E, R>(
 		// Fewer rows than that in the window: every user ranks, a cursor still bounds them.
 		const everyone = () => whole(filter.after === undefined ? undefined : {})
 		const [narrow, wide] = RECENT_ROWS
-		const first = yield* ranked(narrow)
-		if (Option.isNone(first)) return yield* everyone()
-		if (first.value.rows.length > limit) return { rows: first.value.rows }
+		// A whole day without a page of users says the narrow floor would not hold one either.
+		if (!isFirstUnfiltered) {
+			const first = yield* ranked(narrow)
+			if (Option.isNone(first)) return yield* everyone()
+			if (first.value.rows.length > limit) return { rows: first.value.rows }
+		}
 		yield* Effect.annotateCurrentSpan({ "maple.users.list_widened": true })
 		const second = yield* ranked(wide)
 		if (Option.isNone(second)) return yield* everyone()
@@ -377,9 +444,15 @@ const listPage = <Row, E, R>(
 		return page.rows.length > limit ? { rows: page.rows } : page
 	})
 
+export interface UsersListOptions {
+	/** Answer each user's `topRoute`, else `null`: the costliest column, which the directory never shows. */
+	readonly topRoutes?: boolean
+}
+
 export const readUsersList = Effect.fn("UsersReads.list")(function* (
 	tenant: TenantContext,
 	payload: UsersListRequest,
+	options: UsersListOptions = {},
 ) {
 	const warehouse = yield* WarehouseQueryService
 	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
@@ -411,7 +484,8 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 		}),
 	}
 	const params = { orgId: tenant.orgId, startTime: payload.startTime, endTime: payload.endTime }
-	// The rollup keeps no name, so a search there first finds the MCP users whose span name matches.
+	// The directory keeps one name per user, so a search also takes the ids whose MCP spans carry a
+	// matching name or email that another source's newer one hides.
 	const searchUserIds = (scope: CH.UsersScope) =>
 		payload.search === undefined || scope.activityRollup !== true || mcpServersInScope(scope).length === 0
 			? Effect.succeed([])
@@ -444,33 +518,50 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 				context: "usersList",
 			},
 		)
-	const fetched = yield* withRollupFallback(scope, { rows: [] }, (scope) =>
-		Effect.flatMap(searchUserIds(scope), (ids) => {
-			const scoped = { ...filter, searchUserIds: ids }
-			const page = (scope: CH.UsersScope) =>
-				listPage(tenant, params, scope, scoped, limit, (bound) => listRows(scope, scoped, bound))
-			const rollup = scope.activityRollup
-			const channels = {
-				...scope,
-				...Option.match(Option.fromUndefinedOr(rollup), {
-					onNone: () => undefined,
-					onSome: (rollup) => ({ requestChannels: rollup }),
-				}),
-			}
-			return page({
-				...channels,
-				...Option.match(Option.fromUndefinedOr(rollup), {
-					onNone: () => undefined,
-					onSome: (rollup) => ({ activityIdentity: rollup }),
-				}),
-			}).pipe(
-				// A rollup without migration 0065's identity: the users, named from replays and MCP only.
-				Effect.catchIf(isMissingUserActivityIdentity, () => page(channels)),
-				// A rollup without migration 0058's channel counts: the users, without channels.
-				Effect.catchIf(isMissingUserActivityChannels, () => page(scope)),
+	const readTotals = (userIds: ReadonlyArray<string>) =>
+		userIds.length === 0
+			? Effect.succeed([])
+			: rollupRead(
+					warehouse.compiledQuery(
+						tenant,
+						CH.compile(
+							CH.userActivityTotalsQuery({
+								userIds,
+								namespaces: scope.namespaces,
+								topRoutes: options.topRoutes === true,
+							}),
+							params,
+						),
+						{ profile: "list", context: "userActivityTotals" },
+					),
+				).pipe(Effect.map((found) => Option.getOrElse(found, () => [])))
+	const fetched = yield* withRollupFallback(scope, { rows: [], isUnnamed: false }, (scope) => {
+		const page = (scope: CH.UsersScope, filter: CH.UsersListFilter) =>
+			listPage(
+				tenant,
+				params,
+				scope,
+				filter,
+				limit,
+				(bound) => listRows(scope, filter, bound),
+				readTotals,
 			)
-		}),
-	)
+		const rollup = scope.activityRollup === true
+		const channels = { ...scope, requestChannels: rollup }
+		return Effect.flatMap(searchUserIds(scope), (searchUserIds) => {
+			const searched = { ...filter, searchUserIds }
+			// The page's MCP names are read only where the rollup lacks them: that scan is the slowest.
+			const unnamed = (scope: CH.UsersScope) =>
+				Effect.map(page(scope, searched), (found) => ({ ...found, isUnnamed: rollup }))
+			return page({ ...channels, activityIdentity: rollup }, searched).pipe(
+				Effect.map((found) => ({ ...found, isUnnamed: false })),
+				// A rollup without migration 0065's identity: the users, named from replays and MCP only.
+				Effect.catchIf(isMissingUserActivityIdentity, () => unnamed(channels)),
+				// A rollup without migration 0058's channel counts: the users, without channels.
+				Effect.catchIf(isMissingUserActivityChannels, () => unnamed(scope)),
+			)
+		})
+	})
 	const rows = fetched.rows.slice(0, limit)
 	const last = rows.at(-1)
 	// A partial page holds every user above its floor, not a full page: more may follow it, and
@@ -490,7 +581,7 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 						userId: payload.after?.userId ?? RESUME_USER_ID,
 					})),
 				)
-	// The rollup keeps no name: a page's unnamed users take the one their MCP spans carry.
+	// Where the rollup keeps no name, a page's unnamed users take the one their MCP spans carry.
 	// A row missing either the name or the email takes the missing one from its MCP spans.
 	const unnamed = Arr.map(
 		Arr.filter(rows, (row) => row.name === "" || row.email === ""),
@@ -498,22 +589,10 @@ export const readUsersList = Effect.fn("UsersReads.list")(function* (
 	)
 	const [totals, mcpNames, groupNames] = yield* Effect.all(
 		[
-			rows.length === 0
-				? Effect.succeed([])
-				: rollupRead(
-						warehouse.compiledQuery(
-							tenant,
-							CH.compile(
-								CH.userActivityTotalsQuery({
-									userIds: Arr.map(rows, (row) => row.userId),
-									namespaces: scope.namespaces,
-								}),
-								params,
-							),
-							{ profile: "list", context: "userActivityTotals" },
-						),
-					).pipe(Effect.map((found) => Option.getOrElse(found, () => []))),
-			unnamed.length === 0 || mcpServersInScope(scope).length === 0
+			fetched.totals === undefined
+				? readTotals(Arr.map(rows, (row) => row.userId))
+				: Effect.succeed(fetched.totals),
+			!fetched.isUnnamed || unnamed.length === 0 || mcpServersInScope(scope).length === 0
 				? Effect.succeed([])
 				: warehouse.compiledQuery(
 						tenant,
@@ -614,14 +693,36 @@ export const readUsersGroups = Effect.fn("UsersReads.groups")(function* (
 	}
 	// One row of lookahead says whether more groups exist. A search does not reach MCP span names
 	// here, unlike the list: the group view counts users, it does not find one.
-	const fetched = yield* withRollupFallback(scope, [], (scope) =>
+	const isFiltered = CH.usersListFiltered(filter)
+	const readGroups = (scope: CH.UsersScope) =>
 		warehouse.compiledQuery(
 			tenant,
-			CH.compile(CH.usersGroupsQuery(scope, filter, Num.increment(GROUPS_LIMIT)), params),
+			CH.compile(
+				CH.usersGroupsQuery(
+					scope,
+					filter,
+					Num.increment(GROUPS_LIMIT),
+					isFiltered ? "matching" : "grouped",
+				),
+				params,
+			),
 			{ profile: "aggregation", context: "usersGroups" },
-		),
+		)
+	// Unfiltered, the users in no group can be millions: one aggregate counts them, apart.
+	const readUngrouped = (scope: CH.UsersScope) =>
+		isFiltered
+			? Effect.succeed([])
+			: warehouse.compiledQuery(tenant, CH.compile(CH.usersUngroupedQuery(scope), params), {
+					profile: "aggregation",
+					context: "usersUngrouped",
+				})
+	const [fetched, ungrouped] = yield* withRollupFallback(scope, [[], []], (scope) =>
+		Effect.all([readGroups(scope), readUngrouped(scope)], { concurrency: 2 }),
 	)
-	const rows = fetched.slice(0, GROUPS_LIMIT)
+	const rows = Arr.appendAll(
+		Arr.take(fetched, GROUPS_LIMIT),
+		Arr.filter(ungrouped, (row) => row.users > 0),
+	)
 	const names = yield* readGroupNames(
 		tenant,
 		payload,
@@ -716,13 +817,17 @@ export const readUsersFacets = Effect.fn("UsersReads.facets")(function* (
 	})
 })
 
-/** Replay sessions, product events and MCP sessions one user page lists at most, each. */
+/** Replay sessions and product events one user page lists at most, each. */
 const USER_LIST_LIMIT = 100
 const USER_EVENTS_LIMIT = 200
+const SECOND_MS = 1000
 /** Rows the merged Activity timeline keeps. */
 const ACTIVITY_LIMIT = 200
 /** Properties an event's detail line names when it has no page. */
 const EVENT_DETAIL_PROPERTIES = 3
+/** Properties one event row carries at most, and the characters each value keeps. */
+const EVENT_PROPERTIES_LIMIT = 24
+const EVENT_PROPERTY_LENGTH = 300
 /** Requests and log lines the Traces and Logs tabs list at most. */
 const USER_TRACES_LIMIT = 100
 /** Operations the Traces tab's summary lists at most. */
@@ -774,13 +879,32 @@ export type ActivitySources = Readonly<{
 	issues?: ReadonlyArray<UserIssueItem>
 }>
 
+/** `GET /orders`: many SDKs name the span only `HTTP GET`, and its attributes carry the rest. */
+export const requestTitle = ({ spanName, attributes }: UserTraceItem): string => {
+	const first = (...keys: ReadonlyArray<string>) =>
+		Arr.findFirst(
+			Arr.map(keys, (key) => attributes[key] ?? ""),
+			(value) => value !== "",
+		)
+	const method = first("http.method", "http.request.method")
+	// A client span names the whole URL: its host says which service it called. Credentials, the
+	// query and the fragment stay on the trace, as this title also reaches the API and MCP.
+	const target = Option.map(
+		first("http.route", "url.template", "url.path", "http.target", "url.full", "http.url"),
+		Str.replace(/^[a-z][a-z0-9+.-]*:\/\/([^/?#]*@)?|[?#].*$/gi, ""),
+	)
+	return Str.includes("/")(spanName) || Option.isNone(method) || Option.isNone(target)
+		? spanName
+		: `${Str.toUpperCase(method.value)} ${target.value}`
+}
+
 const requestItem = (trace: UserTraceItem): UserActivityItem => {
 	const failed = trace.status === "Error"
 	return {
 		kind: "request",
 		atMs: trace.atMs,
 		service: trace.service,
-		title: trace.spanName,
+		title: requestTitle(trace),
 		detail: Arr.join(
 			[failed ? "Failed" : "Slow", `${Num.round(trace.durationMs, 0)} ms`, trace.service],
 			" · ",
@@ -863,8 +987,9 @@ export const mergeActivity = (
 						" · ",
 					),
 					tone: "neutral",
-					sessionId: null,
-					traceId: null,
+					// Without a recording the row opens the event's trace, when it has one.
+					sessionId: event.isRecorded || event.traceId === "" ? nullIfEmpty(event.sessionId) : null,
+					traceId: nullIfEmpty(event.traceId),
 					issueId: null,
 				})),
 				...Arr.map(sources.mcpSessions, (session): UserActivityItem => ({
@@ -904,6 +1029,40 @@ export const mergeActivity = (
 
 const NEWEST_FIRST = Order.flip(Order.mapInput(Order.Number, (item: { atMs: number }) => item.atMs))
 
+/** One source of the timeline: its rows, and how many it reads at most. */
+type TimelineSource = Readonly<{ rows: ReadonlyArray<{ readonly atMs: number }>; limit: number }>
+
+/**
+ * Where the timeline stops being complete: a source that filled its limit may hold older rows than
+ * its last one, one bounded by requests stops at `stoppedMs`, and the merge keeps only
+ * `ACTIVITY_LIMIT`. `null` when every row was read.
+ */
+export const timelineFloor = (
+	merged: ReadonlyArray<{ readonly atMs: number }>,
+	total: number,
+	sources: ReadonlyArray<TimelineSource>,
+	stoppedMs: number | null = null,
+): number | null => {
+	const oldest = (rows: TimelineSource["rows"]) =>
+		Num.ReducerMin.combineAll(Arr.map(rows, (row) => row.atMs))
+	const floors = [
+		...Arr.flatMap(sources, ({ rows, limit }) => (rows.length >= limit ? [oldest(rows)] : [])),
+		...(total > merged.length ? [oldest(merged)] : []),
+		...(stoppedMs === null ? [] : [stoppedMs]),
+	]
+	return floors.length === 0 ? null : Num.ReducerMax.combineAll(floors)
+}
+
+/**
+ * The `before` of the next stretch: the floor rounded up to the second reads work in, so that second
+ * is read whole. A second that alone fills a source is stepped past, or the timeline would never move.
+ */
+export const nextStretch = (floorMs: number, startMs: number, endMs: number): number | null => {
+	const second = Num.multiply(Math.ceil(Num.divideUnsafe(floorMs, SECOND_MS)), SECOND_MS)
+	const next = second < endMs ? second : Num.subtract(endMs, SECOND_MS)
+	return next < startMs ? null : next
+}
+
 /** The issues the user hit; `None` where errors carry no user id. */
 type IssueItems = Option.Option<ReadonlyArray<UserIssueItem>>
 
@@ -938,32 +1097,63 @@ const issuesResponse = (issues: IssueItems) =>
 		attributed: Option.isSome(issues),
 	})
 
+/** What every overview half reads from: the scope, the user's issues and their rollup hours. */
+const detailSources = (tenant: TenantContext, payload: UserDetailRequest) =>
+	Effect.map(
+		Effect.all(
+			[scopeAndIssues(tenant, payload), readSlices(tenant, payload), readRollupCovers(tenant, payload)],
+			{ concurrency: 3 },
+		),
+		([[scope, issues], slices, isCovered]): DetailSources => ({
+			// A rollup that began inside the window says nothing of the hours before it.
+			scope: Option.match(
+				Option.filter(slices, () => isCovered),
+				{ onNone: () => scope, onSome: (rows) => mcpScopeOf(scope, rows) },
+			),
+			issues,
+			slices,
+		}),
+	)
+
+type Slices = ReadonlyArray<CH.UserActivitySliceOutput>
+/** `slices` is `None` on a cluster without the rollup. */
+type DetailSources = Readonly<{ scope: CH.UsersScope; issues: IssueItems; slices: Option.Option<Slices> }>
+
+/** The scope with only the MCP servers the user's spans reached, so an MCP read skips every other. */
+export const mcpScopeOf = (scope: CH.UsersScope, slices: Slices): CH.UsersScope => ({
+	...scope,
+	mcpServices: Arr.filter(scope.mcpServices, (server) =>
+		Arr.some(slices, (slice) => slice.serviceName === server && slice.spanCount > 0),
+	),
+})
+
 /** One user's identity and totals, resolving the scope first. */
 export const readUserProfile = (tenant: TenantContext, payload: UserDetailRequest) =>
-	Effect.flatMap(scopeAndIssues(tenant, payload), ([scope, issues]) =>
-		profileIn(tenant, payload, scope, issues),
-	)
+	Effect.flatMap(detailSources(tenant, payload), (sources) => profileIn(tenant, payload, sources))
 
 /** One user's sessions, events, MCP sessions and timeline, resolving the scope first. */
-export const readUserActivity = (tenant: TenantContext, payload: UserDetailRequest) =>
-	Effect.flatMap(scopeAndIssues(tenant, payload), ([scope, issues]) =>
-		activityIn(tenant, payload, scope, issues),
-	)
+export const readUserActivity = (
+	tenant: TenantContext,
+	payload: UserActivityRequest,
+	options: ActivityOptions = {},
+) =>
+	Effect.flatMap(detailSources(tenant, payload), (sources) => activityIn(tenant, payload, sources, options))
 
-/** The user page's first paint: the profile, the activity and the issues over one scope and issues read. */
+/** The user page's first paint: the profile, the activity and the issues over one set of sources. */
 export const readUserOverview = Effect.fn("UsersReads.overview")(function* (
 	tenant: TenantContext,
 	payload: UserDetailRequest,
+	options: ActivityOptions = {},
 ) {
-	const [scope, issues] = yield* scopeAndIssues(tenant, payload)
+	const sources = yield* detailSources(tenant, payload)
 	const [{ profile }, activity] = yield* Effect.all(
-		[profileIn(tenant, payload, scope, issues), activityIn(tenant, payload, scope, issues)],
+		[profileIn(tenant, payload, sources), activityIn(tenant, payload, sources, options)],
 		{ concurrency: 2 },
 	)
-	return new UserOverviewResponse({ profile, activity, issues: issuesResponse(issues) })
+	return new UserOverviewResponse({ profile, activity, issues: issuesResponse(sources.issues) })
 })
 
-const detailParams = (tenant: TenantContext, payload: UserDetailRequest) => ({
+const detailParams = (tenant: TenantContext, payload: UserDetailRequest | UserRowsRequest) => ({
 	orgId: tenant.orgId,
 	startTime: payload.startTime,
 	endTime: payload.endTime,
@@ -972,43 +1162,77 @@ const detailParams = (tenant: TenantContext, payload: UserDetailRequest) => ({
 
 const EMPTY_PROFILE = new UserProfileResponse({ profile: null })
 
-/**
- * Services touched: the replay, event and MCP counts per (service, namespace) plus the rollup's
- * requests and log lines. MCP spans are requests in both, so an MCP server keeps the larger count.
- */
-export const mergeServices = (
-	signals: ReadonlyArray<UserService>,
-	rollup: ReadonlyArray<CH.UserActivityServiceOutput>,
-	mcpServices: ReadonlyArray<string>,
+/** The entries of a query's parallel `keys` and `counts`, without the unnamed one. */
+const countsOf = (keys: ReadonlyArray<string> = [], counts: ReadonlyArray<number> = []) =>
+	Arr.filter(Arr.zip(keys, counts), ([key]) => key !== "")
+
+/** Services the profile lists at most. */
+const PROFILE_SERVICES_LIMIT = 50
+
+/** A source's rows per service, labelled with the namespace the scope resolved for it. */
+export const serviceSignals = (
+	scope: CH.UsersScope,
+	counts: ReadonlyArray<readonly [service: string, signals: number]>,
 ): ReadonlyArray<UserService> => {
-	const keyOf = (service: string, namespace: string) => `${service}\u0000${namespace}`
-	const merged = Arr.reduce(
-		rollup,
-		new Map(Arr.map(signals, (row) => [keyOf(row.service, row.namespace), row] as const)),
-		(byKey, row) => {
-			const key = keyOf(row.serviceName, row.serviceNamespace)
-			const count = Num.sum(row.requestCount, row.logCount)
-			const known = byKey.get(key)?.signals ?? 0
-			return byKey.set(key, {
-				service: row.serviceName,
-				namespace: row.serviceNamespace,
-				signals: mcpServices.includes(row.serviceName)
-					? Num.ReducerMax.combine(known, count)
-					: Num.sum(known, count),
-			})
-		},
+	const namespaces = new Map(scope.serviceNamespaces)
+	return Arr.map(counts, ([service, signals]) => ({
+		service,
+		namespace: namespaces.get(service) ?? "",
+		signals,
+	}))
+}
+
+/**
+ * Services touched: each source's signals summed per (service, namespace), the busiest first. One
+ * with only child spans of the user counts no signals, and is listed last.
+ */
+export const mergeServices = (signals: ReadonlyArray<UserService>): ReadonlyArray<UserService> => {
+	const byKey = Arr.groupBy(signals, (row) => `${row.service}\u0000${row.namespace}`)
+	const merged = Arr.map(Rec.values(byKey), (rows): UserService => ({
+		...Arr.headNonEmpty(rows),
+		signals: Num.sumAll(Arr.map(rows, (row) => row.signals)),
+	}))
+	return Arr.take(
+		Arr.sort(merged, Order.flip(Order.mapInput(Order.Number, (service: UserService) => service.signals))),
+		PROFILE_SERVICES_LIMIT,
 	)
-	return Arr.sort(
-		[...merged.values()],
-		Order.flip(Order.mapInput(Order.Number, (service: { signals: number }) => service.signals)),
+}
+
+/** The rollup counts MCP requests too, so each server adds only those from before it began. */
+export const unindexedMcp = (mcp: ReadonlyArray<UserService>, rollup: Slices): ReadonlyArray<UserService> =>
+	Arr.filter(
+		Arr.map(mcp, (server) => {
+			const own = Arr.filter(rollup, (row) => row.serviceName === server.service)
+			return {
+				...server,
+				signals: Num.subtract(server.signals, Num.sumAll(Arr.map(own, (row) => row.requestCount))),
+			}
+		}),
+		(server) => server.signals > 0,
+	)
+
+/** Devices the profile lists at most. */
+const PROFILE_DEVICES_LIMIT = 10
+
+/** The browsers and systems the user's sessions ran on, the most used first. */
+export const devicesOf = (keys: ReadonlyArray<string> = [], counts: ReadonlyArray<number> = []) => {
+	const devices = Arr.map(Arr.zip(keys, counts), ([key, sessions]) => {
+		const [browser, os = ""] = Str.split(CH.DEVICE_SEPARATOR)(key)
+		return { browser, os, sessions }
+	})
+	return Arr.take(
+		Arr.sort(
+			Arr.filter(devices, ({ browser, os }) => browser !== "" || os !== ""),
+			Order.flip(Order.mapInput(Order.Number, (device: { sessions: number }) => device.sessions)),
+		),
+		PROFILE_DEVICES_LIMIT,
 	)
 }
 
 const profileIn = Effect.fn("UsersReads.profile")(function* (
 	tenant: TenantContext,
 	payload: UserDetailRequest,
-	scope: CH.UsersScope,
-	issues: IssueItems,
+	{ scope, issues, slices }: DetailSources,
 ) {
 	const warehouse = yield* WarehouseQueryService
 	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
@@ -1016,30 +1240,12 @@ const profileIn = Effect.fn("UsersReads.profile")(function* (
 	const readsServices = CH.readsServiceSources(scope)
 	const readsMcp = scope.mcpServices.length > 0
 	const userScope = { userId: payload.userId, namespaces: scope.namespaces }
-	const [
-		replay,
-		devices,
-		events,
-		mcp,
-		services,
-		visitors,
-		summary,
-		rollupServices,
-		issueTotalsRow,
-		identity,
-		properties,
-	] = yield* Effect.all(
+	const [replay, events, mcp, visitors, summary, issueTotalsRow, identity, properties] = yield* Effect.all(
 		[
 			readsServices
 				? warehouse.compiledQuery(tenant, CH.compile(CH.userReplayProfileQuery(scope), params), {
 						profile: "aggregation",
 						context: "userReplayProfile",
-					})
-				: Effect.succeed([]),
-			readsServices
-				? warehouse.compiledQuery(tenant, CH.compile(CH.userDevicesQuery(scope), params), {
-						profile: "aggregation",
-						context: "userDevices",
 					})
 				: Effect.succeed([]),
 			readsServices
@@ -1054,12 +1260,6 @@ const profileIn = Effect.fn("UsersReads.profile")(function* (
 						context: "userMcpSummary",
 					})
 				: Effect.succeed([]),
-			CH.hasUserSources(scope)
-				? warehouse.compiledQuery(tenant, CH.compile(CH.userServicesQuery(scope), params), {
-						profile: "aggregation",
-						context: "userServices",
-					})
-				: Effect.succeed([]),
 			warehouse.compiledQuery(tenant, CH.compile(CH.userVisitorIdsQuery(), params), {
 				profile: "list",
 				context: "userVisitorIds",
@@ -1068,12 +1268,6 @@ const profileIn = Effect.fn("UsersReads.profile")(function* (
 				warehouse.compiledQuery(tenant, CH.compile(CH.userActivitySummaryQuery(userScope), params), {
 					profile: "aggregation",
 					context: "userActivitySummary",
-				}),
-			),
-			rollupRead(
-				warehouse.compiledQuery(tenant, CH.compile(CH.userActivityServicesQuery(userScope), params), {
-					profile: "aggregation",
-					context: "userActivityServices",
 				}),
 			),
 			readUserIssueTotalsRow(tenant, payload, resolvedServices(scope)),
@@ -1133,6 +1327,7 @@ const profileIn = Effect.fn("UsersReads.profile")(function* (
 		...Option.toArray(Option.filter(activity, (row) => Num.sum(row.spanCount, row.logCount) > 0)),
 	]
 	const issueItems = Option.getOrElse(issues, () => [])
+	const rollup = Option.getOrElse(slices, () => [])
 	const firstSeens = [
 		...Arr.map(seen, (row) => toMs(row.firstSeen)),
 		...Arr.map(issueItems, (item) => item.firstSeenMs),
@@ -1185,17 +1380,21 @@ const profileIn = Effect.fn("UsersReads.profile")(function* (
 		distinctEvents: events[0]?.distinctEvents ?? 0,
 		mcpRequests,
 		mcpCalls: mcp[0]?.calls ?? 0,
-		devices: Arr.map(devices, (row) => ({ browser: row.browser, os: row.os, sessions: row.sessions })),
+		devices: devicesOf(replay[0]?.devices, replay[0]?.deviceSessions),
 		country: nullIfEmpty(replay[0]?.country ?? ""),
-		services: mergeServices(
-			Arr.map(services, (row) => ({
-				service: row.service,
-				namespace: row.namespace,
-				signals: row.signals,
+		services: mergeServices([
+			...serviceSignals(scope, countsOf(replay[0]?.services, replay[0]?.serviceSessions)),
+			...serviceSignals(scope, countsOf(events[0]?.services, events[0]?.serviceEvents)),
+			...Arr.map(rollup, (row): UserService => ({
+				service: row.serviceName,
+				namespace: row.serviceNamespace,
+				signals: Num.sum(row.requestCount, row.logCount),
 			})),
-			Option.getOrElse(rollupServices, () => []),
-			scope.mcpServices,
-		),
+			...unindexedMcp(
+				serviceSignals(scope, countsOf(mcp[0]?.services, mcp[0]?.serviceRequests)),
+				rollup,
+			),
+		]),
 		signals: signalsOf({
 			sessions,
 			events: eventCount,
@@ -1228,66 +1427,159 @@ const deviceOf = (browser: string, os: string): string =>
 		" · ",
 	)
 
-/** The services and window a user's raw rows can be in, as the raw reads take them. */
-export type SliceWindow = Readonly<{
+/** One service's active hour: how many rows a read would list from it, and the requests it scans past. */
+export type ActiveHour = Readonly<{ serviceName: string; atMs: number; rows: number; requests: number }>
+
+/** What a raw read opens: the services, the window, and the stretches of active hours inside it. */
+export type RawWindow = Readonly<{
 	serviceNames: ReadonlyArray<string>
 	startTime: string
 	endTime: string
+	stretches: ReadonlyArray<readonly [start: string, end: string]>
+	/** Where the read stopped short of the window's oldest matching hour, and why; `null` when it did not. */
+	stopped: Readonly<{ atMs: number; by: "rows" | "requests" }> | null
 }>
 
-/** One service's hours holding the signal, as `sliceWindow` takes them. */
-export type ServiceHours = Readonly<{ serviceName: string; firstHour: DateTime.Utc; lastHour: DateTime.Utc }>
+type HourLimits = Readonly<{
+	/** Stop once the hours read hold this many rows. */
+	rows?: number
+	/** Stop once they hold this many of the user's requests: a machine user sends tens of thousands an hour. */
+	requests?: number
+}>
+
+/** Requests one read scans at most, about four hours of the busiest machine user seen. */
+const SCANNED_REQUESTS_MAX = 150_000
+
+/** Time ranges one raw read lists at most; beyond it, the closest ones are joined. */
+const STRETCHES_MAX = 40
+
+type Stretch = readonly [startMs: number, endMs: number]
+
+/** Joins stretches no further apart than `gapMs`, doubling it until at most `STRETCHES_MAX` are left. */
+const joinStretches = (stretches: ReadonlyArray<Stretch>, gapMs = 0): ReadonlyArray<Stretch> => {
+	const joined = Arr.reduce(stretches, Arr.empty<Stretch>(), (done, [start, end]) =>
+		Option.match(Arr.last(done), {
+			onNone: () => [[start, end] as const],
+			onSome: ([lastStart, lastEnd]) =>
+				Num.subtract(start, lastEnd) <= gapMs
+					? [...Arr.dropRight(done, 1), [lastStart, end] as const]
+					: [...done, [start, end] as const],
+		}),
+	)
+	return joined.length <= STRETCHES_MAX
+		? joined
+		: joinStretches(joined, Num.ReducerMax.combine(HOUR_MS, Num.multiply(gapMs, 2)))
+}
 
 /**
- * The services that hold the signal, and the hours they span inside the request window; `null`
- * when none does, so the raw read is skipped.
+ * The newest hours that hold what a read lists, until `limits` are met; `null` when none does, so
+ * the read is skipped. An hour the window cuts counts no rows, as only some of them may be inside.
  */
-export const sliceWindow = (
-	services: ReadonlyArray<ServiceHours>,
+export const rawWindow = (
+	active: ReadonlyArray<ActiveHour>,
 	window: Readonly<{ startTime: string; endTime: string }>,
-): SliceWindow | null => {
-	if (!Arr.isReadonlyArrayNonEmpty(services)) return null
-	const firsts = Arr.map(services, (service) => DateTime.toEpochMillis(service.firstHour))
-	const lasts = Arr.map(services, (service) => DateTime.toEpochMillis(service.lastHour))
+	limits: HourLimits = {},
+): RawWindow | null => {
 	const { startMs, endMs } = windowMs(window)
+	const inWindow = Arr.filter(
+		active,
+		(hour) => hour.rows > 0 && hour.atMs <= endMs && Num.sum(hour.atMs, HOUR_MS) > startMs,
+	)
+	const byHour = Arr.sort(
+		Arr.map(Rec.values(Arr.groupBy(inWindow, (hour) => `${hour.atMs}`)), (hours) => {
+			const { atMs } = Arr.headNonEmpty(hours)
+			const covered = Num.divideUnsafe(
+				Num.subtract(
+					Num.ReducerMin.combine(endMs, Num.sum(atMs, HOUR_MS)),
+					Num.ReducerMax.combine(startMs, atMs),
+				),
+				HOUR_MS,
+			)
+			return {
+				atMs,
+				serviceNames: Arr.map(hours, (hour) => hour.serviceName),
+				rows: covered < 1 ? 0 : Num.sumAll(Arr.map(hours, (hour) => hour.rows)),
+				requests: Num.multiply(covered, Num.sumAll(Arr.map(hours, (hour) => hour.requests))),
+			}
+		}),
+		Order.flip(Order.mapInput(Order.Number, (hour: { atMs: number }) => hour.atMs)),
+	)
+	const [, before] = Arr.mapAccum(byHour, { rows: 0, requests: 0 }, (total, hour) => [
+		{ rows: Num.sum(total.rows, hour.rows), requests: Num.sum(total.requests, hour.requests) },
+		{ hour, total },
+	])
+	const read = Arr.takeWhile(
+		before,
+		({ total }) =>
+			total.rows < (limits.rows ?? Infinity) && total.requests < (limits.requests ?? Infinity),
+	)
+	if (!Arr.isReadonlyArrayNonEmpty(read)) return null
+	const oldestMs = Arr.lastNonEmpty(read).hour.atMs
+	const stretches = joinStretches(
+		Arr.reverse(Arr.map(read, ({ hour }): Stretch => [hour.atMs, Num.sum(hour.atMs, HOUR_MS)])),
+	)
 	return {
-		serviceNames: Arr.dedupe(Arr.map(services, (service) => service.serviceName)),
-		startTime: formatWarehouseDateTime(
-			Num.ReducerMax.combine(startMs, Num.ReducerMin.combineAll(firsts)),
-		),
+		serviceNames: Arr.dedupe(Arr.flatMap(read, ({ hour }) => hour.serviceNames)),
+		startTime: formatWarehouseDateTime(Num.ReducerMax.combine(startMs, oldestMs)),
 		// The read is inclusive, so the next hour's start keeps a span in the last hour's final second.
 		endTime: formatWarehouseDateTime(
-			Num.ReducerMin.combine(endMs, Num.sum(Num.ReducerMax.combineAll(lasts), HOUR_MS)),
+			Num.ReducerMin.combine(endMs, Num.sum(Arr.headNonEmpty(read).hour.atMs, HOUR_MS)),
+		),
+		// One stretch is what the start and end already say.
+		stretches:
+			stretches.length < 2
+				? []
+				: Arr.map(
+						stretches,
+						([start, end]) =>
+							[formatWarehouseDateTime(start), formatWarehouseDateTime(end)] as const,
+					),
+		stopped: Option.getOrNull(
+			Option.map(Arr.get(before, read.length), ({ total }) => ({
+				atMs: oldestMs,
+				by: total.rows < (limits.rows ?? Infinity) ? ("requests" as const) : ("rows" as const),
+			})),
 		),
 	}
 }
 
-export const requestHours = (
-	slices: ReadonlyArray<CH.UserActivitySliceOutput>,
-): ReadonlyArray<ServiceHours> =>
-	Arr.map(
-		Arr.filter(slices, (slice) => slice.requestCount > 0),
-		(slice) => ({
-			serviceName: slice.serviceName,
-			firstHour: slice.firstRequestHour,
-			lastHour: slice.lastRequestHour,
+type SliceHour = Readonly<{
+	requests: number
+	failed: number
+	slowestMs: number
+	logs: number
+	warnLogs: number
+}>
+
+/** Every active hour of the slices, counting as rows what `rowsOf` finds in it. */
+export const activeHours = (slices: Slices, rowsOf: (hour: SliceHour) => number): ReadonlyArray<ActiveHour> =>
+	Arr.flatMap(slices, (slice) =>
+		Arr.map(slice.hours, (at, i) => {
+			const requests = slice.hourRequests[i] ?? 0
+			return {
+				serviceName: slice.serviceName,
+				atMs: Num.multiply(at, SECOND_MS),
+				rows: rowsOf({
+					requests,
+					failed: slice.hourFailedRequests[i] ?? 0,
+					slowestMs: slice.hourSlowestMs[i] ?? 0,
+					logs: slice.hourLogs[i] ?? 0,
+					warnLogs: slice.hourWarnLogs[i] ?? 0,
+				}),
+				requests,
+			}
 		}),
 	)
 
-export const logHours = (slices: ReadonlyArray<CH.UserActivitySliceOutput>): ReadonlyArray<ServiceHours> =>
-	Arr.map(
-		Arr.filter(slices, (slice) => slice.logCount > 0),
-		(slice) => ({
-			serviceName: slice.serviceName,
-			firstHour: slice.firstLogHour,
-			lastHour: slice.lastLogHour,
-		}),
-	)
+/** Failed requests, or one when the hour only holds a slow one: how many were slow is not known. */
+export const notableRequests = (hour: SliceHour): number =>
+	// The digest keeps 32-bit floats, so an hour within a hundredth of the bar is read too.
+	hour.failed > 0 ? hour.failed : hour.slowestMs >= Num.multiply(SLOW_REQUEST_MS, 0.99) ? 1 : 0
 
-/** The user's rollup slices in the namespace scope; none on a cluster without the rollup. */
+/** The user's rollup slices in the namespace scope; `None` on a cluster without the rollup. */
 const readSlices = Effect.fn("UsersReads.slices")(function* (
 	tenant: TenantContext,
-	payload: UserDetailRequest,
+	payload: UserDetailRequest | UserRowsRequest,
 ) {
 	const warehouse = yield* WarehouseQueryService
 	const slices = yield* rollupRead(
@@ -1304,7 +1596,38 @@ const readSlices = Effect.fn("UsersReads.slices")(function* (
 		"maple.users.activity_rollup": Option.isSome(slices),
 		"maple.users.slices": Option.match(slices, { onNone: () => 0, onSome: (rows) => rows.length }),
 	})
-	return Option.getOrElse(slices, () => [])
+	return slices
+})
+
+/**
+ * Whether the rollup held this org's spans before the window: one still filling forward does not.
+ * It only saves reads, so a failed check counts as no.
+ */
+const readRollupCovers = Effect.fn("UsersReads.rollupCovers")(function* (
+	tenant: TenantContext,
+	payload: UserDetailRequest,
+) {
+	const warehouse = yield* WarehouseQueryService
+	const rows = yield* rollupRead(
+		warehouse.compiledQuery(
+			tenant,
+			CH.compile(CH.userActivityCoverageQuery(), {
+				orgId: tenant.orgId,
+				startTime: payload.startTime,
+			}),
+			{ profile: "list", context: "userActivityCoverage" },
+		),
+	).pipe(
+		Effect.catch((error) =>
+			Effect.as(
+				Effect.annotateCurrentSpan({ "maple.users.rollup_covers_failed": error._tag }),
+				Option.none(),
+			),
+		),
+	)
+	const isCovered = Option.exists(rows, Arr.isReadonlyArrayNonEmpty)
+	yield* Effect.annotateCurrentSpan({ "maple.users.rollup_covers": isCovered })
+	return isCovered
 })
 
 const SEVERITY_LEVELS = ["TRACE", "DEBUG", "INFO", "WARN", "ERROR", "FATAL"] as const
@@ -1322,6 +1645,124 @@ export const severityOf = (text: string, number: number): string =>
 const isErrorSeverity = (severity: string): boolean =>
 	Arr.contains(["ERROR", "FATAL", "CRITICAL", "EMERGENCY", "ALERT"], Str.toUpperCase(severity))
 
+const pageOf = <A>(rows: ReadonlyArray<A>, limit: number) => ({
+	rows: Arr.take(rows, limit),
+	hasMore: rows.length > limit,
+})
+
+type RowsPage = Readonly<{ limit: number; offset: number }>
+
+/** One row past the page, so `pageOf` knows whether another page follows. */
+const lookahead = (payload: UserRowsRequest, limit: number): RowsPage => ({
+	limit: Num.increment(limit),
+	offset: payload.offset ?? 0,
+})
+
+/** Only `"false"` says no replay: sessions from before the marker carry `""`. */
+const isRecorded = (marker: string) => marker !== "false"
+
+const toSessionItem = (row: CH.SessionReplaysListOutput): UserSessionItem => {
+	const startedMs = toMs(row.startTime)
+	const lastMs = row.lastActivityAt === null ? startedMs : toMs(row.lastActivityAt)
+	return {
+		sessionId: row.sessionId,
+		service: row.serviceName,
+		startedMs,
+		durationMs: row.durationMs ?? Num.ReducerMax.combine(0, Num.subtract(lastMs, startedMs)),
+		pages: row.pageViews,
+		errors: row.errorCount,
+		entryPath: row.entryPath,
+		device: deviceOf(row.browserName, row.osName),
+		browser: row.browserName,
+		os: row.osName,
+		country: row.country,
+		clicks: row.clickCount,
+		isRecorded: isRecorded(row.recorded),
+		status: row.status,
+		lastActivityMs: lastMs,
+	}
+}
+
+const readSessionRows = Effect.fn("UsersReads.sessionRows")(function* (
+	tenant: TenantContext,
+	payload: UserDetailRequest | UserRowsRequest,
+	scope: CH.UsersScope,
+	page: RowsPage,
+) {
+	if (!CH.readsServiceSources(scope)) return []
+	const warehouse = yield* WarehouseQueryService
+	const rows = yield* warehouse.compiledQuery(
+		tenant,
+		CH.compile(
+			CH.sessionReplaysListQuery({
+				userId: payload.userId,
+				...(scope.namespaces.length > 0 && { serviceNames: scope.services }),
+				...page,
+			}),
+			detailParams(tenant, payload),
+		),
+		{ profile: "list", context: "userSessions" },
+	)
+	return Arr.map(rows, toSessionItem)
+})
+
+const readEventRows = Effect.fn("UsersReads.eventRows")(function* (
+	tenant: TenantContext,
+	payload: UserDetailRequest | UserRowsRequest,
+	scope: CH.UsersScope,
+	page: RowsPage,
+) {
+	if (!CH.readsServiceSources(scope)) return []
+	const warehouse = yield* WarehouseQueryService
+	const rows = yield* warehouse.compiledQuery(
+		tenant,
+		CH.compile(CH.userEventsQuery(scope, page.limit, page.offset), detailParams(tenant, payload)),
+		{ profile: "list", context: "userEvents" },
+	)
+	return Arr.map(rows, (row): UserEventItem => ({
+		atMs: toMs(row.timestamp),
+		name: row.name,
+		source: row.source,
+		service: row.service,
+		detail: eventDetail(row.pagePath, row.propertyKeys, row.propertyValues),
+		pagePath: row.pagePath,
+		host: row.host,
+		properties: Arr.map(
+			Arr.take(Arr.zip(row.propertyKeys, row.propertyValues), EVENT_PROPERTIES_LIMIT),
+			([key, value]) => ({ key, value: Str.slice(0, EVENT_PROPERTY_LENGTH)(value) }),
+		),
+		sessionId: row.sessionId,
+		isRecorded: isRecorded(row.recorded),
+		traceId: row.traceId,
+	}))
+})
+
+/** The Sessions tab: the user's replay sessions, newest first. */
+export const readUserSessions = Effect.fn("UsersReads.sessions")(function* (
+	tenant: TenantContext,
+	payload: UserRowsRequest,
+) {
+	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "maple.users.offset": payload.offset ?? 0 })
+	const scope = yield* loadScope(tenant, payload)
+	const read = yield* readSessionRows(tenant, payload, scope, lookahead(payload, USER_LIST_LIMIT))
+	const { rows, hasMore } = pageOf(read, USER_LIST_LIMIT)
+	yield* Effect.annotateCurrentSpan({ "maple.users.sessions": rows.length })
+	return new UserSessionsResponse({ sessions: rows, hasMore })
+})
+
+/** The Events tab: the user's product events, newest first. */
+export const readUserEvents = Effect.fn("UsersReads.events")(function* (
+	tenant: TenantContext,
+	payload: UserRowsRequest,
+) {
+	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "maple.users.offset": payload.offset ?? 0 })
+	const scope = yield* loadScope(tenant, payload)
+	const read = yield* readEventRows(tenant, payload, scope, lookahead(payload, USER_EVENTS_LIMIT))
+	const { rows, hasMore } = pageOf(read, USER_EVENTS_LIMIT)
+	yield* Effect.annotateCurrentSpan({ "maple.users.events": rows.length })
+	return new UserEventsResponse({ events: rows, hasMore })
+})
+
 const toTraceItem = (row: CH.UserTraceOutput): UserTraceItem => ({
 	traceId: row.traceId,
 	spanId: row.spanId,
@@ -1331,11 +1772,16 @@ const toTraceItem = (row: CH.UserTraceOutput): UserTraceItem => ({
 	durationMs: row.durationMs,
 	status: row.statusCode,
 	isRoot: row.isRoot === 1,
+	spanKind: row.spanKind,
+	attributes: Rec.filter(row.attributes, (value) => value !== ""),
 })
 
 const toOperationItem = (row: CH.UserOperationOutput): UserOperationItem => ({
 	service: row.serviceName,
 	spanName: row.spanName,
+	method: row.method,
+	host: row.host,
+	route: row.route,
 	requests: row.requestCount,
 	errors: row.errorCount,
 	p50Ms: row.p50DurationMs ?? 0,
@@ -1343,14 +1789,18 @@ const toOperationItem = (row: CH.UserOperationOutput): UserOperationItem => ({
 	lastSeenMs: toMs(row.lastSeen),
 })
 
-/** The user's requests per operation, over the same services and window as the list. */
+/** The user's requests per operation, over the newest hours one read can scan. */
 const readOperationRows = Effect.fn("UsersReads.operationRows")(function* (
 	tenant: TenantContext,
-	payload: UserDetailRequest,
-	slices: ReadonlyArray<CH.UserActivitySliceOutput>,
+	payload: UserRowsRequest,
+	slices: Slices,
 ) {
-	const window = sliceWindow(requestHours(slices), payload)
-	if (window === null) return []
+	const window = rawWindow(
+		activeHours(slices, (hour) => hour.requests),
+		payload,
+		{ requests: SCANNED_REQUESTS_MAX },
+	)
+	if (window === null) return { operations: [], sinceMs: null }
 	const warehouse = yield* WarehouseQueryService
 	const rows = yield* warehouse.compiledQuery(
 		tenant,
@@ -1359,13 +1809,14 @@ const readOperationRows = Effect.fn("UsersReads.operationRows")(function* (
 				userId: payload.userId,
 				namespaces: payload.namespaces ?? [],
 				serviceNames: window.serviceNames,
+				stretches: window.stretches,
 				limit: USER_OPERATIONS_LIMIT,
 			}),
 			{ orgId: tenant.orgId, startTime: window.startTime, endTime: window.endTime },
 		),
 		{ profile: "list", context: "userOperations" },
 	)
-	return Arr.map(rows, toOperationItem)
+	return { operations: Arr.map(rows, toOperationItem), sinceMs: window.stopped?.atMs ?? null }
 })
 
 const toLogItem = (row: CH.UserLogOutput): UserLogItem => ({
@@ -1374,58 +1825,101 @@ const toLogItem = (row: CH.UserLogOutput): UserLogItem => ({
 	service: row.serviceName,
 	body: row.body,
 	traceId: row.traceId,
+	spanId: row.spanId,
 })
 
-type RawReadOptions = Readonly<{ limit: number; notable: boolean }>
+type RawReadOptions = RowsPage & Readonly<{ notable: boolean; requests?: number }>
+
+/** Rows from the newest hours, and where a read bounded by requests stopped (`null`: it did not). */
+type RawRows<A> = Readonly<{ rows: ReadonlyArray<A>; stoppedMs: number | null }>
+
+/**
+ * Reads the hours expected to fill the page. A page they leave short (the rollup counts a retried
+ * insert twice) reads again without that limit, so it never ends early.
+ */
+const readNewest = <A, E, R>(
+	active: ReadonlyArray<ActiveHour>,
+	window: Readonly<{ startTime: string; endTime: string }>,
+	options: RowsPage & Readonly<{ requests?: number }>,
+	read: (window: RawWindow) => Effect.Effect<ReadonlyArray<A>, E, R>,
+): Effect.Effect<RawRows<A>, E, R> => {
+	const bound = options.requests === undefined ? {} : { requests: options.requests }
+	const readIn = (raw: RawWindow | null): Effect.Effect<RawRows<A>, E, R> =>
+		raw === null
+			? Effect.succeed({ rows: [], stoppedMs: null })
+			: Effect.flatMap(read(raw), (rows) =>
+					raw.stopped?.by === "rows" && rows.length < options.limit
+						? readIn(rawWindow(active, window, bound))
+						: Effect.succeed({
+								rows,
+								stoppedMs: raw.stopped?.by === "requests" ? raw.stopped.atMs : null,
+							}),
+				)
+	return readIn(rawWindow(active, window, { ...bound, rows: Num.sum(options.offset, options.limit) }))
+}
 
 const readTraceRows = Effect.fn("UsersReads.traceRows")(function* (
 	tenant: TenantContext,
-	payload: UserDetailRequest,
-	slices: ReadonlyArray<CH.UserActivitySliceOutput>,
+	payload: UserDetailRequest | UserRowsRequest,
+	slices: Slices,
 	options: RawReadOptions,
 ) {
-	const window = sliceWindow(requestHours(slices), payload)
-	if (window === null) return []
 	const warehouse = yield* WarehouseQueryService
-	const rows = yield* warehouse.compiledQuery(
-		tenant,
-		CH.compile(
-			CH.userTracesQuery({
-				userId: payload.userId,
-				namespaces: payload.namespaces ?? [],
-				serviceNames: window.serviceNames,
-				limit: options.limit,
-				...(options.notable && { notableSlowerThanMs: SLOW_REQUEST_MS }),
-			}),
-			{ orgId: tenant.orgId, startTime: window.startTime, endTime: window.endTime },
-		),
-		{ profile: "list", context: options.notable ? "userNotableTraces" : "userTraces" },
+	const read = (window: RawWindow) =>
+		warehouse.compiledQuery(
+			tenant,
+			CH.compile(
+				CH.userTracesQuery({
+					userId: payload.userId,
+					namespaces: payload.namespaces ?? [],
+					serviceNames: window.serviceNames,
+					stretches: window.stretches,
+					limit: options.limit,
+					offset: options.offset,
+					...(options.notable && { notableSlowerThanMs: SLOW_REQUEST_MS }),
+				}),
+				{ orgId: tenant.orgId, startTime: window.startTime, endTime: window.endTime },
+			),
+			{ profile: "list", context: options.notable ? "userNotableTraces" : "userTraces" },
+		)
+	const { rows, stoppedMs } = yield* readNewest(
+		activeHours(slices, options.notable ? notableRequests : (hour) => hour.requests),
+		payload,
+		options,
+		read,
 	)
-	return Arr.map(rows, toTraceItem)
+	return { rows: Arr.map(rows, toTraceItem), stoppedMs }
 })
 
 const readLogRows = Effect.fn("UsersReads.logRows")(function* (
 	tenant: TenantContext,
-	payload: UserDetailRequest,
-	slices: ReadonlyArray<CH.UserActivitySliceOutput>,
+	payload: UserDetailRequest | UserRowsRequest,
+	slices: Slices,
 	options: RawReadOptions,
 ) {
-	const window = sliceWindow(logHours(slices), payload)
-	if (window === null) return []
 	const warehouse = yield* WarehouseQueryService
-	const rows = yield* warehouse.compiledQuery(
-		tenant,
-		CH.compile(
-			CH.userLogsQuery({
-				userId: payload.userId,
-				namespaces: payload.namespaces ?? [],
-				serviceNames: window.serviceNames,
-				limit: options.limit,
-				...(options.notable && { minSeverity: WARN_SEVERITY }),
-			}),
-			{ orgId: tenant.orgId, startTime: window.startTime, endTime: window.endTime },
-		),
-		{ profile: "list", context: options.notable ? "userNotableLogs" : "userLogs" },
+	const read = (window: RawWindow) =>
+		warehouse.compiledQuery(
+			tenant,
+			CH.compile(
+				CH.userLogsQuery({
+					userId: payload.userId,
+					namespaces: payload.namespaces ?? [],
+					serviceNames: window.serviceNames,
+					stretches: window.stretches,
+					limit: options.limit,
+					offset: options.offset,
+					...(options.notable && { minSeverity: WARN_SEVERITY }),
+				}),
+				{ orgId: tenant.orgId, startTime: window.startTime, endTime: window.endTime },
+			),
+			{ profile: "list", context: options.notable ? "userNotableLogs" : "userLogs" },
+		)
+	const { rows } = yield* readNewest(
+		activeHours(slices, options.notable ? (hour) => hour.warnLogs : (hour) => hour.logs),
+		payload,
+		options,
+		read,
 	)
 	return Arr.map(rows, toLogItem)
 })
@@ -1433,34 +1927,53 @@ const readLogRows = Effect.fn("UsersReads.logRows")(function* (
 /** The Traces tab: the user's requests, newest first, read only where the rollup saw them. */
 export const readUserTraces = Effect.fn("UsersReads.traces")(function* (
 	tenant: TenantContext,
-	payload: UserDetailRequest,
+	payload: UserRowsRequest,
 ) {
-	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
-	const slices = yield* readSlices(tenant, payload)
-	const [traces, operations] = yield* Effect.all(
-		[
-			readTraceRows(tenant, payload, slices, { limit: USER_TRACES_LIMIT, notable: false }),
-			readOperationRows(tenant, payload, slices),
-		],
-		{ concurrency: "unbounded" },
+	const page = lookahead(payload, USER_TRACES_LIMIT)
+	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "maple.users.offset": page.offset })
+	const slices = yield* Effect.map(
+		readSlices(tenant, payload),
+		Option.getOrElse((): Slices => []),
 	)
+	const [{ rows: read }, { operations, sinceMs }] = yield* Effect.all(
+		[
+			readTraceRows(tenant, payload, slices, { ...page, notable: false }),
+			// The summary covers the whole window, so a further page does not read it again.
+			page.offset === 0
+				? readOperationRows(tenant, payload, slices)
+				: Effect.succeed({ operations: [], sinceMs: null }),
+		],
+		{ concurrency: 2 },
+	)
+	const { rows: traces, hasMore } = pageOf(read, USER_TRACES_LIMIT)
 	yield* Effect.annotateCurrentSpan({
 		"maple.users.traces": traces.length,
 		"maple.users.operations": operations.length,
+		"maple.users.operations_capped": sinceMs !== null,
 	})
-	return new UserTracesResponse({ traces, operations })
+	return new UserTracesResponse({
+		traces,
+		operations,
+		hasMore,
+		...(sinceMs !== null && { operationsSinceMs: sinceMs }),
+	})
 })
 
 /** The Logs tab: the user's log lines, newest first, read only where the rollup saw them. */
 export const readUserLogs = Effect.fn("UsersReads.logs")(function* (
 	tenant: TenantContext,
-	payload: UserDetailRequest,
+	payload: UserRowsRequest,
 ) {
-	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
-	const slices = yield* readSlices(tenant, payload)
-	const logs = yield* readLogRows(tenant, payload, slices, { limit: USER_LOGS_LIMIT, notable: false })
+	const page = lookahead(payload, USER_LOGS_LIMIT)
+	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId, "maple.users.offset": page.offset })
+	const slices = yield* Effect.map(
+		readSlices(tenant, payload),
+		Option.getOrElse((): Slices => []),
+	)
+	const read = yield* readLogRows(tenant, payload, slices, { ...page, notable: false })
+	const { rows: logs, hasMore } = pageOf(read, USER_LOGS_LIMIT)
 	yield* Effect.annotateCurrentSpan({ "maple.users.logs": logs.length })
-	return new UserLogsResponse({ logs })
+	return new UserLogsResponse({ logs, hasMore })
 })
 
 /** A daily rollup read, `None` on a cluster that has not applied migration 0070. */
@@ -1551,61 +2064,50 @@ export const mergeCalendarDays = (
 	)
 }
 
+/** `readsEveryRequest`: no scan bound, for a caller that cannot continue from `olderThan`. */
+export type ActivityOptions = Readonly<{ readsEveryRequest?: boolean }>
+
 /** The timeline's failed or slow requests and warn/error log lines. */
 const readNotable = Effect.fn("UsersReads.notable")(function* (
 	tenant: TenantContext,
 	payload: UserDetailRequest,
+	slices: Slices,
+	{ readsEveryRequest = false }: ActivityOptions,
 ) {
-	const slices = yield* readSlices(tenant, payload)
-	const options = { limit: NOTABLE_LIMIT, notable: true }
+	const options = { limit: NOTABLE_LIMIT, offset: 0, notable: true }
+	// Slow requests can be hours of scanning apart, so the page stops and offers the rest.
+	const bound = readsEveryRequest ? {} : { requests: SCANNED_REQUESTS_MAX }
 	return yield* Effect.all(
-		[readTraceRows(tenant, payload, slices, options), readLogRows(tenant, payload, slices, options)],
+		[
+			readTraceRows(tenant, payload, slices, { ...options, ...bound }),
+			readLogRows(tenant, payload, slices, options),
+		],
 		{ concurrency: 2 },
 	)
 })
 
 const activityIn = Effect.fn("UsersReads.activity")(function* (
 	tenant: TenantContext,
-	payload: UserDetailRequest,
-	scope: CH.UsersScope,
-	issues: IssueItems,
+	payload: UserActivityRequest,
+	{ scope, issues, slices }: DetailSources,
+	options: ActivityOptions = {},
 ) {
-	const warehouse = yield* WarehouseQueryService
 	yield* Effect.annotateCurrentSpan({ orgId: tenant.orgId })
-	const params = detailParams(tenant, payload)
-	const readsServices = CH.readsServiceSources(scope)
 	// A user page stitches sessions from at most this many servers, so its read stays bounded.
 	const servers = Arr.take(mcpServersInScope(scope), MCP_SESSION_SERVERS_LIMIT)
 	const window = { startTime: payload.startTime, endTime: payload.endTime }
-	const [replays, eventRows, mcpSessions, [notableTraces, notableLogs]] = yield* Effect.all(
+	const before = payload.before ?? payload.endTime
+	const stretch = { ...payload, endTime: before }
+	const [sessions, events, mcpSessions, [notable, notableLogs]] = yield* Effect.all(
 		[
-			readsServices
-				? warehouse.compiledQuery(
-						tenant,
-						CH.compile(
-							CH.sessionReplaysListQuery({
-								userId: payload.userId,
-								...(scope.namespaces.length > 0 && { serviceNames: scope.services }),
-								limit: USER_LIST_LIMIT,
-							}),
-							params,
-						),
-						{ profile: "list", context: "userSessions" },
-					)
-				: Effect.succeed([]),
-			readsServices
-				? warehouse.compiledQuery(
-						tenant,
-						CH.compile(CH.userEventsQuery(scope, USER_EVENTS_LIMIT), params),
-						{ profile: "list", context: "userEvents" },
-					)
-				: Effect.succeed([]),
+			readSessionRows(tenant, stretch, scope, { limit: USER_LIST_LIMIT, offset: 0 }),
+			readEventRows(tenant, stretch, scope, { limit: USER_EVENTS_LIMIT, offset: 0 }),
 			Effect.map(
 				readUserMcpSessions(tenant, window, {
 					services: servers,
 					user: payload.userId,
 					namespaces: scope.namespaces,
-					limit: USER_LIST_LIMIT,
+					limit: USER_MCP_SESSIONS_LIMIT,
 				}),
 				Arr.map((session): UserMcpSessionItem => ({
 					service: session.service,
@@ -1621,31 +2123,16 @@ const activityIn = Effect.fn("UsersReads.activity")(function* (
 					lastSeenMs: session.lastSeenMs,
 				})),
 			),
-			readNotable(tenant, payload),
+			readNotable(
+				tenant,
+				stretch,
+				Option.getOrElse(slices, () => []),
+				options,
+			),
 		],
 		{ concurrency: 4 },
 	)
-	const sessions = Arr.map(replays, (row): UserSessionItem => {
-		const startedMs = toMs(row.startTime)
-		const lastMs = row.lastActivityAt === null ? startedMs : toMs(row.lastActivityAt)
-		return {
-			sessionId: row.sessionId,
-			service: row.serviceName,
-			startedMs,
-			durationMs: row.durationMs ?? Num.ReducerMax.combine(0, Num.subtract(lastMs, startedMs)),
-			pages: row.pageViews,
-			errors: row.errorCount,
-			entryPath: row.entryPath,
-			device: deviceOf(row.browserName, row.osName),
-		}
-	})
-	const events = Arr.map(eventRows, (row): UserEventItem => ({
-		atMs: toMs(row.timestamp),
-		name: row.name,
-		source: row.source,
-		service: row.service,
-		detail: eventDetail(row.pagePath, row.propertyKeys, row.propertyValues),
-	}))
+	const notableTraces = notable.rows
 	yield* Effect.annotateCurrentSpan({
 		"maple.users.sessions": sessions.length,
 		"maple.users.events": events.length,
@@ -1654,18 +2141,42 @@ const activityIn = Effect.fn("UsersReads.activity")(function* (
 		"maple.users.notable_requests": notableTraces.length,
 		"maple.users.notable_logs": notableLogs.length,
 	})
+	// Issues and MCP sessions total the whole window, so each lands in one stretch with its full count.
+	const beforeMs = parseWarehouseDateTime(before)
+	const inStretch = (atMs: number) => payload.before === undefined || atMs <= beforeMs
+	const issueRows = Arr.filter(
+		Option.getOrElse(issues, () => []),
+		(issue) => inStretch(issue.lastSeenMs),
+	)
+	const mcpRows = Arr.filter(mcpSessions, (session) => inStretch(session.firstSeenMs))
+	const timeline = mergeActivity({
+		sessions,
+		events,
+		mcpSessions: mcpRows,
+		traces: notableTraces,
+		logs: notableLogs,
+		issues: issueRows,
+	})
+	const sources = [
+		{ rows: Arr.map(sessions, (session) => ({ atMs: session.startedMs })), limit: USER_LIST_LIMIT },
+		{ rows: events, limit: USER_EVENTS_LIMIT },
+		{ rows: notableTraces, limit: NOTABLE_LIMIT },
+		{ rows: notableLogs, limit: NOTABLE_LIMIT },
+	]
+	const total = Num.sumAll([
+		...Arr.map(sources, ({ rows }) => rows.length),
+		issueRows.length,
+		mcpRows.length,
+	])
+	const floorMs = timelineFloor(timeline, total, sources, notable.stoppedMs)
+	const next =
+		floorMs === null ? null : nextStretch(floorMs, parseWarehouseDateTime(payload.startTime), beforeMs)
 	return new UserActivityResponse({
 		sessions,
 		events,
 		mcpSessions,
-		activity: mergeActivity({
-			sessions,
-			events,
-			mcpSessions,
-			traces: notableTraces,
-			logs: notableLogs,
-			issues: Option.getOrElse(issues, () => []),
-		}),
+		activity: timeline,
+		...(next !== null && { olderThan: formatWarehouseDateTime(next) }),
 	})
 })
 

@@ -15,10 +15,13 @@ backend, ClickHouse/Tinybird as the warehouse, PlanetScale Postgres for relation
 ## Commands
 
 ```bash
+bun run alchemy:build-deps     # before tests or typechecks inside one package, which read the SDKs' dist:
+                               # in a fresh worktree and after SDK changes (cached, so rerun freely)
 bun dev                        # full alchemy dev stack at https://[<worktree>.]<app>.localhost
 bun dev api web                # subset
 bun --filter=@maple/web dev   # single app, raw port
-bun run test                   # Vitest via turbo
+bun run test                   # each package's test script via turbo: Vitest, except apps/cli and
+                               # packages/local-server, which use Bun's runner (vitest fails there)
 bun typecheck
 bun run audit:effect --score --json        # architecture score, action signal and stopping rule
 bun run audit:effect --graph split --json  # ranked services near split thresholds
@@ -42,9 +45,11 @@ can be intentional. See `docs/effect-architecture-plan.md` for the review sequen
 
 ## After a task
 
-When you finish a task, file what slowed you down most (flaky test, broken script, stale doc) as GitHub
-issues labelled `agent-complaint`: at most two, none if nothing did. Say what happened, how to reproduce
-it and what it cost. Don't fix it now; a nightly run opens PRs for the safe ones and never merges.
+When you finish a task, file each thing that slowed you down (flaky test, broken script, stale doc) or
+that you had to work around (an awkward or missing API, poor developer experience) as its own GitHub
+issue labelled `agent-complaint`; none if nothing did. Say what happened, how to reproduce it, what it
+cost and any workaround you used. Don't fix it now; a nightly run opens PRs for the safe ones and never
+merges.
 
 - Comment on an open complaint instead of filing a duplicate. Subagents report to their parent; the
   nightly run files none.

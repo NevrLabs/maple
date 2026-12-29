@@ -57,6 +57,8 @@ export const EditorMessage = UiSchema.TaggedEnum({
 	ChangedConfig: {},
 	ClickedRetry: {},
 	ClickedRetryCustomDomain: {},
+	/** A minute passed on a domain still waiting for its DNS or certificate. */
+	TickedCustomDomainPoll: {},
 	PickedPageMenuItem: { value: Schema.String },
 	// Preview and selection
 	ElapsedPreviewDebounce: { generation: Schema.Number },
@@ -104,6 +106,9 @@ export const EditorMessage = UiSchema.TaggedEnum({
 	// Incidents
 	ClickedNewIncident: { kind: StatusPageIncidentKind },
 	RequestedCloseCompose: {},
+	/** Closing Post incident, Post update or Edit details with something written. */
+	ClickedConfirmDiscardIncident: {},
+	RequestedCloseDiscardIncident: {},
 	ChangedIncidentKind: { kind: StatusPageIncidentKind },
 	ChangedIncidentField: { field: IncidentTextField, value: Schema.String },
 	ToggledIncidentComponent: { componentId: StatusPageComponentId },
@@ -167,7 +172,8 @@ export const EditorMessage = UiSchema.TaggedEnum({
 	ClickedDiscardSettings: {},
 	ClickedSaveSettings: {},
 	SucceededSaveSettings: { page: V2StatusPage },
-	FailedSaveSettings: { failure: LoadFailure },
+	/** `slug` is the address that was sent, which may no longer be the one in the field. */
+	FailedSaveSettings: { failure: LoadFailure, slug: Schema.optional(Schema.String) },
 	ClickedPublish: {},
 	SucceededPublish: { result: V2StatusPagePublishResult },
 	FailedPublish: { failure: LoadFailure },

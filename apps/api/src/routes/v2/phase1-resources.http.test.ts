@@ -1847,6 +1847,15 @@ describe("v2 users over HTTP", () => {
 		const usersWarehouse = warehouseStubWith({
 			compiledQuery: (_tenant, compiled, options) => {
 				const query = compiledQueryOf(compiled)
+				if (options?.context === "usersRecentIds")
+					return query
+						.decodeRows(
+							Arr.map(fixture, ({ userId, lastSeenKey }) => ({
+								userId,
+								lastSeen: lastSeenKey,
+							})),
+						)
+						.pipe(Effect.orDie)
 				if (options?.context !== "usersList") return query.decodeRows([]).pipe(Effect.orDie)
 				const after = /signals\.lastSeen\) < '([^']+)'.*signals\.userId > '([^']+)'/s.exec(query.sql)
 				const limit = Number(/LIMIT\s+(\d+)/i.exec(query.sql)?.[1] ?? 200)
@@ -1934,6 +1943,7 @@ describe("v2 users wire mapping over HTTP", () => {
 	const rows = {
 		usersServiceNamespaces: [{ service: "web", namespace: "storefront", spans: 1 }],
 		mcpServices: [{ service: "maple-mcp", serverSpans: 1 }],
+		usersRecentIds: [{ userId: "u_ada", lastSeen: "2026-11-01 10:00:00.000000000" }],
 		usersList: [
 			{
 				userId: "u_ada",
@@ -1991,13 +2001,18 @@ describe("v2 users wire mapping over HTTP", () => {
 				traitsAt: "2026-11-01 02:00:00",
 				firstSeen: "2026-11-01 02:00:00",
 				lastSeen: "2026-11-01 10:00:00",
+				devices: ["Firefox\nLinux"],
+				deviceSessions: [41],
+				services: ["web"],
+				serviceSessions: [61],
 			},
 		],
-		userDevices: [{ browser: "Firefox", os: "Linux", sessions: 41 }],
 		userEventsSummary: [
 			{
 				events: 43,
 				distinctEvents: 47,
+				services: [],
+				serviceEvents: [],
 				firstSeen: "2026-11-01 03:00:00",
 				lastSeen: "2026-11-01 11:00:00",
 			},
@@ -2006,6 +2021,8 @@ describe("v2 users wire mapping over HTTP", () => {
 			{
 				requests: 53,
 				calls: 59,
+				services: [],
+				serviceRequests: [],
 				name: "",
 				email: "",
 				nameAt: 0,
@@ -2014,7 +2031,6 @@ describe("v2 users wire mapping over HTTP", () => {
 				lastSeen: "2026-11-01 12:00:00",
 			},
 		],
-		userServices: [{ service: "web", namespace: "storefront", signals: 61 }],
 		userVisitorIds: [{ visitorId: "v_visitor", firstSeen: "2026-11-01 02:00:00" }],
 		userActivitySummary: [
 			{
@@ -2089,6 +2105,11 @@ describe("v2 users wire mapping over HTTP", () => {
 				source: "server",
 				service: "billing",
 				pagePath: "/upgrade",
+				host: "",
+				sessionId: "",
+				recorded: "",
+				traceId: "",
+				seq: 0,
 				propertyKeys: [],
 				propertyValues: [],
 			},
@@ -2100,10 +2121,12 @@ describe("v2 users wire mapping over HTTP", () => {
 				spanCount: 1,
 				requestCount: 1,
 				logCount: 0,
-				firstRequestHour: "2026-11-01 15:00:00",
-				lastRequestHour: "2026-11-01 15:00:00",
-				firstLogHour: "1970-01-01 00:00:00",
-				lastLogHour: "1970-01-01 00:00:00",
+				hours: [Date.UTC(2026, 10, 1, 15) / 1000],
+				hourRequests: [1],
+				hourFailedRequests: [1],
+				hourSlowestMs: [0],
+				hourLogs: [0],
+				hourWarnLogs: [0],
 			},
 		],
 		userNotableTraces: [
@@ -2117,6 +2140,7 @@ describe("v2 users wire mapping over HTTP", () => {
 				durationMs: 912,
 				statusCode: "Error",
 				isRoot: 1,
+				attributes: {},
 			},
 		],
 		userMcpSessionList: [
@@ -2231,7 +2255,10 @@ describe("v2 users wire mapping over HTTP", () => {
 			mcp_call_count: 59,
 			devices: [{ browser: "Firefox", os: "Linux", session_count: 41 }],
 			country: "GB",
-			services: [{ service_name: "web", namespace: "storefront", signal_count: 61 }],
+			services: [
+				{ service_name: "web", namespace: "storefront", signal_count: 61 },
+				{ service_name: "orders-api", namespace: "storefront", signal_count: 1 },
+			],
 			request_count: 80,
 			failed_request_rate: 0.25,
 			p95_duration_ms: 830,

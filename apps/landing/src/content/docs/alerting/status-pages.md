@@ -16,7 +16,7 @@ Status page incidents are public posts for customers. They are separate from the
 
 You need the engineer or admin role in the organization.
 
-1. Open **Status pages** in the sidebar (under **Triage**) and click **New status page**.
+1. Open **Status pages** in the sidebar (under **Reliability**) and click **New status page**.
 2. Under **Page**, enter a **Name**, such as `Acme Status`. **Address** follows the name until you type your own slug.
 3. Under **What's on it**, pick the uptime monitors to show. Each picked monitor becomes a component; rename or group it the way visitors should read it. To add more:
     - **Monitor a URL**: paste a URL and click **Monitor it**. Maple creates an uptime check that runs every minute and adds it as a component.
@@ -43,6 +43,8 @@ Open **Settings → Monitors**. **Add monitors** adds components, and clicking o
 - **Driven by**: the uptime monitor behind the component, or **No monitor**.
 - **Override status**: **Automatic**, or a fixed status: **Operational**, **Degraded**, **Partial outage**, **Major outage** or **Maintenance**.
 - **Show uptime bars**: the daily bars and uptime percentage. Uptime bars need a monitor.
+
+Picking another monitor on a published page keeps the past days: they show the previous monitor's uptime, and the new monitor counts from that day. To start the history over, remove the component and add it again.
 
 A component's status is the worst of three inputs:
 
@@ -80,7 +82,7 @@ Org members can post to a status page; analysts cannot.
 1. On the **Incidents** tab, click **Declare incident**. For maintenance, click **Schedule maintenance** on the **Maintenance** tab.
 2. Pick the **Kind**: **Incident** or **Maintenance**.
 3. Enter a **Title**, such as `Elevated API errors`, and pick the **Affected components**.
-4. For an incident, set the **Status** and **Impact** (**None**, **Minor**, **Major** or **Critical**). For maintenance, set **Starts** and **Ends**.
+4. For an incident, set the **Status** and **Impact** (**None**, **Minor**, **Major** or **Critical**). For maintenance, set **Starts** and **Ends**, and choose whether it completes itself at the end or stays in progress until someone completes it.
 5. Write the **Message**. It supports **bold**, _italic_, `code`, lists and links.
 6. Click **Review**. The review step shows the post as it will appear and what changes on the page.
 7. Click **Publish** (**Schedule** for maintenance), or **Save as draft**.
@@ -94,7 +96,7 @@ The statuses are:
 - Incidents: `investigating`, `identified`, `monitoring`, `resolved`.
 - Maintenance: `scheduled`, `in_progress`, `completed`.
 
-Maintenance follows its window on its own. At the start it moves to `in_progress` with the update "The scheduled maintenance has started.", and at the end to `completed` with "The scheduled maintenance is complete.".
+Maintenance follows its window on its own. At the start it moves to `in_progress` with the update "The scheduled maintenance has started.", and at the end to `completed` with "The scheduled maintenance is complete.". With **Keep it in progress until someone completes it**, it stays `in_progress` past the end until you click **Complete**.
 
 A resolved incident or completed maintenance stays listed, with its updates, for 14 days. The page's incident history covers the last 365 days.
 
@@ -104,9 +106,19 @@ Under **Settings → Basic settings**, **When a linked monitor goes down** sets 
 
 - **Off** (the default): nothing is posted.
 - **Open a draft for me to publish**: a draft incident waits under **Incidents** in the editor.
-- **Open and publish an incident**: the incident shows on the page at once.
+- **Open and publish an incident**: the incident shows on the page as soon as it opens.
 
-The incident is titled "<component> is down", with impact Major, status `investigating` and the update "Automated checks for <component> are failing. We are investigating.". When the monitor's alert incident resolves, Maple resolves the page incident with "Automated checks are passing again. This incident has been resolved.".
+When it is not **Off**, you can also set:
+
+- **Open it**: right away, or after the monitor has been down for a number of minutes, up to 60. A monitor that recovers before then opens nothing.
+- **Impact**: Major by default. Major shows the component as Partial outage, but while its monitor is down it shows Major outage either way.
+- **Incident title**: `{component} is down` by default. `{component}` becomes the component's name.
+- **First update**: `Automated checks for {component} are failing. We are investigating.` by default.
+
+What happens when the monitor recovers depends on whether anyone has posted an update on the incident:
+
+- **Nobody has**: Maple resolves it with "Automated checks are passing again. This incident has been resolved.".
+- **Someone has**: Maple moves it to `monitoring` and leaves resolving it to you.
 
 A component's status follows its monitor whether or not this setting is on.
 
@@ -190,7 +202,7 @@ When Maple is back, it imports these updates into the page's incidents.
 
 ## Subscribers and feeds
 
-A public page has a **Subscribe to updates** link in its header. It lists the feed links and the Slack command `/feed subscribe <feed URL>`, which posts each update to a channel. Maple does not send email or SMS to subscribers. Every public page also serves:
+A public page has a **Subscribe to updates** link in its header. It lists the feed links, the Slack command `/feed subscribe <feed URL>`, which posts each update to a channel, and the address of the planned maintenance calendar. Maple does not send email or SMS to subscribers. Every public page also serves:
 
 | Path                  | What it returns                                                                                            |
 | --------------------- | ---------------------------------------------------------------------------------------------------------- |

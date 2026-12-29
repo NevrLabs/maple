@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest"
+import { Array as Arr } from "effect"
 import { compileUnsafe } from "@maple-dev/effect-orm/clickhouse"
 import { OrgId } from "@maple/domain"
 import {
+	userActivityCoverageQuery,
 	issueAffectedUserCountQuery,
 	issueAffectedUsersQuery,
-	userActivityServicesQuery,
 	userIssuesQuery,
 	userActivitySlicesQuery,
 	userActivitySummaryQuery,
 	userActivityDaysQuery,
 	userActivityTotalsQuery,
 	userLogsQuery,
+	userOperationsQuery,
 	userTracesQuery,
 } from "./user-activity"
 
@@ -32,7 +34,9 @@ it("user activity rollup reads", () => {
 		expect.soft(sql).toContain("UserId = 'u_42'")
 		expect.soft(sql).toMatch(/ServiceNamespace IN \('storefront', 'billing'\)/)
 		expect.soft(sql).toContain("Hour >= toStartOfHour(toDateTime('2024-01-01 00:10:00'))")
-		expect.soft(sql).toContain("Hour <= toStartOfHour(toDateTime('2024-01-02 00:20:00'))")
+		expect
+			.soft(sql)
+			.toContain("Hour < toStartOfHour(addSeconds(toDateTime('2024-01-02 00:20:00'), 3599))")
 		expect.soft(sql).toContain("GROUP BY serviceName, serviceNamespace")
 		expect.soft(sql).not.toMatch(/\bLIMIT\b/)
 	}
@@ -40,6 +44,15 @@ it("user activity rollup reads", () => {
 		// leaves every namespace in when the scope is empty
 		const { sql } = compileUnsafe(userActivitySlicesQuery({ userId: "u_42", namespaces: [] }), params)
 		expect.soft(sql).not.toContain("ServiceNamespace IN")
+	}
+	{
+		// looks for the org's spans on the day before the window only
+		const { sql } = compileUnsafe(userActivityCoverageQuery(), params)
+		expect
+			.soft(sql)
+			.toContain("Hour >= subtractDays(toStartOfHour(toDateTime('2024-01-01 00:10:00')), 1)")
+		expect.soft(sql).toContain("Hour < toStartOfHour(toDateTime('2024-01-01 00:10:00'))")
+		expect.soft(sql).toContain("LIMIT 1")
 	}
 	{
 		// merges the summary's states and guards the empty latency digest
@@ -51,12 +64,6 @@ it("user activity rollup reads", () => {
 			.toContain("if(sum(RequestCount) > 0, arrayElement(quantilesTDigestIfMerge(0.5, 0.95)")
 		expect.soft(sql).toContain("arrayFilter(x -> x.1 != '', approx_top_kMerge(10)(TopRoutes))")
 		expect.soft(sql).not.toContain("GROUP BY")
-	}
-	{
-		// breaks a user's activity down by service and namespace
-		const { sql } = compileUnsafe(userActivityServicesQuery(scope), params)
-		expect.soft(sql).toContain("GROUP BY serviceName, serviceNamespace")
-		expect.soft(sql).toContain("UserId = 'u_42'")
 	}
 	{
 		// totals a page of users in one read, and none for an empty page
@@ -71,6 +78,26 @@ it("user activity rollup reads", () => {
 
 describe("user raw reads", () => {
 	const raw = { ...scope, serviceNames: ["checkout", "cart"] }
+
+	it("reads only the stretches it is given, as ranges on the sort key's time", () => {
+		const stretches = [
+			["2024-01-01 02:00:00", "2024-01-01 03:00:00"],
+			["2024-01-01 09:00:00", "2024-01-01 11:00:00"],
+		] as const
+		Arr.forEach(
+			[
+				compileUnsafe(userTracesQuery({ ...raw, stretches }), params).sql,
+				compileUnsafe(userOperationsQuery({ ...raw, stretches }), params).sql,
+				compileUnsafe(userLogsQuery({ ...raw, stretches }), params).sql,
+			],
+			(sql) => {
+				expect
+					.soft(sql)
+					.toMatch(/Timestamp >= '2024-01-01 02:00:00' AND \w+\.Timestamp < '2024-01-01 03:00:00'/)
+				expect.soft(sql).toMatch(/ OR .*Timestamp >= '2024-01-01 09:00:00'/)
+			},
+		)
+	})
 
 	it("prunes traces by the slices' services and window before the user predicate", () => {
 		{
@@ -165,5 +192,17 @@ describe("user activity days", () => {
 		expect(sql).toContain("Day <= toStartOfDay(toDateTime('2024-01-02 00:20:00'))")
 		expect(sql).toContain("uniqIfMerge(SessionIds)")
 		expect(sql).toContain("GROUP BY day")
+	})
+})
+
+describe("userOperationsQuery", () => {
+	it("names an HTTP endpoint by its normalized route, so ids share one row", () => {
+		const { sql } = compileUnsafe(userOperationsQuery({ userId: "u1", serviceNames: ["api"] }), params)
+		expect(sql).toMatch(/concat\(upper.*':id'.*AS spanName/s)
+		expect(sql).toContain("GROUP BY serviceName, spanName, method, host, route")
+		expect(sql).toContain(
+			"ORDER BY requestCount DESC, spanName ASC, route ASC, serviceName ASC, method ASC, host ASC",
+		)
+		expect(sql).toContain("domainRFC(")
 	})
 })

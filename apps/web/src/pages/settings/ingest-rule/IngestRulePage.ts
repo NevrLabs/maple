@@ -3,7 +3,7 @@ import { Component } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Array as Arr } from "effect"
 import { appRequestsLayer, Navigate } from "../../../app-requests"
-import { reportBreadcrumbs } from "../../../chrome"
+import { confirmUnsavedEdits, reportBreadcrumbs } from "../../../chrome"
 import { ReadSessionGrants } from "../../../queries/session-grants"
 import {
 	ReadIngestRule,
@@ -13,7 +13,7 @@ import {
 	ReadIngestRuleSamples,
 	ReadIngestRuleServices,
 } from "../../../queries/settings-ingest-rule"
-import { RetryEstimate, RetryImpact, RetryPreview, SaveIngestRule } from "./commands"
+import { RetryEstimate, RetryImpact, RetryPreview, RetryRule, SaveIngestRule } from "./commands"
 import {
 	addedCondition,
 	addedStep,
@@ -38,6 +38,7 @@ import {
 	IngestRuleMessage as Msg,
 	IngestRuleModel,
 	IngestRuleProps,
+	isDirty,
 	isFormReady,
 	isPreviewable,
 	previewSignalFor,
@@ -179,6 +180,7 @@ const update: Impl["update"] = {
 		signal === previewSignalOf(ctxOf($)) ? $.model : $.evolve({ previewSignal: signal }),
 	PickedPreviewService: ($, { service }) =>
 		service === $.model.previewService ? $.model : $.evolve({ previewService: service }),
+	ClickedRetryRule: ($) => $.run(RetryRule.make({})),
 	ClickedRetryPreview: ($) => $.run(RetryPreview.make({})),
 	PickedImpactWindow: ($, { window }) =>
 		window === $.model.impactWindow || editingIdOf($.props) === null
@@ -216,7 +218,13 @@ const update: Impl["update"] = {
 export const ingestRuleImpl: Impl = {
 	init: ($) => $.set(INGEST_RULE_ENTRY),
 	update,
-	subscriptions: () => [reportBreadcrumbs(ingestRuleBreadcrumbs)],
+	subscriptions: ($) => [
+		reportBreadcrumbs(ingestRuleBreadcrumbs),
+		confirmUnsavedEdits(
+			!$.model.isSaving && isDirty($),
+			"This rule has changes you have not saved. Leave without saving them?",
+		),
+	],
 	view: (h, model) => ingestRuleView(h, { model, props: h.props, queries: h.queries }),
 }
 
@@ -233,6 +241,7 @@ export const ingestRuleLayers = [
 	ReadIngestRuleImpact.layer,
 	ReadIngestRuleEstimate.layer,
 	SaveIngestRule.layer,
+	RetryRule.layer,
 	RetryPreview.layer,
 	RetryImpact.layer,
 	RetryEstimate.layer,

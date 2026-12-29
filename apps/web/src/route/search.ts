@@ -229,6 +229,7 @@ export const settingsTabValues = [
 	"retention",
 	"setup-health",
 	"automation",
+	"agent-feedback",
 ] as const
 
 export const ISSUE_TABS = ["overview", "occurrences", "activity", "grouping"] as const
@@ -336,6 +337,11 @@ const settingsSearchFields = {
 	affected: StringParam,
 	request: StringParam,
 	entry: StringParam,
+	// The Agent feedback tab's filters, beside `kind`.
+	status: StringParam,
+	impact: StringParam,
+	q: StringParam,
+	organization: StringParam,
 	// Ingestion deep links from empty states: preselect a supported framework or setup tab.
 	framework: optionalSupportedLiteral(FRAMEWORK_IDS),
 	setupTab: optionalSupportedLiteral(INGESTION_SETUP_TABS),
@@ -641,7 +647,12 @@ export type AlertsTab = typeof AlertsTab.Type
 
 const alertsHubSearchFields = {
 	serviceName: StringParam,
+	/** The Rules tab's bucket, or the Uptime tab's monitor status. */
 	status: StringParam,
+	/** The Rules or Uptime tab's search box. */
+	q: StringParam,
+	/** The Uptime tab's monitor type. */
+	kind: StringParam,
 	/** The Inbox narrowed to one kind of incident: "smart_alert" lists Maple AI Alerts alone. */
 	signal: StringParam,
 	/** That view's incidents: open (the default), "resolved" or "all". Named by the view it first served. */
@@ -834,23 +845,21 @@ export const ReplaysSearch = Schema.Struct({
 	...TimeRangeSearchFields,
 })
 
-/** `/users`: the directory's search, toggles and facet picks (a pinned namespace overrides `namespaces`). */
+/** `/users`: the tab, and the lists' search, toggles and facet picks (a pinned namespace overrides `namespaces`). */
 export const UsersSearch = Schema.Struct({
 	q: StringParam,
 	hasErrors: BooleanParam,
 	hasReplay: BooleanParam,
 	namespaces: OptionalStringArrayParam,
 	groups: OptionalStringArrayParam,
-	/** `group`: one row per `identify()` group instead of per user. */
+	/** An old link's spelling of `view=groups`; read, never written. */
 	groupBy: Schema.optional(Schema.Literal("group")),
-	/** The services the analytics view is narrowed to, under the namespaces in effect. */
+	/** The services the overview is narrowed to, under the namespaces in effect. */
 	services: OptionalStringArrayParam,
-	/** `analytics`: active users, retention and engagement instead of the directory. */
-	view: Schema.optional(Schema.Literal("analytics")),
-	/** The retention grid's cohort interval on the analytics view; absent is `week`. */
-	retention: Schema.optional(Schema.Literals(["day", "week", "month"])),
-	/** The lifecycle chart's bucket on the analytics view; absent is `day`. */
-	lifecycle: Schema.optional(Schema.Literals(["day", "week", "month"])),
+	/** The tab; absent is the overview, unless a filter only the lists have is set. `analytics`: an old link to the overview. */
+	view: Schema.optional(Schema.Literals(["overview", "people", "groups", "analytics"])),
+	/** The overview's bucket, for its stats, its chart and its cohorts; absent is `week`. */
+	interval: Schema.optional(Schema.Literals(["day", "week", "month"])),
 	...TimeRangeSearchFields,
 })
 

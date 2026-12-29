@@ -7,6 +7,7 @@ import { ErrorIssueFingerprints, ErrorIssues } from "@maple/db/tables"
 import {
 	ErrorIssueId,
 	OrgId,
+	UserActivityRequest,
 	UserDetailRequest,
 	UserId,
 	WarehouseSchemaDriftError,
@@ -21,7 +22,7 @@ import {
 	makeWarehouseServiceStub,
 } from "@maple/backend-core/warehouse/warehouse-test-support"
 
-import { readUserIssues, readUserOverview } from "./users-reads"
+import { readUserActivity, readUserIssues, readUserOverview } from "./users-reads"
 import { userIssueTotals } from "./user-issues"
 
 const asRole = Schema.decodeSync(RoleName)
@@ -215,6 +216,20 @@ it.effect("readUserIssues", () =>
 			}).pipe(Effect.provide([noRollup, freshDb().layer]))
 		}
 		{
+			// an older stretch of the timeline keeps an issue out until it reaches its last hit, hits whole
+			const ran: Ran = []
+			yield* Effect.gen(function* () {
+				yield* seed
+				const issuesBefore = (before: string) =>
+					Effect.map(
+						readUserActivity(tenant, new UserActivityRequest({ ...request, before })),
+						(response) => Arr.filter(response.activity, (item) => item.kind === "error"),
+					)
+				assert.lengthOf(yield* issuesBefore("2026-11-05 08:30:00"), 0)
+				assert.lengthOf(yield* issuesBefore("2026-11-05 09:30:00"), 1)
+			}).pipe(Effect.provide([warehouse([row("111", 4, "2026-11-05 09:00:00")], ran), freshDb().layer]))
+		}
+		{
 			// surfaces any other schema drift
 			const ran: Ran = []
 			const drift = new WarehouseSchemaDriftError({
@@ -264,10 +279,12 @@ const overviewRows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				spanCount: "12",
 				requestCount: "4",
 				logCount: "0",
-				firstRequestHour: "2026-11-05 14:00:00",
-				lastRequestHour: "2026-11-05 14:00:00",
-				firstLogHour: "1970-01-01 00:00:00",
-				lastLogHour: "1970-01-01 00:00:00",
+				hours: [Date.UTC(2026, 10, 5, 14) / 1000],
+				hourRequests: [4],
+				hourFailedRequests: [1],
+				hourSlowestMs: [0],
+				hourLogs: [0],
+				hourWarnLogs: [0],
 			},
 		],
 	],
@@ -284,6 +301,7 @@ const overviewRows = new Map<string, ReadonlyArray<Record<string, unknown>>>([
 				durationMs: "812.5",
 				statusCode: "Error",
 				isRoot: "1",
+				attributes: {},
 			},
 		],
 	],

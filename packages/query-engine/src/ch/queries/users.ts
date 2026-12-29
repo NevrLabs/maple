@@ -21,7 +21,7 @@ import {
 	userIdIn as mcpUserIdIn,
 	userIdIs as mcpUserIdIs,
 } from "./mcp"
-import { utcHourFloor } from "./query-helpers"
+import { utcHourCeil, utcHourFloor } from "./query-helpers"
 import { serviceOverviewWindows } from "./services"
 import { Number as Num, Array as Arr, type DateTime, Option } from "effect"
 import type { AttributeFilter } from "@maple/domain/query-engine"
@@ -49,7 +49,7 @@ export interface UsersScope {
 export interface UsersListFilter {
 	/** Case-insensitive substring of the user id, name or email. */
 	readonly search?: string
-	/** Users the search matched outside this query: MCP users whose name the rollup does not keep. */
+	/** Users the search matched outside this query: MCP users whose spans carry a matching name or email. */
 	readonly searchUserIds?: ReadonlyArray<string>
 	readonly hasErrors?: boolean
 	readonly hasReplay?: boolean
@@ -130,7 +130,7 @@ export const hasUserSources = (scope: UsersScope): boolean =>
 const SESSION_LOOKBACK_DAYS = 1
 
 /** Sessions active in the window, including ones that began up to a day before it. */
-const activeSessionWindow = ($: ColumnAccessor<typeof Datasources.sessionReplays.columns>) => {
+const startedSessionWindow = ($: ColumnAccessor<typeof Datasources.sessionReplays.columns>) => {
 	const start = param.dateTime("startTime")
 	return [
 		$.OrgId.eq(orgIdParam),
@@ -138,9 +138,14 @@ const activeSessionWindow = ($: ColumnAccessor<typeof Datasources.sessionReplays
 			CH.compileTypedFnCall("subtractDays", CH.schemaOf(start), start, CH.lit(SESSION_LOOKBACK_DAYS)),
 		),
 		$.StartTime.lte(param.dateTime("endTime")),
-		CH.ifNull($.LastActivityAt, $.StartTime).gte(start),
 	]
 }
+
+/** Of those, the ones still active once the window began. */
+const activeSessionWindow = ($: ColumnAccessor<typeof Datasources.sessionReplays.columns>) => [
+	...startedSessionWindow($),
+	CH.ifNull($.LastActivityAt, $.StartTime).gte(param.dateTime("startTime")),
+]
 
 /** Sessions recorded by an in-scope service and active in the window, so their in-window browser events keep a service. */
 const scopedSessionIds = (scope: UsersScope) =>
@@ -372,8 +377,8 @@ export function usersGroupNamesQuery(groupIds: ReadonlyArray<string>, scope?: Us
 const MCP_NAME_SEARCH_LIMIT = 500
 
 /**
- * MCP users whose span `user.name` or `user.email` contains `search`: the rollup keeps no name, so
- * the directory's search also accepts these ids.
+ * MCP users whose span `user.name` or `user.email` contains `search`. The directory keeps one name
+ * per user, and another source's newer one can hide theirs, so its search also accepts these ids.
  */
 export function usersMcpNameSearchQuery(
 	mcpServices: ReadonlyArray<string>,
@@ -510,7 +515,7 @@ const activityUsers = (scope: UsersScope, candidates?: Candidates) =>
 			$.OrgId.eq(orgIdParam),
 			scope.namespaces.length === 0 ? undefined : CH.inList($.ServiceNamespace, scope.namespaces),
 			$.Hour.gte(utcHourFloor("startTime")),
-			$.Hour.lte(utcHourFloor("endTime")),
+			$.Hour.lt(utcHourCeil("endTime")),
 			$.UserId.neq(""),
 			onlyCandidates($.UserId, candidates),
 		])
@@ -520,11 +525,13 @@ const activityUsers = (scope: UsersScope, candidates?: Candidates) =>
  * The users whose rows the per-user reads aggregate. A large org has millions of users in a window,
  * and aggregating all of them exceeds the query memory limit, so the directory reads a bounded set.
  */
-type Candidates = ReturnType<typeof candidateUsers>
+type Candidates =
+	| Readonly<{ rows: ReturnType<typeof candidateUsers> }>
+	| Readonly<{ userIds: ReadonlyArray<string> }>
 
 const onlyCandidates = (userId: CH.Expr<string>, candidates: Candidates | undefined) =>
-	Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(candidates), (candidates) => inSubquery(userId, candidates)),
+	CH.when(candidates, (candidates) =>
+		"userIds" in candidates ? CH.inList(userId, candidates.userIds) : inSubquery(userId, candidates.rows),
 	)
 
 /**
@@ -590,9 +597,11 @@ const replayRows = (scope: UsersScope, window: UserRowsWindow) =>
 			name: $.userName,
 			email: $.userEmail,
 			namespace: namespaceOf($.serviceName, scope),
+			firstAt: $.startTime,
 			at: $.lastActivity,
 			sessions: CH.toUInt64(CH.lit(1)),
 			errors: CH.toUInt64($.errors),
+			requests: zero(),
 			groupIds: groupOf($.groupId),
 		}))
 		.where(($) => [$.userId.neq(""), ...rowTime($.lastActivity, window)])
@@ -604,9 +613,11 @@ const eventRows = (scope: UsersScope, window: UserRowsWindow) =>
 			name: CH.lit(""),
 			email: CH.lit(""),
 			namespace: namespaceOf($.ServiceName, scope),
+			firstAt: $.Timestamp,
 			at: $.Timestamp,
 			sessions: zero(),
 			errors: zero(),
+			requests: zero(),
 			groupIds: groupOf($.GroupId),
 		}))
 		.where(($) => [
@@ -625,9 +636,11 @@ const activityRows = (scope: UsersScope, window: UserRowsWindow) =>
 			name: activityRowIdentity(scope, "UserName"),
 			email: activityRowIdentity(scope, "UserEmail"),
 			namespace: $.ServiceNamespace,
+			firstAt: CH.compileTypedFnCall("toDateTime64", T.dateTime64.schema, $.FirstSeen, CH.lit(9)),
 			at: CH.compileTypedFnCall("toDateTime64", T.dateTime64.schema, $.LastSeen, CH.lit(9)),
 			sessions: zero(),
 			errors: CH.toUInt64($.FailedRequestCount),
+			requests: CH.toUInt64($.RequestCount),
 			groupIds: noGroups(),
 		}))
 		.where(($) => {
@@ -636,7 +649,7 @@ const activityRows = (scope: UsersScope, window: UserRowsWindow) =>
 				$.OrgId.eq(orgIdParam),
 				scope.namespaces.length === 0 ? undefined : CH.inList($.ServiceNamespace, scope.namespaces),
 				$.Hour.gte(utcHourFloor("startTime")),
-				$.Hour.lte(utcHourFloor("endTime")),
+				$.Hour.lt(utcHourCeil("endTime")),
 				// The sorting key's `Hour` prunes; a row's `LastSeen` falls within its hour.
 				Option.getOrUndefined(
 					Option.map(Option.fromUndefinedOr(window.since), (since) =>
@@ -662,9 +675,11 @@ const mcpRows = (scope: UsersScope, window: UserRowsWindow) =>
 			name: $.SpanAttributes.get("user.name"),
 			email: $.SpanAttributes.get("user.email"),
 			namespace: $.ResourceAttributes.get("service.namespace"),
+			firstAt: $.Timestamp,
 			at: $.Timestamp,
 			sessions: zero(),
 			errors: zero(),
+			requests: CH.toUInt64(CH.if_(mcpMethod($).eq("tools/call"), CH.lit(1), CH.lit(0))),
 			groupIds: noGroups(),
 		}))
 		.where(($) => [
@@ -760,11 +775,13 @@ export const usersListFiltered = (filter: UsersListFilter): boolean =>
 /**
  * Which users a directory page aggregates. `since` keeps the users with a row after the recent
  * rows' floor ({@link usersRecentFloorQuery}); `matching` keeps those with a row the filter
- * matches. A page's cursor bounds both to rows at or before it.
+ * matches. A page's cursor bounds both to rows at or before it. `userIds` names the users outright
+ * ({@link usersRecentIdsQuery}), which seeks the rollup's key instead of scanning the window.
  */
 export interface UsersListBound {
 	readonly since?: string
 	readonly matching?: boolean
+	readonly userIds?: Arr.NonEmptyReadonlyArray<string>
 }
 
 function candidateUsers(scope: UsersScope, filter: UsersListFilter, bound: UsersListBound) {
@@ -772,6 +789,19 @@ function candidateUsers(scope: UsersScope, filter: UsersListFilter, bound: Users
 		.select(($) => ({ userId: $.userId }))
 		.where(($) => (bound.matching === true ? rowMatches($, filter) : []))
 		.groupBy("userId")
+}
+
+/**
+ * The users seen last, in the directory's own order. With `since`, only rows after it are read: a
+ * full answer is then exactly the unfiltered first page, as everyone else was last seen before it.
+ */
+export function usersRecentIdsQuery(scope: UsersScope, limit: number, since?: string) {
+	return userRows(scope, { since })
+		.select(($) => ({ userId: $.userId, lastSeen: CH.max_($.at) }))
+		.groupBy("userId")
+		.orderBy(["lastSeen", "desc"], ["userId", "asc"])
+		.limit(limit)
+		.format("JSON")
 }
 
 /**
@@ -871,7 +901,11 @@ export function usersListQuery(
 	bound?: UsersListBound,
 ) {
 	const candidates = Option.getOrUndefined(
-		Option.map(Option.fromUndefinedOr(bound), (bound) => candidateUsers(scope, filter, bound)),
+		Option.map(Option.fromUndefinedOr(bound), (bound): Candidates =>
+			bound.userIds === undefined
+				? { rows: candidateUsers(scope, filter, bound) }
+				: { userIds: bound.userIds },
+		),
 	)
 	return usersPerUser(scope, filter, candidates)
 		.orderBy(["lastSeen", "desc"], ["userId", "asc"])
@@ -880,14 +914,39 @@ export function usersListQuery(
 }
 
 /**
+ * The users some row put in one of `groups`. Only replays and events carry a group, so the span
+ * sources stay unread, and the per-user aggregation holds a group's users instead of the org's.
+ */
+const groupMembers = (scope: UsersScope, groups: ReadonlyArray<string>) =>
+	userRows(scope, { spans: false })
+		.select(($) => ({ userId: $.userId }))
+		.where(($) => rowMatches($, { groups }))
+		.groupBy("userId")
+
+/**
  * The directory grouped: one row per group over the same filtered users, the largest first. A
  * user in two groups counts in both; users in none share the `''` row. A user's requests and
  * errors count in full toward each of their groups, though spans carry no group themselves.
- * Picked `groups` keep only those rows.
+ * Picked `groups` keep only those rows. A large org's users exceed the memory limit unbounded:
+ * `grouped` reads only those in a group (pair it with {@link usersUngroupedQuery}), `matching`
+ * only those with a row the filter matches.
  */
-export function usersGroupsQuery(scope: UsersScope, filter: UsersListFilter = {}, limit = 200) {
+export function usersGroupsQuery(
+	scope: UsersScope,
+	filter: UsersListFilter = {},
+	limit = 200,
+	bound?: "grouped" | "matching",
+) {
 	const picked = filter.groups ?? []
-	return fromQuery(usersPerUser(scope, filter), "per_user")
+	// A picked group's own users are the tightest set; else the caller's bound.
+	const members = picked.length === 0 ? undefined : { rows: groupMembers(scope, picked) }
+	const bounded = Option.getOrUndefined(
+		Option.map(Option.fromUndefinedOr(bound), (bound): Candidates => ({
+			rows:
+				bound === "grouped" ? groupedUsers(scope) : candidateUsers(scope, filter, { matching: true }),
+		})),
+	)
+	return fromQuery(usersPerUser(scope, filter, members ?? bounded), "per_user")
 		.select(($) => {
 			const groups =
 				picked.length === 0
@@ -922,6 +981,36 @@ export function usersGroupsQuery(scope: UsersScope, filter: UsersListFilter = {}
 		.groupBy("groupId")
 		.orderBy(["users", "desc"], ["groupId", "asc"])
 		.limit(limit)
+		.format("JSON")
+}
+
+/** The users some replay or event names a group for. */
+function groupedUsers(scope: UsersScope) {
+	return userRows(scope, { spans: false })
+		.select(($) => ({ userId: $.userId }))
+		.where(($) => [CH.compileTypedFnCall("notEmpty", T.uint8.schema, $.groupIds).eq(1)])
+		.groupBy("userId")
+}
+
+/**
+ * {@link usersGroupsQuery}'s row for the users in no group, unfiltered, without holding one record
+ * per user: its user counts are exact up to 65536 and estimated beyond. No such user: `users` is 0.
+ */
+export function usersUngroupedQuery(scope: UsersScope) {
+	return userRows(scope)
+		.select(($) => ({
+			groupId: CH.lit(""),
+			users: CH.uniq($.userId),
+			activeToday: CH.uniqIf($.userId, $.at.gte(param.dateTime("activeSince"))),
+			withErrors: CH.uniqIf($.userId, $.errors.gt(0)),
+			withReplay: CH.uniqIf($.userId, $.sessions.gt(0)),
+			sessions: CH.sum($.sessions),
+			errors: CH.sum($.errors),
+			requests: CH.sum($.requests),
+			firstSeen: CH.min_($.firstAt),
+			lastSeen: CH.max_($.at),
+		}))
+		.where(($) => [CH.not(inSubquery($.userId, groupedUsers(scope)))])
 		.format("JSON")
 }
 
@@ -1035,6 +1124,7 @@ const userReplaySessions = (scope: UsersScope) =>
 			browser: CH.argMax($.BrowserName, $.Version),
 			os: CH.argMax($.OsName, $.Version),
 			country: CH.argMax($.Country, $.Version),
+			serviceName: CH.any_($.ServiceName),
 			durationMs: CH.ifNull(CH.argMax($.DurationMs, $.Version), CH.lit(0)),
 			errors: CH.max_($.ErrorCount),
 			startTime: CH.min_($.StartTime),
@@ -1048,6 +1138,22 @@ const userReplaySessions = (scope: UsersScope) =>
 			serviceScope($.ServiceName, scope),
 		])
 		.groupBy("sessionId")
+
+/** How many rows carry each value of `column`, as the parallel `keys` and `counts` of one map. */
+const countsBy = (column: string) => {
+	const counts = `sumMap([${column}], [toUInt64(1)])`
+	return {
+		keys: CH.rawExpr<ReadonlyArray<string>>(`tupleElement(${counts}, 1)`, T.array(T.string)),
+		counts: CH.rawExpr<ReadonlyArray<number>>(`tupleElement(${counts}, 2)`, T.array(T.uint64)),
+	}
+}
+
+/** Between the browser and the system in a `devices` key; neither name holds a line break. */
+export const DEVICE_SEPARATOR = "\n"
+
+const DEVICES = countsBy("concat(browser, '\\n', os)")
+const SERVICES = countsBy("serviceName")
+const EVENT_SERVICES = countsBy("service")
 
 /** The user's identity and replay totals: the latest name, email, group (id and name, one session's) and traits. */
 export function userReplayProfileQuery(scope: UsersScope) {
@@ -1070,18 +1176,11 @@ export function userReplayProfileQuery(scope: UsersScope) {
 			errors: CH.toUInt64(CH.sum($.errors)),
 			firstSeen: CH.min_($.startTime),
 			lastSeen: CH.max_($.lastActivity),
+			devices: DEVICES.keys,
+			deviceSessions: DEVICES.counts,
+			services: SERVICES.keys,
+			serviceSessions: SERVICES.counts,
 		}))
-		.format("JSON")
-}
-
-/** The browsers and systems the user's sessions ran on, the most used first. */
-export function userDevicesQuery(scope: UsersScope) {
-	return fromQuery(userReplaySessions(scope), "sessions")
-		.select(($) => ({ browser: $.browser, os: $.os, sessions: CH.count() }))
-		.where(($) => [$.browser.neq("").or($.os.neq(""))])
-		.groupBy("browser", "os")
-		.orderBy(["sessions", "desc"])
-		.limit(10)
 		.format("JSON")
 }
 
@@ -1094,15 +1193,20 @@ const userEventRows = ($: ColumnAccessor<typeof Datasources.productEvents.column
 ]
 
 /**
- * The service each of the user's browser sessions was recorded by, for their events: the browser
- * SDK puts its `serviceName` on the replay, not on the event.
+ * What the replays of the user's event sessions add to their events: the browser SDK puts its
+ * `serviceName` and its `maple.session.recorded` marker on the replay, not on the event.
  */
-const userSessionServices = () =>
+const userEventSessions = () =>
 	from(Datasources.sessionReplays)
-		.select(($) => ({ sessionId: $.SessionId, service: CH.any_($.ServiceName) }))
+		.select(($) => ({
+			sessionId: $.SessionId,
+			// The largest, so a row without a service never hides one that has it.
+			service: CH.max_($.ServiceName),
+			recorded: CH.argMax($.ResourceAttributes.get("maple.session.recorded"), $.Version),
+		}))
 		.where(($) => [
-			...activeSessionWindow($),
-			$.ServiceName.neq(""),
+			// Not by activity: an event can land in the window before its session's next heartbeat.
+			...startedSessionWindow($),
 			inSubquery(
 				$.SessionId,
 				from(Datasources.productEvents)
@@ -1112,7 +1216,6 @@ const userSessionServices = () =>
 						$e.Timestamp.gte(param.dateTime("startTime")),
 						$e.Timestamp.lte(param.dateTime("endTime")),
 						$e.UserId.eq(userIdParam),
-						$e.ServiceName.eq(""),
 						$e.SessionId.neq(""),
 					])
 					.groupBy("sessionId"),
@@ -1123,46 +1226,78 @@ const userSessionServices = () =>
 /** The user's events with their service: their own, else their session's (`''` when neither). */
 const userAttributedEvents = (scope: UsersScope) =>
 	from(Datasources.productEvents)
-		.leftJoinQuery(userSessionServices(), "session", (e, session) => e.SessionId.eq(session.sessionId))
+		.leftJoinQuery(userEventSessions(), "session", (e, session) => e.SessionId.eq(session.sessionId))
 		.select(($) => ({
 			timestamp: $.Timestamp,
 			name: $.EventName,
 			source: $.Source,
 			service: CH.if_($.ServiceName.neq(""), $.ServiceName, CH.ifNull($.session.service, CH.lit(""))),
 			pagePath: $.PagePath,
+			host: $.Host,
+			sessionId: $.SessionId,
+			// A session without a replay row has nothing to play, unlike a replay without the marker.
+			recorded: CH.if_(
+				CH.ifNull($.session.sessionId, CH.lit("")).eq(""),
+				CH.lit("false"),
+				CH.ifNull($.session.recorded, CH.lit("")),
+			),
+			traceId: $.TraceId,
+			seq: $.Seq,
 			propertyKeys: CH.mapKeys($.Attributes),
 			propertyValues: CH.mapValues($.Attributes),
 		}))
 		.where(($) => userEventRows($, scope))
 
-/** The user's product event totals: how many, how many distinct names, and when. */
+/** The user's product event totals: how many, how many distinct names, when, and from which services. */
 export function userEventsSummaryQuery(scope: UsersScope) {
-	return from(Datasources.productEvents)
+	return fromQuery(userAttributedEvents(scope), "events")
 		.select(($) => ({
 			events: CH.count(),
-			distinctEvents: CH.uniqExact($.EventName),
-			firstSeen: CH.min_($.Timestamp),
-			lastSeen: CH.max_($.Timestamp),
+			distinctEvents: CH.uniqExact($.name),
+			firstSeen: CH.min_($.timestamp),
+			lastSeen: CH.max_($.timestamp),
+			services: EVENT_SERVICES.keys,
+			serviceEvents: EVENT_SERVICES.counts,
 		}))
-		.where(($) => userEventRows($, scope))
 		.format("JSON")
 }
 
 /** The user's product events, the latest first, with their page, properties and service. */
-export function userEventsQuery(scope: UsersScope, limit = 200) {
-	return fromQuery(userAttributedEvents(scope), "events")
-		.select(($) => ({
-			timestamp: $.timestamp,
-			name: $.name,
-			source: $.source,
-			service: $.service,
-			pagePath: $.pagePath,
-			propertyKeys: $.propertyKeys,
-			propertyValues: $.propertyValues,
-		}))
-		.orderBy(["timestamp", "desc"])
-		.limit(limit)
-		.format("JSON")
+export function userEventsQuery(scope: UsersScope, limit = 200, offset = 0) {
+	return (
+		fromQuery(userAttributedEvents(scope), "events")
+			.select(($) => ({
+				timestamp: $.timestamp,
+				name: $.name,
+				source: $.source,
+				service: $.service,
+				pagePath: $.pagePath,
+				host: $.host,
+				sessionId: $.sessionId,
+				recorded: $.recorded,
+				traceId: $.traceId,
+				seq: $.seq,
+				propertyKeys: $.propertyKeys,
+				propertyValues: $.propertyValues,
+			}))
+			// A total order, so a page at an offset neither repeats nor skips a tie.
+			.orderBy(
+				["timestamp", "desc"],
+				["sessionId", "asc"],
+				["seq", "desc"],
+				["name", "asc"],
+				["traceId", "asc"],
+				["propertyValues", "asc"],
+				["propertyKeys", "asc"],
+				["pagePath", "asc"],
+				["host", "asc"],
+				["service", "asc"],
+				["source", "asc"],
+			)
+			.limit(limit)
+			.offset(offset)
+			.format("JSON")
+	)
 }
 
 const userMcpSpans = ($: ColumnAccessor<typeof Datasources.traces.columns>, scope: UsersScope) => [
@@ -1178,6 +1313,8 @@ const userMcpSpans = ($: ColumnAccessor<typeof Datasources.traces.columns>, scop
 		: CH.inList($.ResourceAttributes.get("service.namespace"), scope.namespaces),
 ]
 
+const MCP_SERVICES = countsBy("ServiceName")
+
 /** The user's MCP requests over every MCP server. Callers skip it when no service answers MCP. */
 export function userMcpSummaryQuery(scope: UsersScope) {
 	return from(Datasources.traces)
@@ -1190,59 +1327,10 @@ export function userMcpSummaryQuery(scope: UsersScope) {
 			calls: CH.countIf(mcpMethod($).eq("tools/call")),
 			firstSeen: CH.min_($.Timestamp),
 			lastSeen: CH.max_($.Timestamp),
+			services: MCP_SERVICES.keys,
+			serviceRequests: MCP_SERVICES.counts,
 		}))
 		.where(($) => userMcpSpans($, scope))
-		.format("JSON")
-}
-
-/** The services the user's signals came from, with each one's namespace and signal count. */
-export function userServicesQuery(scope: UsersScope) {
-	const replays = fromQuery(
-		from(Datasources.sessionReplays)
-			.select(($) => ({ sessionId: $.SessionId, service: CH.any_($.ServiceName) }))
-			.where(($) => [
-				$.OrgId.eq(orgIdParam),
-				$.StartTime.gte(param.dateTime("startTime")),
-				$.StartTime.lte(param.dateTime("endTime")),
-				$.UserId.eq(userIdParam),
-				serviceScope($.ServiceName, scope),
-			])
-			.groupBy("sessionId"),
-		"sessions",
-	)
-		.select(($) => ({
-			service: $.service,
-			namespace: namespaceOf($.service, scope),
-			signals: CH.count(),
-		}))
-		.groupBy("service", "namespace")
-	const events = fromQuery(userAttributedEvents(scope), "events")
-		.select(($) => ({
-			service: $.service,
-			namespace: namespaceOf($.service, scope),
-			signals: CH.count(),
-		}))
-		.where(($) => [$.service.neq("")])
-		.groupBy("service", "namespace")
-	// The same map as the replay and event arms, so one service reaches the rail once.
-	const mcp = from(Datasources.traces)
-		.select(($) => ({
-			service: $.ServiceName,
-			namespace: namespaceOf($.ServiceName, scope, $.ResourceAttributes.get("service.namespace")),
-			signals: CH.count(),
-		}))
-		.where(($) => userMcpSpans($, scope))
-		.groupBy("service", "namespace")
-	const [first, ...rest] = [
-		...(readsServiceSources(scope) ? [replays, events] : []),
-		...(scope.mcpServices.length > 0 ? [mcp] : []),
-	]
-	return fromUnion(unionAll(first ?? replays, ...rest), "signals")
-		.select(($) => ({ service: $.service, namespace: $.namespace, signals: CH.sum($.signals) }))
-		.where(($) => [$.service.neq("")])
-		.groupBy("service", "namespace")
-		.orderBy(["signals", "desc"])
-		.limit(50)
 		.format("JSON")
 }
 

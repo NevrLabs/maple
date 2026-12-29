@@ -8,6 +8,7 @@ import { MAPLE_REGION_LABELS } from "@maple/domain/organization-regions"
 import { initialsFrom } from "@maple/ui/lib/initials"
 import { Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
+import { ConfirmDialog } from "@maple/views/kit/ConfirmDialog"
 import { getNoCardTrial } from "../kit/billing/plan-gating"
 import { hasMultipleRegions } from "../platform/region"
 import { onCallStatusOf } from "./shell/oncall"
@@ -46,6 +47,7 @@ import {
 	type ShellClerk,
 	shellAudience,
 	shellNavGroups,
+	showsOnCall,
 	type ShellState,
 	surfacesOf,
 	userImageOf,
@@ -116,7 +118,7 @@ export const sidebarRegions = (
 		),
 		nav: [
 			...NavGroups(h, {
-				groups: shellNavGroups(clerk),
+				groups: shellNavGroups(clerk, showsOnCall(shell, currentPath)),
 				currentPath,
 				isSidebarOpen: shell.isSidebarOpen,
 				isMobile: shell.isMobile,
@@ -306,7 +308,7 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 								AsyncData.isIdle(shell.namespaces) || AsyncData.isLoading(shell.namespaces),
 							query: shell.namespaceQuery,
 						},
-						groups: shellNavGroups(clerk),
+						groups: shellNavGroups(clerk, showsOnCall(shell, currentPath)),
 						surfaces: surfacesOf(shell),
 						currentPath,
 						onHighlight: (itemId) => toShell(ShellMessage.HoveredMenuItem({ itemId })),
@@ -368,6 +370,16 @@ export const ShellView = (h: H, inputs: ShellInputs) => {
 			open: model.isShortcutsOpen,
 			platform: shell.platform,
 			onClose: RootMessage.ClosedShortcuts(),
+		}),
+		ConfirmDialog(h, {
+			id: "leave-unsaved-edits",
+			open: model.heldUrl !== null,
+			onClose: RootMessage.StayedOnPage(),
+			title: "Unsaved changes",
+			description: model.page?.leavePrompt ?? undefined,
+			cancelLabel: "Stay",
+			confirmLabel: "Discard changes",
+			onConfirm: RootMessage.ConfirmedLeavePage(),
 		}),
 	]
 }

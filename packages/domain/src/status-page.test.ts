@@ -13,7 +13,10 @@ import {
 	StatusPageCustomDomainHostname,
 	DEFAULT_STATUS_PAGE_THEME,
 	decodeStatusPageSnapshotJson,
+	DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE,
+	renderAutoIncident,
 	resolveStatusPageTheme,
+	STATUS_PAGE_TITLE_MAX_LENGTH,
 	type StatusPageTheme,
 	themeContrastIssue,
 	isListedIncident,
@@ -546,7 +549,6 @@ describe("incidentTransitionIssue", () => {
 	})
 })
 
-// Fork-only cases follow; the cases above are upstream's (apps/selfhost/PATCHES.md).
 // Selfhost fork (PATCHES #11): core vs informational tiers.
 describe("informational tier", () => {
 	const INFO = StatusPageComponentId.make("33333333-3333-4333-8333-333333333333")
@@ -592,4 +594,14 @@ it.each([
 ] as const)("assigns %s to exactly one status page lifecycle", (status, incident) => {
 	expect(statusFitsKind("incident", status)).toBe(incident)
 	expect(statusFitsKind("maintenance", status)).toBe(!incident)
+})
+
+describe("renderAutoIncident", () => {
+	it("names the component as typed, and never exceeds the title an edit accepts", () => {
+		const template = DEFAULT_STATUS_PAGE_AUTO_INCIDENT_TEMPLATE
+		expect(renderAutoIncident(template, "API $&").title).toBe("API $& is down")
+		expect(renderAutoIncident(template, Str.repeat(120)("a")).title).toHaveLength(
+			STATUS_PAGE_TITLE_MAX_LENGTH,
+		)
+	})
 })

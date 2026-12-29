@@ -100,7 +100,7 @@ jobs:
               run: bun run --cwd packages/backend-errors test src/services/errors/InvestigationService.test.ts src/services/errors/IncidentClassifier.test.ts
 
             - name: Suite — the chat runtime's fork cases (PATCHES #36-#38)
-              run: bun run --cwd apps/ai test src/chat/investigation.test.ts src/chat/autonomous-settle.test.ts src/mcp/app.test.ts src/routes/chat-sessions.http.test.ts src/routes/internal/chat.http.test.ts
+              run: bun run --cwd apps/ai test src/chat/investigation.test.ts src/chat/autonomous-settle.test.ts src/mcp/app.test.ts src/mcp/tool-descriptors.test.ts src/routes/chat-sessions.http.test.ts src/routes/internal/chat.http.test.ts
 
             - name: Suite — the security audit's grants (PATCHES #37, PGlite)
               run: bun run --cwd apps/security-audit test src/security-audit/workflow.run.test.ts src/routes/security-audit.http.test.ts

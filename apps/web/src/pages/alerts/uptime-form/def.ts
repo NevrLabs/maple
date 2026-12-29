@@ -9,7 +9,7 @@ import { Option, Record as Rec, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { monitorIdFromUrl, uptimeTabHref } from "../../../kit/uptime/commands"
 import { formFromMonitor } from "../../../kit/uptime/form-derive"
-import { emptyForm, Form } from "../../../kit/uptime/form"
+import { emptyForm, Form, isSameMonitor } from "../../../kit/uptime/form"
 import { AlertsUptimeNewSearch } from "../../../route/search"
 import { nativePageProps } from "../../../context"
 import {
@@ -20,17 +20,14 @@ import {
 	SupportedTimeZones,
 } from "../../../queries/alerts"
 import { ReadSessionGrants } from "../../../queries/session-grants"
-import { configKey, kindOf } from "./edit"
+import { configKey, kindOf, named } from "./edit"
 import { UptimeFormMessage as Msg } from "./messages"
 import { successValueOf as valueOf } from "../../../queries/result"
 
 export const UptimeFormProps = nativePageProps({ search: AlertsUptimeNewSearch })
 export type UptimeFormProps = typeof UptimeFormProps.Type
 
-export const UPTIME_FORM_BREADCRUMBS = [
-	{ label: "Alerts", href: "/alerts" },
-	{ label: "Uptime", href: uptimeTabHref() },
-]
+export const UPTIME_FORM_BREADCRUMBS = [{ label: "Uptime", href: uptimeTabHref() }]
 
 /** The monitor the route edits; `null` creates. */
 export const editingIdOf = (props: UptimeFormProps): UptimeMonitorId | null =>
@@ -115,6 +112,14 @@ export type Context = Readonly<{
 }>
 
 export const formOf = ($: Context) => currentForm($.model.form, $.props, $.queries.existing)
+
+/** The form differs from the one it opened with, but for the kind: picking one is no work to lose. */
+export const isDirty = ({ model, props, queries }: Context): boolean =>
+	model.form !== null &&
+	!isSameMonitor(
+		model.form,
+		named({ ...currentForm(null, props, queries.existing), kind: model.form.kind }),
+	)
 
 /** The model with `form`; a shown or running test of another config is dropped. */
 export const withForm = (model: UptimeFormModel, form: Form): UptimeFormModel =>

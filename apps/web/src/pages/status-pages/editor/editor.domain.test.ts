@@ -43,6 +43,17 @@ const PENDING = customDomain({
 })
 
 describe("custom domain", () => {
+	it("leaving asks about a typed hostname until it is being saved", () => {
+		const s = entered(BASIC).send(Msg.ChangedCustomDomain({ value: "status.acme.com" }))
+		expect(s.subscriptions).toContain("blocking:true")
+		s.send(Msg.SubmittedCustomDomain())
+		expect(s.subscriptions).toContain("blocking:false")
+		const cleared = entered(BASIC)
+			.send(Msg.ChangedCustomDomain({ value: "status" }))
+			.send(Msg.ChangedCustomDomain({ value: "" }))
+		expect(cleared.subscriptions).toContain("blocking:false")
+	})
+
 	it("adding a domain sends the hostname as typed, normalized, then shows the DNS records to add", () => {
 		const s = entered(BASIC)
 			.send(Msg.ChangedCustomDomain({ value: " Status.Acme.com " }))
@@ -95,6 +106,19 @@ describe("custom domain", () => {
 				}),
 			),
 		).resolves.toBeUndefined()
+	})
+
+	it("a waiting domain is read again each minute, and an active one is left alone", () => {
+		const waiting = entered({ ...BASIC, customDomain: PENDING })
+		waiting.subscription("editor-custom-domain-poll:true", Msg.TickedCustomDomainPoll())
+		expect(pendingNames(waiting)).toContain("statusPageEditor/RefreshCustomDomain")
+		const active = entered({
+			...BASIC,
+			customDomain: customDomain({ hostname: "status.acme.com", status: "active", dns_records: [] }),
+		})
+		expect(() =>
+			active.subscription("editor-custom-domain-poll:true", Msg.TickedCustomDomainPoll()),
+		).toThrow()
 	})
 
 	it("removing the domain asks first, then removes it once", () => {
