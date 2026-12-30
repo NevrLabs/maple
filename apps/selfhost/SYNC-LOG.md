@@ -3185,3 +3185,74 @@ fast-forwarded `4884d7c41b` → that head; this entry rides on it as a docs comm
   yet. No unanswered hold: CT130's ceilings stand as recorded for run 28.
 - Leftovers named, not deleted: `selfhost-up-20261203` on origin, and the `wt/sync29` worktree on
   `selfhost-up-20261223` (runs 21 and 29, both complete).
+
+## Run 32 — 2026-12-30 — upstream 18437f6a99 → ac738508a9 (configurable status-page incidents, Uptime/SLOs/On-call nav, the PlanetScale inventory per database)
+
+Status: **COMPLETE — merged, gated (Actions), pushed.** Staging branch `selfhost-up-20261230`; merge `3748b7b604`
+(parents `a45573ff78` selfhost tip + `ac738508a9`); on top of it the hosted regen commit, two gate fixes — gated head
+`97bb618d0d` (run 52661078939, 28 of 28 steps). `selfhost` fast-forwarded `a45573ff78` → that head; this entry rides
+on it as a docs commit. NOT deployed.
+
+- Frozen: selfhost tip `a45573ff788d32d2522730570c1a9a3f113836eb` (run 31's docs tip; gated head `51f970093f`),
+  upstream `ac738508a92b0b71462e88b7ed8a4957774eb8de`, base `18437f6a99f42b327984e694a8b3621f2c90ad5b`; 36 commits
+  (PRs #3786–#3849), 777 files (+79.0k/−4.3k); `apps/web/src` 359 M / 30 A, no UI-framework move. Mirror `main`
+  pushed `18437f6a99` → `ac738508a9` (ff-only, read back).
+- Incoming range: #3816 "a wide pass of small product fixes" (the Cloudflare AI Gateway source snippets, a PlanetScale
+  inventory that fails per database and keeps the last known branches, `heldUrl` on the root model);
+  #3831 configurable automatic incidents (`status_pages.auto_incident_template` — title, message, impact, delay —
+  claim rows in `status_page_auto_incident_openings`, a repair sweep keyed on the delay, `status_page_component_daily`
+  kept days); Uptime, SLOs and On-call as their own nav rows (#3849, `showsOnCall`); the Users overview; alert deliveries
+  recorded as skipped; `agent_feedback.done_at/done_by`; an iOS typecheck script; docs. Schedules untouched
+  (`apps/{alerting,pollers}/src/{schedule,scheduled}.ts` not in the range; the cron bridge keeps its lanes). No
+  wire/port surface in the range (`packages/auth`, `backend-platform/{Env,bindings}.ts`,
+  `apps/api/src/worker/bindings.ts`, `apps/electric-sync/src/config.ts` untouched; `vcs-sync-dispatch.ts` gains a
+  `not-started` reason literal only). No dependency change (`apps/cli`'s test script only), `bun.lock` and bun 1.4.5
+  unchanged.
+- Merge: 7 conflicted paths (6 content, 1 add/add on `snippets.test.ts`). Per-patch outcomes in PATCHES, "Upstream merge
+  reconciliation — run 32": #11's minor-impact rule re-expressed on upstream's template (`page.informational &&
+  impact !== "none"` → `minor`; a `critical` page and a `none` page pin it); #3/#18/#25/#26 keep the fork's senders
+  ahead of upstream's `aiGatewaySnippets`; #41's nav case rides under upstream's Uptime/SLOs/On-call suite; #38 keeps
+  the pass reservation and takes upstream's `progressJson` reset; #33 keeps `clusterName` beside upstream's
+  per-database `Result`.
+- Snapshot: upstream's `agent_feedback_done` pointed at upstream's id of `security_audit_reserved_funds` (the merge
+  snapshot the fork recomputed in run 31). Relinked onto the fork's leaf `9022acab90`, then
+  `status_page_auto_incident_template` onto it, each with the 16 fork entities appended — `a69c54ddcb` and
+  `875b66b49c3f` (the leaf; 2 893 entities); the formula proven on three untouched snapshots first. Parity green (gate).
+- Route table 759 → 763 (the four new `internal` routes: agent feedback ×2, users events/sessions). The hosted
+  `selfhost-regen.yml` (push-triggered run 52634817886) committed `34623d38cb`; the workflow now also
+  regenerates the MCP tool descriptors, which came out byte-identical to the textual merge (the merge's
+  `tool-descriptors.generated.ts` stands). No allowlisted id lost.
+- Survival sweep (`fork-survival-sweep.sh 18437f6a99 a45573ff78`): 47 overlap files; 8 MISSING lines, all in the
+  three hand-resolved files — the #11 comment and `impact:` expression (now the template-aware cap), the old
+  `snippets.test.ts` imports and `describe` wrapper (rebuilt in upstream's style), the "Fork-only cases follow"
+  comment in `status-page.test.ts` — and nothing MISSING in an auto-merged file, no MISSING-FILE. All 47 overlap
+  files carry a fork residual against upstream.
+- Gate: 52635059969 red at the web typecheck (the fork-only `session.selfhost.test.ts` builds a `RootModel` literal
+  and upstream added `heldUrl`; fix `e0311a0b7f`); 52635815221 red at the web suite on upstream's new AI Gateway case —
+  the first `snippets.test.ts` resolution carried a masked token from a redacted read (`***` for the test key), so its
+  expectation could never match; rebuilt from upstream's blob in place (`97bb618d0d`); 52661078939 green at that head
+  (28 of 28 steps). Typechecks ×31. Suites: query-engine infra 43; views node 2; query-engine-integrations 89;
+  backend-core org + warehouse 335 passed / 1 skipped; backend-lifecycle 41; backend-integrations 45; backend-cost
+  210; domain status-page 29; status-page 31; backend-alerting uptime + fence + status pages + monitors 74 (the new
+  cap case included); backend-errors 12; apps/ai fork cases 43 (now with `tool-descriptors.test.ts`); apps/security-audit
+  48; backend-security 54; scraper 7; selfhost `bun test` 114 pass / 0 fail, status bundle 2 pass; web 1764 (492
+  files); alerting 12, pollers 9, ai-platform 53; db parity 5.
+- `bun.lock`: not in the range; the green run's artifact byte-identical to the committed lock (sha256 `323d0ee4…`) —
+  no lock commit.
+- Deploy notes (both targets on `cc258ec0`, runs 29 + 30 + PRs #54–#57; nothing deployed): PostgreSQL 287 → 290 —
+  `security_audit_reserved_funds` (run 31), `agent_feedback_done` (`agent_feedback.done_at` timestamptz nullable,
+  `.done_by` text nullable), `status_page_auto_incident_template` (two new tables `status_page_auto_incident_openings`
+  and `status_page_component_daily` with their FKs and org indexes; `status_pages.auto_incident_template` jsonb NOT NULL
+  with the default template; `status_page_components.monitor_since_day` text nullable; one backfill INSERT of a claim
+  row per already-automatic incident, `ON CONFLICT DO NOTHING`). Additive; 0 destructive statements; no
+  `GRANT` / `SET ROLE`. ClickHouse 88 → 90 as in run 31 (0089 `logs.DeploymentEnv`, 0090 `gcp_metrics_hourly`); neither
+  recreates a raw or rollup table, so `ch-retention` does not rerun. What changes at the images: automatic status-page
+  incidents take each page's own title, message, impact and delay (the editor exposes them), open once the delay has
+  passed, and a deleted one does not come back while its alert is open; the Cloudflare AI Gateway source shows a URL and
+  a header instead of env and collector snippets; one unreadable PlanetScale database no longer fails the inventory
+  refresh; Uptime, SLOs and On-call get their own nav rows; agent feedback can be marked done; the app-swap confirm
+  holds the URL it was asked for. No new env. Images for this head are not built (`selfhost-images.yml` last ran at
+  `cc258ec0`), and the fork-side delta since that pin (runs 31 and 32 with their fixes) has had no independent review
+  yet. No unanswered hold: CT130's ceilings stand as recorded for run 28.
+- Leftovers named, not deleted: `selfhost-up-20261203` on origin, and the `wt/sync29` worktree on
+  `selfhost-up-20261223` (runs 21 and 29, both complete).

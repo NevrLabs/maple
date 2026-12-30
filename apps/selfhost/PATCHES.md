@@ -2,6 +2,37 @@
 
 Keep this list minimal; every entry is a merge conflict risk.
 
+## Upstream merge reconciliation — run 32 (2026-12-30): configurable status-page incidents, Uptime/SLOs/On-call nav, the PlanetScale inventory per database
+
+Merge onto upstream `ac738508a9` (upstream side `18437f6a99`). Per-patch outcomes:
+
+- #11: upstream #3831 gives each page an `auto_incident_template` (title, message, impact, delay; claim rows in
+  `status_page_auto_incident_openings`; a repair sweep keyed on the delay) and replaced the hard-coded `impact: "major"`
+  with the template's. The fork's rule is re-expressed on it: an informational component never opens more than a minor
+  incident, whatever impact the page's template names, and a template of `none` stays none (`auto-incidents.ts`).
+  `auto-incidents.test.ts` pins the cap with a `critical` page (→ `minor`) and a `none` page beside upstream's template
+  cases; the `AlertsService.uptime` minor-vs-major case rides unchanged. `packages/domain/src/status-page.test.ts`
+  keeps the fork's tier cases ahead of upstream's new `renderAutoIncident` suite.
+- #3 / #18 / #25 / #26: upstream #3816 re-added `apps/web/src/pages/sources/model/kit/snippets.test.ts` (after #3553
+  pruned it) with a Cloudflare AI Gateway case; the file is upstream's with the fork's sender case appended (`proxmox`,
+  `mongodb_atlas`, `postgresql`, `twilio`). `snippets.ts` keeps the fork's four `case` arms ahead of upstream's
+  `cloudflare_ai_gateway` → `aiGatewaySnippets` and its `sdkOf` simplification.
+- #41: `nav.test.ts` takes upstream's multi-line `./nav` import (`isNavItemActive`, `isOnCallOpenAt`) beside the fork's
+  `shellNavGroups` import; the self-hosted nav case rides under upstream's new "where Uptime, SLOs and On-call sit"
+  suite. `state.ts` takes upstream's `showsOnCall` and the `hasOnCall` arm of `shellNavGroups`; `canReadSmartAlerts`
+  stays Clerk-only.
+- #38: `restartInvestigation` keeps the pass reservation (`reservedPass`, `.returning("autonomousTurns")`) and takes
+  upstream's `progressJson: null` reset on restart.
+- #33: the PlanetScale inventory keeps `clusterName` on each branch beside upstream's per-database `Result`
+  (`Result.succeed(branchInfos)`; one unreadable database no longer ends the refresh).
+- #5: `session.selfhost.test.ts` carries upstream's new `heldUrl` field on the root model (a gate-caught fix).
+- Snapshots: upstream's `agent_feedback_done` pointed at upstream's id of `security_audit_reserved_funds` (the merge
+  snapshot the fork recomputed in run 31); relinked onto the fork's leaf `9022acab90`, then
+  `status_page_auto_incident_template` onto it, each with the 16 fork entities appended — `a69c54ddcb` and
+  `875b66b49c3f` (the leaf; 2 893 entities).
+- `gates.yml`: the apps/ai step runs `tool-descriptors.test.ts`; `selfhost-regen.yml` also regenerates the MCP tool
+  descriptors (the MacBook route's step, now on Actions too).
+
 ## Upstream merge reconciliation — run 31 (2026-12-27): upstream #3784 removed anomaly detection, #3683 rebuilt the audit admission on funding plans, #3720 gave CI jobs their own queue
 
 Merge onto upstream `18437f6a99` (upstream side `6c89019d8c`). Per-patch outcomes:
@@ -608,8 +639,9 @@ incident, so status-page auto incidents still work).
   `degraded`); `overallStatus` (banner) ignores informational components; `rowStatus` = row/group icon is at least
   degraded when today's bar has bad checks. (The `uptimePercent` fix — failed checks count against uptime — is
   upstream's since #3437, run 25: `badChecks = max(failures, downChecks)`; `rowStatus` reads it.)
-- `packages/backend-alerting/src/services/status-pages/auto-incidents.ts` — reads `group_name`; impact `minor` when every
-  component of that monitor on the page is informational, else `major`.
+- `packages/backend-alerting/src/services/status-pages/auto-incidents.ts` — reads `group_name`; an informational
+  component opens at most a `minor` incident, whatever impact the page's `auto_incident_template` names (upstream #3831;
+  a template of `none` stays none). `auto-incidents.test.ts` pins the cap.
 - `packages/backend-alerting/src/services/status-pages/StatusPageSnapshotBuilder.ts`, `packages/status-page/src/preview.ts`,
   `apps/web/src/page/status-pages/shared/derive.ts` — pass `informational` to `deriveComponentStatus`.
 - `packages/status-page/src/{page,select,script,styles}.ts` — row/group icons from `rowStatus`; hero "Affected" lists
