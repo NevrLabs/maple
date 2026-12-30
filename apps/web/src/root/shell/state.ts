@@ -22,6 +22,7 @@ import { RememberedBilling } from "../../kit/billing/remembered-billing"
 import { isClerkAuthEnabled } from "../../platform/auth-mode"
 import type { ClerkOrganization, ClerkUser } from "../../platform/clerk"
 import { LastApiTrace } from "../../platform/last-api-trace"
+import { selfhostIdentity } from "../../platform/selfhost-session"
 import { PinnedDashboardRow } from "./dashboards-shape"
 import { APP } from "@/app"
 import { type NavAudience, type NavGroup, NavSurface } from "./nav"
@@ -237,9 +238,10 @@ export const iosPromptUser = (shell: ShellState, clerk: ShellClerk | null): Opti
 		(userId) => !Arr.contains(shell.iosPromptDismissedUsers, userId),
 	)
 
+/** NevrLabs selfhost (PATCHES #5): self-hosted is the session's own name; "Root" only for the break-glass password. */
 export const userNameOf = (clerk: ShellClerk | null): string =>
 	clerk === null
-		? "Root"
+		? selfhostIdentity().name
 		: Option.match(clerk.maybeUser, {
 				onNone: () => "User",
 				onSome: (user) => user.fullName ?? user.email ?? "User",

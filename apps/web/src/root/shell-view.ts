@@ -10,6 +10,7 @@ import { Array as Arr, Option } from "effect"
 import * as AsyncData from "@maple/views/data/async-data"
 import { getNoCardTrial } from "../kit/billing/plan-gating"
 import { hasMultipleRegions } from "../platform/region"
+import { selfhostIdentity } from "../platform/selfhost-session"
 import { onCallStatusOf } from "./shell/oncall"
 import { FLAGGED_HREFS } from "./shell/palette-entries"
 import { resolveSourceLink } from "./shell/source-link"
@@ -145,7 +146,7 @@ export const sidebarRegions = (
 			trigger: triggerOf(shell),
 			user: {
 				name,
-				initials: clerk === null ? "RT" : initialsFrom(name),
+				initials: clerk === null && selfhostIdentity().isBreakGlass ? "RT" : initialsFrom(name),
 				imageUrl: userImageOf(clerk),
 			},
 			iosPrompt: IosAppPrompt(h, {

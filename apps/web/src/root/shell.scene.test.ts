@@ -11,7 +11,8 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { PortalToasts } from "@maple/views/kit/Toast"
 import * as Toast from "@maple/views/kit/toast.helpers"
 import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { Base64Url } from "effect/encoding"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { initCustomer } from "../pages/onboarding/model/plan-gate"
 import { fromString as urlFromString } from "@/route/url"
 import { AppRoute, hrefOf, urlToAppRoute } from "../route"
@@ -213,6 +214,38 @@ describe("native shell: menus", () => {
 			s.keydown(menu, "Escape").expectDefaultPrevented()
 			expect(ranSince(s, seen)).toEqual(["FocusElement"])
 			s.expect(menu).toBeAbsent()
+		}))
+})
+
+// NevrLabs selfhost (PATCHES #5): the Effect UI migration hard-coded "Root" here, so every SSO member read as root.
+describe("native shell: self-hosted identity", () => {
+	afterEach(() => vi.unstubAllGlobals())
+
+	it("an SSO member reads as themselves in the sidebar and its menu, not as root", () => {
+		const claims = {
+			sub: "oidc:ada",
+			name: "Ada Lovelace",
+			email: "ada@acme.test",
+			roles: ["org:member"],
+		}
+		const token = `header.${Base64Url.encode(JSON.stringify(claims))}.signature`
+		vi.stubGlobal(
+			"window",
+			Object.assign(new EventTarget(), { sessionStorage: { getItem: () => token } }),
+		)
+		return expectShell(signedIn(HOME), (s) => {
+			s.expect(userButton).toBeAbsent()
+			s.click(HtmlLocator.role("button", { name: /Ada Lovelace$/ }))
+			placed(s)
+			s.expect(Locator.text("viewer · ada@acme.test")).toExist()
+		})
+	})
+
+	it("the root password session still reads as Root", () =>
+		expectShell(signedIn(HOME), (s) => {
+			s.click(userButton)
+			placed(s)
+			s.expect(Locator.text("Break-glass root password")).toExist()
 		}))
 })
 

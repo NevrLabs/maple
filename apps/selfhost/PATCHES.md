@@ -452,7 +452,8 @@ a read-only role and an admin needs to cut someone off without waiting for the 1
 **Web (upstream files touched):** `page/settings/{model,message,update,view,nav}.ts` (Members tab = `selfhost-members/`
 when not Clerk; viewer = non-admin), `page/settings/selfhost-members/*` (new), `platform/selfhost-session.ts` (new:
 identity from the token), `platform/auth-api.ts` (`readSessionTokenSync`), `platform/api-clients.ts` (a 401 drops the
-tab session -> /sign-in), `shell/view-sidebar.ts` + `shell/view-menus.ts` (chip/menu show the OIDC name + role),
+tab session -> /sign-in), `root/shell/state.ts` + `root/shell-view.ts` + `shell/ShellMenus.ts` (chip/menu show the OIDC name + role; the
+Effect UI migration in run 21 dropped this and every member read as "Root" until `root/shell.scene.test.ts` pinned it),
 `page/dashboards/list/view.ts` + `page/alerts/hub/view.ts` (viewer: Create/Import/New rule hidden; since run 9
 the hub's `headerActions` returns early for a viewer on every tab, since upstream now shows non-managers disabled
 controls instead of hiding them), `data/session-tenant.ts` (since run 19 inside upstream's `sessionGrantsOf`:
