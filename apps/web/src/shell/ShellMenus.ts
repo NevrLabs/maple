@@ -116,7 +116,11 @@ const logOut = <M>(h: Html.H<M>, inputs: MenuInputs<M>): Item<M> => ({
 /** NevrLabs selfhost (PATCHES #5): who this session belongs to, and its role. */
 const SessionIdentity = <M>(h: Html.H<M>, menu: Menu) => {
 	const me = selfhostIdentity()
-	const detail = me.isBreakGlass ? "Break-glass root password" : `${me.role} · ${me.email ?? me.sub}`
+	const detail = me.isBreakGlass
+		? "Break-glass root password"
+		: me.sub === ""
+			? "Reload to sign in again"
+			: `${me.role} · ${me.email ?? me.sub}`
 	const labelId = `${popupIdOf(menu)}-label`
 	return MenuGroup(h, labelId, [
 		MenuLabel(h, { id: labelId }, [

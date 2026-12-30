@@ -176,7 +176,8 @@ const POSITION = {
 } as const
 
 const menu = HtmlLocator.role("menu")
-const userButton = HtmlLocator.role("button", { name: /Root$/ })
+/** These scenes store no session token, so the chip names nobody. */
+const userButton = HtmlLocator.role("button", { name: /Signed out$/ })
 const orgButton = HtmlLocator.role("button", { name: /Self-hosted/ })
 
 /** A menu opened: its popup placed. */
@@ -237,8 +238,7 @@ describe("native shell: self-hosted identity", () => {
 			roles: ["org:member"],
 		})
 		return expectShell(signedIn(HOME), (s) => {
-			s.expect(userButton).toBeAbsent()
-			s.click(HtmlLocator.role("button", { name: /Ada Lovelace$/ }))
+			s.click(HtmlLocator.role("button", { name: /^AL\s*Ada Lovelace$/ }))
 			placed(s)
 			s.expect(Locator.text("viewer · ada@acme.test")).toExist()
 		})
@@ -247,11 +247,20 @@ describe("native shell: self-hosted identity", () => {
 	it("the root password session still reads as Root", () => {
 		signInWith({ sub: "root", roles: ["root"] })
 		return expectShell(signedIn(HOME), (s) => {
-			s.click(userButton)
+			s.click(HtmlLocator.role("button", { name: /^RT\s*Root$/ }))
 			placed(s)
 			s.expect(Locator.text("Break-glass root password")).toExist()
 		})
 	})
+
+	// Log out clears the token before leaving; "Stay" on an unsaved-changes prompt keeps the shell drawn.
+	it("a shell whose token is gone names nobody, not root", () =>
+		expectShell(signedIn(HOME), (s) => {
+			s.click(userButton)
+			placed(s)
+			s.expect(Locator.text("Reload to sign in again")).toExist()
+			s.expect(Locator.text("Break-glass root password")).toBeAbsent()
+		}))
 })
 
 describe("native shell: org switcher", () => {
