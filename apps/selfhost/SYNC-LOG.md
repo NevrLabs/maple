@@ -3256,3 +3256,20 @@ on it as a docs commit. NOT deployed.
   yet. No unanswered hold: CT130's ceilings stand as recorded for run 28.
 - Leftovers named, not deleted: `selfhost-up-20261203` on origin, and the `wt/sync29` worktree on
   `selfhost-up-20261223` (runs 21 and 29, both complete).
+
+## Deploy — 2026-12-30 — web only, PR #58 (the sidebar names the signed-in member) on CT130 and Noovoleum — COMPLETE
+
+- Image `maple-web:9a6359ca-{homelab,noovoleum}` from branch `release/cc258ec0-user-identity`: the live commit `cc258ec0`
+  plus #58's three commits. Runs 31 and 32 (PG 287 → 290, CH 88 → 90) are NOT deployed and still await a review. Every
+  other service stays on `cc258ec0`; no migration ran. #58 is on `selfhost` as `990392c767`, so the next full bump
+  carries it and supersedes the side branch.
+- Gate: `selfhost gates` 52720498297 green at `b55f84fedf`; web suite 1767, typecheck, lint and format of the changed files
+  in a throwaway run; independent review HOLD, HOLD, then SHIP (Gemini Neon). The holds were right: a tab whose token is
+  gone (Log out, then "Stay" on an unsaved-changes prompt) still read as root.
+- CT130 09:35Z: only `maple-web-1` changed (index `a51b7221…`), restarts 0, health 200, Setup Health 39/7 before and after.
+  Rollback: `compose.override.pre-web.yaml` in `/opt/maple/backups/web-identity-9a6359ca-20261230T093515Z`, recreate `web`.
+- Noovoleum: infra-deploy-docker #266 (squash `0024eabd5f`, index `f4f46b53…`), deploy run 52722815314 green. Read on the live
+  site through a real SSO sign-in: the menu shows the member's name, role and email. Container state was not read (Executor
+  disconnected). Rollback: revert #266.
+- Open: #5's hook that sent a tab to /sign-in on a 401 after a revoke is gone since the Effect UI migration
+  (`platform/api-clients.ts`); the server still refuses the requests.
