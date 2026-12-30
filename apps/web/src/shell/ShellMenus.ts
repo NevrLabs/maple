@@ -22,6 +22,7 @@ import { type Menu, popupIdOf } from "./menu"
 import { hasNamespaceSearch, namespaceRows } from "../root/shell/namespace-search"
 import { type NavGroup, type NavSurface, partitionSubItems } from "../root/shell/nav"
 import { MenuAccountRow, MenuLoadingRow } from "../kit/MenuNotes"
+import { selfhostIdentity } from "../platform/selfhost-session"
 import { UserAvatar } from "./ShellAccount"
 
 // The open menu's content (Effect UI), as `shell/view-menus` `menuContent`: the user menu (guest or Clerk),
@@ -112,7 +113,30 @@ const logOut = <M>(h: Html.H<M>, inputs: MenuInputs<M>): Item<M> => ({
 	onSelect: inputs.onLogOut,
 })
 
+/** NevrLabs selfhost (PATCHES #5): who this session belongs to, and its role. */
+const SessionIdentity = <M>(h: Html.H<M>, menu: Menu) => {
+	const me = selfhostIdentity()
+	const detail = me.isBreakGlass
+		? "Break-glass root password"
+		: me.sub === ""
+			? "Reload to sign in again"
+			: `${me.role} · ${me.email ?? me.sub}`
+	const labelId = `${popupIdOf(menu)}-label`
+	return MenuGroup(h, labelId, [
+		MenuLabel(h, { id: labelId }, [
+			IdentityLabel(h).children(
+				Typography(h, { weight: "medium", truncate: true }).attr("title", me.name).children(me.name),
+				Typography(h, { size: "xs", tone: "muted", truncate: true })
+					.attr("title", detail)
+					.children(detail),
+			),
+		]),
+	])
+}
+
 const GuestMenu = <M>(h: Html.H<M>, menu: Menu, inputs: MenuInputs<M>) => [
+	SessionIdentity(h, menu),
+	MenuSeparator(h),
 	MenuGroup(h, undefined, [ThemeToggle(h, inputs)]),
 	MenuSeparator(h),
 	MenuGroup(

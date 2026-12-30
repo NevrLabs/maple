@@ -17,7 +17,18 @@ export type SelfhostIdentity = Readonly<{
 	isBreakGlass: boolean
 }>
 
-const ROOT: SelfhostIdentity = { sub: "root", name: "Root", email: null, role: "admin", isBreakGlass: true }
+/**
+ * No readable token: nobody, and never root. A tab can sit here with its shell still drawn: Log out clears the
+ * token before it leaves the page, so "Stay" on an unsaved-changes prompt ends in this state. The role only keeps
+ * controls drawn; the server refuses every request without a token.
+ */
+const NOBODY: SelfhostIdentity = {
+	sub: "",
+	name: "Signed out",
+	email: null,
+	role: "admin",
+	isBreakGlass: false,
+}
 
 const percentEncoded = (byte: string): string =>
 	`%${Str.padStart(Option.getOrElse(Str.charCodeAt(byte, 0), () => 0).toString(16), 2, "0")}`
@@ -31,14 +42,14 @@ const textOf = Option.liftThrowable((segment: string) => {
 /** Each claim is checked where it is read, so a wrongly typed one costs only itself. */
 const claimsOf = Schema.decodeOption(Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)))
 
-/** The identity in a session token; root for a token without one (or one that cannot be read). */
+/** The identity in a session token; nobody for a missing token or one that cannot be read. */
 export const identityOfToken = (token: string | null): SelfhostIdentity => {
 	const claims = Arr.get(Str.split(token ?? "", "."), 1).pipe(
 		Option.flatMap(textOf),
 		Option.flatMap(claimsOf),
 		Option.getOrNull,
 	)
-	if (claims === null || typeof claims.sub !== "string") return ROOT
+	if (claims === null || typeof claims.sub !== "string") return NOBODY
 	const roles = Arr.isArray(claims.roles) ? Arr.filter(claims.roles, Str.isString) : []
 	const isAdmin = roles.length === 0 || roles.includes("root") || roles.includes("org:admin")
 	const email = typeof claims.email === "string" && claims.email !== "" ? claims.email : null

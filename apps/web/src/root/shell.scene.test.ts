@@ -11,7 +11,8 @@ import { toLoadFailure } from "@maple/views/data/load-failure"
 import { PortalToasts } from "@maple/views/kit/Toast"
 import * as Toast from "@maple/views/kit/toast.helpers"
 import { Array as Arr, Effect, Option, Schema, Stream, String as Str } from "effect"
-import { describe, expect, it } from "vitest"
+import { Base64Url } from "effect/encoding"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { initCustomer } from "../pages/onboarding/model/plan-gate"
 import { fromString as urlFromString } from "@/route/url"
 import { AppRoute, hrefOf, urlToAppRoute } from "../route"
@@ -176,7 +177,8 @@ const POSITION = {
 } as const
 
 const menu = HtmlLocator.role("menu")
-const userButton = HtmlLocator.role("button", { name: /Root$/ })
+/** These scenes store no session token, so the chip names nobody. */
+const userButton = HtmlLocator.role("button", { name: /Signed out$/ })
 const orgButton = HtmlLocator.role("button", { name: /Self-hosted/ })
 
 /** A menu opened: its popup placed. */
@@ -214,6 +216,51 @@ describe("native shell: menus", () => {
 			s.keydown(menu, "Escape").expectDefaultPrevented()
 			expect(ranSince(s, seen)).toEqual(["FocusElement"])
 			s.expect(menu).toBeAbsent()
+		}))
+})
+
+// NevrLabs selfhost (PATCHES #5): the Effect UI migration hard-coded "Root" here, so every SSO member read as root.
+describe("native shell: self-hosted identity", () => {
+	/** A stored session token carrying `claims`: only its payload is read. */
+	const signInWith = (claims: Readonly<Record<string, unknown>>) => {
+		const token = `header.${Base64Url.encode(JSON.stringify(claims))}.signature`
+		vi.stubGlobal(
+			"window",
+			Object.assign(new EventTarget(), { sessionStorage: { getItem: () => token } }),
+		)
+	}
+	afterEach(() => vi.unstubAllGlobals())
+
+	it("an SSO member reads as themselves in the sidebar and its menu, not as root", () => {
+		signInWith({
+			sub: "oidc:ada",
+			name: "Ada Lovelace",
+			email: "ada@acme.test",
+			roles: ["org:member"],
+		})
+		return expectShell(signedIn(HOME), (s) => {
+			s.click(HtmlLocator.role("button", { name: /^AL\s*Ada Lovelace$/ }))
+			placed(s)
+			s.expect(Locator.text("viewer · ada@acme.test")).toExist()
+		})
+	})
+
+	it("the root password session still reads as Root", () => {
+		signInWith({ sub: "root", roles: ["root"] })
+		return expectShell(signedIn(HOME), (s) => {
+			s.click(HtmlLocator.role("button", { name: /^RT\s*Root$/ }))
+			placed(s)
+			s.expect(Locator.text("Break-glass root password")).toExist()
+		})
+	})
+
+	// Log out clears the token before leaving; "Stay" on an unsaved-changes prompt keeps the shell drawn.
+	it("a shell whose token is gone names nobody, not root", () =>
+		expectShell(signedIn(HOME), (s) => {
+			s.click(userButton)
+			placed(s)
+			s.expect(Locator.text("Reload to sign in again")).toExist()
+			s.expect(Locator.text("Break-glass root password")).toBeAbsent()
 		}))
 })
 
